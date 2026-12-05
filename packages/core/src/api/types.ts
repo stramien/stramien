@@ -34,24 +34,52 @@ export type NumberFilterOperator =
 
 export type DateFilterOperator = 'equals' | 'before' | 'after' | 'inRange' | 'blank' | 'notBlank';
 
-export interface TextFilterModel {
-  filterType: 'text';
+/** How a filter's second condition combines with the first. */
+export type FilterJoin = 'and' | 'or';
+
+/** One condition of a text filter. */
+export interface TextFilterCondition {
   operator: TextFilterOperator;
   value?: string;
 }
 
-export interface NumberFilterModel {
-  filterType: 'number';
+/** One condition of a number filter. */
+export interface NumberFilterCondition {
   operator: NumberFilterOperator;
   value?: number | null;
   valueTo?: number | null;
 }
 
-export interface DateFilterModel {
-  filterType: 'date';
+/** One condition of a date filter. */
+export interface DateFilterCondition {
   operator: DateFilterOperator;
   value?: string | null;
   valueTo?: string | null;
+}
+
+/**
+ * A text filter: its first condition, and optionally a second one (`condition2`) that
+ * `join` combines with it (`'and'` by default). An incomplete second condition (no value
+ * where its operator needs one) is ignored.
+ */
+export interface TextFilterModel extends TextFilterCondition {
+  filterType: 'text';
+  join?: FilterJoin;
+  condition2?: TextFilterCondition;
+}
+
+/** A number filter, with an optional second condition (see {@link TextFilterModel}). */
+export interface NumberFilterModel extends NumberFilterCondition {
+  filterType: 'number';
+  join?: FilterJoin;
+  condition2?: NumberFilterCondition;
+}
+
+/** A date filter, with an optional second condition (see {@link TextFilterModel}). */
+export interface DateFilterModel extends DateFilterCondition {
+  filterType: 'date';
+  join?: FilterJoin;
+  condition2?: DateFilterCondition;
 }
 
 export interface SetFilterModel {

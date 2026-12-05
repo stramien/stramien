@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Filters with two conditions.** A text, number or date filter in the column menu takes a second condition, with AND or OR between them. In the filter model the second is `condition2` with `join: 'and' | 'or'`; existing models are unchanged. An incomplete second condition is dropped.
+  - Floating filters show two conditions read-only, and filter chips and the filter panel describe both.
+  - New types: `TextFilterCondition`, `NumberFilterCondition`, `DateFilterCondition` and `FilterJoin`.
+  - The texts are in every included language.
+  - Server-side datasources receive the second condition in `filterModel` and need to apply it.
 - **Large text editor.** `cellEditor: 'largeText'` edits notes and other long text in a multi-line text box over the cell. `Enter` saves, `Shift+Enter` adds a line, and `Escape` cancels. `cellEditorParams` takes `maxLength` and `rows`.
 - **External filter.** `isExternalFilterPresent` and `doesExternalFilterPass` add your own filter next to the column filters and the search, with AG Grid's names. `api.onFilterChanged()` filters again after your filter changed, and `api.doesRowPassExternalFilter(node)` tells whether a row passes it. The filter panel counts and chart cross-filtering apply it too. In React, Vue and Angular these are props, and a new function filters again by itself.
 - **Pivoting.** `pivotMode: true` shows the grouped rows as a pivot table: one row per group (the data rows are left out) and one column per pivot key and value column.

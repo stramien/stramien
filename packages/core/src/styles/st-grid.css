@@ -1512,6 +1512,45 @@
     gap: 8px;
   }
 
+  /* Filter popover: a condition row, and the AND / OR choice before the second one */
+  .st-filter-condition {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .st-filter-condition[hidden],
+  .st-filter-join[hidden] {
+    display: none;
+  }
+
+  .st-filter-join {
+    display: flex;
+    gap: 16px;
+    padding-inline: 2px;
+    font-size: calc(var(--st-font-size) - 1px);
+    font-weight: 600;
+    color: var(--st-text-secondary);
+  }
+
+  .st-filter-join-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .st-filter-join-option input {
+    margin: 0;
+    accent-color: var(--st-accent);
+  }
+
+  .st-floating-input.st-floating-input-combined {
+    color: var(--st-text-secondary);
+    cursor: default;
+    text-overflow: ellipsis;
+  }
+
   .st-popover-input,
   .st-popover-select {
     width: 100%;

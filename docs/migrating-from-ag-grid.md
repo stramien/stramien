@@ -65,6 +65,22 @@ A column filter model uses `operator` and `value` where AG Grid uses `type` and 
 
 Date filter values are `YYYY-MM-DD` strings. Saved filter models from AG Grid need converting before you pass them to `initialState`.
 
+AG Grid's combined model (`operator: 'AND' | 'OR'` with a `conditions` array) becomes the first condition plus `join` and `condition2`, because Stramien's `operator` is the comparison:
+
+```ts
+// AG Grid
+{ age: { filterType: 'number', operator: 'OR', conditions: [
+  { filterType: 'number', type: 'lessThan', filter: 5 },
+  { filterType: 'number', type: 'greaterThan', filter: 20 },
+] } }
+
+// Stramien
+{ age: { filterType: 'number', operator: 'lessThan', value: 5,
+  join: 'or', condition2: { operator: 'greaterThan', value: 20 } } }
+```
+
+Stramien allows two conditions, as AG Grid does by default (`maxNumConditions: 2`).
+
 ## API and events
 
 | AG Grid | Stramien |

@@ -1,6 +1,11 @@
-import type { ColumnFilterModel, NumberFilterModel, NumberFilterOperator } from '../api/types.js';
+import type {
+  ColumnFilterModel,
+  NumberFilterModel,
+  NumberFilterOperator,
+  SetFilterModel,
+} from '../api/types.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import { BLANK_SET_KEY } from './filter-engine.js';
+import { BLANK_SET_KEY, secondFilterCondition } from './filter-engine.js';
 
 const englishText: Translate = createTranslator(() => undefined);
 
@@ -80,6 +85,20 @@ export function formatNumberFilterText(model: NumberFilterModel): string {
 
 /** A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`. */
 export function describeFilterModel(model: ColumnFilterModel, t: Translate = englishText): string {
+  const second = secondFilterCondition(model);
+  if (second) {
+    const {
+      condition2: _c,
+      join: _j,
+      ...first
+    } = model as Exclude<ColumnFilterModel, SetFilterModel>;
+    const join = t(model.filterType !== 'set' && model.join === 'or' ? 'filterOr' : 'filterAnd');
+    return `${describeCondition(first as ColumnFilterModel, t)} ${join} ${describeCondition(second, t)}`;
+  }
+  return describeCondition(model, t);
+}
+
+function describeCondition(model: ColumnFilterModel, t: Translate): string {
   if ('operator' in model) {
     if (model.operator === 'blank') return t('filterBlank');
     if (model.operator === 'notBlank') return t('filterNotBlank');

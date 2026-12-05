@@ -61,6 +61,7 @@ import {
   getFormattedCellValue,
   getRawCellValue,
   matchesColumnFilter,
+  normalizeFilterModel,
   parseLocalDate,
   resolveColumnFilterType,
   sameCellValue,
@@ -133,6 +134,13 @@ function toAggregatableNumbers(values: unknown[]): number[] {
  * Options the renderer reads lazily on every render. Changing one through updateOptions
  * needs a re-render but no data recomputation.
  */
+/** A copy of a filter model with every column filter normalised (see normalizeFilterModel). */
+function normalizeFilters(model: FilterModel): FilterModel {
+  const out: FilterModel = {};
+  for (const [colId, m] of Object.entries(model)) if (m) out[colId] = normalizeFilterModel(m);
+  return out;
+}
+
 const RENDER_ONLY_OPTION_KEYS = [
   'getRowHeight',
   'getRowHref',
@@ -311,9 +319,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ? [...options.initialSortModel]
         : [];
     this.filterModel = options.initialState?.filterModel
-      ? { ...options.initialState.filterModel }
+      ? normalizeFilters(options.initialState.filterModel)
       : options.initialFilterModel
-        ? { ...options.initialFilterModel }
+        ? normalizeFilters(options.initialFilterModel)
         : {};
     this.quickFilterText = options.initialState?.quickFilterText ?? options.quickFilterText ?? '';
     this.layout = options.initialState?.layout ?? options.layout ?? 'table';
@@ -3274,7 +3282,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getQuickFilter: () => this.quickFilterText,
 
       setFilterModel: (model: FilterModel) => {
-        this.filterModel = { ...model };
+        this.filterModel = normalizeFilters(model);
         this.treeFilterCollapsedIds.clear();
         this.rowModel.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
@@ -3295,7 +3303,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (model === null) {
           delete next[colId];
         } else {
-          next[colId] = model;
+          next[colId] = normalizeFilterModel(model);
         }
         this.filterModel = next;
         this.treeFilterCollapsedIds.clear();
@@ -3718,7 +3726,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.sortModel = [...state.sortModel];
         }
         if (state.filterModel !== undefined) {
-          this.filterModel = { ...state.filterModel };
+          this.filterModel = normalizeFilters(state.filterModel);
         }
         if (state.quickFilterText !== undefined) {
           this.quickFilterText = state.quickFilterText;

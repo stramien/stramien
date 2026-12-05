@@ -9,7 +9,8 @@ import type {
   ComponentMountAdapter,
   ContextMenuItemDef,
   ContextMenuParams,
-  DateFilterOperator,
+  DateFilterCondition,
+  DateFilterModel,
   DetailCellRenderer,
   DetailCellRendererParams,
   FilterModel,
@@ -21,7 +22,8 @@ import type {
   GridPluginToolbarItem,
   GridThemeMode,
   MountedComponentHandle,
-  NumberFilterOperator,
+  NumberFilterCondition,
+  NumberFilterModel,
   PaginationState,
   PinnedDirection,
   ResolvedColDef,
@@ -29,7 +31,8 @@ import type {
   RowSelectionConfig,
   ScrollAlign,
   SortModelItem,
-  TextFilterOperator,
+  TextFilterCondition,
+  TextFilterModel,
   TreeToggleLabelParams,
   VanillaCellEditorInstance,
   VirtualizationConfig,
@@ -49,6 +52,7 @@ import {
   getRawCellValue,
   resolveColumnFilterType,
   sameCellValue,
+  secondFilterCondition,
 } from '../pipeline/filter-engine.js';
 import {
   describeFilterModel,
@@ -2756,6 +2760,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         } else if (filterType) {
           const input = document.createElement('input');
           input.className = 'st-floating-input';
+          input.dataset.stFilterType = filterType;
           // Number filters take text so comparisons like "<20" or "10-20" can be typed
           input.type = filterType === 'date' ? 'date' : 'text';
           if (filterType === 'number') {
@@ -2815,7 +2820,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       'operator' in existing &&
       existing.operator !== 'blank' &&
       existing.operator !== 'notBlank'
-        ? existing
+        ? (({ condition2: _c, join: _j, ...first }) => first)(existing)
         : null;
     if (filterType === 'date') {
       this.callbacks.onColumnFilterChange(
@@ -2846,6 +2851,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
         continue;
       }
       if (document.activeElement === control) continue;
+      // Two conditions don't fit one input: show them read-only (the column menu edits them)
+      const combined = current ? secondFilterCondition(current) !== null : false;
+      if (control.readOnly !== combined) {
+        control.readOnly = combined;
+        control.classList.toggle('st-floating-input-combined', combined);
+        if (control.dataset.stFilterType === 'date') control.type = combined ? 'text' : 'date';
+      }
+      if (combined && current) {
+        control.value = describeFilterModel(current, this.callbacks.translate);
+        control.title = control.value;
+        continue;
+      }
       if (current?.filterType === 'number') {
         control.value = formatNumberFilterText(current);
       } else {
@@ -7222,6 +7239,133 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return box;
   }
 
+  /**
+   * One condition of a text, number or date filter: an operator and its value(s). `read`
+   * gives the condition, or `null` while it is incomplete.
+   */
+  private createFilterConditionRow(
+    filterType: 'text' | 'number' | 'date',
+    columnName: string,
+    initial: TextFilterCondition | NumberFilterCondition | DateFilterCondition | undefined,
+    isSecond: boolean,
+  ): {
+    el: HTMLElement;
+    read: () => TextFilterCondition | NumberFilterCondition | DateFilterCondition | null;
+  } {
+    const el = document.createElement('div');
+    el.className = 'st-filter-condition';
+    el.setAttribute('role', 'group');
+    el.setAttribute(
+      'aria-label',
+      isSecond ? this.t('filterSecondCondition') : this.t('filterTitle', { column: columnName }),
+    );
+    const operators: Array<[string, string]> =
+      filterType === 'text'
+        ? [
+            ['contains', this.t('filterContains')],
+            ['notContains', this.t('filterNotContains')],
+            ['equals', this.t('filterEquals')],
+            ['notEqual', this.t('filterTextNotEqual')],
+            ['startsWith', this.t('filterStartsWith')],
+            ['endsWith', this.t('filterEndsWith')],
+            ['blank', this.t('filterBlank')],
+            ['notBlank', this.t('filterNotBlank')],
+          ]
+        : filterType === 'number'
+          ? [
+              ['equals', this.t('filterEquals')],
+              ['notEqual', this.t('filterNotEqual')],
+              ['lessThan', this.t('filterLessThan')],
+              ['lessThanOrEqual', this.t('filterLessThanOrEqual')],
+              ['greaterThan', this.t('filterGreaterThan')],
+              ['greaterThanOrEqual', this.t('filterGreaterThanOrEqual')],
+              ['inRange', this.t('filterInRange')],
+              ['blank', this.t('filterBlank')],
+              ['notBlank', this.t('filterNotBlank')],
+            ]
+          : [
+              ['equals', this.t('filterEquals')],
+              ['before', this.t('filterBefore')],
+              ['after', this.t('filterAfter')],
+              ['inRange', this.t('filterInRange')],
+              ['blank', this.t('filterBlank')],
+              ['notBlank', this.t('filterNotBlank')],
+            ];
+    const select = document.createElement('select');
+    select.className = 'st-popover-select';
+    for (const [op, lbl] of operators) {
+      const opt = document.createElement('option');
+      opt.value = op;
+      opt.textContent = lbl;
+      select.appendChild(opt);
+    }
+    select.value = initial?.operator ?? operators[0]![0];
+
+    const makeInput = (placeholder: string, value: unknown) => {
+      const input = document.createElement('input');
+      input.className = 'st-popover-input';
+      input.type = filterType === 'text' ? 'text' : filterType;
+      if (filterType === 'number') input.step = 'any';
+      if (placeholder) input.placeholder = placeholder;
+      if (value != null) input.value = String(value);
+      return input;
+    };
+    const input1 = makeInput(
+      filterType === 'text'
+        ? this.t('filterValuePlaceholder')
+        : filterType === 'number'
+          ? this.t('filterFromPlaceholder')
+          : '',
+      initial?.value,
+    );
+    const input2 =
+      filterType === 'text'
+        ? null
+        : makeInput(
+            filterType === 'number' ? this.t('filterToPlaceholder') : '',
+            (initial as NumberFilterCondition | DateFilterCondition | undefined)?.valueTo,
+          );
+
+    const sync = () => {
+      const blank = select.value === 'blank' || select.value === 'notBlank';
+      input1.hidden = blank;
+      if (input2) input2.hidden = select.value !== 'inRange';
+    };
+    select.addEventListener('change', sync);
+    sync();
+    el.append(select, input1, ...(input2 ? [input2] : []));
+
+    const read = () => {
+      const op = select.value;
+      if (op === 'blank' || op === 'notBlank') {
+        return { operator: op } as TextFilterCondition;
+      }
+      if (filterType === 'text') {
+        return input1.value.trim()
+          ? ({ operator: op, value: input1.value } as TextFilterCondition)
+          : null;
+      }
+      if (filterType === 'number') {
+        if (input1.value.trim() === '') return null;
+        const value = Number(input1.value);
+        if (Number.isNaN(value)) return null;
+        const to = input2!.value.trim() === '' ? null : Number(input2!.value);
+        return {
+          operator: op,
+          value,
+          valueTo: to === null || Number.isNaN(to) ? null : to,
+        } as NumberFilterCondition;
+      }
+      if (!input1.value) return null;
+      return {
+        operator: op,
+        value: input1.value,
+        valueTo: input2!.value || null,
+      } as DateFilterCondition;
+    };
+    return { el, read };
+  }
+
   private openFilterPopover(col: ResolvedColDef<TData, unknown>, trigger: HTMLElement): void {
     const filterType = resolveColumnFilterType(col);
     if (!filterType) return;
@@ -7237,162 +7381,58 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     let buildModel: () => ColumnFilterModel | null = () => null;
 
-    if (filterType === 'text') {
-      const operators: Array<[TextFilterOperator, string]> = [
-        ['contains', this.t('filterContains')],
-        ['notContains', this.t('filterNotContains')],
-        ['equals', this.t('filterEquals')],
-        ['notEqual', this.t('filterTextNotEqual')],
-        ['startsWith', this.t('filterStartsWith')],
-        ['endsWith', this.t('filterEndsWith')],
-        ['blank', this.t('filterBlank')],
-        ['notBlank', this.t('filterNotBlank')],
-      ];
-      const select = document.createElement('select');
-      select.className = 'st-popover-select';
-      for (const [op, lbl] of operators) {
-        const opt = document.createElement('option');
-        opt.value = op;
-        opt.textContent = lbl;
-        select.appendChild(opt);
-      }
-      select.value = current?.filterType === 'text' ? current.operator : 'contains';
+    if (filterType !== 'set') {
+      // Two condition rows of the same kind, joined by AND / OR; the second shows once the
+      // first is complete (or when the filter already has one)
+      const prior =
+        current && current.filterType === filterType
+          ? (current as TextFilterModel | NumberFilterModel | DateFilterModel)
+          : undefined;
+      const first = this.createFilterConditionRow(filterType, col.headerName, prior, false);
+      const second = this.createFilterConditionRow(
+        filterType,
+        col.headerName,
+        prior?.condition2,
+        true,
+      );
 
-      const input = document.createElement('input');
-      input.type = 'text';
-      input.className = 'st-popover-input';
-      input.placeholder = this.t('filterValuePlaceholder');
-      input.value = current?.filterType === 'text' ? (current.value ?? '') : '';
+      const joinGroup = document.createElement('div');
+      joinGroup.className = 'st-filter-join';
+      joinGroup.setAttribute('role', 'radiogroup');
+      joinGroup.setAttribute('aria-label', this.t('filterJoinLabel'));
+      const joinName = `st-filter-join-${col.colId}-${Math.random().toString(36).slice(2, 8)}`;
+      const joinRadios = (['and', 'or'] as const).map((join) => {
+        const label = document.createElement('label');
+        label.className = 'st-filter-join-option';
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = joinName;
+        radio.value = join;
+        radio.checked = (prior?.join === 'or' ? 'or' : 'and') === join;
+        const text = document.createElement('span');
+        text.textContent = this.t(join === 'or' ? 'filterOr' : 'filterAnd');
+        label.append(radio, text);
+        joinGroup.appendChild(label);
+        return radio;
+      });
 
-      const syncInputVisibility = () => {
-        input.hidden = select.value === 'blank' || select.value === 'notBlank';
+      const syncSecond = () => {
+        const show = first.read() !== null || second.read() !== null;
+        joinGroup.hidden = !show;
+        second.el.hidden = !show;
       };
-      select.addEventListener('change', syncInputVisibility);
-      syncInputVisibility();
+      first.el.addEventListener('input', syncSecond);
+      first.el.addEventListener('change', syncSecond);
+      syncSecond();
 
-      form.append(select, input);
+      form.append(first.el, joinGroup, second.el);
       buildModel = () => {
-        const op = select.value as TextFilterOperator;
-        if (op === 'blank' || op === 'notBlank') {
-          return { filterType: 'text', operator: op };
-        }
-        if (!input.value.trim()) return null;
-        return { filterType: 'text', operator: op, value: input.value };
-      };
-    } else if (filterType === 'number') {
-      const operators: Array<[NumberFilterOperator, string]> = [
-        ['equals', this.t('filterEquals')],
-        ['notEqual', this.t('filterNotEqual')],
-        ['lessThan', this.t('filterLessThan')],
-        ['lessThanOrEqual', this.t('filterLessThanOrEqual')],
-        ['greaterThan', this.t('filterGreaterThan')],
-        ['greaterThanOrEqual', this.t('filterGreaterThanOrEqual')],
-        ['inRange', this.t('filterInRange')],
-        ['blank', this.t('filterBlank')],
-        ['notBlank', this.t('filterNotBlank')],
-      ];
-      const select = document.createElement('select');
-      select.className = 'st-popover-select';
-      for (const [op, lbl] of operators) {
-        const opt = document.createElement('option');
-        opt.value = op;
-        opt.textContent = lbl;
-        select.appendChild(opt);
-      }
-      select.value = current?.filterType === 'number' ? current.operator : 'equals';
-
-      const input1 = document.createElement('input');
-      input1.type = 'number';
-      input1.step = 'any';
-      input1.className = 'st-popover-input';
-      input1.placeholder = this.t('filterFromPlaceholder');
-      if (current?.filterType === 'number' && current.value != null) {
-        input1.value = String(current.value);
-      }
-
-      const input2 = document.createElement('input');
-      input2.type = 'number';
-      input2.step = 'any';
-      input2.className = 'st-popover-input';
-      input2.placeholder = this.t('filterToPlaceholder');
-      if (current?.filterType === 'number' && current.valueTo != null) {
-        input2.value = String(current.valueTo);
-      }
-
-      const syncVisibility = () => {
-        const blank = select.value === 'blank' || select.value === 'notBlank';
-        input1.hidden = blank;
-        input2.hidden = select.value !== 'inRange';
-      };
-      select.addEventListener('change', syncVisibility);
-      syncVisibility();
-
-      form.append(select, input1, input2);
-      buildModel = () => {
-        const op = select.value as NumberFilterOperator;
-        if (op === 'blank' || op === 'notBlank') {
-          return { filterType: 'number', operator: op };
-        }
-        if (input1.value.trim() === '') return null;
-        const val = Number(input1.value);
-        if (Number.isNaN(val)) return null;
-        const valTo = input2.value.trim() === '' ? null : Number(input2.value);
-        return { filterType: 'number', operator: op, value: val, valueTo: valTo };
-      };
-    } else if (filterType === 'date') {
-      const operators: Array<[DateFilterOperator, string]> = [
-        ['equals', this.t('filterEquals')],
-        ['before', this.t('filterBefore')],
-        ['after', this.t('filterAfter')],
-        ['inRange', this.t('filterInRange')],
-        ['blank', this.t('filterBlank')],
-        ['notBlank', this.t('filterNotBlank')],
-      ];
-      const select = document.createElement('select');
-      select.className = 'st-popover-select';
-      for (const [op, lbl] of operators) {
-        const opt = document.createElement('option');
-        opt.value = op;
-        opt.textContent = lbl;
-        select.appendChild(opt);
-      }
-      select.value = current?.filterType === 'date' ? current.operator : 'equals';
-
-      const input1 = document.createElement('input');
-      input1.type = 'date';
-      input1.className = 'st-popover-input';
-      if (current?.filterType === 'date' && current.value) {
-        input1.value = current.value;
-      }
-
-      const input2 = document.createElement('input');
-      input2.type = 'date';
-      input2.className = 'st-popover-input';
-      if (current?.filterType === 'date' && current.valueTo) {
-        input2.value = current.valueTo;
-      }
-
-      const syncVisibility = () => {
-        const blank = select.value === 'blank' || select.value === 'notBlank';
-        input1.hidden = blank;
-        input2.hidden = select.value !== 'inRange';
-      };
-      select.addEventListener('change', syncVisibility);
-      syncVisibility();
-
-      form.append(select, input1, input2);
-      buildModel = () => {
-        const op = select.value as DateFilterOperator;
-        if (op === 'blank' || op === 'notBlank') {
-          return { filterType: 'date', operator: op };
-        }
-        if (!input1.value) return null;
-        return {
-          filterType: 'date',
-          operator: op,
-          value: input1.value,
-          valueTo: input2.value || null,
-        };
+        const a = first.read();
+        const b = second.el.hidden ? null : second.read();
+        if (!a && !b) return null;
+        if (!a || !b) return { ...(a ?? b)!, filterType } as ColumnFilterModel;
+        const join = joinRadios[1]!.checked ? 'or' : 'and';
+        return { ...a, filterType, join, condition2: b } as ColumnFilterModel;
       };
     } else if (filterType === 'set') {
       const distinct = this.callbacks.getDistinctValues(col.colId);

@@ -282,7 +282,7 @@ export class FilterPanel<TData> {
     if (kind === 'text') {
       const input = section.querySelector<HTMLInputElement>('.st-filter-text');
       const m = model as TextFilterModel | undefined;
-      const fits = !m || (m.filterType === 'text' && m.operator === 'contains');
+      const fits = !m || (m.filterType === 'text' && m.operator === 'contains' && !m.condition2);
       this.toggleCustom(custom, controls, colId, fits);
       if (fits) setValue(input, m?.value ?? '');
       return;
@@ -295,6 +295,7 @@ export class FilterPanel<TData> {
       const fits =
         !m ||
         (m.filterType === 'number' &&
+          !m.condition2 &&
           (op === 'inRange' || op === 'greaterThanOrEqual' || op === 'lessThanOrEqual'));
       this.toggleCustom(custom, controls, colId, fits);
       if (!fits) return;
@@ -313,7 +314,7 @@ export class FilterPanel<TData> {
       return;
     }
     const m = model as DateFilterModel | undefined;
-    const fits = !m || (m.filterType === 'date' && m.operator === 'inRange');
+    const fits = !m || (m.filterType === 'date' && m.operator === 'inRange' && !m.condition2);
     this.toggleCustom(custom, controls, colId, fits);
     if (!fits) return;
     setValue(min, m && m.value !== EARLIEST_DAY ? (m.value ?? '') : '');

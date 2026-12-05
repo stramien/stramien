@@ -933,3 +933,24 @@ const doesExternalFilterPass = useCallback((node) => node.data.age >= minAge!, [
 />
 ```
 
+## 37. Filters with Two Conditions
+
+A text, number or date filter in the column menu has room for a second condition. It shows once the first is filled in, with **AND** or **OR** between them: "Rating ≤ 2 OR ≥ 5", "Name starts with A OR ends with re", "Joined before 1 February OR after 30 April".
+
+In the filter model the first condition stays where it always was, and the second goes in `condition2`:
+
+```ts
+api.setColumnFilter('age', {
+  filterType: 'number',
+  operator: 'lessThan',
+  value: 5,
+  join: 'or', // 'and' when left out
+  condition2: { operator: 'greaterThan', value: 20 },
+});
+```
+
+- A second condition without a value (where its operator needs one) is dropped when the filter is set, along with `join`. It never matches every row, and `getFilterModel()`, `getState()` and `filterChanged` don't contain it.
+- `Blank` and `Not blank` work as conditions too: `{ operator: 'blank', join: 'or', condition2: { operator: 'greaterThan', value: 5 } }`.
+- A floating filter can't hold two conditions, so it shows them read-only ("< 5 OR > 20"); change them in the column menu. Once the filter has one condition again, the floating filter takes typing again. The filter panel shows such a filter as a custom filter with a Clear button, and the column's filter chip shows both conditions.
+- **Server-side rows:** the datasource receives `condition2` and `join` in `filterModel` as they are. A backend written for one condition will ignore the second without an error, so handle both fields there.
+

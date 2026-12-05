@@ -249,7 +249,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 ### Search, Filters & Sorting
 - `setQuickFilter(text)` / `getQuickFilter()`
 - `onFilterChanged()` — filters the rows again after your external filter changed; fires `filterChanged`. `doesRowPassExternalFilter(node)` tells whether a row passes it (`true` when none is present).
-- `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()`
+- `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()` — text, number and date filters take an optional second condition: `{ filterType: 'number', operator: 'lessThan', value: 5, join: 'or', condition2: { operator: 'greaterThan', value: 20 } }` (`join` is `'and'` by default; an incomplete second condition is dropped). See the [guide](./guides.md#37-filters-with-two-conditions).
 - `setSortModel(model)` / `getSortModel()` / `toggleColumnSort(colId, multiSort?)`
 
 ### Columns, Selection & Pagination
