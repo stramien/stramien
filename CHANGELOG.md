@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.20.0] - 2026-12-05
+## [0.20.0] - 2026-12-06
 
 ### Added
 - **Fill handle.** `cellSelection: { handle: { mode: 'fill' } }` puts a handle on the selected cells' corner. Drag it to fill more cells.
