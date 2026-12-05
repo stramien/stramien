@@ -2857,6 +2857,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
         control.readOnly = combined;
         control.classList.toggle('st-floating-input-combined', combined);
         if (control.dataset.stFilterType === 'date') control.type = combined ? 'text' : 'date';
+        // Back to one condition: the input's own hint again
+        if (!combined) {
+          control.title =
+            control.dataset.stFilterType === 'number' ? this.t('floatingNumberFilterHint') : '';
+        }
       }
       if (combined && current) {
         control.value = describeFilterModel(current, this.callbacks.translate);

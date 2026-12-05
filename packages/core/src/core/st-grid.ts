@@ -903,6 +903,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** The app's external filter while it says it is present, for the next filtering. */
   private getExternalFilter(): ((node: RowNode<TData>) => boolean) | null {
     const { isExternalFilterPresent, doesExternalFilterPass } = this.options;
+    // Server-side rows are filtered by the server
+    if (this.rowModel.getMode() === 'serverSide') return null;
     if (!doesExternalFilterPass || !isExternalFilterPresent?.()) return null;
     return (node) => doesExternalFilterPass(node);
   }
@@ -3104,7 +3106,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           if (this.quickFilterText.trim()) structuralChange = true;
         }
         // A new external filter function filters again while one is (or was) on, so React and
-        // Vue props that close over the app's state need no api.onFilterChanged()
+        // Vue props that close over the app's state need no api.onFilterChanged(). Inline
+        // functions change on every render, so this is the cheap data-only pass that live
+        // updates use: it keeps open groups, an open editor and the scroll position.
+        let externalFilterChanged = false;
         if (
           (('isExternalFilterPresent' in partial &&
             partial.isExternalFilterPresent !== prevExternal[0]) ||
@@ -3112,8 +3117,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
               partial.doesExternalFilterPass !== prevExternal[1])) &&
           (this.externalFilterOn || this.getExternalFilter() !== null)
         ) {
-          this.treeFilterCollapsedIds.clear();
-          structuralChange = true;
+          externalFilterChanged = true;
         }
         if (partial.quickFilterText !== undefined && partial.quickFilterText !== prevQuickFilter) {
           this.quickFilterText = partial.quickFilterText;
@@ -3226,6 +3230,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           if (rowDataChanged) {
             const changes = prevSnapshot ? this.computeCellChanges(prevSnapshot) : undefined;
             this.recomputeDataOnly(changes);
+          } else if (externalFilterChanged) {
+            this.recomputeDataOnly();
           }
           if (renderOnlyChanged) {
             this.renderer.renderAll();

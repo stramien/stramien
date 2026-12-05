@@ -78,6 +78,48 @@ describe('external filter', () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
+  it('keeps collapsed groups and an open editor when equivalent new functions arrive', () => {
+    const minAge = { value: 19 as number | null };
+    const api = setup(minAge, {
+      columnDefs: [
+        { field: 'team', rowGroup: true },
+        { field: 'age', editable: true },
+      ],
+      groupDefaultExpanded: -1,
+    });
+    const shown = () => api.getDisplayedRows().map((n) => n.treeGroupKey ?? n.id);
+    expect(shown()).toEqual(['Red', '1', '2', 'Blue', '3']);
+    const blue = api.getDisplayedRows().find((n) => n.treeGroupKey === 'Blue')!;
+    api.setTreeNodeExpanded(blue.id, false);
+    expect(shown()).toEqual(['Red', '1', '2', 'Blue']);
+    api.startEditingCell({ rowId: '2', colId: 'age' });
+    expect(document.querySelector('.st-cell-editor-input')).not.toBeNull();
+    // An inline React prop: same filter, new functions on every render
+    api.updateOptions({
+      isExternalFilterPresent: () => minAge.value !== null,
+      doesExternalFilterPass: (node) => node.data.age >= (minAge.value ?? 0),
+    });
+    expect(shown()).toEqual(['Red', '1', '2', 'Blue']);
+    expect(document.querySelector('.st-cell-editor-input')).not.toBeNull();
+  });
+
+  it('is not applied to server-side rows', async () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    const api = createGrid<Row>(el, {
+      rowModelType: 'serverSide',
+      getRowId: ({ data }) => String(data.id),
+      columnDefs: [{ field: 'team' }, { field: 'age' }],
+      isExternalFilterPresent: () => true,
+      doesExternalFilterPass: () => false,
+      serverSideDatasource: { getRows: async () => ({ rows: ROWS, totalRows: ROWS.length }) },
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ids(api)).toEqual(['1', '2', '3', '4']);
+    expect(api.doesRowPassExternalFilter(api.getRowNode('1')!)).toBe(true);
+  });
+
   it('prunes groups whose rows all fail it', () => {
     const minAge = { value: 36 as number | null };
     const api = setup(minAge, {

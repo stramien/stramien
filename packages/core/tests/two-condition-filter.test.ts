@@ -212,6 +212,8 @@ describe('two-condition filters', () => {
     api.setColumnFilter('age', { filterType: 'number', operator: 'lessThan', value: 5 });
     expect(live().readOnly).toBe(false);
     expect(live().value).toBe('<5');
+    expect(live().title).not.toContain('OR');
+    expect(live().title).not.toBe('');
     expect(input).toBe(live());
   });
 });
