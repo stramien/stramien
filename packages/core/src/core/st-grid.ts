@@ -1,5 +1,6 @@
 import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
 import type {
+  AggFunc,
   CellEditorType,
   CellRange,
   CellRangeParams,
@@ -169,6 +170,8 @@ const RENDER_ONLY_OPTION_KEYS = [
   'treeExpandAllControl',
   'localeText',
   'find',
+  'rowGroupPanelShow',
+  'pivotPanelShow',
 ] as const satisfies readonly (keyof GridOptions)[];
 
 /** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
@@ -424,6 +427,20 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getPivotColumnIds: () => this.columnController.getPivotColumnIds(),
       onSetPivotColumns: (colIds) => this.api.setPivotColumns(colIds),
       onSetPivotMode: (pivotMode) => this.api.setPivotMode(pivotMode),
+      getGroupBar: () => {
+        if (this.options.treeData || this.rowModel.getMode() !== 'clientSide') return null;
+        const rowsShow = this.options.rowGroupPanelShow ?? 'never';
+        const pivotShow = this.options.pivotPanelShow ?? 'never';
+        const pivot =
+          pivotShow === 'always' || (pivotShow === 'onlyWhenPivoting' && !!this.options.pivotMode);
+        const rows =
+          pivot ||
+          rowsShow === 'always' ||
+          (rowsShow === 'onlyWhenGrouping' &&
+            this.columnController.getRowGroupColumnIds().length > 0);
+        return rows ? { rows, pivot } : null;
+      },
+      onSetColumnAggFunc: (colId, aggFunc) => this.api.setColumnAggFunc(colId, aggFunc),
       getTreeColumnId: () => this.resolveTreeColumnId(),
       getTreeShowChildCount: () => this.options.treeShowChildCount !== false,
       getTreeIndentPx: () => this.options.treeIndentPx ?? 22,
@@ -4408,6 +4425,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       getPivotColumns: () => this.columnController.getPivotColumnIds(),
+
+      setColumnAggFunc: (colId: string, aggFunc: AggFunc<TData> | null) => {
+        if (!this.columnController.setColumnAggFunc(colId, aggFunc)) return;
+        if (this.rowModel.getMode() === 'serverSide') this.renderer.renderAll();
+        else this.recomputeAndRender();
+        this.emitStateChanged();
+      },
+
+      getValueColumns: () => this.columnController.getValueColumnIds(),
 
       getPivotResultColumns: () =>
         this.columnController.isPivotActive()

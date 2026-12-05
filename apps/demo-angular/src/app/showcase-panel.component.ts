@@ -102,6 +102,8 @@ import {
             [excelExport]="o.excelExport"
             [pivotMode]="o.pivotMode"
             [pivotRowTotals]="o.pivotRowTotals"
+            [pivotPanelShow]="o.pivotPanelShow"
+            [rowGroupPanelShow]="o.rowGroupPanelShow"
             [rowModelType]="o.rowModelType"
             [serverSideDatasource]="o.serverSideDatasource"
             [paginationPageSize]="o.paginationPageSize"

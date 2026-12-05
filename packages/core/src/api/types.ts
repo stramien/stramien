@@ -800,6 +800,11 @@ export interface ColumnStateItem {
   width?: number;
   pinned: PinnedDirection;
   hide: boolean;
+  /**
+   * The aggFunc the user gave the column (the group bar or `setColumnAggFunc`), when it can be
+   * saved: a built-in name, or `null` for none. Left out when the column uses its definition's.
+   */
+  aggFunc?: BuiltInAggFunc | null;
 }
 
 /** How rows show (`layout`): a table, a list of cards, or a gallery of cards. */
@@ -1176,10 +1181,21 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
    */
   pivotIndex?: number;
   /**
-   * Adds "Pivot by <column>" to this column's menu (it also turns pivot mode on). While pivoted,
-   * every column menu lists "Stop pivoting by" items and "Leave pivot mode". Default: `false`.
+   * Adds "Pivot by <column>" to this column's menu (it also turns pivot mode on), and lets the
+   * group bar (`pivotPanelShow`) add it to the pivot columns. While pivoted without the bar,
+   * every column menu lists "Pivot by" for the other such columns, "Stop pivoting by" items and
+   * "Leave pivot mode". Default: `false`.
    */
   enablePivot?: boolean;
+  /**
+   * Lets the group bar add this column to the values (with `defaultAggFunc`) and change its
+   * aggFunc. Default: `false`.
+   */
+  enableValue?: boolean;
+  /** The aggFuncs the group bar offers for this column. Default: all built-in ones. */
+  allowedAggFuncs?: BuiltInAggFunc[];
+  /** The aggFunc the group bar uses when it adds this column to the values. Default: `'sum'`. */
+  defaultAggFunc?: BuiltInAggFunc;
 
   // Aggregation (for pinned summary rows, tree data and row grouping)
   /**
@@ -1479,6 +1495,13 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * state. When every visible column is grouped, none is hidden. Defaults to `true`.
    */
   groupHideGroupedColumns?: boolean;
+  /**
+   * The group bar above the header with the columns the rows are grouped by (Rows), as chips
+   * you can remove, with a + to add columns that have `enableRowGroup`. `'onlyWhenGrouping'`
+   * shows it while the rows are grouped. Client-side rows only; not with `treeData` or cards.
+   * Default: `'never'`.
+   */
+  rowGroupPanelShow?: 'always' | 'onlyWhenGrouping' | 'never';
 
   // External filter
   /**
@@ -1508,6 +1531,14 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * out, with a console warning. Default: `200`.
    */
   pivotMaxColumns?: number;
+  /**
+   * The pivot part of the group bar: a Pivot switch, and the Rows, Columns (pivot columns,
+   * from columns with `enablePivot`) and Values (from columns with `enableValue`, each with a
+   * picker for its aggFunc) as chips to add and remove. `'onlyWhenPivoting'` shows it in pivot
+   * mode only. While it shows, column menus leave out the items that change other columns.
+   * Default: `'never'`.
+   */
+  pivotPanelShow?: 'always' | 'onlyWhenPivoting' | 'never';
 
   // Pinned Summary Rows
   pinnedTopRowData?: TData[];
@@ -2027,6 +2058,14 @@ export interface GridApi<TData = Record<string, unknown>> {
    */
   setPivotColumns: (colIds: string[]) => void;
   getPivotColumns: () => string[];
+  /**
+   * Makes a column a value column with this aggFunc, or (`null`) stops it aggregating. Value
+   * columns give the group rows, the pinned summary and the pivot table their aggregates.
+   * Overrides the definition's `aggFunc` until the definitions change it or `resetState()`.
+   */
+  setColumnAggFunc: (colId: string, aggFunc: AggFunc<TData> | null) => void;
+  /** Ids of the columns with an aggFunc, in column order. */
+  getValueColumns: () => string[];
   /** The columns pivot mode generated, in display order (`[]` outside pivot mode). */
   getPivotResultColumns: () => ResolvedColDef<TData, unknown>[];
 

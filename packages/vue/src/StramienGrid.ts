@@ -406,9 +406,11 @@ const OPTION_KEYS = [
   'treeToggleLabel',
   'treeExpandAllControl',
   'groupHideGroupedColumns',
+  'rowGroupPanelShow',
   'pivotMode',
   'pivotRowTotals',
   'pivotMaxColumns',
+  'pivotPanelShow',
   'pinnedTopRowData',
   'pinnedBottomRowData',
   'pinnedBottomSummary',
@@ -540,6 +542,14 @@ export const StramienGrid = defineComponent({
       default: undefined,
     },
     pivotMaxColumns: { type: Number as PropType<number | undefined>, default: undefined },
+    rowGroupPanelShow: {
+      type: String as PropType<'always' | 'onlyWhenGrouping' | 'never' | undefined>,
+      default: undefined,
+    },
+    pivotPanelShow: {
+      type: String as PropType<'always' | 'onlyWhenPivoting' | 'never' | undefined>,
+      default: undefined,
+    },
     pinnedTopRowData: { type: Array as PropType<any[]>, default: undefined },
     pinnedBottomRowData: { type: Array as PropType<any[]>, default: undefined },
     pinnedBottomSummary: {

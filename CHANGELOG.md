@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Grand totals come from `pinnedBottomSummary`.
   - Column menus have Pivot by, Stop pivoting by and Leave pivot mode. While pivoted, every column menu offers Pivot by for each hidden column with `enablePivot`.
   - New API: `setPivotMode`, `isPivotMode`, `setPivotColumns`, `getPivotColumns` and `getPivotResultColumns`. New event: `pivotChanged`. `pivot` is now part of the grid state.
+  - A group bar above the header (`pivotPanelShow`, `rowGroupPanelShow`, the AG Grid names) shows the row group columns, the pivot columns and the values as chips. + adds a column, × removes one, a click on a value changes its aggFunc, and a switch turns pivot mode on and off. New column settings `enableValue`, `allowedAggFuncs` and `defaultAggFunc`, and new API `setColumnAggFunc` and `getValueColumns`; a changed aggFunc is saved in the column state. While the bar shows, column menus keep to their own column. The Pivot demo builds its table with it, and the Sales demo shows the grouping.
   - Subtotal rows are tinted and bold, the deepest rows are striped like data rows, and the total columns are tinted and bold.
   - CSV and Excel export write the pivot table.
   - The options are props in React, Vue and Angular, and the texts are in every included language. A Pivot tab in the demos shows it.

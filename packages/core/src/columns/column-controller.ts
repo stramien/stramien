@@ -1,4 +1,6 @@
 import {
+  type AggFunc,
+  type BuiltInAggFunc,
   type ColDef,
   type ColumnDefItem,
   type ColumnStateItem,
@@ -157,6 +159,15 @@ export class ColumnController<TData = Record<string, unknown>> {
   private declaredPivotKey = '';
   /** The configured pivot columns: `userPivot` or else `declaredPivot`, existing columns only. */
   private pivotIds: string[] = [];
+  /**
+   * Value columns changed through the API or the group bar: the aggFunc a column uses instead
+   * of its definition's, `null` for none. Like the overrides above it survives new definitions,
+   * unless those change the column's own aggFunc. Cleared by resetUserState().
+   */
+  private userAggFunc = new Map<string, AggFunc<TData> | null>();
+  /** Each column's aggFunc as its definition gives it (a key: the name, or `fn`). */
+  private declaredAggKey = new Map<string, string>();
+  private declaredAgg = new Map<string, AggFunc<TData> | undefined>();
   /** Pivot mode in effect: only the generated columns are displayed. */
   private pivotActive = false;
   /** The columns pivot mode generates (group column, totals, result columns), in order. */
@@ -169,6 +180,56 @@ export class ColumnController<TData = Record<string, unknown>> {
     this.userOrder = null;
     this.userRowGroup = null;
     this.userPivot = null;
+    this.userAggFunc.clear();
+  }
+
+  /**
+   * Makes a column a value column with this aggFunc, or (`null`) stops it aggregating, until
+   * resetUserState() or definitions that change the column's aggFunc. Returns true when the
+   * column's aggFunc changed.
+   */
+  setColumnAggFunc(colId: string, aggFunc: AggFunc<TData> | null): boolean {
+    const col = this.getColumn(colId);
+    if (!col || this.isSystemColumn(col) || col.pivotRole !== undefined) return false;
+    const next = aggFunc ?? undefined;
+    if (col.aggFunc === next) return false;
+    if (next === this.declaredAgg.get(colId)) this.userAggFunc.delete(colId);
+    else this.userAggFunc.set(colId, aggFunc);
+    col.aggFunc = next;
+    return true;
+  }
+
+  /** The columns with an aggFunc, in column order. */
+  getValueColumnIds(): string[] {
+    return this.columns
+      .filter((c) => !this.isSystemColumn(c) && c.pivotRole === undefined && c.aggFunc)
+      .map((c) => c.colId);
+  }
+
+  /** Re-applies the aggFunc overrides to freshly resolved columns. */
+  private applyAggFuncOverrides(resolved: ResolvedColDef<TData, unknown>[]): void {
+    const keyOf = (f: AggFunc<TData> | undefined) =>
+      f === undefined ? '' : typeof f === 'function' ? 'fn' : f;
+    const seen = new Set<string>();
+    for (const col of resolved) {
+      if (this.isSystemColumn(col)) continue;
+      seen.add(col.colId);
+      const key = keyOf(col.aggFunc);
+      const before = this.declaredAggKey.get(col.colId);
+      // The definition changed the column's aggFunc: it wins over an earlier override
+      if (before !== undefined && before !== key) this.userAggFunc.delete(col.colId);
+      this.declaredAggKey.set(col.colId, key);
+      this.declaredAgg.set(col.colId, col.aggFunc);
+      if (this.userAggFunc.has(col.colId)) {
+        col.aggFunc = this.userAggFunc.get(col.colId) ?? undefined;
+      }
+    }
+    for (const id of [...this.declaredAggKey.keys()]) {
+      if (seen.has(id)) continue;
+      this.declaredAggKey.delete(id);
+      this.declaredAgg.delete(id);
+      this.userAggFunc.delete(id);
+    }
   }
 
   /**
@@ -621,6 +682,7 @@ export class ColumnController<TData = Record<string, unknown>> {
       this.declaredPivotKey = declaredPivotKey;
     }
     this.declaredPivot = declaredPivot;
+    this.applyAggFuncOverrides(resolved);
 
     this.columns = resolved;
     this.baseWidths = new Map(resolved.map((c) => [c.colId, c.width] as const));
@@ -1008,6 +1070,10 @@ export class ColumnController<TData = Record<string, unknown>> {
         ...(this.fitColumns && !this.userWidths.has(c.colId) ? {} : { width: c.width }),
         pinned: c.pinned,
         hide: c.hide,
+        // A value changed by the user, when it can be saved: a built-in name or none
+        ...(this.userAggFunc.has(c.colId) && typeof this.userAggFunc.get(c.colId) !== 'function'
+          ? { aggFunc: this.userAggFunc.get(c.colId) as BuiltInAggFunc | null }
+          : {}),
       }));
   }
 
@@ -1034,6 +1100,7 @@ export class ColumnController<TData = Record<string, unknown>> {
         if (this.fitColumns) this.userWidths.add(col.colId);
         this.setOverride(col.colId, { width: col.width });
       }
+      if (item.aggFunc !== undefined) this.setColumnAggFunc(col.colId, item.aggFunc);
       ordered.push(col);
     }
 

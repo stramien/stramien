@@ -147,6 +147,21 @@ export const DEFAULT_LOCALE_TEXT = {
   pivotAggMin: 'Min',
   pivotAggMax: 'Max',
   pivotAggCount: 'Count',
+  groupBarLabel: 'Grouping and pivot',
+  groupBarRows: 'Rows',
+  groupBarColumns: 'Columns',
+  groupBarValues: 'Values',
+  groupBarPivot: 'Pivot',
+  groupBarNoRows: 'No grouping',
+  groupBarNoColumns: 'None',
+  groupBarNoValues: 'Count of rows',
+  groupBarAddRows: 'Add a column to the rows',
+  groupBarAddColumns: 'Add a column to the columns',
+  groupBarAddValues: 'Add a value',
+  /** Group bar. Placeholders: `{column}`. */
+  groupBarRemove: 'Remove {column}',
+  /** Group bar, a value chip. Placeholders: `{value}` (e.g. "Sum of Revenue"). */
+  groupBarChangeAgg: '{value}: change how it is totalled',
   /** Column chooser tooltip of a column hidden because the rows are grouped by it. */
   groupHiddenHint: 'Hidden while the rows are grouped by this column',
   showHiddenColumns: 'Show Hidden Columns',

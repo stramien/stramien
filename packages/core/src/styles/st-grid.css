@@ -295,6 +295,161 @@
     flex-shrink: 0;
   }
 
+  /* ================= Group bar (rowGroupPanelShow, pivotPanelShow) ================= */
+  .st-group-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    padding: 6px 12px;
+    background-color: var(--st-surface);
+    border-bottom: 1px solid var(--st-border-color);
+    flex-shrink: 0;
+    font-size: 12.5px;
+  }
+
+  .st-group-bar[hidden] {
+    display: none;
+  }
+
+  .st-group-bar-zone {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    min-inline-size: 0;
+  }
+
+  .st-group-bar-label {
+    margin-inline-end: 2px;
+    color: var(--st-text-secondary);
+    font-weight: 600;
+  }
+
+  .st-group-bar-empty {
+    color: var(--st-text-secondary);
+    font-style: italic;
+  }
+
+  .st-group-bar-sep {
+    color: var(--st-text-secondary);
+  }
+
+  .st-group-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 26px;
+    padding-inline: 10px 3px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 999px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .st-group-chip-agg {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .st-group-chip-agg::after {
+    content: "";
+    width: 0;
+    height: 0;
+    border-inline: 4px solid transparent;
+    border-top: 5px solid currentColor;
+    opacity: 0.6;
+  }
+
+  .st-group-chip-remove,
+  .st-group-bar-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    border-radius: 999px;
+    color: var(--st-text-secondary);
+    font-family: inherit;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .st-group-chip-remove {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    background: none;
+    font-size: 15px;
+  }
+
+  .st-group-bar-add {
+    width: 26px;
+    height: 26px;
+    border: 1px dashed var(--st-border-strong);
+    background-color: transparent;
+    font-size: 16px;
+  }
+
+  .st-group-chip-agg:hover,
+  .st-group-chip-remove:hover,
+  .st-group-bar-add:hover {
+    color: var(--st-accent);
+  }
+
+  .st-group-bar-add:hover {
+    border-color: var(--st-accent);
+  }
+
+  /* The Pivot switch: a label with a small track and thumb */
+  .st-group-bar-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .st-group-bar-switch::before {
+    content: "";
+    flex-shrink: 0;
+    width: 30px;
+    height: 18px;
+    border-radius: 999px;
+    background-color: var(--st-border-strong);
+    background-image: radial-gradient(circle at 9px 50%, var(--st-bg) 0 6px, transparent 6.5px);
+    transition: background-color 120ms ease;
+  }
+
+  .st-group-bar-switch[aria-checked="true"]::before {
+    background-color: var(--st-accent);
+    background-image: radial-gradient(circle at 21px 50%, var(--st-bg) 0 6px, transparent 6.5px);
+  }
+
+  .st-group-chip-agg:focus-visible,
+  .st-group-chip-remove:focus-visible,
+  .st-group-bar-add:focus-visible,
+  .st-group-bar-switch:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 1px;
+  }
+
   .st-search-box {
     position: relative;
     display: flex;

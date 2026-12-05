@@ -438,14 +438,14 @@ const salesShowcase: Showcase = {
     'Copy (Ctrl/Cmd+C) and paste into a document or chat: it stays a table.',
     'Right-click selected cells → Chart selection, or click Chart in the toolbar.',
     'Open the menu (⋮) of a column for what it holds: lowest, highest, average.',
-    'Rows are grouped by region, with totals per group and at the bottom.',
+    'Rows are grouped by region, with totals per group and at the bottom: in the bar above the table, + adds Product or Rep, × removes Region.',
   ],
   createOptions: () => {
     const columnDefs: ColumnDefItem<Sale>[] = [
       { field: 'region', rowGroup: true, enableRowGroup: true },
       { field: 'country', width: 200, filter: 'set' },
       { field: 'product', width: 120, filter: 'set', enableRowGroup: true },
-      { field: 'rep', width: 100, filter: 'set' },
+      { field: 'rep', width: 100, filter: 'set', enableRowGroup: true },
       { field: 'units', width: 100, dataType: 'number', align: 'right', aggFunc: 'sum' },
       { field: 'price', width: 110, ...currencyColumn<Sale>({ currency: 'EUR' }) },
       {
@@ -480,6 +480,7 @@ const salesShowcase: Showcase = {
       getRowId: ({ data }) => String(data.id),
       treeColumnId: 'country',
       groupDefaultExpanded: 1,
+      rowGroupPanelShow: 'always',
       cellSelection: true,
       rowNumbers: true,
       find: true,
@@ -1039,27 +1040,32 @@ const pivotShowcase: Showcase = {
   title: 'Pivot',
   tagline: 'Sales by region and country, with a column per quarter: a pivot table with totals.',
   tryThis: [
-    'Open any column menu (⋮): Pivot by Product adds a column per product, Stop pivoting by Quarter takes the quarters away, and Leave pivot mode shows the sales rows.',
+    'The bar above the table builds the pivot: + adds Product to Columns or Rows, × removes Quarter, and clicking Sum of Revenue switches it to Average, Min or Max.',
+    'Turn the Pivot switch off to see the sales rows, grouped by region and country.',
     'Click a Sum of Revenue header to sort the regions by that quarter.',
     'Export Excel: the quarters become merged header cells above the values, with a frozen header.',
   ],
   createOptions: () => {
+    const dimension = { enableRowGroup: true, enablePivot: true };
     const columnDefs: ColumnDefItem<ChartSaleRow>[] = [
-      { field: 'region', width: 115, filter: 'set', rowGroup: true, enableRowGroup: true },
-      { field: 'country', width: 140, filter: 'set', rowGroup: true, enableRowGroup: true },
-      { field: 'product', width: 120, filter: 'set', enablePivot: true },
-      { field: 'quarter', width: 110, filter: 'set', pivot: true, enablePivot: true },
+      // Any of these can be a row or a column in the bar above the table
+      { field: 'region', width: 115, filter: 'set', rowGroup: true, ...dimension },
+      { field: 'country', width: 140, filter: 'set', rowGroup: true, ...dimension },
+      { field: 'product', width: 120, filter: 'set', ...dimension },
+      { field: 'quarter', width: 110, filter: 'set', pivot: true, ...dimension },
       {
         field: 'revenue',
         width: 130,
         ...currencyColumn<ChartSaleRow>({ currency: 'EUR', maximumFractionDigits: 0 }),
         aggFunc: 'sum',
+        enableValue: true,
       },
       {
         field: 'profit',
         width: 125,
         ...currencyColumn<ChartSaleRow>({ currency: 'EUR', maximumFractionDigits: 0 }),
         aggFunc: 'sum',
+        enableValue: true,
       },
     ];
     return {
@@ -1067,6 +1073,7 @@ const pivotShowcase: Showcase = {
       columnDefs,
       getRowId: ({ data }) => String(data.id),
       pivotMode: true,
+      pivotPanelShow: 'always',
       pivotRowTotals: 'after',
       groupDefaultExpanded: 1,
       pinnedBottomSummary: { label: 'Total' },

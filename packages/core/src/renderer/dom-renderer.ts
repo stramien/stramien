@@ -1,5 +1,6 @@
 import { type GridFocusPosition, KeyboardNavigationController } from '../a11y/keyboard-nav.js';
 import type {
+  BuiltInAggFunc,
   CellEditorComponentParams,
   CellEditorType,
   CellRangeSummary,
@@ -194,6 +195,9 @@ export interface RendererCallbacks<TData> {
   getPivotColumnIds: () => string[];
   onSetPivotColumns: (colIds: string[]) => void;
   onSetPivotMode: (pivotMode: boolean) => void;
+  /** Which parts of the group bar show (`rowGroupPanelShow`, `pivotPanelShow`), or null. */
+  getGroupBar: () => { rows: boolean; pivot: boolean } | null;
+  onSetColumnAggFunc: (colId: string, aggFunc: BuiltInAggFunc | null) => void;
   getTreeColumnId: () => string | null;
   getTreeShowChildCount: () => boolean;
   getTreeIndentPx: () => number;
@@ -551,6 +555,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private rootEl!: HTMLDivElement;
   private liveRegionEl!: HTMLDivElement;
   private toolbarEl!: HTMLDivElement;
+  /** rowGroupPanelShow / pivotPanelShow: the Rows, Columns and Values chips. */
+  private groupBarEl!: HTMLDivElement;
+  /** What the group bar shows; it is built again only when this changes. */
+  private groupBarKey = '';
   private searchBoxEl: HTMLDivElement | null = null;
   private searchInputEl: HTMLInputElement | null = null;
   private searchClearBtn: HTMLButtonElement | null = null;
@@ -759,6 +767,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.toolbarEl.className = 'st-toolbar';
     this.toolbarEl.hidden = true;
     this.rootEl.appendChild(this.toolbarEl);
+
+    this.groupBarEl = document.createElement('div');
+    this.groupBarEl.className = 'st-group-bar';
+    this.groupBarEl.setAttribute('role', 'group');
+    this.groupBarEl.hidden = true;
+    this.rootEl.appendChild(this.groupBarEl);
 
     // Main Grid Surface (ARIA role="grid")
     this.surfaceEl = document.createElement('div');
@@ -2045,6 +2059,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderToolbar(): void {
+    this.renderGroupBar();
     const config = this.callbacks.getGlobalSearchConfig();
     const showSearch = Boolean(config?.enabled);
     const showChooser = this.callbacks.getColumnChooserEnabled();
@@ -7553,6 +7568,289 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.activePopoverTrigger = null;
   }
 
+  // ---------------------------------------------------------------- Group bar
+
+  /**
+   * The group bar (`rowGroupPanelShow`, `pivotPanelShow`): the row group columns, and in pivot
+   * mode the pivot columns and the values, as chips to add and remove. Built again only when
+   * what it shows changes, so focus and the popover survive data updates.
+   */
+  private renderGroupBar(): void {
+    const bar = this.cardMode ? null : this.callbacks.getGroupBar();
+    if (!bar) {
+      if (!this.groupBarEl.hidden || this.groupBarKey) {
+        this.groupBarEl.hidden = true;
+        this.groupBarEl.replaceChildren();
+        this.groupBarKey = '';
+      }
+      return;
+    }
+    const cols = this.callbacks
+      .getAllColumns()
+      .filter((c) => !isUtilityColumn(c) && c.pivotRole === undefined);
+    const byId = new Map(cols.map((c) => [c.colId, c] as const));
+    const pick = (ids: string[]) =>
+      ids.map((id) => byId.get(id)).filter((c): c is ResolvedColDef<TData, unknown> => !!c);
+    const pivotMode = bar.pivot && this.callbacks.isPivotMode();
+    const rows = pick(this.callbacks.getRowGroupColumnIds());
+    const pivots = pivotMode ? pick(this.callbacks.getPivotColumnIds()) : [];
+    const values = pivotMode ? cols.filter((c) => c.aggFunc) : [];
+    const key = JSON.stringify([
+      bar,
+      pivotMode,
+      rows.map((c) => c.colId),
+      pivots.map((c) => c.colId),
+      values.map((c) => [c.colId, typeof c.aggFunc === 'function' ? 'fn' : c.aggFunc]),
+      cols.map((c) => [c.colId, c.headerName, c.enableRowGroup, c.enablePivot, c.enableValue]),
+      this.t('groupBarRows'),
+    ]);
+    if (key === this.groupBarKey && !this.groupBarEl.hidden) return;
+    this.groupBarKey = key;
+
+    const active = document.activeElement as HTMLElement | null;
+    const focusKey = this.groupBarEl.contains(active) ? active?.dataset.stFocus : undefined;
+
+    const el = this.groupBarEl;
+    el.replaceChildren();
+    el.hidden = false;
+    el.setAttribute('aria-label', this.t('groupBarLabel'));
+
+    if (bar.pivot) {
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'st-group-bar-switch';
+      sw.setAttribute('role', 'switch');
+      sw.setAttribute('aria-checked', String(pivotMode));
+      sw.dataset.stFocus = 'pivot';
+      sw.textContent = this.t('groupBarPivot');
+      sw.addEventListener('click', () => {
+        this.callbacks.onSetPivotMode(!this.callbacks.isPivotMode());
+        this.focusGroupBar('pivot');
+      });
+      el.appendChild(sw);
+    }
+
+    const used = new Set([...rows, ...pivots].map((c) => c.colId));
+    const rowIds = rows.map((c) => c.colId);
+    const pivotIds = pivots.map((c) => c.colId);
+
+    this.appendGroupBarZone({
+      zone: 'rows',
+      label: this.t('groupBarRows'),
+      empty: this.t('groupBarNoRows'),
+      addLabel: this.t('groupBarAddRows'),
+      chips: rows.map((c) => ({ col: c, text: c.headerName })),
+      ordered: true,
+      candidates: cols.filter((c) => c.enableRowGroup && !used.has(c.colId)),
+      onAdd: (c) => this.callbacks.onSetRowGroupColumns([...rowIds, c.colId]),
+      onRemove: (c) => this.callbacks.onSetRowGroupColumns(rowIds.filter((id) => id !== c.colId)),
+    });
+    if (pivotMode) {
+      this.appendGroupBarZone({
+        zone: 'columns',
+        label: this.t('groupBarColumns'),
+        empty: this.t('groupBarNoColumns'),
+        addLabel: this.t('groupBarAddColumns'),
+        chips: pivots.map((c) => ({ col: c, text: c.headerName })),
+        ordered: true,
+        candidates: cols.filter((c) => c.enablePivot && !used.has(c.colId)),
+        onAdd: (c) => this.callbacks.onSetPivotColumns([...pivotIds, c.colId]),
+        onRemove: (c) => this.callbacks.onSetPivotColumns(pivotIds.filter((id) => id !== c.colId)),
+      });
+      this.appendGroupBarZone({
+        zone: 'values',
+        label: this.t('groupBarValues'),
+        empty: this.t('groupBarNoValues'),
+        addLabel: this.t('groupBarAddValues'),
+        chips: values.map((c) => ({ col: c, text: this.valueChipText(c), agg: true })),
+        ordered: false,
+        candidates: cols.filter((c) => c.enableValue && !c.aggFunc && !used.has(c.colId)),
+        onAdd: (c) => this.callbacks.onSetColumnAggFunc(c.colId, this.defaultAggFuncOf(c)),
+        onRemove: (c) => this.callbacks.onSetColumnAggFunc(c.colId, null),
+      });
+    }
+
+    if (focusKey) this.focusGroupBar(focusKey);
+  }
+
+  private static readonly AGG_KEYS = {
+    sum: 'pivotAggSum',
+    avg: 'pivotAggAvg',
+    min: 'pivotAggMin',
+    max: 'pivotAggMax',
+    count: 'pivotAggCount',
+  } as const;
+
+  private aggFuncsOf(col: ResolvedColDef<TData, unknown>): BuiltInAggFunc[] {
+    const all = Object.keys(DomRenderer.AGG_KEYS) as BuiltInAggFunc[];
+    const allowed = col.allowedAggFuncs?.filter((f) => all.includes(f));
+    return allowed && allowed.length > 0 ? allowed : all;
+  }
+
+  private defaultAggFuncOf(col: ResolvedColDef<TData, unknown>): BuiltInAggFunc {
+    const allowed = this.aggFuncsOf(col);
+    const wanted = col.defaultAggFunc ?? 'sum';
+    return allowed.includes(wanted) ? wanted : allowed[0]!;
+  }
+
+  /** "Sum of Revenue", or the header alone for a custom aggFunc. */
+  private valueChipText(col: ResolvedColDef<TData, unknown>): string {
+    if (typeof col.aggFunc !== 'string') return col.headerName;
+    const agg = this.t(DomRenderer.AGG_KEYS[col.aggFunc]);
+    return this.t('pivotValueHeader', { agg, column: col.headerName });
+  }
+
+  private appendGroupBarZone(zone: {
+    zone: 'rows' | 'columns' | 'values';
+    label: string;
+    empty: string;
+    addLabel: string;
+    chips: { col: ResolvedColDef<TData, unknown>; text: string; agg?: boolean }[];
+    /** Outermost first: the chips are joined by a › */
+    ordered: boolean;
+    candidates: ResolvedColDef<TData, unknown>[];
+    onAdd: (col: ResolvedColDef<TData, unknown>) => void;
+    onRemove: (col: ResolvedColDef<TData, unknown>) => void;
+  }): void {
+    const wrap = document.createElement('div');
+    wrap.className = 'st-group-bar-zone';
+    wrap.dataset.zone = zone.zone;
+    wrap.setAttribute('role', 'group');
+    const label = document.createElement('span');
+    label.className = 'st-group-bar-label';
+    label.id = `${this.anchorName.slice(2)}-gb-${zone.zone}`;
+    label.textContent = zone.label;
+    wrap.setAttribute('aria-labelledby', label.id);
+    wrap.appendChild(label);
+
+    if (zone.chips.length === 0) {
+      const none = document.createElement('span');
+      none.className = 'st-group-bar-empty';
+      none.textContent = zone.empty;
+      wrap.appendChild(none);
+    }
+    zone.chips.forEach(({ col, text, agg }, i) => {
+      if (zone.ordered && i > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'st-group-bar-sep';
+        sep.setAttribute('aria-hidden', 'true');
+        sep.textContent = '›';
+        wrap.appendChild(sep);
+      }
+      const chip = document.createElement('span');
+      chip.className = 'st-group-chip';
+      chip.dataset.stColId = col.colId;
+      if (agg) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'st-group-chip-label st-group-chip-agg';
+        btn.textContent = text;
+        btn.setAttribute('aria-haspopup', 'true');
+        btn.setAttribute('aria-label', this.t('groupBarChangeAgg', { value: text }));
+        btn.dataset.stFocus = `agg:${col.colId}`;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.openAggFuncPopover(btn, col);
+        });
+        chip.appendChild(btn);
+      } else {
+        const span = document.createElement('span');
+        span.className = 'st-group-chip-label';
+        span.textContent = text;
+        chip.appendChild(span);
+      }
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'st-group-chip-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', this.t('groupBarRemove', { column: text }));
+      remove.dataset.stFocus = `remove:${zone.zone}:${col.colId}`;
+      remove.addEventListener('click', () => {
+        zone.onRemove(col);
+        this.focusGroupBar(`add:${zone.zone}`);
+      });
+      chip.appendChild(remove);
+      wrap.appendChild(chip);
+    });
+
+    if (zone.candidates.length > 0) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'st-group-bar-add';
+      add.textContent = '+';
+      add.title = zone.addLabel;
+      add.setAttribute('aria-label', zone.addLabel);
+      add.setAttribute('aria-haspopup', 'true');
+      add.dataset.stFocus = `add:${zone.zone}`;
+      add.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const list = document.createElement('div');
+        list.className = 'st-menu-list';
+        const title = document.createElement('div');
+        title.className = 'st-popover-title';
+        title.textContent = zone.addLabel;
+        list.appendChild(title);
+        for (const col of zone.candidates) {
+          const item = document.createElement('button');
+          item.type = 'button';
+          item.className = 'st-menu-item';
+          item.textContent = col.headerName;
+          item.addEventListener('click', () => {
+            this.closePopover();
+            zone.onAdd(col);
+            this.focusGroupBar(`add:${zone.zone}`);
+          });
+          list.appendChild(item);
+        }
+        this.openPopover(add, list);
+        list.querySelector<HTMLElement>('.st-menu-item')?.focus();
+      });
+      wrap.appendChild(add);
+    }
+    this.groupBarEl.appendChild(wrap);
+  }
+
+  private openAggFuncPopover(trigger: HTMLElement, col: ResolvedColDef<TData, unknown>): void {
+    const list = document.createElement('div');
+    list.className = 'st-menu-list';
+    const title = document.createElement('div');
+    title.className = 'st-popover-title';
+    title.textContent = col.headerName;
+    list.appendChild(title);
+    for (const fn of this.aggFuncsOf(col)) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'st-menu-item';
+      item.textContent = this.t(DomRenderer.AGG_KEYS[fn]);
+      item.setAttribute('aria-pressed', String(col.aggFunc === fn));
+      item.addEventListener('click', () => {
+        this.closePopover();
+        this.callbacks.onSetColumnAggFunc(col.colId, fn);
+        this.focusGroupBar(`agg:${col.colId}`);
+      });
+      list.appendChild(item);
+    }
+    this.openPopover(trigger, list);
+    list.querySelector<HTMLElement>('[aria-pressed="true"], .st-menu-item')?.focus();
+  }
+
+  /**
+   * After a change rebuilt the bar: focus the control with this key, else the zone's + (or
+   * the first control), so a keyboard user carries on in the bar.
+   */
+  private focusGroupBar(key: string): void {
+    this.renderGroupBar();
+    const el = this.groupBarEl;
+    if (el.hidden) return;
+    const zone = key.split(':')[1];
+    const target =
+      el.querySelector<HTMLElement>(`[data-st-focus="${escapeAttr(key)}"]`) ??
+      el.querySelector<HTMLElement>(`[data-st-focus="add:${escapeAttr(zone ?? '')}"]`) ??
+      el.querySelector<HTMLElement>(`[data-st-focus="pivot"]`) ??
+      el.querySelector<HTMLElement>('button');
+    target?.focus();
+  }
+
   private openColumnChooserPopover(trigger: HTMLElement): void {
     const wrap = document.createElement('div');
     wrap.className = 'st-popover-stack';
@@ -7746,6 +8044,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       addItem(this.t('hideColumn'), () => this.callbacks.onSetColumnVisible(col.colId, false));
     }
 
+    // While the group bar shows, it changes the other columns: a menu keeps to its own column
+    const groupBar = this.groupBarEl.hidden ? null : this.callbacks.getGroupBar();
+
     // Row grouping: "Group by" this column, and "Ungroup" for every grouped column that allows
     // it (grouped columns are usually hidden, so their own menus are out of reach)
     if (this.callbacks.canRowGroup()) {
@@ -7753,7 +8054,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const allCols = this.callbacks.getAllColumns();
       const ungroupable = groupIds
         .map((id) => allCols.find((c) => c.colId === id))
-        .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c?.enableRowGroup));
+        .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c?.enableRowGroup))
+        .filter((c) => !groupBar?.rows || c.colId === col.colId);
       const canGroupThis = col.enableRowGroup && !isUtilityColumn(col) && !col.rowGroup;
       if (canGroupThis || ungroupable.length > 0) {
         addDivider();
@@ -7782,13 +8084,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
         c.pivotRole === undefined &&
         !isUtilityColumn(c) &&
         !(pivotMode && pivotIds.includes(c.colId));
-      const addable = pivotMode ? allCols.filter(canPivot) : canPivot(col) ? [col] : [];
-      const pivoted = pivotMode
-        ? pivotIds
-            .map((id) => allCols.find((c) => c.colId === id))
-            .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c))
-        : [];
-      if (addable.length > 0 || pivotMode) {
+      const barPivot = Boolean(groupBar?.pivot);
+      const addable =
+        pivotMode && !barPivot ? allCols.filter(canPivot) : canPivot(col) ? [col] : [];
+      const pivoted =
+        pivotMode && !barPivot
+          ? pivotIds
+              .map((id) => allCols.find((c) => c.colId === id))
+              .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c))
+          : [];
+      const offerLeave = pivotMode && !barPivot;
+      if (addable.length > 0 || offerLeave) {
         addDivider();
         for (const target of addable) {
           addItem(this.t('pivotBy', { column: target.headerName }), () => {
@@ -7804,7 +8110,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
             this.callbacks.onSetPivotColumns(pivotIds.filter((id) => id !== pivotCol.colId)),
           );
         }
-        if (pivotMode) {
+        if (offerLeave) {
           addItem(this.t('leavePivotMode'), () => this.callbacks.onSetPivotMode(false));
         }
       }

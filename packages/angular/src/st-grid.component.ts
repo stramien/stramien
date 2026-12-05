@@ -144,6 +144,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly pivotMode = input<boolean | undefined>(undefined);
   readonly pivotRowTotals = input<'before' | 'after' | undefined>(undefined);
   readonly pivotMaxColumns = input<number | undefined>(undefined);
+  readonly rowGroupPanelShow = input<GridOptions<TData>['rowGroupPanelShow']>(undefined);
+  readonly pivotPanelShow = input<GridOptions<TData>['pivotPanelShow']>(undefined);
   readonly pinnedTopRowData = input<TData[] | undefined>(undefined);
   readonly pinnedBottomRowData = input<TData[] | undefined>(undefined);
   readonly pinnedBottomSummary = input<boolean | PinnedSummaryConfig | undefined>(undefined);
@@ -385,6 +387,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       pivotMode: this.pivotMode(),
       pivotRowTotals: this.pivotRowTotals(),
       pivotMaxColumns: this.pivotMaxColumns(),
+      rowGroupPanelShow: this.rowGroupPanelShow(),
+      pivotPanelShow: this.pivotPanelShow(),
       pinnedTopRowData: this.pinnedTopRowData(),
       pinnedBottomRowData: this.pinnedBottomRowData(),
       pinnedBottomSummary: this.pinnedBottomSummary(),
