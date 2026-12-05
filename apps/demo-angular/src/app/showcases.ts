@@ -260,6 +260,7 @@ const tasksShowcase: Showcase = {
   tryThis: [
     'Drag a row by its grip, or focus a cell and press Alt+↑ / Alt+↓.',
     'Double-click a cell to edit it; Ctrl/Cmd+Z undoes.',
+    'Select a Points or Due cell and drag the small square at its corner down to fill; two dates in a row continue the series.',
     'Notes open a larger text box: Shift+Enter adds a line, Enter saves.',
     'Milestone rows span their title over the status, owner, points and due columns.',
     'Overdue dates are red, due within three days amber; done tasks are greyed out.',
@@ -343,6 +344,7 @@ const tasksShowcase: Showcase = {
       columnDefs,
       getRowId: ({ data }) => String(data.id),
       rowDragManaged: true,
+      cellSelection: { handle: { mode: 'fill' } },
       fitColumns: true,
       getRowClass: ({ data }) =>
         data.milestone

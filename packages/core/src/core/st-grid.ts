@@ -14,6 +14,8 @@ import type {
   CsvExportParams,
   CursorDatasource,
   ExcelExportParams,
+  FillHandleOptions,
+  FillOperationParams,
   FilterModel,
   FindChangedEvent,
   FindMatch,
@@ -49,6 +51,7 @@ import { ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
 import { parseClipboardTable, parsePastedNumber } from '../editing/clipboard.js';
+import { fillSeries } from '../editing/fill-series.js';
 import { type CellEditRecord, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import {
   buildCsvString,
@@ -167,6 +170,17 @@ const RENDER_ONLY_OPTION_KEYS = [
   'localeText',
   'find',
 ] as const satisfies readonly (keyof GridOptions)[];
+
+/** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
+function fillValueText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  }
+  return String(value);
+}
 
 /** Cell values and data objects of all rows, captured before a data update. */
 interface CellSnapshot<TData> {
@@ -418,6 +432,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
       getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
+      getFillHandleDirection: () => {
+        const cfg = this.fillHandleConfig();
+        return cfg ? (cfg.direction ?? 'xy') : null;
+      },
+      onFillRange: (source, target, alt) => this.applyFill(source, target, alt),
       getFindSearchValue: () => this.findQuery,
       getFindBarConfig: () => {
         const cfg = this.options.find;
@@ -1628,32 +1647,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (cellText === undefined) continue;
         lastRow = Math.max(lastRow, bounds.top + r);
         lastCol = Math.max(lastCol, bounds.left + c);
-        if (node.isGroupRow || isUtilityColumn(col) || !this.isCellEditable(node, col)) {
-          skipped++;
-          continue;
-        }
-        const oldValue = getRawCellValue(node, col, this.api);
-        const parsed = this.parsePastedValue(node, col, oldValue, cellText);
-        if (!parsed.ok) {
-          skipped++;
-          continue;
-        }
-        if (col.validator) {
-          const error = col.validator({
-            value: parsed.value,
-            oldValue,
-            data: node.data,
-            node,
-            colDef: col,
-            api: this.api,
-          });
-          if (error) {
-            skipped++;
-            continue;
-          }
-        }
-        if (sameCellValue(oldValue, parsed.value)) continue;
-        list.push({ node, colDef: col, oldValue, newValue: parsed.value });
+        const change = this.checkedCellChange(node, col, { text: cellText });
+        if (change === 'skip') skipped++;
+        else if (change) list.push(change);
       }
     }
 
@@ -1679,6 +1675,215 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ? this.t('pastedCellsSkipped', { count: applied.length, skipped })
         : this.t('pastedCells', { count: applied.length }),
     );
+  }
+
+  /**
+   * A paste or fill writing one cell: `'skip'` when the cell can't take it (a group row, a
+   * utility column, not editable, unparsable text, refused by the validator), `null` when
+   * the value doesn't change. Text is parsed as the column's editor would; a value is used
+   * as it is.
+   */
+  private checkedCellChange(
+    node: RowNode<TData>,
+    col: ResolvedColDef<TData, unknown>,
+    next: { text: string } | { value: unknown },
+  ): PendingCellChange<TData> | 'skip' | null {
+    if (node.isGroupRow || isUtilityColumn(col) || !this.isCellEditable(node, col)) return 'skip';
+    const oldValue = getRawCellValue(node, col, this.api);
+    let value: unknown;
+    if ('text' in next) {
+      const parsed = this.parsePastedValue(node, col, oldValue, next.text);
+      if (!parsed.ok) return 'skip';
+      value = parsed.value;
+    } else {
+      value = next.value;
+    }
+    if (col.validator) {
+      const error = col.validator({
+        value,
+        oldValue,
+        data: node.data,
+        node,
+        colDef: col,
+        api: this.api,
+      });
+      if (error) return 'skip';
+    }
+    if (sameCellValue(oldValue, value)) return null;
+    return { node, colDef: col, oldValue, newValue: value };
+  }
+
+  /** The fill handle's settings (`cellSelection.handle`), or null when there is none. */
+  private fillHandleConfig(): FillHandleOptions<TData> | null {
+    const cfg = this.options.cellSelection;
+    if (!cfg || typeof cfg !== 'object' || cfg.handle?.mode !== 'fill') return null;
+    return cfg.handle;
+  }
+
+  /**
+   * The fill handle was dropped: `target` is the selection it was dragged to, sharing one
+   * corner with `source`. Bigger: the new cells are filled from the selected ones, per column
+   * (up / down) or per row (sideways). Smaller: the cells left behind are cleared, unless
+   * `suppressClearOnFillReduction`. One undo step.
+   */
+  private applyFill(
+    source: { top: number; bottom: number; left: number; right: number },
+    target: { top: number; bottom: number; left: number; right: number },
+    alt: boolean,
+  ): void {
+    const cfg = this.fillHandleConfig();
+    if (!cfg) return;
+    const rows = this.rowModel.getDisplayedNodes();
+    const cols = this.columnController.getDisplayedColumnsFlat();
+    const list: PendingCellChange<TData>[] = [];
+    let skipped = 0;
+    const take = (change: PendingCellChange<TData> | 'skip' | null) => {
+      if (change === 'skip') skipped++;
+      else if (change) list.push(change);
+    };
+    const fillable = (col: ResolvedColDef<TData, unknown> | undefined) =>
+      Boolean(col && !col.suppressFillHandle && !isUtilityColumn(col));
+    // Cells a span covers are not shown, so they are not filled either
+    const byZone = cols.some((c) => c.colSpan !== undefined)
+      ? this.columnController.getDisplayedColumnsByZone()
+      : null;
+    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
+    const covered = (node: RowNode<TData>, c: number) =>
+      zones !== null && spanOwnerIndex(node, zones, c, this.api) !== c;
+
+    const vertical = target.top !== source.top || target.bottom !== source.bottom;
+    const grows = vertical
+      ? target.bottom - target.top > source.bottom - source.top
+      : target.right - target.left > source.right - source.left;
+
+    if (!grows) {
+      // Shrunk: clear the cells between the new and the old edge
+      if (!cfg.suppressClearOnFillReduction) {
+        for (let r = source.top; r <= source.bottom; r++) {
+          for (let c = source.left; c <= source.right; c++) {
+            if (r >= target.top && r <= target.bottom && c >= target.left && c <= target.right) {
+              continue;
+            }
+            const node = rows[r];
+            const col = cols[c];
+            if (!node || !col || !fillable(col) || covered(node, c)) continue;
+            take(this.checkedCellChange(node, col, { text: '' }));
+          }
+        }
+      }
+    } else if (vertical) {
+      const down = target.bottom > source.bottom;
+      const count = down ? target.bottom - source.bottom : source.top - target.top;
+      for (let c = source.left; c <= source.right; c++) {
+        const col = cols[c];
+        if (!col || !fillable(col)) continue;
+        const initial: unknown[] = [];
+        for (let r = source.top; r <= source.bottom; r++) {
+          const node = rows[r];
+          if (node) initial.push(getRawCellValue(node, col, this.api));
+        }
+        if (!down) initial.reverse();
+        const values = fillSeries(initial, count, { alt });
+        for (let i = 0; i < count; i++) {
+          const node = rows[down ? source.bottom + 1 + i : source.top - 1 - i];
+          if (!node) break;
+          if (covered(node, c)) continue;
+          const value = this.customFillValue(cfg, {
+            initial,
+            index: i,
+            value: values[i],
+            direction: down ? 'down' : 'up',
+            node,
+            col,
+          });
+          take(this.checkedCellChange(node, col, { value }));
+        }
+      }
+    } else {
+      const right = target.right > source.right;
+      const count = right ? target.right - source.right : source.left - target.left;
+      for (let r = source.top; r <= source.bottom; r++) {
+        const node = rows[r];
+        if (!node) continue;
+        const initial: unknown[] = [];
+        for (let c = source.left; c <= source.right; c++) {
+          const col = cols[c];
+          if (col && !isUtilityColumn(col)) initial.push(getRawCellValue(node, col, this.api));
+        }
+        if (!right) initial.reverse();
+        const values = fillSeries(initial, count, { alt });
+        for (let i = 0; i < count; i++) {
+          const c = right ? source.right + 1 + i : source.left - 1 - i;
+          const col = cols[c];
+          if (!col) break;
+          if (!fillable(col) || covered(node, c)) continue;
+          const value = this.customFillValue(cfg, {
+            initial,
+            index: i,
+            value: values[i],
+            direction: right ? 'right' : 'left',
+            node,
+            col,
+          });
+          // Another column: through text, so it gets that column's type
+          take(this.checkedCellChange(node, col, { text: fillValueText(value) }));
+        }
+      }
+    }
+
+    const applied = this.applyCellValueChanges(list, 'fill');
+    skipped += list.length - applied.length;
+    if (applied.length > 0 && (this.options.undoRedoCellEditing ?? true)) {
+      this.undoRedoStack.push(
+        applied.map(({ node, colDef, oldValue, newValue }) => ({
+          rowId: node.id,
+          colId: colDef.colId,
+          oldValue,
+          newValue,
+        })),
+      );
+    }
+    // Select the result; the focus end is where the fill went, so that end is in view
+    const upOrLeft = target.top < source.top || target.left < source.left;
+    this.setCellRangeInternal(
+      upOrLeft
+        ? { rowIndex: target.bottom, colIndex: target.right }
+        : { rowIndex: target.top, colIndex: target.left },
+      upOrLeft
+        ? { rowIndex: target.top, colIndex: target.left }
+        : { rowIndex: target.bottom, colIndex: target.right },
+    );
+    this.renderer.announce(
+      skipped > 0
+        ? this.t('filledCellsSkipped', { count: applied.length, skipped })
+        : this.t('filledCells', { count: applied.length }),
+    );
+  }
+
+  private customFillValue(
+    cfg: FillHandleOptions<TData>,
+    p: {
+      initial: unknown[];
+      index: number;
+      value: unknown;
+      direction: FillOperationParams<TData>['direction'];
+      node: RowNode<TData>;
+      col: ResolvedColDef<TData, unknown>;
+    },
+  ): unknown {
+    if (!cfg.setFillValue) return p.value;
+    const custom = cfg.setFillValue({
+      initialValues: [...p.initial],
+      currentIndex: p.index,
+      currentCellValue: getRawCellValue(p.node, p.col, this.api),
+      direction: p.direction,
+      value: p.value,
+      node: p.node,
+      data: p.node.data,
+      colDef: p.col,
+      api: this.api,
+    });
+    return custom === false ? p.value : custom;
   }
 
   /** Converts pasted text to the column's value type, as its built-in editor would. */

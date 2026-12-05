@@ -1338,6 +1338,62 @@
     border-right-width: 1px;
   }
 
+  /* Fill handle (cellSelection.handle) */
+  .st-cell.st-fill-handle-cell {
+    position: relative;
+  }
+
+  .st-fill-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--st-bg);
+    background-color: var(--st-range-border, var(--st-accent));
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .st-fill-handle::before {
+    /* A bigger target than it looks, for touch and unsteady hands */
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+
+  .st-cell-editing .st-fill-handle {
+    display: none;
+  }
+
+  .st-cell.st-fill-preview {
+    position: relative;
+  }
+
+  .st-cell.st-fill-preview::after,
+  .st-cell.st-fill-clear::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .st-cell.st-fill-preview::after {
+    border: 1px dashed var(--st-range-border, var(--st-accent));
+  }
+
+  .st-cell.st-fill-clear::after {
+    background-color: var(--st-surface);
+    opacity: 0.6;
+  }
+
+  .st-grid.st-fill-dragging,
+  .st-grid.st-fill-dragging .st-body-viewport {
+    user-select: none;
+    cursor: crosshair;
+  }
+
   .st-grid.st-range-dragging .st-body-viewport {
     user-select: none;
     cursor: cell;

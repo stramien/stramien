@@ -223,6 +223,12 @@ export const nl: CompleteLocaleText = {
     '{count} cel geplakt, {skipped} overgeslagen',
     '{count} cellen geplakt, {skipped} overgeslagen',
   ),
+  filledCells: plural('{count} cel gevuld', '{count} cellen gevuld'),
+  filledCellsSkipped: plural(
+    '{count} cel gevuld, {skipped} overgeslagen',
+    '{count} cellen gevuld, {skipped} overgeslagen',
+  ),
+  fillHandle: 'Vulgreep: sleep om meer cellen te vullen',
   cellsSelected: '{rows} bij {columns} cellen geselecteerd',
   expandedAll: 'Alle takken uitgeklapt',
   collapsedAll: 'Alle takken ingeklapt',

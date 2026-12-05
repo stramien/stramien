@@ -234,6 +234,12 @@ export const fr: CompleteLocaleText = {
     '{count} cellule collée, {skipped} ignorée(s)',
     '{count} cellules collées, {skipped} ignorée(s)',
   ),
+  filledCells: plural('{count} cellule remplie', '{count} cellules remplies'),
+  filledCellsSkipped: plural(
+    '{count} cellule remplie, {skipped} ignorée(s)',
+    '{count} cellules remplies, {skipped} ignorée(s)',
+  ),
+  fillHandle: 'Poignée de recopie : faites glisser pour remplir d’autres cellules',
   cellsSelected: '{rows} × {columns} cellules sélectionnées',
   expandedAll: 'Toutes les branches développées',
   collapsedAll: 'Toutes les branches réduites',

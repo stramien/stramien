@@ -64,6 +64,8 @@ export type {
   DetailCellRendererParams,
   EditableParams,
   ExcelExportParams,
+  FillHandleOptions,
+  FillOperationParams,
   FilterChangedEvent,
   FilterJoin,
   FilterModel,

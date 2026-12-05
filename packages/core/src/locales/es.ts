@@ -223,6 +223,12 @@ export const es: CompleteLocaleText = {
     '{count} celda pegada, {skipped} omitida(s)',
     '{count} celdas pegadas, {skipped} omitida(s)',
   ),
+  filledCells: plural('{count} celda rellenada', '{count} celdas rellenadas'),
+  filledCellsSkipped: plural(
+    '{count} celda rellenada, {skipped} omitida(s)',
+    '{count} celdas rellenadas, {skipped} omitida(s)',
+  ),
+  fillHandle: 'Controlador de relleno: arrastre para rellenar más celdas',
   cellsSelected: '{rows} × {columns} celdas seleccionadas',
   expandedAll: 'Todas las ramas expandidas',
   collapsedAll: 'Todas las ramas contraídas',

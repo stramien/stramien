@@ -227,6 +227,12 @@ export const de: CompleteLocaleText = {
     '{count} Zelle eingefügt, {skipped} übersprungen',
     '{count} Zellen eingefügt, {skipped} übersprungen',
   ),
+  filledCells: plural('{count} Zelle ausgefüllt', '{count} Zellen ausgefüllt'),
+  filledCellsSkipped: plural(
+    '{count} Zelle ausgefüllt, {skipped} übersprungen',
+    '{count} Zellen ausgefüllt, {skipped} übersprungen',
+  ),
+  fillHandle: 'Ausfüllkästchen: ziehen, um weitere Zellen zu füllen',
   cellsSelected: '{rows} × {columns} Zellen ausgewählt',
   expandedAll: 'Alle Zweige aufgeklappt',
   collapsedAll: 'Alle Zweige zugeklappt',

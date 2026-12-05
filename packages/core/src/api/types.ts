@@ -514,12 +514,44 @@ export interface CellRangeParams {
   endColId: string;
 }
 
-export interface CellSelectionConfig {
+export interface CellSelectionConfig<TData = Record<string, unknown>> {
   /**
    * Paste clipboard text (e.g. a block copied from a spreadsheet) into the editable cells
    * from the top-left cell of the range. Defaults to `true`.
    */
   paste?: boolean;
+  /**
+   * A fill handle at the bottom-right corner of the selected cells: drag it to fill more
+   * cells, continuing number and date series and repeating anything else, as in a
+   * spreadsheet. Dragging it back into the selection clears the cells it leaves.
+   */
+  handle?: FillHandleOptions<TData>;
+}
+
+export interface FillHandleOptions<TData = Record<string, unknown>> {
+  mode: 'fill';
+  /** The directions it fills in: `'x'` sideways, `'y'` up and down. Default: `'xy'`. */
+  direction?: 'x' | 'y' | 'xy';
+  /** Dragging back into the selection only shrinks it, without clearing cells. */
+  suppressClearOnFillReduction?: boolean;
+  /** Your own value for each new cell; return `false` for the built-in one. */
+  setFillValue?: (params: FillOperationParams<TData>) => unknown;
+}
+
+export interface FillOperationParams<TData = Record<string, unknown>> {
+  /** The selected values the fill starts from, in the fill direction. */
+  initialValues: unknown[];
+  /** Which new cell this is, from 0 (nearest the selection). */
+  currentIndex: number;
+  /** The new cell's value now. */
+  currentCellValue: unknown;
+  direction: 'up' | 'down' | 'left' | 'right';
+  /** The built-in fill value. */
+  value: unknown;
+  node: RowNode<TData>;
+  data: TData;
+  colDef: ResolvedColDef<TData, unknown>;
+  api: GridApi<TData>;
 }
 
 export interface CellSelectionChangedEvent<TData = Record<string, unknown>> {
@@ -756,7 +788,7 @@ export interface CellValueChangedEvent<TData = Record<string, unknown>, TValue =
   colId: string;
   oldValue: TValue;
   newValue: TValue;
-  source: 'edit' | 'undo' | 'redo' | 'paste';
+  source: 'edit' | 'undo' | 'redo' | 'paste' | 'fill';
 }
 
 export interface ColumnStateItem {
@@ -1103,6 +1135,8 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
    * copy and filters still see every cell.
    */
   colSpan?: number | ((params: ColSpanParams<TData, TValue>) => number);
+  /** The fill handle leaves this column's cells alone. */
+  suppressFillHandle?: boolean;
   headerClass?: string | string[];
   enableCellChangeFlash?: boolean;
   /** Wraps cell text onto multiple lines instead of truncating with an ellipsis. */
@@ -1535,7 +1569,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * into the editable cells from its top-left cell, as one undo step. A single copied value
    * fills the whole block. Defaults to `false`.
    */
-  cellSelection?: boolean | CellSelectionConfig;
+  cellSelection?: boolean | CellSelectionConfig<TData>;
   /**
    * While a block of two or more cells is selected (`cellSelection`), a small bar at the
    * bottom right shows their Sum, Average, Min, Max and Count, as in a spreadsheet. Default:

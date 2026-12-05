@@ -35,6 +35,7 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | `rowDragManaged`, `rowDrag`, `onRowDragEnd` | The same names: `rowDrag: true` on a column, `rowDragManaged: true`, `onRowDragEnd({ node, fromIndex, toIndex })`. |
 | `animateRows` | The same, on by default. |
 | Side bar with the filters tool panel | `filterPanel`: a filter sidebar with counts per value (faceted), min–max and from–to, a drawer on narrow grids. |
+| `cellSelection: { handle: { mode: 'fill' } }`, `setFillValue`, `suppressFillHandle` | The same names, without an Enterprise licence: `direction` and `suppressClearOnFillReduction` too. `setFillValue` also gets the built-in `value`, and returns `false` for it as in AG Grid. Mouse, pen and touch; the grid doesn't scroll by itself while you drag past its edge. |
 | Status bar `agAggregationComponent` | Built in: `cellSelectionSummary` shows Sum / Avg / Min / Max / Count of the selected cells. |
 | Infinite row model with `getRows({ startRow })` | For cursor APIs: `serverSideDatasource: { getRowsAfter({ cursor }) }`. For offsets, `getRows` with pagination. |
 | `getContextMenuItems` | The same idea: `getContextMenuItems({ data, node, colDef, value, defaultItems })` returns `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'` and `{ label, action, disabled, danger, shortcut }` items. No sub-menus. |

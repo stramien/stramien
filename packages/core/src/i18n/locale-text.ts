@@ -307,6 +307,12 @@ export const DEFAULT_LOCALE_TEXT = {
     'Pasted {count} cell, skipped {skipped}',
     'Pasted {count} cells, skipped {skipped}',
   ),
+  filledCells: plural('Filled {count} cell', 'Filled {count} cells'),
+  filledCellsSkipped: plural(
+    'Filled {count} cell, skipped {skipped}',
+    'Filled {count} cells, skipped {skipped}',
+  ),
+  fillHandle: 'Fill handle: drag to fill more cells',
   /** Placeholders: `{rows}`, `{columns}`. */
   cellsSelected: '{rows} by {columns} cells selected',
   expandedAll: 'Expanded all tree branches',

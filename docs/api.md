@@ -116,7 +116,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `undoRedoCellEditingLimit` | `number` | `50` | Maximum undo history depth. |
 | `cellSelectionSummary` | `boolean` | `true` | Sum, Avg, Min, Max and Count of the selected cells, bottom right. See [Totals of selected cells](./guides.md#20-totals-of-selected-cells). |
 | `copyHtml` | `boolean` | `true` | Copying several cells also puts an HTML table on the clipboard, for pasting into documents and chat apps. |
-| `cellSelection` | `boolean \| { paste?: boolean }` | `false` | Select a block of body cells by dragging, Shift+click or Shift+arrow keys (Escape clears). Ctrl/Cmd+C copies it as tab-separated text. With `paste` (default on), Ctrl/Cmd+V pastes clipboard text into the editable cells from the block's top-left cell (or the focused cell), parsed like the column's editor and checked by its `validator`, as one undo step; a single value fills the whole block. |
+| `cellSelection` | `boolean \| { paste?: boolean, handle?: FillHandleOptions }` | `false` | Select a block of body cells by dragging, Shift+click or Shift+arrow keys (Escape clears). Ctrl/Cmd+C copies it as tab-separated text. With `paste` (default on), Ctrl/Cmd+V pastes clipboard text into the editable cells from the block's top-left cell (or the focused cell), parsed like the column's editor and checked by its `validator`, as one undo step; a single value fills the whole block. With `handle: { mode: 'fill', direction?: 'x' \| 'y' \| 'xy', suppressClearOnFillReduction?, setFillValue? }` a fill handle sits at the block's bottom-right corner: drag it to fill more cells (number and date series continue, other values repeat; Alt copies a series, or counts up a single number), or back into the block to clear the cells it leaves. See [Fill handle](./guides.md#41-fill-handle). |
 | `initialState` | `Partial<GridState>` | `undefined` | Restores column order/widths/pins/visibility, row grouping (`rowGroupColumns`), sort, filters, search, and pagination on init. |
 | `initialSortModel` | `SortModelItem[]` | `[]` | Initial sort order (when `initialState` is not provided). |
 | `initialFilterModel` | `FilterModel` | `{}` | Initial column filters (when `initialState` is not provided). |
@@ -225,6 +225,7 @@ interface ColGroupDef<TData> {
 | `cardHidden` | `boolean` | Leaves the column out of the cards of `cardLayout`. |
 | `cardRole` | `'image' \| 'title' \| 'actions'` | The column's place in a card: the picture on the left, the title, or the buttons at the bottom. Set by `imageColumn` and `actionsColumn`. |
 | `tooltip` | `boolean \| ({ value, formattedValue, data, node, colDef, api }) => string \| undefined` | Hover text for the cell: `true` shows the formatted value, a function returns the text. A native `title` (mouse only). |
+| `suppressFillHandle` | `boolean` | The fill handle leaves this column's cells alone. |
 | `colSpan` | `number \| ({ node, data, colDef, api }) => number` | How many columns this cell covers, from here to the right; the covered cells are not shown. Per row with the function form. A span stops at the edge of the column's pinned zone; anything below 2 (or a callback that throws) spans nothing. Export, copy, filters and the search still see every cell. See the [guide](./guides.md#39-column-spanning). |
 | `enableCellChangeFlash` | `boolean` | Per-column override for live cell change flashing. |
 | `rowGroup` | `boolean` | Groups the rows by this column's values (see [Row Grouping](#row-grouping)). Rows are grouped by the column's displayed text; empty values form one `(Blank)` group. |
@@ -316,7 +317,7 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `rowClicked` | `{ api, node, data, rowIndex, event }` |
 | `cellClicked` | `{ api, node, data, colDef, value, rowIndex, event }` |
 | `cellContextMenu` | `{ api, node, data, colDef, value, rowIndex, event }` — a right-click (or the context menu key, or Shift+F10) on a body cell, with or without `contextMenu`; not in editors, links, form controls or detail panels. |
-| `cellValueChanged` | `{ api, node, data, colDef, colId, oldValue, newValue, source: 'edit' \| 'undo' \| 'redo' \| 'paste' }` |
+| `cellValueChanged` | `{ api, node, data, colDef, colId, oldValue, newValue, source: 'edit' \| 'undo' \| 'redo' \| 'paste' \| 'fill' }` |
 | `cellSelectionChanged` | `{ api, range: { startRowIndex, endRowIndex, colIds } \| null }` — the selected cell block changed (`cellSelection`). |
 | `selectionChanged` | `{ api, selectedNodes, selectedRows }` |
 | `sortChanged` | `{ api, sortModel }` |

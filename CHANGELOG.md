@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Fill handle.** `cellSelection: { handle: { mode: 'fill' } }` puts a handle on the selected cells' corner. Drag it to fill more cells.
+  - Number and date series continue; anything else repeats. Alt copies a series or counts up a single number.
+  - Filling sideways converts values to each column's type. Dragging back into the selection clears cells, unless `suppressClearOnFillReduction` is set.
+  - Edits only editable, visible cells, checks validators, and is one undo step (`source: 'fill'`). Also `direction`, `setFillValue` and `suppressFillHandle`. The Tasks demo has it.
 - **Find.** `findSearchValue` highlights matching text in the grid without hiding rows, ignoring case and accents.
   - `findNext()`, `findPrevious()` and `findGoTo(n)` step through the matches and scroll to them, over pages; `findChanged` reports the active match and the total.
   - `find: true` adds a toolbar box with the count and previous / next buttons, which Ctrl/Cmd+F focuses.

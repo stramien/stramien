@@ -1016,3 +1016,24 @@ api.findGetActiveMatch(); // { node, colId, numInMatch: 1, matchNumber: 2 }
 - In the toolbar box, Enter goes to the next match, Shift+Enter to the previous one, and Escape clears it. Ctrl/Cmd+F inside the grid jumps to the box instead of the browser's own find.
 - The matched text is marked with the [CSS Custom Highlight API](https://developer.mozilla.org/docs/Web/API/CSS_Custom_Highlight_API), which leaves the cell's DOM alone. Where a browser doesn't have it, the whole cell is marked instead. The cell with the active match also gets an outline and the class `st-find-active`; every cell with a match has `st-find-match`. Colours: `--st-find-match`, `--st-find-match-text`, `--st-find-active` and `--st-find-active-text`.
 
+## 41. Fill Handle
+
+With `cellSelection.handle`, the selected cells get a small square at their bottom-right corner. Drag it to fill more cells, as in a spreadsheet:
+
+```ts
+cellSelection: {
+  handle: {
+    mode: 'fill',
+    direction: 'y', // only up and down; default 'xy'
+  },
+},
+```
+
+- Two or more numbers with the same step continue the series: 10, 15 fills 20, 25, 30, rounded to the decimals of the selected values. Dates (`Date` objects or `YYYY-MM-DD` text) continue by the same number of days.
+- A single number is copied; hold Alt (Option on a Mac) while dropping to count up by one instead (down when filling up or left). With Alt, a series is copied rather than continued. Text and mixed values repeat in order.
+- Filling down or up works per column. Filling sideways works per row and converts each value through text into the next column's type, so a number can land in a text column, and text that isn't a number is skipped in a number column.
+- The fill writes only cells the user could edit: not group rows, utility columns (row numbers, selection), cells a span covers, or columns with `suppressFillHandle`. Each value is parsed and checked by the column's `validator` as a paste is. The whole fill is one undo step, and `cellValueChanged` fires with `source: 'fill'`.
+- Dragging the handle back into the selection clears the cells it leaves (empty text, so `null` in a number column), unless `suppressClearOnFillReduction` is set; then the selection only shrinks.
+- `setFillValue({ initialValues, currentIndex, currentCellValue, direction, value, node, data, colDef, api })` returns your own value for a new cell, or `false` for the built-in `value`.
+- While you drag, the cells to be filled get `st-fill-preview` (a dashed outline) and the cells to be cleared `st-fill-clear`. The grid doesn't scroll by itself when you drag past its edge, so make the target rows visible first.
+
