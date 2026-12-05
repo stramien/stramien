@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - New column settings `pivot`, `pivotIndex` and `enablePivot`, and grid options `pivotRowTotals` and `pivotMaxColumns`. Value columns are the columns with an `aggFunc`, or a row count without them.
   - The pivot keys come from the filtered rows, sorted by value. They become merged column group headers, and a pinned group column shows the row keys.
   - Grand totals come from `pinnedBottomSummary`.
-  - Column menus have Pivot by, Stop pivoting by and Leave pivot mode.
+  - Column menus have Pivot by, Stop pivoting by and Leave pivot mode. While pivoted, every column menu offers Pivot by for each hidden column with `enablePivot`.
   - New API: `setPivotMode`, `isPivotMode`, `setPivotColumns`, `getPivotColumns` and `getPivotResultColumns`. New event: `pivotChanged`. `pivot` is now part of the grid state.
   - CSV and Excel export write the pivot table.
   - The options are props in React, Vue and Angular, and the texts are in every included language. A Pivot tab in the demos shows it.

@@ -7764,29 +7764,31 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
 
-    // Pivoting: "Pivot by" this column (which turns pivot mode on), and while pivoted "Stop
-    // pivoting by" every pivot column and "Leave pivot mode", as the source columns are hidden
+    // Pivoting: "Pivot by" this column (which turns pivot mode on). While pivoted the source
+    // columns are hidden, so every menu lists "Pivot by" each column that can still be added,
+    // "Stop pivoting by" every pivot column and "Leave pivot mode"
     if (this.callbacks.canRowGroup()) {
       const pivotMode = this.callbacks.isPivotMode();
       const pivotIds = this.callbacks.getPivotColumnIds();
       const allCols = this.callbacks.getAllColumns();
-      const canPivotThis =
-        col.enablePivot &&
-        !generated &&
-        !isUtilityColumn(col) &&
-        !(pivotMode && pivotIds.includes(col.colId));
+      const canPivot = (c: ResolvedColDef<TData, unknown>) =>
+        Boolean(c.enablePivot) &&
+        c.pivotRole === undefined &&
+        !isUtilityColumn(c) &&
+        !(pivotMode && pivotIds.includes(c.colId));
+      const addable = pivotMode ? allCols.filter(canPivot) : canPivot(col) ? [col] : [];
       const pivoted = pivotMode
         ? pivotIds
             .map((id) => allCols.find((c) => c.colId === id))
             .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c))
         : [];
-      if (canPivotThis || pivotMode) {
+      if (addable.length > 0 || pivotMode) {
         addDivider();
-        if (canPivotThis) {
-          addItem(this.t('pivotBy', { column: col.headerName }), () => {
+        for (const target of addable) {
+          addItem(this.t('pivotBy', { column: target.headerName }), () => {
             this.callbacks.onSetPivotColumns([
-              ...pivotIds.filter((id) => id !== col.colId),
-              col.colId,
+              ...pivotIds.filter((id) => id !== target.colId),
+              target.colId,
             ]);
             this.callbacks.onSetPivotMode(true);
           });

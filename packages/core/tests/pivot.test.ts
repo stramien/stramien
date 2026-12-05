@@ -224,6 +224,41 @@ describe('pivot mode', () => {
     expect(groupMenu).toContain('Leave pivot mode');
     expect(groupMenu).not.toContain('Hide Column');
     expect(groupMenu).not.toContain('Pin Left');
+    expect(groupMenu).not.toContain('Pivot by Quarter');
+    menu('__st_pivot_group__')
+      .find((b) => b.textContent === 'Stop pivoting by Quarter')!
+      .click();
+    expect(api.getPivotColumns()).toEqual([]);
+    menu('__st_pivot_group__')
+      .find((b) => b.textContent === 'Leave pivot mode')!
+      .click();
+    expect(api.isPivotMode()).toBe(false);
+  });
+
+  it('offers the hidden source columns while pivoted', () => {
+    const { el, api } = setup();
+    const menu = (colId: string) => {
+      el.querySelector<HTMLElement>(
+        `.st-header-cell[data-st-col-id="${colId}"] .st-menu-btn`,
+      )!.click();
+      return [...el.querySelectorAll<HTMLButtonElement>('.st-popover .st-menu-item')];
+    };
+    const resultCol = api.getPivotResultColumns()[0]!.colId;
+    // Year is hidden in pivot mode; its menu is out of reach, so every menu offers it
+    for (const colId of ['__st_pivot_group__', resultCol]) {
+      const items = menu(colId).map((b) => b.textContent);
+      expect(items).toContain('Pivot by Year');
+      expect(items).not.toContain('Pivot by Quarter');
+      document.body.click();
+    }
+    menu(resultCol)
+      .find((b) => b.textContent === 'Pivot by Year')!
+      .click();
+    expect(api.getPivotColumns()).toEqual(['quarter', 'year']);
+    menu('__st_pivot_group__')
+      .find((b) => b.textContent === 'Stop pivoting by Quarter')!
+      .click();
+    expect(api.getPivotColumns()).toEqual(['year']);
     menu('__st_pivot_group__')
       .find((b) => b.textContent === 'Leave pivot mode')!
       .click();

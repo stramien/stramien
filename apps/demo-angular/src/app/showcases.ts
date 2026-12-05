@@ -1039,7 +1039,7 @@ const pivotShowcase: Showcase = {
   title: 'Pivot',
   tagline: 'Sales by region and country, with a column per quarter: a pivot table with totals.',
   tryThis: [
-    'Open the Region › Country column menu: pivot by Product instead, stop pivoting by Quarter, or leave pivot mode to see the sales rows.',
+    'Open any column menu (⋮): Pivot by Product adds a column per product, Stop pivoting by Quarter takes the quarters away, and Leave pivot mode shows the sales rows.',
     'Click a Sum of Revenue header to sort the regions by that quarter.',
     'Export Excel: the quarters become merged header cells above the values, with a frozen header.',
   ],
