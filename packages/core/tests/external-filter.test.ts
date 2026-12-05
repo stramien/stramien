@@ -61,6 +61,23 @@ describe('external filter', () => {
     expect(ids(api)).toEqual(['4']);
   });
 
+  it('filters again when updateOptions passes new filter functions (framework props)', () => {
+    const changed = vi.fn();
+    const api = setup({ value: null }, { onFilterChanged: changed });
+    expect(ids(api)).toEqual(['1', '2', '3', '4']);
+    // A prop that closes over new state
+    api.updateOptions({
+      isExternalFilterPresent: () => true,
+      doesExternalFilterPass: (node) => node.data.team === 'Blue',
+    });
+    expect(ids(api)).toEqual(['3', '4']);
+    // Turned off again: the rows come back
+    api.updateOptions({ isExternalFilterPresent: () => false });
+    expect(ids(api)).toEqual(['1', '2', '3', '4']);
+    // Prop changes do not fire filterChanged (no loops through state set in its handler)
+    expect(changed).not.toHaveBeenCalled();
+  });
+
   it('prunes groups whose rows all fail it', () => {
     const minAge = { value: 36 as number | null };
     const api = setup(minAge, {

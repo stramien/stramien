@@ -919,3 +919,17 @@ ageInput.addEventListener('change', () => {
 
 The grid asks `isExternalFilterPresent()` every time it filters; while it returns `true`, a row must pass `doesExternalFilterPass(node)` as well as the column filters and the search. After your filter changes, call `api.onFilterChanged()`: it filters again, goes back to the first page and fires `filterChanged`. With row grouping and tree data, groups without passing rows are left out, as with column filters; the filter panel counts and chart cross-filtering take it into account. "Clear filters" leaves it alone, as it is yours. With server-side rows, filter on the server instead.
 
+In React, Vue and Angular, pass the two functions as props. When a prop gets a new function while the external filter is on (or turns it on or off), the grid filters again by itself, so a function that reads your state needs no `api.onFilterChanged()`. Such a refilter does not fire `filterChanged`. In React, wrap the functions in `useCallback` with your filter state as dependency, so other renders don't filter again:
+
+```tsx
+const [minAge, setMinAge] = useState<number | null>(null);
+const isExternalFilterPresent = useCallback(() => minAge !== null, [minAge]);
+const doesExternalFilterPass = useCallback((node) => node.data.age >= minAge!, [minAge]);
+
+<StramienGrid
+  isExternalFilterPresent={isExternalFilterPresent}
+  doesExternalFilterPass={doesExternalFilterPass}
+  /* ... */
+/>
+```
+

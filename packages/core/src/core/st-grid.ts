@@ -883,6 +883,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
   }
 
+  /** Whether the last filtering applied the external filter. */
+  private externalFilterOn = false;
+
+  private applyExternalFilter(): void {
+    const external = this.getExternalFilter();
+    this.externalFilterOn = external !== null;
+    this.rowModel.setExternalFilter(external);
+  }
+
   /** The app's external filter while it says it is present, for the next filtering. */
   private getExternalFilter(): ((node: RowNode<TData>) => boolean) | null {
     const { isExternalFilterPresent, doesExternalFilterPass } = this.options;
@@ -2307,7 +2316,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (this.destroyed) return;
     this.syncInferredColumns();
     this.syncRowGroupState();
-    this.rowModel.setExternalFilter(this.getExternalFilter());
+    this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
       this.filterModel,
@@ -2472,7 +2481,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.syncRowGroupState();
     const aggBefore = cellChanges ? this.snapshotTreeAggregates() : null;
     this.pivotColumnsChanged = false;
-    this.rowModel.setExternalFilter(this.getExternalFilter());
+    this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
       this.filterModel,
@@ -2934,6 +2943,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const prevGroupHide = this.options.groupHideGroupedColumns;
         const prevPivotTotals = this.options.pivotRowTotals;
         const prevPivotMax = this.options.pivotMaxColumns;
+        const prevExternal = [
+          this.options.isExternalFilterPresent,
+          this.options.doesExternalFilterPass,
+        ] as const;
         const prevRenderOnly = RENDER_ONLY_OPTION_KEYS.map((key) => this.options[key]);
         const prevLayout = [
           this.options.heightMode,
@@ -3081,6 +3094,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           const next = partial.searchSyntax !== false;
           this.rowModel.setSearchSyntax(next);
           if (this.quickFilterText.trim()) structuralChange = true;
+        }
+        // A new external filter function filters again while one is (or was) on, so React and
+        // Vue props that close over the app's state need no api.onFilterChanged()
+        if (
+          (('isExternalFilterPresent' in partial &&
+            partial.isExternalFilterPresent !== prevExternal[0]) ||
+            ('doesExternalFilterPass' in partial &&
+              partial.doesExternalFilterPass !== prevExternal[1])) &&
+          (this.externalFilterOn || this.getExternalFilter() !== null)
+        ) {
+          this.treeFilterCollapsedIds.clear();
+          structuralChange = true;
         }
         if (partial.quickFilterText !== undefined && partial.quickFilterText !== prevQuickFilter) {
           this.quickFilterText = partial.quickFilterText;
