@@ -32,6 +32,7 @@ Passed as the second argument to `createGrid(container, options)`, as Signal inp
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `masterDetail` | `boolean` | `false` | Enables the pinned-left expand chevron column and collapsible detail panels. |
+| `rowNumbers` | `boolean \| { width?, suppressCellSelectionIntegration? }` | `false` | A column at the start with each row's number: its position in the displayed rows, counted over all pages (group rows included). It grows with the digits of the row count unless `width` is given. With `cellSelection`, clicking a number selects the row's cells, and Shift+click or a drag down the numbers selects more rows. Never exported, moved, hidden or saved in the state. See the [guide](./guides.md#38-row-numbers). |
 | `isRowMaster` | `(data, node) => boolean` | `() => true` | Controls which rows can be expanded. |
 | `detailRowHeight` | `number` | auto-measured | Optional minimum height (px) for expanded detail panels. |
 | `detailCellRenderer` | `DetailCellRenderer<TData>` | default JSON | Custom detail renderer (DOM/HTML function in Vanilla, React component in React, standalone component or `<ng-template stDetail>` in Angular). |
@@ -58,6 +59,18 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `groupHideGroupedColumns` | `boolean` | `true` | Hides the grouped columns, as their values show in the group rows. They return when ungrouped, are still exported to CSV, and are not saved as hidden in the column state. |
+| `rowGroupPanelShow` | `'always' \| 'onlyWhenGrouping' \| 'never'` | `'never'` | The group bar above the header: the row group columns (**Rows**) as chips with **×** to remove them, and **+** to add columns that have `enableRowGroup`. `'onlyWhenGrouping'` shows it while the rows are grouped. Not with `treeData`, server-side rows or the card layouts. While it shows, column menus leave out the **Ungroup** items of other columns. |
+
+### Pivoting
+
+Pivot mode shows the grouped rows as a pivot table: one row per group of the row group columns (only group rows) and one column per pivot key and value column. See the [guide](./guides.md#35-pivoting).
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `pivotMode` | `boolean` | `false` | Turns pivot mode on. The columns with `pivot: true` (or `pivotIndex`) give the pivot keys; the columns with an `aggFunc` are the values (none: a row count per key). Without row group columns, one Total row. Client-side rows only; ignored with `treeData`. |
+| `pivotRowTotals` | `'before' \| 'after'` | none | A total column per value column, over all pivot keys, before or after the pivot columns. Grand totals per column: `pinnedBottomSummary`. |
+| `pivotMaxColumns` | `number` | `200` | The most columns pivot mode generates (keys times value columns); the rest are left out with a console warning. |
+| `pivotPanelShow` | `'always' \| 'onlyWhenPivoting' \| 'never'` | `'never'` | The group bar with a **Pivot** switch and, in pivot mode, **Rows**, **Columns** (from columns with `enablePivot`) and **Values** (from columns with `enableValue`; click a value to change its aggFunc). `'onlyWhenPivoting'` shows it in pivot mode only. While it shows, column menus leave out the items that change other columns (**Pivot by**, **Stop pivoting by**, **Ungroup**, **Leave pivot mode**). |
 
 ### Pinned Summary Rows
 
@@ -73,10 +86,14 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 | --- | --- | --- | --- |
 | `globalSearch` | `boolean \| GlobalSearchConfig` | `false` | Renders the toolbar global search input. Config: `{ enabled?, placeholder?, debounceMs?, showResultCount?, ariaLabel? }`. |
 | `quickFilterText` | `string` | `''` | Controlled global search query. |
+| `findSearchValue` | `string` | `''` | Text to find: matching text in the displayed cells is highlighted (ignoring case and accents) and no row is hidden. Step through the matches with `api.findNext()` / `findPrevious()`. See [Find](./guides.md#40-find). |
+| `find` | `boolean \| { placeholder? }` | `false` | A find box in the toolbar with the match count and previous / next buttons. Enter goes to the next match, Shift+Enter to the previous one, and Ctrl/Cmd+F inside the grid focuses the box. |
 | `columnChooser` | `boolean` | `false` | Adds a **Columns** button in the toolbar to show/hide columns. |
 | `searchSyntax` | `boolean` | `true` | Column terms in the global search: `status:active`, `battery<20`, `city:"new york"`, `-status:done`. See [Search syntax](./guides.md#23-search-syntax). |
+| `isExternalFilterPresent` / `doesExternalFilterPass` | `() => boolean` / `(node) => boolean` | `undefined` | Your own filter, next to the column filters and the search: while `isExternalFilterPresent()` returns `true`, rows must pass `doesExternalFilterPass(node)`. Call `api.onFilterChanged()` after your filter changes. Client-side rows. See the [guide](./guides.md#36-your-own-filter). |
 | `columnMenuInsights` | `boolean` | `true` | The column menu starts with what the column holds: counts, and lowest / highest / average. See [Column summaries](./guides.md#21-column-summaries-in-the-column-menu). |
 | `csvExport` | `boolean \| CsvExportParams` | `false` | Adds an **Export CSV** button in the toolbar with optional default export settings. |
+| `excelExport` | `boolean \| ExcelExportParams` | `false` | Adds an **Export Excel** button in the toolbar and an **Export Excel** item to the context menu, with optional default export settings. See the [guide](./guides.md#34-excel-export). |
 
 ### Selection, Pagination & Virtualization
 
@@ -101,7 +118,7 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 | `undoRedoCellEditingLimit` | `number` | `50` | Maximum undo history depth. |
 | `cellSelectionSummary` | `boolean` | `true` | Sum, Avg, Min, Max and Count of the selected cells, bottom right. See [Totals of selected cells](./guides.md#20-totals-of-selected-cells). |
 | `copyHtml` | `boolean` | `true` | Copying several cells also puts an HTML table on the clipboard, for pasting into documents and chat apps. |
-| `cellSelection` | `boolean \| { paste?: boolean }` | `false` | Select a block of body cells by dragging, Shift+click or Shift+arrow keys (Escape clears). Ctrl/Cmd+C copies it as tab-separated text. With `paste` (default on), Ctrl/Cmd+V pastes clipboard text into the editable cells from the block's top-left cell (or the focused cell), parsed like the column's editor and checked by its `validator`, as one undo step; a single value fills the whole block. |
+| `cellSelection` | `boolean \| { paste?: boolean, handle?: FillHandleOptions }` | `false` | Select a block of body cells by dragging, Shift+click or Shift+arrow keys (Escape clears). Ctrl/Cmd+C copies it as tab-separated text. With `paste` (default on), Ctrl/Cmd+V pastes clipboard text into the editable cells from the block's top-left cell (or the focused cell), parsed like the column's editor and checked by its `validator`, as one undo step; a single value fills the whole block. With `handle: { mode: 'fill', direction?: 'x' \| 'y' \| 'xy', suppressClearOnFillReduction?, setFillValue? }` a fill handle sits at the block's bottom-right corner: drag it to fill more cells (number and date series continue, other values repeat; Alt copies a series, or counts up a single number), or back into the block to clear the cells it leaves. See [Fill handle](./guides.md#41-fill-handle). |
 | `initialState` | `Partial<GridState>` | `undefined` | Restores column order/widths/pins/visibility, row grouping (`rowGroupColumns`), sort, filters, search, and pagination on init. |
 | `initialSortModel` | `SortModelItem[]` | `[]` | Initial sort order (when `initialState` is not provided). |
 | `initialFilterModel` | `FilterModel` | `{}` | Initial column filters (when `initialState` is not provided). |
@@ -125,7 +142,7 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 | `rowClassRules` | `Record<string, (params) => boolean>` | `undefined` | Classes that body rows get while their rule returns true. Combined with `getRowClass`. |
 | `truncatedTextTooltip` | `boolean` | `true` | Shows the full text on hover for cell and header text cut off with an ellipsis. See [Tooltips](./guides.md#17-tooltips). |
 | `contextMenu` | `boolean` | `false` (`true` with `getContextMenuItems`) | The grid's own menu on a right-click on a body cell, or Shift+F10 / the context menu key: Copy, Copy with headers, Export CSV. See [Context menu](./guides.md#18-context-menu). |
-| `getContextMenuItems` | `({ data, node, colDef, value, rowIndex, api, defaultItems }) => ContextMenuItemDef[]` | `undefined` | The menu's items: `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'separator'` and `{ label, action, disabled?, danger?, shortcut? }`. An empty array shows the browser's menu. |
+| `getContextMenuItems` | `({ data, node, colDef, value, rowIndex, api, defaultItems }) => ContextMenuItemDef[]` | `undefined` | The menu's items: `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'` and `{ label, action, disabled?, danger?, shortcut? }`. An empty array shows the browser's menu. |
 | `getRowHeight` | `({ data, node, api }) => number \| undefined` | `undefined` | Height of one row from its data, for rows whose height is known before they render. `undefined` means `rowHeight`; with `autoHeight` columns it is the minimum. See [Row heights and scrolling](./guides.md#13-row-heights-and-scrolling). |
 | `headerHeight` | `number` | `42` | Leaf header row height in pixels. |
 | `theme` | `'auto' \| 'light' \| 'dark' \| 'inherit'` | `'auto'` | Color theme mode. `auto` follows the operating system (`prefers-color-scheme`), so a light app on a computer in dark mode gets a dark grid unless you pass `'light'`. `inherit` follows the `color-scheme` of the page or a wrapper, for apps with their own light/dark switch. |
@@ -179,14 +196,14 @@ interface ColGroupDef<TData> {
 | `cellRenderer` | `CellRenderer` | Custom renderer (DOM function, React component, Angular component, or matched by `<ng-template stCell="colId">`). |
 | `singleClickEdit` | `boolean` | Per-column override of the grid's `singleClickEdit`. |
 | `editable` | `boolean \| ((params) => boolean)` | Enables inline editing on double-click, `Enter`, or `F2`. |
-| `cellEditor` | `CellEditorSpec \| ((params) => CellEditorSpec \| null \| undefined)` | `'text' \| 'number' \| 'select' \| 'date' \| 'checkbox'`, the name of a custom editor (`cellEditors` option, Angular `stEditor` template, Vue `#editor-<name>` slot), or `{ component }`. The function form picks one per row (`params`: `value`, `data`, `node`, `colDef`, `api`). Inferred from `dataType` if omitted. Editable `'checkbox'` cells show a checkbox that a click, `Space`, `Enter` or `F2` toggles without an edit state. |
-| `cellEditorParams` | `CellEditorParams \| ((params) => CellEditorParams \| null \| undefined)` | `{ values?, min?, max?, step?, placeholder?, ariaLabel?, ...custom }`, static or per row. `values` may hold strings, numbers, booleans or `{ value, label }` options; non-string values are committed as they are. `ariaLabel` names the editor (and the checkbox of a checkbox cell). Other keys reach custom editors as `editorParams`. |
-| `valueParser` | `(params) => TValue` | Converts text from the built-in `text`, `number`, `date` and string-valued `select` editors into the stored value. Not called for checkbox toggles, typed `select` options or custom editors. |
+| `cellEditor` | `CellEditorSpec \| ((params) => CellEditorSpec \| null \| undefined)` | `'text' \| 'largeText' \| 'number' \| 'select' \| 'date' \| 'checkbox'`, the name of a custom editor (`cellEditors` option, Angular `stEditor` template, Vue `#editor-<name>` slot), or `{ component }`. The function form picks one per row (`params`: `value`, `data`, `node`, `colDef`, `api`). Inferred from `dataType` if omitted. Editable `'checkbox'` cells show a checkbox that a click, `Space`, `Enter` or `F2` toggles without an edit state. `'largeText'` opens a multi-line text box over the cell: `Enter` saves, `Shift+Enter` adds a line, `Escape` cancels. |
+| `cellEditorParams` | `CellEditorParams \| ((params) => CellEditorParams \| null \| undefined)` | `{ values?, min?, max?, step?, placeholder?, maxLength?, rows?, ariaLabel?, ...custom }`, static or per row. `values` may hold strings, numbers, booleans or `{ value, label }` options; non-string values are committed as they are. `maxLength` and `rows` (height in lines, default 6) are for `largeText`. `ariaLabel` names the editor (and the checkbox of a checkbox cell). Other keys reach custom editors as `editorParams`. |
+| `valueParser` | `(params) => TValue` | Converts text from the built-in `text`, `largeText`, `number`, `date` and string-valued `select` editors into the stored value. Not called for checkbox toggles, typed `select` options or custom editors. |
 | `valueSetter` | `(params) => boolean` | Custom mutation logic when committing an edit. |
 | `validator` | `(params) => string \| null \| undefined` | Return an error message string to reject invalid edits and show an inline validation banner. |
 | `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`). |
 | `flex` | `number` | Takes this share of the width the other columns leave, following the grid's width. Ignored with `fitColumns`. |
-| `resizable` / `movable` | `boolean` | Enables header drag resize (`true`) and drag reorder (`true`). |
+| `resizable` / `movable` | `boolean` | Enables header drag resize (`true`) and moving the column by dragging its header or with Move Left / Move Right in the column menu (`true`). See the [guide](./guides.md#33-moving-columns). |
 | `pinned` | `'left' \| 'right' \| null` | Pins the column to the left or right sticky zone. |
 | `hide` | `boolean` | Hides the column (can be toggled back via Column Chooser or `setColumnVisible`). |
 | `align` | `'left' \| 'center' \| 'right'` | Horizontal cell alignment. |
@@ -198,7 +215,8 @@ interface ColGroupDef<TData> {
 | `filterValues` | `string[] \| ({ values, colDef, api }) => string[]` | Options of the set filter: an array replaces the values found in the data; a function receives them and returns the list (e.g. to add or reorder values). Empty cells are `'(Blank)'`. |
 | `searchable` | `boolean` | Includes/excludes the column from Global Search (`true` by default). |
 | `getQuickFilterText` | `({ value, data, node, colDef, api }) => string` | The text Global Search matches for this cell; `value` is the cell's value from `field` or `valueGetter`. |
-| `suppressCsvExport` | `boolean` | Leaves the column out of CSV export, even when listed in `CsvExportParams.columnIds` (`false` by default; `actionsColumn()` sets it). Clipboard copy is unaffected. |
+| `suppressCsvExport` | `boolean` | Leaves the column out of CSV and Excel export, even when listed in `columnIds` (`false` by default; `actionsColumn()` sets it). Clipboard copy is unaffected. |
+| `excelNumberFormat` | `string` | Excel number format for the column's number and date cells in Excel export, such as `'#,##0.00'`, `'0.0%'` or `'dd-mm-yyyy'`. `currencyColumn()` and `percentColumn()` set one. Dates default to `'yyyy-mm-dd'` (`'yyyy-mm-dd hh:mm'` with a time). |
 | `refreshInterval` | `number` (ms) | Renders the column's cells on screen again this often (at least 1000), for text that changes with the clock. Paused while the page is hidden. Set by `relativeTimeColumn()`. |
 | `wrapText` | `boolean` | Wraps cell text onto multiple lines instead of truncating with ellipsis. Line breaks in the value are kept. |
 | `autoHeight` | `boolean` | Auto-measures row height across pinned and center zones to fit wrapped content. |
@@ -209,10 +227,17 @@ interface ColGroupDef<TData> {
 | `cardHidden` | `boolean` | Leaves the column out of the cards of `cardLayout`. |
 | `cardRole` | `'image' \| 'title' \| 'actions'` | The column's place in a card: the picture on the left, the title, or the buttons at the bottom. Set by `imageColumn` and `actionsColumn`. |
 | `tooltip` | `boolean \| ({ value, formattedValue, data, node, colDef, api }) => string \| undefined` | Hover text for the cell: `true` shows the formatted value, a function returns the text. A native `title` (mouse only). |
+| `suppressFillHandle` | `boolean` | The fill handle leaves this column's cells alone. |
+| `colSpan` | `number \| ({ node, data, colDef, api }) => number` | How many columns this cell covers, from here to the right; the covered cells are not shown. Per row with the function form. A span stops at the edge of the column's pinned zone; anything below 2 (or a callback that throws) spans nothing. Export, copy, filters and the search still see every cell. See the [guide](./guides.md#39-column-spanning). |
 | `enableCellChangeFlash` | `boolean` | Per-column override for live cell change flashing. |
 | `rowGroup` | `boolean` | Groups the rows by this column's values (see [Row Grouping](#row-grouping)). Rows are grouped by the column's displayed text; empty values form one `(Blank)` group. |
 | `rowGroupIndex` | `number` | Order among the grouped columns (lower is outer). Columns without it follow in definition order. Setting it alone also groups by the column, unless `rowGroup: false`. |
-| `enableRowGroup` | `boolean` | Adds **Group by &lt;column&gt;** (or **Ungroup &lt;column&gt;** while grouped) to the column menu. While rows are grouped by such columns, every column menu lists their **Ungroup** items, so hidden grouped columns can be ungrouped too. Default `false`. |
+| `pivot` / `pivotIndex` | `boolean` / `number` | In pivot mode, one column per distinct value of this column (per combination, with more pivot columns; `pivotIndex` orders them, outermost first, and pivots by itself). |
+| `enablePivot` | `boolean` | Adds **Pivot by &lt;column&gt;** to the column menu (it also turns pivot mode on), and lets the group bar add the column to **Columns**. While pivoted without the group bar, every column menu lists **Pivot by &lt;column&gt;** for each other column with `enablePivot`, **Stop pivoting by &lt;column&gt;** and **Leave pivot mode**. |
+| `enableValue` | `boolean` | Lets the group bar (`pivotPanelShow`) add the column to **Values** and change its aggFunc. Default `false`. |
+| `allowedAggFuncs` | `BuiltInAggFunc[]` | The aggFuncs the group bar offers for the column. Default: all built-in ones. Doesn't limit `aggFunc` or `setColumnAggFunc`. |
+| `defaultAggFunc` | `BuiltInAggFunc` | The aggFunc the group bar gives the column when it adds it to **Values**. Default `'sum'`. |
+| `enableRowGroup` | `boolean` | Adds **Group by &lt;column&gt;** (or **Ungroup &lt;column&gt;** while grouped) to the column menu, and lets the group bar add the column to **Rows**. While rows are grouped by such columns and the group bar is not shown, every column menu lists their **Ungroup** items, so hidden grouped columns can be ungrouped too. Default `false`. |
 | `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((params) => unknown)` | Aggregation used by `pinnedBottomSummary` and by the group rows of tree data and row grouping. Built-in functions skip blank (`null`, `undefined`, empty) and non-numeric cells; `count` counts non-blank cells. Without a `valueFormatter`/`summaryFormatter`, `avg` is shown with at most two decimals. |
 | `summaryFormatter` | `({ value, colDef, api }) => string` | Formats the aggregated value in the pinned summary row. |
 
@@ -233,8 +258,10 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 
 ### Search, Filters & Sorting
 - `setQuickFilter(text)` / `getQuickFilter()`
-- `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()`
+- `onFilterChanged()` — filters the rows again after your external filter changed; fires `filterChanged`. `doesRowPassExternalFilter(node)` tells whether a row passes it (`true` when none is present).
+- `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()` — text, number and date filters take an optional second condition: `{ filterType: 'number', operator: 'lessThan', value: 5, join: 'or', condition2: { operator: 'greaterThan', value: 20 } }` (`join` is `'and'` by default; an incomplete second condition is dropped). See the [guide](./guides.md#37-filters-with-two-conditions).
 - `setSortModel(model)` / `getSortModel()` / `toggleColumnSort(colId, multiSort?)`
+- `findNext()` / `findPrevious()` / `findGoTo(matchNumber)` — makes a match of `findSearchValue` active (wrapping at the ends; `matchNumber` counts from 1) and scrolls to it, moving to its page. `findClearActive()` leaves no match active. `findGetTotalMatches()` and `findGetActiveMatch()` → `{ node, colId, numInMatch, matchNumber }` or `undefined`.
 
 ### Columns, Selection & Pagination
 - `getColumns()` / `setColumnWidth(colId, width, finished?)` / `setColumnPinned(colId, pinned)` / `moveColumn(colId, toIndex, targetPinned?)` / `setColumnVisible(colId, visible)`
@@ -250,9 +277,10 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `getCellRangeSummary()` → `{ count, numberCount, sum?, avg?, min?, max?, formatted } | null`: totals of the selected cells
 - `getColumnInsights(colId)` → `{ rowCount, emptyCount, distinctCount, min?, max?, avg?, filtered } | null`: what a column holds
 
-### State Persistence & CSV Export
-- `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, rowGroupColumns, sortModel, filterModel, quickFilterText, pagination? }`. `applyState` leaves grouping unchanged when `rowGroupColumns` is missing.
+### State Persistence, CSV and Excel Export
+- `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, rowGroupColumns, pivot: { mode, columns }, sortModel, filterModel, quickFilterText, pagination? }`. A column's entry has `aggFunc` when the user changed it (a built-in name, or `null` for none). `applyState` leaves grouping unchanged when `rowGroupColumns` is missing.
 - `getDataAsCsv(params?)` / `exportDataAsCsv(params?)` — columns in on-screen order. With row grouping, exports the filtered data rows in group order (collapsed groups included, no group rows) with the grouped columns, even while `groupHideGroupedColumns` hides them. With tree data, exports the displayed rows (group rows included, collapsed branches left out). `CsvExportParams`: `{ fileName?, onlySelected?, includeHiddenColumns?, columnSeparator?, columnIds?, skipHeader?, sanitizeFormulas? }`. `sanitizeFormulas` (default `true`) prefixes text cells starting with `=`, `+`, `-`, `@`, tab or carriage return with `'` so spreadsheet apps do not run them as formulas. Left unchanged: numbers such as `-5`, and signed text that a `valueFormatter` produced from a numeric raw value (`-$1,250`, `-5%`, `+3.2%` from `currencyColumn` / `percentColumn`), unless the text after the sign contains formula syntax (`=`, `+`, `-`, `(`, `\|`, `!`, `@`, `"`). This trusts your `valueFormatter`: if it copies untrusted text into a numeric column's output, that text is exported without the prefix only when it starts with `+`/`-` and contains none of those characters; text starting with `=` or `@` is always prefixed. Numeric raw values are finite numbers or strings that parse as one. Columns with `suppressCsvExport: true` (such as `actionsColumn()`) are omitted.
+- `getDataAsExcel(params?)` → `Blob` / `exportDataAsExcel(params?)` — the same rows and columns as CSV export, as an .xlsx workbook with numbers, dates and booleans as real Excel values. `getDataAsExcel` is synchronous and stores the file uncompressed; `exportDataAsExcel` compresses it (with `CompressionStream`) and downloads it a moment later. `ExcelExportParams`: `{ fileName?, sheetName?, onlySelected?, includeHiddenColumns?, columnIds?, skipHeader?, columnGroups?, freezeHeader?, autoFilter? }`. See the [guide](./guides.md#34-excel-export).
 
 ### Scrolling
 - `ensureRowVisible(rowId, align?)` / `ensureIndexVisible(index, align?)` — Scrolls a displayed row into view (the index counts the filtered and sorted rows over all pages), first moving to its page. `align`: `'auto'` (default, as little scrolling as needed), `'start'`, `'center'` or `'end'`. Returns `false` when the row is not displayed. Works in page-scroll mode too.
@@ -261,6 +289,10 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 ### Tree Data & Row Grouping
 - `setTreeNodeExpanded(rowId, expanded)` / `toggleTreeNodeExpanded(rowId)` / `expandAllTreeNodes()` / `collapseAllTreeNodes()` / `getExpandedTreeNodeIds()` — also expand and collapse the group rows of row grouping.
 - `setRowGroupColumns(colIds)` / `getRowGroupColumns()` — Groups the rows by these columns, outermost first (`[]` removes grouping; unknown ids are ignored), and fires `stateChanged`. The API grouping (also set by the column menu and `applyState`) overrides the `rowGroup` / `rowGroupIndex` of the column definitions until definitions with a different grouping are passed or `resetState()` is called, so re-passing equal `columnDefs` (as framework adapters do) keeps it.
+- `setPivotMode(on)` / `isPivotMode()` — pivot mode on or off, as `pivotMode`.
+- `setPivotColumns(colIds)` / `getPivotColumns()` — Pivots by these columns, outermost first (`[]` for none; unknown ids are ignored). Overrides `pivot` / `pivotIndex` of the definitions until they change their pivot columns or `resetState()` is called.
+- `setColumnAggFunc(colId, aggFunc)` / `getValueColumns()` — Makes a column a value column with this aggFunc (`null` stops it aggregating), and fires `stateChanged`; `getValueColumns()` returns the ids of the columns with an aggFunc. The change applies wherever the aggFunc does: the pivot table, group rows and `pinnedBottomSummary`. It overrides the definition's `aggFunc` until definitions with a different `aggFunc` for the column are passed or `resetState()` is called, and is saved in the column state (`aggFunc`) when it is a built-in name or `null`.
+- `getPivotResultColumns()` — the columns pivot mode generated, in display order (`[]` outside pivot mode). Each has `pivotRole` (`'group'`, `'result'` or `'total'`), and result columns `pivotKeys` and `pivotValueColId`.
 
 ### Master–Detail, Pinned Summary & Server-Side
 - `setRowExpanded(rowId, expanded)` / `toggleRowExpanded(rowId)` / `expandAllRows()` / `collapseAllRows()` / `getExpandedRowIds()`
@@ -291,7 +323,7 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `rowClicked` | `{ api, node, data, rowIndex, event }` |
 | `cellClicked` | `{ api, node, data, colDef, value, rowIndex, event }` |
 | `cellContextMenu` | `{ api, node, data, colDef, value, rowIndex, event }` — a right-click (or the context menu key, or Shift+F10) on a body cell, with or without `contextMenu`; not in editors, links, form controls or detail panels. |
-| `cellValueChanged` | `{ api, node, data, colDef, colId, oldValue, newValue, source: 'edit' \| 'undo' \| 'redo' \| 'paste' }` |
+| `cellValueChanged` | `{ api, node, data, colDef, colId, oldValue, newValue, source: 'edit' \| 'undo' \| 'redo' \| 'paste' \| 'fill' }` |
 | `cellSelectionChanged` | `{ api, range: { startRowIndex, endRowIndex, colIds } \| null }` — the selected cell block changed (`cellSelection`). |
 | `selectionChanged` | `{ api, selectedNodes, selectedRows }` |
 | `sortChanged` | `{ api, sortModel }` |
@@ -307,6 +339,8 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `rowDragEnd` | `{ api, node, data, fromIndex, toIndex }` — a row was dragged (or moved with Alt+↑/↓) to another displayed position. |
 | `rowsNearEnd` | `{ api, lastVisibleRowIndex, rowCount }` — the user scrolled near the last row, or the rows don't fill the grid (see `onRowsNearEnd`). `lastVisibleRowIndex` is `-1` with no rows. |
 | `treeExpansionChanged` | `{ api, source: 'node' \| 'expandAll' \| 'collapseAll', node?, expanded, expandedIds }` — after any change to the expanded tree nodes: one node, `expandAllTreeNodes()` / `collapseAllTreeNodes()`, or the built-in expand/collapse-all controls. `expandedIds` is `getExpandedTreeNodeIds()` after the change, ready to persist. |
+| `pivotChanged` | `{ api, pivotMode, pivotColumns }` — after pivot mode or the pivot columns changed through the API, a column menu or `applyState`. |
+| `findChanged` | `{ api, findSearchValue, activeMatch, totalMatches }` — after the find text, the active match or the number of matches changed (also when sorting, filtering or new data change the matches). |
 
 ---
 

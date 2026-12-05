@@ -218,6 +218,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           [globalSearch]="globalSearchConfig"
           [columnChooser]="true"
           [csvExport]="csvExportConfig"
+          [excelExport]="excelExportConfig"
           rowSelection="multiple"
           [cellSelection]="true"
           [plugins]="employeesPlugins"
@@ -558,6 +559,7 @@ export class AppComponent {
     placeholder: 'Search name, team, role, manager, office, department, notes…',
   };
   readonly csvExportConfig = { fileName: 'st-grid-employees.csv' };
+  readonly excelExportConfig = { fileName: 'st-grid-employees', sheetName: 'Employees' };
   readonly pinnedSummaryConfig = { label: 'Summary', labelColId: 'name' };
   readonly pageSizeSelector = [10, 25, 50, 100];
   readonly employeesPlugins = [gridCharts<Employee>()];

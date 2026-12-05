@@ -288,8 +288,13 @@ describe('responsive pinning', () => {
         el.querySelector(
           `.st-header-root .st-header-cell[data-st-col-id="${colId}"]`,
         ) as HTMLElement;
-      header('qty').dispatchEvent(new Event('dragstart', { bubbles: true }));
-      header('id').dispatchEvent(new MouseEvent('drop', { bubbles: true, clientX: 0 }));
+      // A pointer drag from the qty header to the far left
+      const pointer = (type: string, clientX: number) =>
+        new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY: 5 });
+      header('qty').dispatchEvent(pointer('pointerdown', 300));
+      window.dispatchEvent(pointer('pointermove', 200));
+      window.dispatchEvent(pointer('pointermove', 0));
+      window.dispatchEvent(pointer('pointerup', 0));
 
       const state = api.getState().columns;
       expect(state.find((c) => c.colId === 'qty')?.pinned ?? null).toBeNull();

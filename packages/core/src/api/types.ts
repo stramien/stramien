@@ -34,24 +34,68 @@ export type NumberFilterOperator =
 
 export type DateFilterOperator = 'equals' | 'before' | 'after' | 'inRange' | 'blank' | 'notBlank';
 
-export interface TextFilterModel {
-  filterType: 'text';
+/** Passed to a column's `colSpan` function. */
+export interface ColSpanParams<TData = Record<string, unknown>, TValue = unknown> {
+  node: RowNode<TData>;
+  data: TData;
+  colDef: ResolvedColDef<TData, TValue>;
+  api: GridApi<TData>;
+}
+
+/** Settings of the row number column (`rowNumbers`). */
+export interface RowNumbersOptions {
+  /** Width in pixels. By default it grows with the number of digits of the row count. */
+  width?: number;
+  /** Clicking a number does not select the row's cells (with `cellSelection`). */
+  suppressCellSelectionIntegration?: boolean;
+}
+
+/** How a filter's second condition combines with the first. */
+export type FilterJoin = 'and' | 'or';
+
+/** One condition of a text filter. */
+export interface TextFilterCondition {
   operator: TextFilterOperator;
   value?: string;
 }
 
-export interface NumberFilterModel {
-  filterType: 'number';
+/** One condition of a number filter. */
+export interface NumberFilterCondition {
   operator: NumberFilterOperator;
   value?: number | null;
   valueTo?: number | null;
 }
 
-export interface DateFilterModel {
-  filterType: 'date';
+/** One condition of a date filter. */
+export interface DateFilterCondition {
   operator: DateFilterOperator;
   value?: string | null;
   valueTo?: string | null;
+}
+
+/**
+ * A text filter: its first condition, and optionally a second one (`condition2`) that
+ * `join` combines with it (`'and'` by default). An incomplete second condition (no value
+ * where its operator needs one) is ignored.
+ */
+export interface TextFilterModel extends TextFilterCondition {
+  filterType: 'text';
+  join?: FilterJoin;
+  condition2?: TextFilterCondition;
+}
+
+/** A number filter, with an optional second condition (see {@link TextFilterModel}). */
+export interface NumberFilterModel extends NumberFilterCondition {
+  filterType: 'number';
+  join?: FilterJoin;
+  condition2?: NumberFilterCondition;
+}
+
+/** A date filter, with an optional second condition (see {@link TextFilterModel}). */
+export interface DateFilterModel extends DateFilterCondition {
+  filterType: 'date';
+  join?: FilterJoin;
+  condition2?: DateFilterCondition;
 }
 
 export interface SetFilterModel {
@@ -218,7 +262,12 @@ export interface ColumnInsights {
 }
 
 /** Built-in context menu items. */
-export type ContextMenuBuiltInItem = 'copy' | 'copyWithHeaders' | 'exportCsv' | 'separator';
+export type ContextMenuBuiltInItem =
+  | 'copy'
+  | 'copyWithHeaders'
+  | 'exportCsv'
+  | 'exportExcel'
+  | 'separator';
 
 /** An item of your own in the context menu. */
 export interface ContextMenuItem<TData = Record<string, unknown>> {
@@ -403,6 +452,32 @@ export type TreeExpansionChangeSource = 'node' | 'expandAll' | 'collapseAll';
  * `treeNodeToggled`) or `expandAllTreeNodes()` / `collapseAllTreeNodes()`, including the
  * built-in expand/collapse-all controls.
  */
+/** Fired after pivot mode or the pivot columns changed (API, menus or `applyState`). */
+/** A match of find (`findSearchValue`). */
+export interface FindMatch<TData = Record<string, unknown>> {
+  node: RowNode<TData>;
+  colId: string;
+  /** Which match within the cell, from 1. */
+  numInMatch: number;
+  /** Which match over the whole grid, from 1. */
+  matchNumber: number;
+}
+
+export interface FindChangedEvent<TData = Record<string, unknown>> {
+  api: GridApi<TData>;
+  findSearchValue: string;
+  /** The active match, if any. */
+  activeMatch: FindMatch<TData> | undefined;
+  totalMatches: number;
+}
+
+export interface PivotChangedEvent<TData = Record<string, unknown>> {
+  api: GridApi<TData>;
+  pivotMode: boolean;
+  /** Column ids the columns are pivoted by, outermost first. */
+  pivotColumns: string[];
+}
+
 export interface TreeExpansionChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   source: TreeExpansionChangeSource;
@@ -439,12 +514,44 @@ export interface CellRangeParams {
   endColId: string;
 }
 
-export interface CellSelectionConfig {
+export interface CellSelectionConfig<TData = Record<string, unknown>> {
   /**
    * Paste clipboard text (e.g. a block copied from a spreadsheet) into the editable cells
    * from the top-left cell of the range. Defaults to `true`.
    */
   paste?: boolean;
+  /**
+   * A fill handle at the bottom-right corner of the selected cells: drag it to fill more
+   * cells, continuing number and date series and repeating anything else, as in a
+   * spreadsheet. Dragging it back into the selection clears the cells it leaves.
+   */
+  handle?: FillHandleOptions<TData>;
+}
+
+export interface FillHandleOptions<TData = Record<string, unknown>> {
+  mode: 'fill';
+  /** The directions it fills in: `'x'` sideways, `'y'` up and down. Default: `'xy'`. */
+  direction?: 'x' | 'y' | 'xy';
+  /** Dragging back into the selection only shrinks it, without clearing cells. */
+  suppressClearOnFillReduction?: boolean;
+  /** Your own value for each new cell; return `false` for the built-in one. */
+  setFillValue?: (params: FillOperationParams<TData>) => unknown;
+}
+
+export interface FillOperationParams<TData = Record<string, unknown>> {
+  /** The selected values the fill starts from, in the fill direction. */
+  initialValues: unknown[];
+  /** Which new cell this is, from 0 (nearest the selection). */
+  currentIndex: number;
+  /** The new cell's value now. */
+  currentCellValue: unknown;
+  direction: 'up' | 'down' | 'left' | 'right';
+  /** The built-in fill value. */
+  value: unknown;
+  node: RowNode<TData>;
+  data: TData;
+  colDef: ResolvedColDef<TData, unknown>;
+  api: GridApi<TData>;
 }
 
 export interface CellSelectionChangedEvent<TData = Record<string, unknown>> {
@@ -531,7 +638,11 @@ export interface CustomFilterDef<TData = Record<string, unknown>> {
   predicate?: (value: unknown, filterModel: ColumnFilterModel, node: RowNode<TData>) => boolean;
 }
 
-export type CellEditorType = 'text' | 'number' | 'select' | 'date' | 'checkbox';
+/**
+ * Built-in editors. `largeText` opens a multi-line text box over the cell: Enter saves,
+ * Shift+Enter adds a line, Escape cancels.
+ */
+export type CellEditorType = 'text' | 'largeText' | 'number' | 'select' | 'date' | 'checkbox';
 
 /**
  * Which editor a cell uses:
@@ -576,6 +687,10 @@ export interface CellEditorParams {
   max?: number;
   step?: number;
   placeholder?: string;
+  /** `largeText`: the most characters (none by default). */
+  maxLength?: number;
+  /** `largeText`: the height of the text box in lines (default `6`). */
+  rows?: number;
   /**
    * Accessible name of the editor control (and of the always-visible checkbox of a
    * `checkbox` cell). Defaults to the column's header name. Use the function form of
@@ -673,7 +788,7 @@ export interface CellValueChangedEvent<TData = Record<string, unknown>, TValue =
   colId: string;
   oldValue: TValue;
   newValue: TValue;
-  source: 'edit' | 'undo' | 'redo' | 'paste';
+  source: 'edit' | 'undo' | 'redo' | 'paste' | 'fill';
 }
 
 export interface ColumnStateItem {
@@ -685,6 +800,11 @@ export interface ColumnStateItem {
   width?: number;
   pinned: PinnedDirection;
   hide: boolean;
+  /**
+   * The aggFunc the user gave the column (the group bar or `setColumnAggFunc`), when it can be
+   * saved: a built-in name, or `null` for none. Left out when the column uses its definition's.
+   */
+  aggFunc?: BuiltInAggFunc | null;
 }
 
 /** How rows show (`layout`): a table, a list of cards, or a gallery of cards. */
@@ -717,6 +837,11 @@ export interface GridState {
    * `getState()`; `applyState()` leaves grouping unchanged when it is missing.
    */
   rowGroupColumns?: string[];
+  /**
+   * Pivot mode and the pivot columns. Always set by `getState()`; `applyState()` leaves
+   * pivoting unchanged when it is missing.
+   */
+  pivot?: { mode: boolean; columns: string[] };
   sortModel: SortModelItem[];
   filterModel: FilterModel;
   quickFilterText: string;
@@ -747,6 +872,27 @@ export interface CsvExportParams {
    * Default: `true`.
    */
   sanitizeFormulas?: boolean;
+}
+
+/**
+ * Options for Excel export (`getDataAsExcel`, `exportDataAsExcel`, `excelExport`). Numbers,
+ * dates and booleans go out as real Excel values; other cells as the text the grid shows.
+ */
+export interface ExcelExportParams {
+  /** Default: `'export.xlsx'`. `.xlsx` is added when missing. */
+  fileName?: string;
+  /** The worksheet's name (at most 31 characters, without `[]:*?/\`). Default: `'Sheet1'`. */
+  sheetName?: string;
+  onlySelected?: boolean;
+  includeHiddenColumns?: boolean;
+  columnIds?: string[];
+  skipHeader?: boolean;
+  /** Column group headers as merged rows above the column headers. Default: `true`. */
+  columnGroups?: boolean;
+  /** Keep the header rows in view while scrolling in Excel. Default: `true`. */
+  freezeHeader?: boolean;
+  /** Filter buttons on the column headers in Excel. Default: `true`. */
+  autoFilter?: boolean;
 }
 
 export interface VirtualizationConfig {
@@ -938,11 +1084,18 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
 
   // Export
   /**
-   * Leave this column out of CSV export (`getDataAsCsv` / `exportDataAsCsv` and the toolbar
-   * button), even when it is listed in `CsvExportParams.columnIds`. Set by `actionsColumn()`.
-   * Clipboard copy is unaffected. Default: `false`.
+   * Leave this column out of CSV and Excel export (`getDataAsCsv`, `exportDataAsCsv`,
+   * `getDataAsExcel`, `exportDataAsExcel` and the toolbar buttons), even when it is listed in
+   * `columnIds`. Set by `actionsColumn()`. Clipboard copy is unaffected. Default: `false`.
    */
   suppressCsvExport?: boolean;
+  /**
+   * Excel number format for this column's cells in Excel export, such as `'#,##0.00'`,
+   * `'0.0%'` or `'dd-mm-yyyy'`. Number and date cells use it; text cells ignore it.
+   * `currencyColumn()` and `percentColumn()` set one. Default: none for numbers (Excel's
+   * General), `'yyyy-mm-dd'` (or `'yyyy-mm-dd hh:mm'` with a time) for dates.
+   */
+  excelNumberFormat?: string;
 
   // Styling & Text Wrap
   cellClass?: string | string[] | ((params: CellClassParams<TData, TValue>) => string | string[]);
@@ -981,6 +1134,14 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
    * it shows for the mouse only.
    */
   tooltip?: boolean | ((params: CellTooltipParams<TData, TValue>) => string | null | undefined);
+  /**
+   * How many columns this cell covers, from here to the right (a number, or per row). The
+   * covered cells are not shown. A span stops at the edge of the column's pinned zone. Export,
+   * copy and filters still see every cell.
+   */
+  colSpan?: number | ((params: ColSpanParams<TData, TValue>) => number);
+  /** The fill handle leaves this column's cells alone. */
+  suppressFillHandle?: boolean;
   headerClass?: string | string[];
   enableCellChangeFlash?: boolean;
   /** Wraps cell text onto multiple lines instead of truncating with an ellipsis. */
@@ -1001,11 +1162,41 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
    */
   rowGroupIndex?: number;
   /**
-   * Adds "Group by <column>" (or "Ungroup <column>" while grouped) to this column's menu.
-   * While the rows are grouped by such columns, every column menu lists their "Ungroup" items,
-   * so hidden grouped columns can be ungrouped too. Default: `false`.
+   * Adds "Group by <column>" (or "Ungroup <column>" while grouped) to this column's menu, and
+   * lets the group bar (`rowGroupPanelShow`, `pivotPanelShow`) add it to the Rows. While the
+   * rows are grouped by such columns and the bar is not shown, every column menu lists their
+   * "Ungroup" items, so hidden grouped columns can be ungrouped too. Default: `false`.
    */
   enableRowGroup?: boolean;
+
+  // Pivoting
+  /**
+   * In pivot mode (`GridOptions.pivotMode`), turn this column's values into columns: one per
+   * distinct value (per combination, with more pivot columns), under which each value column
+   * (a column with an `aggFunc`) shows its aggregate. Client-side rows only.
+   */
+  pivot?: boolean;
+  /**
+   * Order of this column among the pivot columns (lower first, outermost header first).
+   * Setting it also pivots by the column unless `pivot` is `false`.
+   */
+  pivotIndex?: number;
+  /**
+   * Adds "Pivot by <column>" to this column's menu (it also turns pivot mode on), and lets the
+   * group bar (`pivotPanelShow`) add it to the pivot columns. While pivoted without the bar,
+   * every column menu lists "Pivot by" for the other such columns, "Stop pivoting by" items and
+   * "Leave pivot mode". Default: `false`.
+   */
+  enablePivot?: boolean;
+  /**
+   * Lets the group bar add this column to the values (with `defaultAggFunc`) and change its
+   * aggFunc. Default: `false`.
+   */
+  enableValue?: boolean;
+  /** The aggFuncs the group bar offers for this column. Default: all built-in ones. */
+  allowedAggFuncs?: BuiltInAggFunc[];
+  /** The aggFunc the group bar uses when it adds this column to the values. Default: `'sum'`. */
+  defaultAggFunc?: BuiltInAggFunc;
 
   // Aggregation (for pinned summary rows, tree data and row grouping)
   /**
@@ -1039,6 +1230,17 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
   headerGroupPath: HeaderGroupMeta[];
   isSelectionColumn?: boolean;
   isDetailColumn?: boolean;
+  /** The row number column of `rowNumbers`. */
+  isRowNumberColumn?: boolean;
+  /**
+   * Set on the columns pivot mode generates: `'group'` (the row keys), `'result'` (one value
+   * column under one pivot key) or `'total'` (a value column over all pivot keys).
+   */
+  pivotRole?: 'group' | 'result' | 'total';
+  /** On a `'result'` column: the pivot key path it shows, outermost first (display text). */
+  pivotKeys?: string[];
+  /** On `'result'` and `'total'` columns: the value column they aggregate. */
+  pivotValueColId?: string;
 }
 
 export interface GlobalSearchConfig {
@@ -1204,6 +1406,8 @@ export interface GridEventMap<TData = Record<string, unknown>> {
   treeNodeToggled: TreeNodeToggledEvent<TData>;
   cellSelectionChanged: CellSelectionChangedEvent<TData>;
   treeExpansionChanged: TreeExpansionChangedEvent<TData>;
+  pivotChanged: PivotChangedEvent<TData>;
+  findChanged: FindChangedEvent<TData>;
   rowsNearEnd: RowsNearEndEvent<TData>;
 }
 
@@ -1236,6 +1440,12 @@ export interface GridOptions<TData = Record<string, unknown>> {
 
   // Master-Detail
   masterDetail?: boolean;
+  /**
+   * A column at the start of the grid with each row's number (its position in the displayed
+   * rows, counted over all pages). With `cellSelection`, clicking a number selects the row's
+   * cells; dragging over numbers selects several rows.
+   */
+  rowNumbers?: boolean | RowNumbersOptions;
   isRowMaster?: (data: TData, node: RowNode<TData>) => boolean;
   detailRowHeight?: number;
   detailCellRenderer?: DetailCellRenderer<TData>;
@@ -1286,6 +1496,50 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * state. When every visible column is grouped, none is hidden. Defaults to `true`.
    */
   groupHideGroupedColumns?: boolean;
+  /**
+   * The group bar above the header with the columns the rows are grouped by (Rows), as chips
+   * you can remove, with a + to add columns that have `enableRowGroup`. `'onlyWhenGrouping'`
+   * shows it while the rows are grouped. Client-side rows only; not with `treeData` or cards.
+   * Default: `'never'`.
+   */
+  rowGroupPanelShow?: 'always' | 'onlyWhenGrouping' | 'never';
+
+  // External filter
+  /**
+   * Whether your own filter is on (asked before every filtering). While it returns `true`,
+   * rows must also pass `doesExternalFilterPass`. Call `api.onFilterChanged()` when your filter
+   * changes. Client-side rows only.
+   */
+  isExternalFilterPresent?: () => boolean;
+  /** Your own filter: `false` leaves the row out, as a column filter would. */
+  doesExternalFilterPass?: (node: RowNode<TData>) => boolean;
+
+  // Pivoting (see ColDef.pivot)
+  /**
+   * Shows the rows as a pivot table: one row per group of the row group columns (only group
+   * rows; the data rows are left out), and one column per pivot key and value column. Without
+   * row group columns, one Total row. Client-side rows only; ignored with `treeData`.
+   * Default: `false`.
+   */
+  pivotMode?: boolean;
+  /**
+   * In pivot mode, a total column per value column over all pivot keys, before or after the
+   * pivot columns. Default: none. Grand totals per column: `pinnedBottomSummary`.
+   */
+  pivotRowTotals?: 'before' | 'after';
+  /**
+   * The most columns pivot mode generates (pivot keys times value columns); the rest are left
+   * out, with a console warning. Default: `200`.
+   */
+  pivotMaxColumns?: number;
+  /**
+   * The pivot part of the group bar: a Pivot switch, and the Rows, Columns (pivot columns,
+   * from columns with `enablePivot`) and Values (from columns with `enableValue`, each with a
+   * picker for its aggFunc) as chips to add and remove. `'onlyWhenPivoting'` shows it in pivot
+   * mode only. While it shows, column menus leave out the items that change other columns.
+   * Default: `'never'`.
+   */
+  pivotPanelShow?: 'always' | 'onlyWhenPivoting' | 'never';
 
   // Pinned Summary Rows
   pinnedTopRowData?: TData[];
@@ -1311,6 +1565,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   columnMenuInsights?: boolean;
   csvExport?: boolean | CsvExportParams;
+  /**
+   * An Export Excel button in the toolbar and an Export Excel item in the context menu.
+   * Pass `ExcelExportParams` to set the file name, sheet name and columns. Default: `false`.
+   */
+  excelExport?: boolean | ExcelExportParams;
 
   // Selection
   rowSelection?: 'single' | 'multiple' | RowSelectionConfig<TData>;
@@ -1342,7 +1601,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * into the editable cells from its top-left cell, as one undo step. A single copied value
    * fills the whole block. Defaults to `false`.
    */
-  cellSelection?: boolean | CellSelectionConfig;
+  cellSelection?: boolean | CellSelectionConfig<TData>;
   /**
    * While a block of two or more cells is selected (`cellSelection`), a small bar at the
    * bottom right shows their Sum, Average, Min, Max and Count, as in a spreadsheet. Default:
@@ -1541,6 +1800,21 @@ export interface GridOptions<TData = Record<string, unknown>> {
   onRowDetailToggled?: (event: RowDetailToggledEvent<TData>) => void;
   onTreeNodeToggled?: (event: TreeNodeToggledEvent<TData>) => void;
   onTreeExpansionChanged?: (event: TreeExpansionChangedEvent<TData>) => void;
+  onPivotChanged?: (event: PivotChangedEvent<TData>) => void;
+
+  // Find
+  /**
+   * Text to find in the displayed cells: matches are highlighted (ignoring case and accents)
+   * without filtering any row. Step through them with `api.findNext()` / `findPrevious()`.
+   */
+  findSearchValue?: string;
+  /**
+   * A find box in the toolbar, with the match count and previous / next buttons. Ctrl/Cmd+F
+   * inside the grid focuses it.
+   */
+  find?: boolean | { placeholder?: string };
+  /** After the find text, the active match or the matches changed. */
+  onFindChanged?: (event: FindChangedEvent<TData>) => void;
   onCellSelectionChanged?: (event: CellSelectionChangedEvent<TData>) => void;
   /**
    * Called after the rows the grid shows were worked out again: new or changed data, a sort,
@@ -1630,6 +1904,13 @@ export interface GridApi<TData = Record<string, unknown>> {
   // Global search & filters
   setQuickFilter: (text: string) => void;
   getQuickFilter: () => string;
+  /**
+   * Filters the rows again: after your external filter (`isExternalFilterPresent` /
+   * `doesExternalFilterPass`) changed. Fires `filterChanged`.
+   */
+  onFilterChanged: () => void;
+  /** Whether a row passes the external filter (`true` when none is present). */
+  doesRowPassExternalFilter: (node: RowNode<TData>) => boolean;
   setFilterModel: (model: FilterModel) => void;
   getFilterModel: () => FilterModel;
   setColumnFilter: (colId: string, model: ColumnFilterModel | null) => void;
@@ -1723,6 +2004,18 @@ export interface GridApi<TData = Record<string, unknown>> {
   // Export & Clipboard
   getDataAsCsv: (params?: CsvExportParams) => string;
   exportDataAsCsv: (params?: CsvExportParams) => void;
+  /**
+   * The rows as an Excel workbook (.xlsx): the same rows and columns as `getDataAsCsv`, with
+   * numbers, dates and booleans as real Excel values, column group headers as merged cells,
+   * a frozen header and filter buttons.
+   */
+  getDataAsExcel: (params?: ExcelExportParams) => Blob;
+  /**
+   * Downloads the rows as an Excel file (default `export.xlsx`), compressed where the browser
+   * has `CompressionStream` (all current browsers), which makes it about ten times smaller
+   * than `getDataAsExcel`. The rows are read at once; the download follows a moment later.
+   */
+  exportDataAsExcel: (params?: ExcelExportParams) => void;
 
   // Server-Side Data Source
   setServerSideDatasource: (
@@ -1753,6 +2046,41 @@ export interface GridApi<TData = Record<string, unknown>> {
   setRowGroupColumns: (colIds: string[]) => void;
   /** Column ids the rows are grouped by, outermost first (`[]` for no grouping). */
   getRowGroupColumns: () => string[];
+
+  // Pivoting
+  /** Turns pivot mode on or off (as `GridOptions.pivotMode`). */
+  setPivotMode: (pivotMode: boolean) => void;
+  /** Whether pivot mode is on (it only applies with client-side rows and without tree data). */
+  isPivotMode: () => boolean;
+  /**
+   * Pivots by these columns, outermost first (`[]` for none). Unknown ids are ignored.
+   * Overrides the `pivot` / `pivotIndex` of the column definitions until the definitions
+   * change their pivot columns or `resetState()` is called.
+   */
+  setPivotColumns: (colIds: string[]) => void;
+  getPivotColumns: () => string[];
+  /**
+   * Makes a column a value column with this aggFunc, or (`null`) stops it aggregating. Value
+   * columns give the group rows, the pinned summary and the pivot table their aggregates.
+   * Overrides the definition's `aggFunc` until the definitions change it or `resetState()`.
+   */
+  setColumnAggFunc: (colId: string, aggFunc: AggFunc<TData> | null) => void;
+  /** Ids of the columns with an aggFunc, in column order. */
+  getValueColumns: () => string[];
+  /** The columns pivot mode generated, in display order (`[]` outside pivot mode). */
+  getPivotResultColumns: () => ResolvedColDef<TData, unknown>[];
+
+  // Find (findSearchValue)
+  /** Makes the next match active (after the last, the first) and scrolls to it. */
+  findNext: () => void;
+  /** Makes the previous match active (before the first, the last) and scrolls to it. */
+  findPrevious: () => void;
+  /** Makes match number `matchNumber` (from 1) active and scrolls to it. */
+  findGoTo: (matchNumber: number) => void;
+  /** No active match; the matches stay highlighted. */
+  findClearActive: () => void;
+  findGetTotalMatches: () => number;
+  findGetActiveMatch: () => FindMatch<TData> | undefined;
 
   // Pinned Summary Rows
   setPinnedTopRowData: (rows: TData[]) => void;

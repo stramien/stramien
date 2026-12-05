@@ -625,6 +625,7 @@ const api = createGrid<Employee>(document.getElementById('grid')!, {
   globalSearch: { placeholder: 'Search name, team, role, manager, office, department, notes…' },
   columnChooser: true,
   csvExport: { fileName: 'st-grid-employees.csv' },
+  excelExport: { fileName: 'st-grid-employees', sheetName: 'Employees' },
   rowSelection: 'multiple',
   pagination: true,
   paginationPageSize: 25,

@@ -1,4 +1,5 @@
 import type { CsvExportParams, GridApi, ResolvedColDef, RowNode } from '../api/types.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
 import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
 
 function escapeCsvField(value: string, separator: string): string {
@@ -56,6 +57,25 @@ function neutraliseFormula(value: string, raw?: unknown): string {
   return `'${value}`;
 }
 
+/**
+ * The columns an export writes, in display order. `suppressCsvExport` columns (such as
+ * `actionsColumn()`) are left out even when listed in `columnIds`, like the selection and
+ * detail columns; hidden columns only when listed or with `includeHiddenColumns`.
+ */
+export function selectExportColumns<TData>(
+  allColumns: ResolvedColDef<TData, unknown>[],
+  params: { columnIds?: string[]; includeHiddenColumns?: boolean },
+): ResolvedColDef<TData, unknown>[] {
+  let cols = allColumns.filter((c) => !isUtilityColumn(c) && !c.suppressCsvExport);
+  if (params.columnIds && params.columnIds.length > 0) {
+    const idSet = new Set(params.columnIds);
+    cols = cols.filter((c) => idSet.has(c.colId));
+  } else if (!params.includeHiddenColumns) {
+    cols = cols.filter((c) => !c.hide);
+  }
+  return cols;
+}
+
 export function buildCsvString<TData>(
   rows: RowNode<TData>[],
   allColumns: ResolvedColDef<TData, unknown>[],
@@ -67,18 +87,7 @@ export function buildCsvString<TData>(
   const toField = (value: string, raw?: unknown) =>
     escapeCsvField(sanitize ? neutraliseFormula(value, raw) : value, separator);
   const targetRows = params.onlySelected ? rows.filter((r) => r.selected) : rows;
-
-  // `suppressCsvExport` columns (e.g. `actionsColumn()`) are dropped even when listed in
-  // `params.columnIds`, like the selection and detail columns.
-  let cols = allColumns.filter(
-    (c) => !c.isSelectionColumn && !c.isDetailColumn && !c.suppressCsvExport,
-  );
-  if (params.columnIds && params.columnIds.length > 0) {
-    const idSet = new Set(params.columnIds);
-    cols = cols.filter((c) => idSet.has(c.colId));
-  } else if (!params.includeHiddenColumns) {
-    cols = cols.filter((c) => !c.hide);
-  }
+  const cols = selectExportColumns(allColumns, params);
 
   const lines: string[] = [];
 
@@ -105,7 +114,7 @@ export function buildTsvString<TData>(
   visibleColumns: ResolvedColDef<TData, unknown>[],
   api: GridApi<TData>,
 ): string {
-  const cols = visibleColumns.filter((c) => !c.isSelectionColumn && !c.isDetailColumn && !c.hide);
+  const cols = visibleColumns.filter((c) => !isUtilityColumn(c) && !c.hide);
   return rows
     .map((node) =>
       cols
@@ -152,10 +161,16 @@ export function buildHtmlTable(
 export function downloadCsvFile(csv: string, fileName = 'export.csv'): void {
   if (typeof document === 'undefined' || typeof Blob === 'undefined') return;
   const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+  downloadBlob(blob, fileName.endsWith('.csv') ? fileName : `${fileName}.csv`);
+}
+
+/** Saves a file through a temporary download link. */
+export function downloadBlob(blob: Blob, fileName: string): void {
+  if (typeof document === 'undefined') return;
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = fileName.endsWith('.csv') ? fileName : `${fileName}.csv`;
+  link.download = fileName;
   link.style.display = 'none';
   document.body.appendChild(link);
   link.click();

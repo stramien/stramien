@@ -97,6 +97,7 @@ const GLOBAL_SEARCH_CONFIG = {
 };
 
 const CSV_EXPORT_CONFIG = { fileName: 'st-grid-employees.csv' };
+const EXCEL_EXPORT_CONFIG = { fileName: 'st-grid-employees', sheetName: 'Employees' };
 const PAGE_SIZE_SELECTOR = [10, 25, 50, 100];
 const PINNED_SUMMARY_CONFIG = {
   enabled: true,
@@ -745,6 +746,7 @@ onBeforeUnmount(() => {
         :global-search="GLOBAL_SEARCH_CONFIG"
         :column-chooser="true"
         :csv-export="CSV_EXPORT_CONFIG"
+        :excel-export="EXCEL_EXPORT_CONFIG"
         row-selection="multiple"
         :cell-selection="true"
         :plugins="EMPLOYEES_PLUGINS"

@@ -401,3 +401,9 @@ body {
 .demo-detail-chart {
   margin-top: 4px;
 }
+
+/* Tasks: milestone rows, whose title spans several columns (colSpan) */
+.demo-row-milestone .st-cell[data-st-col-id="title"] {
+  font-weight: 600;
+  color: var(--st-accent);
+}

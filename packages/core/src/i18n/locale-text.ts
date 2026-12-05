@@ -56,6 +56,7 @@ export const DEFAULT_LOCALE_TEXT = {
   clearFilters: 'Clear filters',
   columns: 'Columns',
   exportCsv: 'Export CSV',
+  exportExcel: 'Export Excel',
   expandAll: 'Expand all',
   collapseAll: 'Collapse all',
   /** Result count without filters. Placeholders: `{count}`. */
@@ -120,6 +121,10 @@ export const DEFAULT_LOCALE_TEXT = {
   pinLeft: 'Pin Left',
   pinRight: 'Pin Right',
   noPin: 'No Pin',
+  moveColumnLeft: 'Move Left',
+  moveColumnRight: 'Move Right',
+  /** Placeholders: `{column}`, `{position}`, `{count}`. */
+  columnMovedTo: '{column} moved to column {position} of {count}',
   autoSizeColumn: 'Auto-size Column',
   fitAllColumns: 'Fit All Columns',
   hideColumn: 'Hide Column',
@@ -127,6 +132,36 @@ export const DEFAULT_LOCALE_TEXT = {
   groupBy: 'Group by {column}',
   /** Row grouping. Placeholders: `{column}`. */
   ungroup: 'Ungroup {column}',
+  /** Pivoting. Placeholders: `{column}`. */
+  pivotBy: 'Pivot by {column}',
+  /** Pivoting. Placeholders: `{column}`. */
+  stopPivotBy: 'Stop pivoting by {column}',
+  leavePivotMode: 'Leave pivot mode',
+  /** Header of a pivot value column. Placeholders: `{agg}`, `{column}`. */
+  pivotValueHeader: '{agg} of {column}',
+  pivotTotal: 'Total',
+  /** Pivoting. Placeholders: `{column}`. */
+  pivotTotalOf: 'Total {column}',
+  pivotAggSum: 'Sum',
+  pivotAggAvg: 'Average',
+  pivotAggMin: 'Min',
+  pivotAggMax: 'Max',
+  pivotAggCount: 'Count',
+  groupBarLabel: 'Grouping and pivot',
+  groupBarRows: 'Rows',
+  groupBarColumns: 'Columns',
+  groupBarValues: 'Values',
+  groupBarPivot: 'Pivot',
+  groupBarNoRows: 'No grouping',
+  groupBarNoColumns: 'None',
+  groupBarNoValues: 'Count of rows',
+  groupBarAddRows: 'Add a column to the rows',
+  groupBarAddColumns: 'Add a column to the columns',
+  groupBarAddValues: 'Add a value',
+  /** Group bar. Placeholders: `{column}`. */
+  groupBarRemove: 'Remove {column}',
+  /** Group bar, a value chip. Placeholders: `{value}` (e.g. "Sum of Revenue"). */
+  groupBarChangeAgg: '{value}: change how it is totalled',
   /** Column chooser tooltip of a column hidden because the rows are grouped by it. */
   groupHiddenHint: 'Hidden while the rows are grouped by this column',
   showHiddenColumns: 'Show Hidden Columns',
@@ -150,6 +185,18 @@ export const DEFAULT_LOCALE_TEXT = {
   filterGreaterThan: 'Greater than',
   filterGreaterThanOrEqual: 'Greater than or equal',
   filterInRange: 'In range',
+  rowNumberHeader: 'Row number',
+  findPlaceholder: 'Find…',
+  findLabel: 'Find in grid',
+  findPrevious: 'Previous match',
+  findNext: 'Next match',
+  findNone: 'No matches',
+  findCount: '{current} of {total}',
+  findTotal: plural('{total} match', '{total} matches', 'total'),
+  filterAnd: 'AND',
+  filterOr: 'OR',
+  filterJoinLabel: 'Combine the conditions with',
+  filterSecondCondition: 'Second condition',
   filterBefore: 'Before',
   filterAfter: 'After',
   filterValuePlaceholder: 'Filter value…',
@@ -230,6 +277,7 @@ export const DEFAULT_LOCALE_TEXT = {
   contextMenuCopy: 'Copy',
   contextMenuCopyWithHeaders: 'Copy with headers',
   contextMenuExportCsv: 'Export CSV',
+  contextMenuExportExcel: 'Export Excel',
 
   // Screen reader announcements
   copied: 'Copied to clipboard',
@@ -274,6 +322,12 @@ export const DEFAULT_LOCALE_TEXT = {
     'Pasted {count} cell, skipped {skipped}',
     'Pasted {count} cells, skipped {skipped}',
   ),
+  filledCells: plural('Filled {count} cell', 'Filled {count} cells'),
+  filledCellsSkipped: plural(
+    'Filled {count} cell, skipped {skipped}',
+    'Filled {count} cells, skipped {skipped}',
+  ),
+  fillHandle: 'Fill handle: drag to fill more cells',
   /** Placeholders: `{rows}`, `{columns}`. */
   cellsSelected: '{rows} by {columns} cells selected',
   expandedAll: 'Expanded all tree branches',

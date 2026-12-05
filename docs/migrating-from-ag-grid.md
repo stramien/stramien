@@ -11,7 +11,10 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | `filter: 'agNumberColumnFilter'` | `filter: 'number'`, or `filter: true` with `dataType: 'number'` |
 | `filter: 'agDateColumnFilter'` | `filter: 'date'` with `dataType: 'date'` |
 | `filter: 'agSetColumnFilter'` | `filter: 'set'` |
+| `cellEditor: 'agTextCellEditor'`, `'agNumberCellEditor'`, `'agDateCellEditor'`, `'agSelectCellEditor'`, `'agCheckboxCellEditor'` | `'text'`, `'number'`, `'date'`, `'select'` (`cellEditorParams.values`), `'checkbox'` |
+| `cellEditor: 'agLargeTextCellEditor'`, `cellEditorPopup: true` | `cellEditor: 'largeText'`, always in a panel over the cell. `cellEditorParams` `maxLength` and `rows` are the same; `cols` is left out (the panel is as wide as the cell, at least 320px). In Stramien `Enter` saves and `Shift+Enter` adds a line. |
 | `initialWidth` | `width` (the user's width is kept in the grid state) |
+| `colSpan: (params) => number` | The same; the params have `node`, `data`, `colDef` and `api`. A plain number works too. |
 | `cellStyle` | `cellClass`, a string, array or function of the cell |
 | `tooltipField`, `tooltipValueGetter` | `tooltip: true` (the formatted value) or `tooltip: (params) => text`. Cut-off text shows its full text on hover without either (`truncatedTextTooltip`). |
 | `cellRenderer` (component) | `cellRenderer` returning a React element; a `#cell-<colId>` slot in Vue; `<ng-template stCell="colId">` in Angular |
@@ -32,13 +35,20 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | `rowDragManaged`, `rowDrag`, `onRowDragEnd` | The same names: `rowDrag: true` on a column, `rowDragManaged: true`, `onRowDragEnd({ node, fromIndex, toIndex })`. |
 | `animateRows` | The same, on by default. |
 | Side bar with the filters tool panel | `filterPanel`: a filter sidebar with counts per value (faceted), min–max and from–to, a drawer on narrow grids. |
+| `cellSelection: { handle: { mode: 'fill' } }`, `setFillValue`, `suppressFillHandle` | The same names, without an Enterprise licence: `direction` and `suppressClearOnFillReduction` too. `setFillValue` also gets the built-in `value`, and returns `false` for it as in AG Grid. Mouse, pen and touch; the grid doesn't scroll by itself while you drag past its edge. |
 | Status bar `agAggregationComponent` | Built in: `cellSelectionSummary` shows Sum / Avg / Min / Max / Count of the selected cells. |
 | Infinite row model with `getRows({ startRow })` | For cursor APIs: `serverSideDatasource: { getRowsAfter({ cursor }) }`. For offsets, `getRows` with pagination. |
-| `getContextMenuItems` | The same idea: `getContextMenuItems({ data, node, colDef, value, defaultItems })` returns `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'separator'` and `{ label, action, disabled, danger, shortcut }` items. No sub-menus. |
+| `getContextMenuItems` | The same idea: `getContextMenuItems({ data, node, colDef, value, defaultItems })` returns `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'` and `{ label, action, disabled, danger, shortcut }` items. No sub-menus. |
 | Row click handlers that open a page | `getRowHref`: real links, with middle-click and Ctrl/Cmd-click opening a new tab. |
 | `asyncTransactionWaitMillis` | The same, for `applyTransactionAsync`. The queue is also held while the page is hidden. |
 | `rowSelection: { mode: 'multiRow' }` | `rowSelection: 'multiple'` or `{ mode: 'multiple', checkboxes, headerCheckbox, … }` |
+| `rowNumbers`, `rowNumbers: { suppressCellSelectionIntegration }` | The same, without an Enterprise licence. Stramien adds `width`; AG Grid's row resizer and `exportRowNumbers` are not there (row numbers are never exported). |
 | `autoGroupColumnDef` | `treeColumnId`: the column that shows the group key and toggle. |
+| `pivotMode`, `pivot`, `pivotIndex`, `enablePivot`, `pivotRowTotals` | The same names, without an Enterprise licence. Value columns are the columns with an `aggFunc`. Grand totals: `pinnedBottomSummary` instead of `grandTotalRow`. `pivotMaxColumns` caps the generated columns (200). No `pivotDefaultExpanded`, no column group totals, no server-side pivoting. |
+| `api.setPivotMode()`, `setPivotColumns()`, `getPivotColumns()`, `getPivotResultColumns()` | The same names. `columnPivotChanged` / `columnPivotModeChanged` → one `pivotChanged` event. |
+| `rowGroupPanelShow`, `pivotPanelShow` | The same names and values, shown as one bar above the header: chips with **+** and **×** instead of drag and drop, and the values (with an aggFunc picker) in the same bar instead of the side bar's columns tool panel. No reordering of chips yet. |
+| `enableValue`, `allowedAggFuncs`, `defaultAggFunc`, `api.setColumnAggFunc()`, `getValueColumns()` | The same names. `getValueColumns()` returns column ids. No `addValueColumns` / `removeValueColumns` / `setValueColumns` (use `setColumnAggFunc`, `null` removes) and no `columnValueChanged` event (`stateChanged` fires). A changed aggFunc is saved in the column state as `aggFunc`. |
+| `isExternalFilterPresent`, `doesExternalFilterPass`, `api.onFilterChanged()` | The same names. |
 | `includeHiddenColumnsInQuickFilter` | The default: the global search reads every column, hidden ones too. |
 | `theme` (Theming API) | CSS custom properties (`--st-*`) and `theme: 'auto' \| 'light' \| 'dark'`. The default `'auto'` follows the operating system, so pass `theme: 'light'` in an app that is always light. |
 | `localeText` | The same idea with Stramien's own keys; Dutch, German, French and Spanish ship in `@stramien/core/locales`. |
@@ -60,6 +70,22 @@ A column filter model uses `operator` and `value` where AG Grid uses `type` and 
 
 Date filter values are `YYYY-MM-DD` strings. Saved filter models from AG Grid need converting before you pass them to `initialState`.
 
+AG Grid's combined model (`operator: 'AND' | 'OR'` with a `conditions` array) becomes the first condition plus `join` and `condition2`, because Stramien's `operator` is the comparison:
+
+```ts
+// AG Grid
+{ age: { filterType: 'number', operator: 'OR', conditions: [
+  { filterType: 'number', type: 'lessThan', filter: 5 },
+  { filterType: 'number', type: 'greaterThan', filter: 20 },
+] } }
+
+// Stramien
+{ age: { filterType: 'number', operator: 'lessThan', value: 5,
+  join: 'or', condition2: { operator: 'greaterThan', value: 20 } } }
+```
+
+Stramien allows two conditions, as AG Grid does by default (`maxNumConditions: 2`).
+
 ## API and events
 
 | AG Grid | Stramien |
@@ -73,7 +99,9 @@ Date filter values are `YYYY-MM-DD` strings. Saved filter models from AG Grid ne
 | `ensureNodeVisible(node)` | `ensureRowVisible(rowId)` |
 | `getVerticalPixelRange()` | `getScrollPosition()` → `{ top, left }`; restore with `setScrollPosition()`. |
 | `setGridOption('quickFilterText', text)` | `api.setQuickFilter(text)` |
+| `findSearchValue`, `findNext()`, `findPrevious()`, `findGoTo(n)`, `findClearActive()`, `findGetTotalMatches()`, `findGetActiveMatch()`, `findChanged` | The same names, without an Enterprise licence. `find: true` adds a ready-made find box to the toolbar. No `findOptions` (matching always ignores case and accents) and no `findRefresh()`: matches follow data, sorting and filtering by themselves. Full rows only; detail rows and pinned rows are not searched. |
 | `api.setGridOption(key, value)` | `api.updateOptions({ key: value })` |
+| `exportDataAsExcel(params)` / `getDataAsExcel(params)` | The same names, without an Enterprise licence. `fileName`, `sheetName`, `onlySelected`, `columnKeys` → `columnIds`, `skipColumnHeaders` → `skipHeader`. No `excelStyles`: set `excelNumberFormat` on a column for its number format. One sheet; no formulas, images or row group outlines. |
 
 ## Change detection
 

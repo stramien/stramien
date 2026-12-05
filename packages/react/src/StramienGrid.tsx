@@ -156,6 +156,8 @@ const EVENT_KEYS = [
   'onRowDetailToggled',
   'onTreeNodeToggled',
   'onTreeExpansionChanged',
+  'onPivotChanged',
+  'onFindChanged',
   'onCellSelectionChanged',
   'onModelUpdated',
   'onThemeChanged',

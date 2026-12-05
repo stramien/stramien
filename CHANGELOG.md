@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Fill handle.** `cellSelection: { handle: { mode: 'fill' } }` puts a handle on the selected cells' corner. Drag it to fill more cells.
+  - Number and date series continue; anything else repeats. Alt copies a series or counts up a single number.
+  - Filling sideways converts values to each column's type. Dragging back into the selection clears cells, unless `suppressClearOnFillReduction` is set.
+  - Edits only editable, visible cells, checks validators, and is one undo step (`source: 'fill'`). Also `direction`, `setFillValue` and `suppressFillHandle`. The Tasks demo has it.
+- **Find.** `findSearchValue` highlights matching text in the grid without hiding rows, ignoring case and accents.
+  - `findNext()`, `findPrevious()` and `findGoTo(n)` step through the matches and scroll to them, over pages; `findChanged` reports the active match and the total.
+  - `find: true` adds a toolbar box with the count and previous / next buttons, which Ctrl/Cmd+F focuses.
+  - Uses the CSS Custom Highlight API, marking whole cells where a browser lacks it. The Sales demo has the box.
+- **Column spanning.** `colSpan` on a column lets a cell cover the columns to its right, per row (a number or a function).
+  - The covered cells are hidden, the spanning cell follows column resizes and data updates, and spans stop at the pinned zone's edge.
+  - Keyboard navigation and Tab-editing skip covered cells.
+  - Milestone rows in the Tasks demo use it.
+- **Row numbers.** `rowNumbers: true` adds a column with each row's number. It follows sorting, filtering and grouping, counts on over pages, and grows with the row count. With `cellSelection`, clicking a number selects the row's cells, and Shift+click or a drag selects more rows. It is a prop in Vue and Angular, and the Sales demo shows it.
+- **Filters with two conditions.** A text, number or date filter in the column menu takes a second condition, with AND or OR between them. In the filter model the second is `condition2` with `join: 'and' | 'or'`; existing models are unchanged. An incomplete second condition is dropped.
+  - Floating filters show two conditions read-only, and filter chips and the filter panel describe both.
+  - New types: `TextFilterCondition`, `NumberFilterCondition`, `DateFilterCondition` and `FilterJoin`.
+  - The texts are in every included language.
+  - Server-side datasources receive the second condition in `filterModel` and need to apply it.
+- **Large text editor.** `cellEditor: 'largeText'` edits notes and other long text in a multi-line text box over the cell. `Enter` saves, `Shift+Enter` adds a line, and `Escape` cancels. `cellEditorParams` takes `maxLength` and `rows`.
+- **External filter.** `isExternalFilterPresent` and `doesExternalFilterPass` add your own filter next to the column filters and the search, with AG Grid's names. `api.onFilterChanged()` filters again after your filter changed, and `api.doesRowPassExternalFilter(node)` tells whether a row passes it. The filter panel counts and chart cross-filtering apply it too. In React, Vue and Angular these are props, and a new function filters again by itself.
+- **Pivoting.** `pivotMode: true` shows the grouped rows as a pivot table: one row per group (the data rows are left out) and one column per pivot key and value column.
+  - New column settings `pivot`, `pivotIndex` and `enablePivot`, and grid options `pivotRowTotals` and `pivotMaxColumns`. Value columns are the columns with an `aggFunc`, or a row count without them.
+  - The pivot keys come from the filtered rows, sorted by value. They become merged column group headers, and a pinned group column shows the row keys.
+  - Grand totals come from `pinnedBottomSummary`.
+  - Column menus have Pivot by, Stop pivoting by and Leave pivot mode. While pivoted, every column menu offers Pivot by for each hidden column with `enablePivot`.
+  - New API: `setPivotMode`, `isPivotMode`, `setPivotColumns`, `getPivotColumns` and `getPivotResultColumns`. New event: `pivotChanged`. `pivot` is now part of the grid state.
+  - A group bar above the header (`pivotPanelShow`, `rowGroupPanelShow`, the AG Grid names) shows the row group columns, the pivot columns and the values as chips. + adds a column, × removes one, a click on a value changes its aggFunc, and a switch turns pivot mode on and off. New column settings `enableValue`, `allowedAggFuncs` and `defaultAggFunc`, and new API `setColumnAggFunc` and `getValueColumns`; a changed aggFunc is saved in the column state. While the bar shows, column menus keep to their own column. The Pivot demo builds its table with it, and the Sales demo shows the grouping.
+  - Subtotal rows are tinted and bold, the deepest rows are striped like data rows, and the total columns are tinted and bold.
+  - CSV and Excel export write the pivot table.
+  - The options are props in React, Vue and Angular, and the texts are in every included language. A Pivot tab in the demos shows it.
+- **Excel export.** `api.exportDataAsExcel(params)` downloads an .xlsx file and `api.getDataAsExcel(params)` returns one as a `Blob`. There are no dependencies.
+  - The rows and columns are the same as CSV export.
+  - Numbers, dates and booleans are real Excel values, and text stays text.
+  - Column groups become merged header cells; the header is frozen, has filter buttons and keeps the grid's column widths.
+  - `currencyColumn()` and `percentColumn()` keep their format, and the new column setting `excelNumberFormat` sets others.
+  - `excelExport: true` adds an Export Excel button to the toolbar and an Export Excel item to the context menu (built-in item `'exportExcel'`). It is a prop in React, Vue and Angular.
+  - Downloads are compressed where the browser has `CompressionStream`.
+  - New texts `exportExcel` and `contextMenuExportExcel` in every included language.
+- **Move Left / Move Right** in the column menu move a column without a mouse. Focus stays on the column's menu button and screen readers hear the new position. New texts `moveColumnLeft`, `moveColumnRight` and `columnMovedTo` in every included language.
+
+### Fixed
+- **Moving columns by dragging** works reliably. The drag follows the pointer instead of the browser's drag and drop, so:
+  - letting go anywhere moves the column, also over the rows, instead of snapping back;
+  - the drop line shows where the column lands and does not show where nothing would change;
+  - the header scrolls near the edges of a wide grid, so far columns are within reach;
+  - pressing a header's filter or menu button no longer starts a drag, and the click that ends a drag no longer sorts;
+  - it works on touch screens, with a press and hold;
+  - a column lands where it was dropped also when pinned and unpinned columns are mixed in the column order.
+- **Column menu focus:** after Pin, Hide, Auto-size and the other items, focus goes back to the column's menu button instead of the page.
+- **Drop lines in forced colors:** the row and column drop lines stay visible in Windows high contrast mode.
+
 ## [0.19.0] - 2026-12-05
 
 ### Added

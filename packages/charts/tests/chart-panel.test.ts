@@ -375,6 +375,40 @@ describe('clicking a date', () => {
     api.destroy();
   });
 
+  it('keeps rows the external filter leaves out out of the cross-filtered chart', () => {
+    const rows = [
+      { id: 1, when: day('2026-05-01'), total: 5 },
+      { id: 2, when: day('2026-03-01'), total: 3 },
+      { id: 3, when: day('2026-01-01'), total: 1 },
+    ];
+    const api = createGrid<(typeof rows)[number]>(mountHost(), {
+      rowData: rows,
+      getRowId: ({ data }) => String(data.id),
+      columnDefs: [
+        { field: 'when', dataType: 'date', filter: 'date' },
+        { field: 'total', dataType: 'number' },
+      ],
+      isExternalFilterPresent: () => true,
+      doesExternalFilterPass: (node) => node.data.total !== 3,
+    });
+    const host = mountHost();
+    const chart = createChart(host, {
+      api,
+      clickAction: 'filter',
+      category: 'when',
+      values: ['total'],
+    });
+    const bars = () => [...host.querySelectorAll<SVGElement>('.st-chart-bars rect')];
+    expect(bars()).toHaveLength(2);
+    bars()[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(api.getFilteredRowCount()).toBe(1);
+    chart.refresh();
+    // January and May only: March stays out while the chart shows every category
+    expect(bars()).toHaveLength(2);
+    chart.destroy();
+    api.destroy();
+  });
+
   const monthName = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
   const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dateGrid = (label: (d: Date) => string) => {

@@ -32,8 +32,10 @@ import {
   type CursorDatasource,
   createGrid,
   type DetailCellRenderer,
+  type ExcelExportParams,
   type FilterChangedEvent,
   type FilterModel,
+  type FindChangedEvent,
   type GlobalSearchConfig,
   type GridApi,
   type GridDensity,
@@ -46,6 +48,7 @@ import {
   type ModelUpdatedEvent,
   type PaginationChangedEvent,
   type PinnedSummaryConfig,
+  type PivotChangedEvent,
   type ResponsivePinningConfig,
   type RowClickedEvent,
   type RowDetailToggledEvent,
@@ -120,6 +123,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
     ServerSideDatasource<TData> | CursorDatasource<TData> | null | undefined
   >(undefined);
   readonly masterDetail = input<boolean | undefined>(undefined);
+  readonly rowNumbers = input<GridOptions<TData>['rowNumbers']>(undefined);
+  readonly findSearchValue = input<string | undefined>(undefined);
+  readonly find = input<GridOptions<TData>['find']>(undefined);
   readonly isRowMaster = input<((data: TData, node: RowNode<TData>) => boolean) | undefined>(
     undefined,
   );
@@ -135,6 +141,11 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly treeToggleLabel = input<GridOptions<TData>['treeToggleLabel']>(undefined);
   readonly treeExpandAllControl = input<GridOptions<TData>['treeExpandAllControl']>(undefined);
   readonly groupHideGroupedColumns = input<boolean | undefined>(undefined);
+  readonly pivotMode = input<boolean | undefined>(undefined);
+  readonly pivotRowTotals = input<'before' | 'after' | undefined>(undefined);
+  readonly pivotMaxColumns = input<number | undefined>(undefined);
+  readonly rowGroupPanelShow = input<GridOptions<TData>['rowGroupPanelShow']>(undefined);
+  readonly pivotPanelShow = input<GridOptions<TData>['pivotPanelShow']>(undefined);
   readonly pinnedTopRowData = input<TData[] | undefined>(undefined);
   readonly pinnedBottomRowData = input<TData[] | undefined>(undefined);
   readonly pinnedBottomSummary = input<boolean | PinnedSummaryConfig | undefined>(undefined);
@@ -142,6 +153,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly quickFilterText = input<string | undefined>(undefined);
   readonly columnChooser = input<boolean | undefined>(undefined);
   readonly csvExport = input<boolean | CsvExportParams | undefined>(undefined);
+  readonly excelExport = input<boolean | ExcelExportParams | undefined>(undefined);
   readonly rowSelection = input<'single' | 'multiple' | RowSelectionConfig<TData> | undefined>(
     undefined,
   );
@@ -166,6 +178,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly getRowHeight = input<GridOptions<TData>['getRowHeight']>(undefined);
   readonly getRowHref = input<GridOptions<TData>['getRowHref']>(undefined);
   readonly getRowClass = input<GridOptions<TData>['getRowClass']>(undefined);
+  readonly isExternalFilterPresent =
+    input<GridOptions<TData>['isExternalFilterPresent']>(undefined);
+  readonly doesExternalFilterPass = input<GridOptions<TData>['doesExternalFilterPass']>(undefined);
   readonly rowClassRules = input<GridOptions<TData>['rowClassRules']>(undefined);
   readonly truncatedTextTooltip = input<boolean | undefined>(undefined);
   readonly contextMenu = input<boolean | undefined>(undefined);
@@ -216,6 +231,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly rowDetailToggled = output<RowDetailToggledEvent<TData>>();
   readonly treeNodeToggled = output<TreeNodeToggledEvent<TData>>();
   readonly treeExpansionChanged = output<TreeExpansionChangedEvent<TData>>();
+  readonly pivotChanged = output<PivotChangedEvent<TData>>();
+  readonly findChanged = output<FindChangedEvent<TData>>();
   readonly cellSelectionChanged = output<CellSelectionChangedEvent<TData>>();
   readonly rowsNearEnd = output<RowsNearEndEvent<TData>>();
   readonly rowDragEnd = output<RowDragEndEvent<TData>>();
@@ -253,6 +270,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
     onRowDetailToggled: (e) => this.rowDetailToggled.emit(e),
     onTreeNodeToggled: (e) => this.treeNodeToggled.emit(e),
     onTreeExpansionChanged: (e) => this.treeExpansionChanged.emit(e),
+    onPivotChanged: (e) => this.pivotChanged.emit(e),
+    onFindChanged: (e) => this.findChanged.emit(e),
     onCellSelectionChanged: (e) => this.cellSelectionChanged.emit(e),
     onRowsNearEnd: (e) => this.rowsNearEnd.emit(e),
     onRowDragEnd: (e) => this.rowDragEnd.emit(e),
@@ -349,6 +368,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       rowModelType: this.rowModelType(),
       serverSideDatasource: this.serverSideDatasource(),
       masterDetail: this.masterDetail(),
+      rowNumbers: this.rowNumbers(),
+      findSearchValue: this.findSearchValue(),
+      find: this.find(),
       isRowMaster: this.isRowMaster(),
       detailRowHeight: this.detailRowHeight(),
       detailCellRenderer: this.detailCellRenderer(),
@@ -362,6 +384,11 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       treeToggleLabel: this.treeToggleLabel(),
       treeExpandAllControl: this.treeExpandAllControl(),
       groupHideGroupedColumns: this.groupHideGroupedColumns(),
+      pivotMode: this.pivotMode(),
+      pivotRowTotals: this.pivotRowTotals(),
+      pivotMaxColumns: this.pivotMaxColumns(),
+      rowGroupPanelShow: this.rowGroupPanelShow(),
+      pivotPanelShow: this.pivotPanelShow(),
       pinnedTopRowData: this.pinnedTopRowData(),
       pinnedBottomRowData: this.pinnedBottomRowData(),
       pinnedBottomSummary: this.pinnedBottomSummary(),
@@ -369,6 +396,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       quickFilterText: this.quickFilterText(),
       columnChooser: this.columnChooser(),
       csvExport: this.csvExport(),
+      excelExport: this.excelExport(),
       rowSelection: this.rowSelection(),
       pagination: this.pagination(),
       paginationPageSize: this.paginationPageSize(),
@@ -390,6 +418,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       getRowHeight: this.getRowHeight(),
       getRowHref: this.getRowHref(),
       getRowClass: this.getRowClass(),
+      isExternalFilterPresent: this.isExternalFilterPresent(),
+      doesExternalFilterPass: this.doesExternalFilterPass(),
       rowClassRules: this.rowClassRules(),
       truncatedTextTooltip: this.truncatedTextTooltip(),
       contextMenu: this.contextMenu(),

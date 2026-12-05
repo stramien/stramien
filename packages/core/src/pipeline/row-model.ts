@@ -38,6 +38,7 @@ export class RowModel<TData = Record<string, unknown>> {
   private paginationEnabled = false;
   /** `searchSyntax`: column-scoped terms in the global search. */
   private searchSyntax = true;
+  private externalFilter: ((node: RowNode<TData>) => boolean) | null = null;
 
   /**
    * Default row ids (no getRowId) are tied to the row object, so they survive removals and
@@ -182,6 +183,11 @@ export class RowModel<TData = Record<string, unknown>> {
     this.searchSyntax = enabled;
   }
 
+  /** The app's own filter for the next recompute, or `null` when none is present. */
+  setExternalFilter(filter: ((node: RowNode<TData>) => boolean) | null): void {
+    this.externalFilter = filter;
+  }
+
   /**
    * Adds the next page of a cursor datasource after the rows loaded so far. Without
    * `getRowId`, ids continue from the loaded row count.
@@ -279,6 +285,7 @@ export class RowModel<TData = Record<string, unknown>> {
         api,
         treeConfig,
         this.searchSyntax,
+        this.externalFilter,
       );
       this.filteredNodes = res.flattenedNodes;
       this.realFilteredNodes = res.realFilteredNodes;
@@ -302,6 +309,7 @@ export class RowModel<TData = Record<string, unknown>> {
         quickFilterText,
         api,
         this.searchSyntax,
+        this.externalFilter,
       );
       this.realFilteredNodes = this.filteredNodes;
       this.sortedNodes = sortRowNodes(this.filteredNodes, sortModel, columns, api);

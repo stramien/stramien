@@ -639,6 +639,11 @@ export function extractChartModel<TData = Record<string, unknown>>(
         restModel,
         api.getQuickFilter(),
         api,
+        true,
+        // The app's external filter too (a core without it passes every row)
+        typeof api.doesRowPassExternalFilter === 'function'
+          ? (n) => api.doesRowPassExternalFilter(n)
+          : null,
       );
       const catColDef = allCols.find((c) => c.colId === catColId);
       const catMeta = metas.find((m) => m.colId === catColId);

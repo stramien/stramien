@@ -92,6 +92,7 @@ const GLOBAL_SEARCH_CONFIG = {
   placeholder: 'Search name, team, role, manager, office, department, notes…',
 };
 const CSV_EXPORT_CONFIG = { fileName: 'st-grid-employees.csv' };
+const EXCEL_EXPORT_CONFIG = { fileName: 'st-grid-employees', sheetName: 'Employees' };
 const PINNED_SUMMARY_CONFIG = { label: 'Summary', labelColId: 'name' };
 const PAGE_SIZE_SELECTOR = [10, 25, 50, 100];
 const EMPLOYEES_PLUGINS = [gridCharts<Employee>()];
@@ -874,6 +875,7 @@ export function App() {
               globalSearch={GLOBAL_SEARCH_CONFIG}
               columnChooser
               csvExport={CSV_EXPORT_CONFIG}
+              excelExport={EXCEL_EXPORT_CONFIG}
               rowSelection="multiple"
               cellSelection
               plugins={EMPLOYEES_PLUGINS}

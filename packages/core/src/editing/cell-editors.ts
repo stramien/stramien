@@ -13,6 +13,7 @@ import { getRawCellValue, resolveColumnFilterType } from '../pipeline/filter-eng
 
 const BUILT_IN_EDITORS: ReadonlySet<string> = new Set<CellEditorType>([
   'text',
+  'largeText',
   'number',
   'select',
   'date',

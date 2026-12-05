@@ -1,17 +1,21 @@
 import type {
   ColumnFilterModel,
   CustomFilterDef,
+  DateFilterCondition,
   DateFilterModel,
   FilterModel,
   FilterType,
   GridApi,
+  NumberFilterCondition,
   NumberFilterModel,
   ResolvedColDef,
   RowNode,
   SetFilterModel,
+  TextFilterCondition,
   TextFilterModel,
   TextFilterOperator,
 } from '../api/types.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
 import { matchesSearchTerms, normalizeForSearch, parseSearchQuery } from './search-query.js';
 
 export function getRawCellValue<TData>(
@@ -93,7 +97,7 @@ export function getCellSubtitle<TData>(
 export function resolveColumnFilterType<TData>(
   colDef: ResolvedColDef<TData, unknown>,
 ): FilterType | null {
-  if (!colDef.filter || colDef.isSelectionColumn || colDef.isDetailColumn) return null;
+  if (!colDef.filter || isUtilityColumn(colDef)) return null;
   if (typeof colDef.filter === 'string') return colDef.filter;
   if (typeof colDef.filter === 'object') return colDef.filter.type;
   if (colDef.dataType === 'number') return 'number';
@@ -117,7 +121,7 @@ export function buildQuickFilterHaystack<TData>(
 ): string {
   const parts: string[] = [];
   for (const col of columns) {
-    if (!col.searchable || col.isSelectionColumn || col.isDetailColumn) continue;
+    if (!col.searchable || isUtilityColumn(col)) continue;
     const raw = getRawCellValue(node, col, api);
     if (col.getQuickFilterText) {
       const text = col.getQuickFilterText({ data: node.data, node, colDef: col, api, value: raw });
@@ -294,6 +298,51 @@ function matchesDateFilter(value: unknown, model: DateFilterModel): boolean {
   }
 }
 
+/** Whether a filter condition is complete: blank tests, or an operator with its value. */
+export function isFilterConditionComplete(
+  filterType: 'text' | 'number' | 'date',
+  cond: TextFilterCondition | NumberFilterCondition | DateFilterCondition,
+): boolean {
+  if (cond.operator === 'blank' || cond.operator === 'notBlank') return true;
+  if (filterType === 'text') return String(cond.value ?? '').trim() !== '';
+  if (filterType === 'number') {
+    return typeof cond.value === 'number' && Number.isFinite(cond.value);
+  }
+  return toDateDayMs(cond.value) !== null;
+}
+
+/**
+ * A filter's second condition as a model of its own, or `null` when it has none (or an
+ * incomplete one, which is ignored rather than matching every row).
+ */
+export function secondFilterCondition(
+  model: ColumnFilterModel,
+): TextFilterModel | NumberFilterModel | DateFilterModel | null {
+  if (model.filterType === 'set' || !model.condition2) return null;
+  if (!isFilterConditionComplete(model.filterType, model.condition2)) return null;
+  return { ...model.condition2, filterType: model.filterType } as
+    | TextFilterModel
+    | NumberFilterModel
+    | DateFilterModel;
+}
+
+/**
+ * The filter as the grid applies it: without an incomplete second condition (and its
+ * `join`), so stored models and `filterChanged` payloads stay clean.
+ */
+export function normalizeFilterModel(model: ColumnFilterModel): ColumnFilterModel {
+  if (model.filterType === 'set') return model;
+  if (!('condition2' in model) && !('join' in model)) return model;
+  const second = secondFilterCondition(model);
+  const { condition2: _c, join: _j, ...first } = model;
+  if (!second) return first as ColumnFilterModel;
+  return {
+    ...first,
+    join: model.join === 'or' ? 'or' : 'and',
+    condition2: model.condition2,
+  } as ColumnFilterModel;
+}
+
 /** Set filter option shown for empty cells. */
 export const BLANK_SET_KEY = '(Blank)';
 
@@ -323,18 +372,28 @@ export function matchesColumnFilter<TData>(
   }
 
   const formatted = getFormattedCellValue(node, colDef, raw, api);
-  switch (model.filterType) {
-    case 'text':
-      return matchesTextFilter(raw, formatted, model, getCellSubtitle(node, colDef, raw, api));
-    case 'number':
-      return matchesNumberFilter(raw, model);
-    case 'date':
-      return matchesDateFilter(raw, model);
-    case 'set':
-      return matchesSetFilter(raw, formatted, model);
-    default:
-      return true;
-  }
+  const matchOne = (m: ColumnFilterModel): boolean => {
+    switch (m.filterType) {
+      case 'text':
+        return matchesTextFilter(raw, formatted, m, getCellSubtitle(node, colDef, raw, api));
+      case 'number':
+        return matchesNumberFilter(raw, m);
+      case 'date':
+        return matchesDateFilter(raw, m);
+      case 'set':
+        return matchesSetFilter(raw, formatted, m);
+      default:
+        return true;
+    }
+  };
+  const second = secondFilterCondition(model);
+  if (!second) return matchOne(model);
+  const first = model as TextFilterModel | NumberFilterModel | DateFilterModel;
+  // An incomplete first condition leaves the second on its own
+  if (!isFilterConditionComplete(first.filterType, first)) return matchOne(second);
+  return model.filterType !== 'set' && model.join === 'or'
+    ? matchOne(model) || matchOne(second)
+    : matchOne(model) && matchOne(second);
 }
 
 export function filterRowNodes<TData>(
@@ -344,6 +403,8 @@ export function filterRowNodes<TData>(
   quickFilterText: string,
   api: GridApi<TData>,
   searchSyntax = true,
+  /** The app's own filter (`doesExternalFilterPass`), applied with the others. */
+  externalFilter?: ((node: RowNode<TData>) => boolean) | null,
 ): RowNode<TData>[] {
   const { words: tokens, terms } = parseSearchQuery(quickFilterText, columns, searchSyntax);
   const activeFilterEntries: Array<{
@@ -358,11 +419,17 @@ export function filterRowNodes<TData>(
     }
   }
 
-  if (tokens.length === 0 && terms.length === 0 && activeFilterEntries.length === 0) {
+  if (
+    tokens.length === 0 &&
+    terms.length === 0 &&
+    activeFilterEntries.length === 0 &&
+    !externalFilter
+  ) {
     return [...nodes];
   }
 
   return nodes.filter((node) => {
+    if (externalFilter && !externalFilter(node)) return false;
     for (const { colDef, model } of activeFilterEntries) {
       if (!matchesColumnFilter(node, colDef, model, api)) {
         return false;

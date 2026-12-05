@@ -295,6 +295,178 @@
     flex-shrink: 0;
   }
 
+  /* ================= Group bar (rowGroupPanelShow, pivotPanelShow) ================= */
+  .st-group-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    padding: 6px 12px;
+    background-color: var(--st-surface);
+    border-bottom: 1px solid var(--st-border-color);
+    flex-shrink: 0;
+    font-size: 12.5px;
+  }
+
+  .st-group-bar[hidden] {
+    display: none;
+  }
+
+  .st-group-bar-zone {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    min-inline-size: 0;
+  }
+
+  .st-group-bar-label {
+    margin-inline-end: 2px;
+    color: var(--st-text-secondary);
+    font-weight: 600;
+  }
+
+  .st-group-bar-empty {
+    color: var(--st-text-secondary);
+    font-style: italic;
+  }
+
+  .st-group-bar-sep {
+    color: var(--st-text-secondary);
+  }
+
+  .st-group-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 26px;
+    padding-inline: 10px 3px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 999px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .st-group-chip-agg {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .st-group-chip-agg::after {
+    content: "";
+    width: 0;
+    height: 0;
+    border-inline: 4px solid transparent;
+    border-top: 5px solid currentColor;
+    opacity: 0.6;
+  }
+
+  .st-group-chip-remove,
+  .st-group-bar-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    border-radius: 999px;
+    color: var(--st-text-secondary);
+    font-family: inherit;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .st-group-chip-remove {
+    width: 20px;
+    height: 20px;
+    border: 0;
+    background: none;
+    font-size: 15px;
+  }
+
+  .st-group-bar-add {
+    width: 26px;
+    height: 26px;
+    border: 1px dashed var(--st-border-strong);
+    background-color: transparent;
+    font-size: 16px;
+  }
+
+  .st-group-chip-agg:hover,
+  .st-group-chip-remove:hover,
+  .st-group-bar-add:hover {
+    color: var(--st-accent);
+  }
+
+  .st-group-bar-add:hover {
+    border-color: var(--st-accent);
+  }
+
+  /* The Pivot switch: a label with a small track and thumb */
+  /* Touch screens: chips and their buttons big enough to tap */
+  @media (pointer: coarse) {
+    .st-group-chip {
+      height: 32px;
+    }
+
+    .st-group-chip-remove {
+      width: 28px;
+      height: 28px;
+    }
+
+    .st-group-bar-add {
+      width: 32px;
+      height: 32px;
+    }
+  }
+
+  .st-group-bar-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .st-group-bar-switch::before {
+    content: "";
+    flex-shrink: 0;
+    width: 30px;
+    height: 18px;
+    border-radius: 999px;
+    background-color: var(--st-border-strong);
+    background-image: radial-gradient(circle at 9px 50%, var(--st-bg) 0 6px, transparent 6.5px);
+    transition: background-color 120ms ease;
+  }
+
+  .st-group-bar-switch[aria-checked="true"]::before {
+    background-color: var(--st-accent);
+    background-image: radial-gradient(circle at 21px 50%, var(--st-bg) 0 6px, transparent 6.5px);
+  }
+
+  .st-group-chip-agg:focus-visible,
+  .st-group-chip-remove:focus-visible,
+  .st-group-bar-add:focus-visible,
+  .st-group-bar-switch:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 1px;
+  }
+
   .st-search-box {
     position: relative;
     display: flex;
@@ -368,6 +540,99 @@
   .st-search-clear:focus-visible {
     outline: var(--st-focus-ring);
     outline-offset: -1px;
+  }
+
+  /* Find (`find` / `findSearchValue`) */
+  .st-find-box {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 1 260px;
+    min-width: 180px;
+  }
+
+  .st-find-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 7px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: 13px;
+  }
+
+  .st-find-input::placeholder {
+    color: var(--st-text-secondary);
+  }
+
+  .st-find-input:focus-visible {
+    outline: none;
+    border-color: var(--st-accent);
+    box-shadow: 0 0 0 3px var(--st-accent-subtle);
+  }
+
+  .st-find-count {
+    padding: 0 6px;
+    color: var(--st-text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .st-find-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--st-text-primary);
+    cursor: pointer;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .st-find-btn:disabled {
+    color: var(--st-text-secondary);
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .st-find-btn:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
+  }
+
+  .st-find-btn:hover:not(:disabled) {
+    background-color: var(--st-row-hover);
+  }
+
+  /* The matched text, where the browser has the CSS Custom Highlight API */
+  ::highlight(st-find) {
+    background-color: var(--st-find-match, #fde68a);
+    color: var(--st-find-match-text, #0f172a);
+  }
+
+  ::highlight(st-find-active) {
+    background-color: var(--st-find-active, #f97316);
+    color: var(--st-find-active-text, #fff);
+  }
+
+  /* The cell of the active match; without the Highlight API, every matching cell */
+  .st-cell.st-find-active {
+    box-shadow: inset 0 0 0 2px var(--st-find-active, #f97316);
+  }
+
+  @supports not selector(::highlight(x)) {
+    .st-cell.st-find-match {
+      background-color: var(--st-find-match, #fde68a);
+      color: var(--st-find-match-text, #0f172a);
+    }
   }
 
   .st-toolbar-meta {
@@ -622,14 +887,6 @@
   .st-header-cell:focus-visible {
     outline: var(--st-focus-ring);
     outline-offset: -2px;
-  }
-
-  .st-header-cell.st-drop-left {
-    box-shadow: inset 3px 0 0 var(--st-accent);
-  }
-
-  .st-header-cell.st-drop-right {
-    box-shadow: inset -3px 0 0 var(--st-accent);
   }
 
   .st-header-cell.st-dragging {
@@ -1218,6 +1475,18 @@
     overflow: hidden;
   }
 
+  /*
+   * The pivot total column: bold, with a see-through tint that adds to the row under it.
+   * :where lets the cell range and other cell states win.
+   */
+  .st-cell:where(.st-cell-pivot-total) {
+    background-color: var(
+      --st-pivot-total-bg,
+      color-mix(in srgb, var(--st-text-primary) 4%, transparent)
+    );
+    font-weight: 600;
+  }
+
   .st-cell:focus-visible {
     outline: var(--st-focus-ring);
     outline-offset: -2px;
@@ -1253,9 +1522,79 @@
     border-right-width: 1px;
   }
 
+  /* Fill handle (cellSelection.handle) */
+  .st-cell.st-fill-handle-cell {
+    position: relative;
+  }
+
+  .st-fill-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--st-bg);
+    background-color: var(--st-range-border, var(--st-accent));
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .st-fill-handle::before {
+    /* A bigger target than it looks, for touch and unsteady hands */
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+
+  .st-cell-editing .st-fill-handle {
+    display: none;
+  }
+
+  .st-cell.st-fill-preview {
+    position: relative;
+  }
+
+  .st-cell.st-fill-preview::after,
+  .st-cell.st-fill-clear::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .st-cell.st-fill-preview::after {
+    border: 1px dashed var(--st-range-border, var(--st-accent));
+  }
+
+  .st-cell.st-fill-clear::after {
+    background-color: var(--st-surface);
+    opacity: 0.6;
+  }
+
+  .st-grid.st-fill-dragging,
+  .st-grid.st-fill-dragging .st-body-viewport {
+    user-select: none;
+    cursor: crosshair;
+  }
+
   .st-grid.st-range-dragging .st-body-viewport {
     user-select: none;
     cursor: cell;
+  }
+
+  /* colSpan: the covered cells make room for the spanning one */
+  .st-cell.st-cell-span-covered {
+    display: none;
+  }
+
+  /* rowNumbers: a row header column */
+  .st-cell.st-cell-row-number {
+    justify-content: flex-end;
+    color: var(--st-text-secondary);
+    font-variant-numeric: tabular-nums;
+    background-color: var(--st-surface);
+    user-select: none;
   }
 
   .st-cell-editing {
@@ -1276,6 +1615,34 @@
     color: var(--st-text-primary);
     font-family: inherit;
     font-size: var(--st-font-size);
+    outline: none;
+  }
+
+  /* largeText: a text box in a panel over the cell, wider than the cell when needed */
+  .st-cell-editor-large {
+    position: fixed;
+    z-index: 1000;
+    padding: 4px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 8px;
+    background-color: var(--st-surface-elevated);
+    box-shadow: 0 8px 22px var(--st-shadow-color);
+  }
+
+  .st-cell-editor-textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 3em;
+    padding: 6px 8px;
+    border: 2px solid var(--st-accent);
+    border-radius: 5px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: var(--st-font-size);
+    line-height: 1.45;
+    resize: vertical;
     outline: none;
   }
 
@@ -1490,6 +1857,45 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+
+  /* Filter popover: a condition row, and the AND / OR choice before the second one */
+  .st-filter-condition {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .st-filter-condition[hidden],
+  .st-filter-join[hidden] {
+    display: none;
+  }
+
+  .st-filter-join {
+    display: flex;
+    gap: 16px;
+    padding-inline: 2px;
+    font-size: calc(var(--st-font-size) - 1px);
+    font-weight: 600;
+    color: var(--st-text-secondary);
+  }
+
+  .st-filter-join-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .st-filter-join-option input {
+    margin: 0;
+    accent-color: var(--st-accent);
+  }
+
+  .st-floating-input.st-floating-input-combined {
+    color: var(--st-text-secondary);
+    cursor: default;
+    text-overflow: ellipsis;
   }
 
   .st-popover-input,
@@ -2153,7 +2559,9 @@
   }
 
   .st-grid.st-row-dragging-active,
-  .st-grid.st-row-dragging-active * {
+  .st-grid.st-row-dragging-active *,
+  .st-grid.st-column-dragging-active,
+  .st-grid.st-column-dragging-active * {
     /* biome-ignore lint/complexity/noImportantStyles: the grabbing cursor wins over every cell cursor while dragging */
     cursor: grabbing !important;
     user-select: none;
@@ -2163,7 +2571,8 @@
     opacity: 0.45;
   }
 
-  .st-row-drag-ghost {
+  .st-row-drag-ghost,
+  .st-column-drag-ghost {
     position: fixed;
     z-index: 1001;
     max-width: 280px;
@@ -2179,6 +2588,19 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     pointer-events: none;
+  }
+
+  /* Column drag: where the column lands, over the header and the rows */
+  .st-column-drop-line {
+    position: fixed;
+    z-index: 1000;
+    width: 2px;
+    background-color: var(--st-accent);
+    pointer-events: none;
+  }
+
+  .st-column-drop-line[hidden] {
+    display: none;
   }
 
   .st-row-drop-line {
@@ -2385,7 +2807,8 @@
     gap: 8px;
   }
 
-  .st-grid.st-narrow .st-search-box {
+  .st-grid.st-narrow .st-search-box,
+  .st-grid.st-narrow .st-find-box {
     flex: 1 1 100%;
     max-width: none;
   }
@@ -2875,6 +3298,13 @@
   }
 
   @media (forced-colors: active) {
+    /* The drop lines are backgrounds, which forced colors would paint away */
+    .st-column-drop-line,
+    .st-row-drop-line {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+
     .st-action-btn {
       border-color: ButtonText;
     }
@@ -2959,6 +3389,27 @@
   .st-row.st-row-tree-group {
     background-color: var(--st-surface);
     font-weight: 600;
+  }
+
+  /*
+   * Pivot mode: the innermost groups are the table's data rows, striped like any other row;
+   * the subtotal rows above them get a clearer tint than ordinary group rows. :where keeps
+   * the hover rule below in charge.
+   */
+  .st-row.st-row-tree-group:where(.st-row-pivot-leaf) {
+    background-color: var(--st-row-odd);
+    font-weight: inherit;
+  }
+
+  .st-row.st-row-tree-group:where(.st-row-pivot-leaf.st-row-even) {
+    background-color: var(--st-row-even);
+  }
+
+  .st-row.st-row-tree-group:where(.st-row-pivot-subtotal) {
+    background-color: var(
+      --st-pivot-subtotal-bg,
+      color-mix(in srgb, var(--st-text-primary) 5%, var(--st-bg))
+    );
   }
 
   .st-row.st-row-tree-group.st-row-hovered {

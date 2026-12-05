@@ -201,6 +201,9 @@ export interface Task {
   owner: string;
   points: number;
   due: string;
+  notes: string;
+  /** A milestone row: its title spans the columns up to the notes. */
+  milestone?: boolean;
 }
 
 const STATUSES = ['Todo', 'In progress', 'Review', 'Done'] as const;
@@ -222,14 +225,31 @@ function makeTasks(): Task[] {
     'Rotate the API keys',
   ];
   const rand = mulberry32(11);
-  return titles.map((title, i) => ({
+  const tasks: Task[] = titles.map((title, i) => ({
     id: i + 1,
     title,
     status: STATUSES[Math.min(3, Math.floor(rand() * 4.4))]!,
     owner: pick(OWNERS, rand),
     points: pick([1, 2, 3, 5, 8, 13], rand),
     due: isoDay(Math.round(rand() * 20) - 6),
+    notes:
+      i % 3 === 0
+        ? 'Check with design first.\nThe old version stays behind a flag until the next release.'
+        : '',
   }));
+  const milestone = (id: number, title: string, day: number): Task => ({
+    id,
+    title: `${title} · ${isoDay(day)}`,
+    status: 'Todo',
+    owner: '',
+    points: 0,
+    due: isoDay(day),
+    notes: '',
+    milestone: true,
+  });
+  tasks.splice(6, 0, milestone(900, 'Sprint review: demo what we shipped', 4));
+  tasks.push(milestone(901, 'Release 2.4 goes out', 9));
+  return tasks;
 }
 
 const tasksShowcase: Showcase = {
@@ -240,6 +260,9 @@ const tasksShowcase: Showcase = {
   tryThis: [
     'Drag a row by its grip, or focus a cell and press Alt+↑ / Alt+↓.',
     'Double-click a cell to edit it; Ctrl/Cmd+Z undoes.',
+    'Select a Points or Due cell and drag the small square at its corner down to fill; two dates in a row continue the series.',
+    'Notes open a larger text box: Shift+Enter adds a line, Enter saves.',
+    'Milestone rows span their title over the status, owner, points and due columns.',
     'Overdue dates are red, due within three days amber; done tasks are greyed out.',
     'Right-click a task: Mark as done, Duplicate, Delete.',
   ],
@@ -261,6 +284,7 @@ const tasksShowcase: Showcase = {
         field: 'title',
         width: 280,
         editable: true,
+        colSpan: ({ data }) => (data.milestone ? 5 : 1),
         validator: ({ value }) => (String(value ?? '').trim() ? null : 'A task needs a title'),
       },
       {
@@ -306,14 +330,28 @@ const tasksShowcase: Showcase = {
                 ? 'warning'
                 : undefined,
       },
+      {
+        field: 'notes',
+        width: 260,
+        editable: true,
+        cellEditor: 'largeText',
+        cellEditorParams: { maxLength: 500 },
+        tooltip: true,
+      },
     ];
     return {
       rowData: makeTasks(),
       columnDefs,
       getRowId: ({ data }) => String(data.id),
       rowDragManaged: true,
+      cellSelection: { handle: { mode: 'fill' } },
       fitColumns: true,
-      getRowClass: ({ data }) => (data.status === 'Done' ? 'demo-row-done' : undefined),
+      getRowClass: ({ data }) =>
+        data.milestone
+          ? 'demo-row-milestone'
+          : data.status === 'Done'
+            ? 'demo-row-done'
+            : undefined,
       pinnedBottomSummary: { label: 'Total', labelColId: 'title' },
       getContextMenuItems: ({ data, node, api, defaultItems }) => [
         {
@@ -395,17 +433,19 @@ const salesShowcase: Showcase = {
     'Spreadsheet-style numbers: select cells for totals, copy as a table, summaries per column.',
   tryThis: [
     'Drag across the Revenue cells: Sum, Avg, Min, Max and Count show at the bottom right.',
+    'Click a row number to select the row; Shift+click or drag down the numbers for more rows.',
+    'Type “germ” in Find: matches light up without hiding rows; Enter jumps to the next one.',
     'Copy (Ctrl/Cmd+C) and paste into a document or chat: it stays a table.',
     'Right-click selected cells → Chart selection, or click Chart in the toolbar.',
     'Open the menu (⋮) of a column for what it holds: lowest, highest, average.',
-    'Rows are grouped by region, with totals per group and at the bottom.',
+    'Rows are grouped by region, with totals per group and at the bottom: in the bar above the table, + adds Product or Rep, × removes Region.',
   ],
   createOptions: () => {
     const columnDefs: ColumnDefItem<Sale>[] = [
       { field: 'region', rowGroup: true, enableRowGroup: true },
       { field: 'country', width: 200, filter: 'set' },
       { field: 'product', width: 120, filter: 'set', enableRowGroup: true },
-      { field: 'rep', width: 100, filter: 'set' },
+      { field: 'rep', width: 100, filter: 'set', enableRowGroup: true },
       { field: 'units', width: 100, dataType: 'number', align: 'right', aggFunc: 'sum' },
       { field: 'price', width: 110, ...currencyColumn<Sale>({ currency: 'EUR' }) },
       {
@@ -440,7 +480,10 @@ const salesShowcase: Showcase = {
       getRowId: ({ data }) => String(data.id),
       treeColumnId: 'country',
       groupDefaultExpanded: 1,
+      rowGroupPanelShow: 'always',
       cellSelection: true,
+      rowNumbers: true,
+      find: true,
       pinnedBottomSummary: { label: 'Total', labelColId: 'country' },
       csvExport: { fileName: 'sales.csv' },
       columnChooser: true,
@@ -664,7 +707,7 @@ const productsShowcase: Showcase = {
     const columnDefs: ColumnDefItem<Product>[] = [
       {
         field: 'image',
-        headerName: '',
+        headerName: 'Image',
         pinned: 'left',
         ...imageColumn<Product>({ width: 48, height: 48 }),
       },
@@ -953,12 +996,102 @@ const chartsShowcase: Showcase = {
   },
 };
 
+// ---------------------------------------------------------------- Pivot (sales by quarter)
+
+function makePivotSales(): ChartSaleRow[] {
+  const rand = mulberry32(23);
+  const rows: ChartSaleRow[] = [];
+  let id = 1;
+  for (const [region, countries] of Object.entries(CHART_REGIONS)) {
+    for (const country of countries) {
+      for (const product of CHART_PRODUCTS) {
+        for (const quarter of CHART_QUARTERS) {
+          // Not every product sells everywhere every quarter: some cells stay empty
+          if (rand() < 0.12) continue;
+          const base =
+            product === 'Enterprise'
+              ? 54000
+              : product === 'Business'
+                ? 32000
+                : product === 'Team'
+                  ? 18000
+                  : 9500;
+          const revenue = Math.round(base * (0.65 + rand() * 0.9));
+          rows.push({
+            id: id++,
+            region,
+            country,
+            product,
+            quarter,
+            revenue,
+            profit: Math.round(revenue * (0.18 + rand() * 0.28)),
+            customers: Math.round(12 + rand() * 140),
+            nps: Math.round(28 + rand() * 58),
+          });
+        }
+      }
+    }
+  }
+  return rows;
+}
+
+const pivotShowcase: Showcase = {
+  id: 'pivot',
+  title: 'Pivot',
+  tagline: 'Sales by region and country, with a column per quarter: a pivot table with totals.',
+  tryThis: [
+    'The bar above the table builds the pivot: + adds Product to Columns or Rows, × removes Quarter, and clicking Sum of Revenue switches it to Average, Min or Max.',
+    'Turn the Pivot switch off to see the sales rows, grouped by region and country.',
+    'Click a Sum of Revenue header to sort the regions by that quarter.',
+    'Export Excel: the quarters become merged header cells above the values, with a frozen header.',
+  ],
+  createOptions: () => {
+    const dimension = { enableRowGroup: true, enablePivot: true };
+    const columnDefs: ColumnDefItem<ChartSaleRow>[] = [
+      // Any of these can be a row or a column in the bar above the table
+      { field: 'region', width: 115, filter: 'set', rowGroup: true, ...dimension },
+      { field: 'country', width: 140, filter: 'set', rowGroup: true, ...dimension },
+      { field: 'product', width: 120, filter: 'set', ...dimension },
+      { field: 'quarter', width: 110, filter: 'set', pivot: true, ...dimension },
+      {
+        field: 'revenue',
+        width: 130,
+        ...currencyColumn<ChartSaleRow>({ currency: 'EUR', maximumFractionDigits: 0 }),
+        aggFunc: 'sum',
+        enableValue: true,
+      },
+      {
+        field: 'profit',
+        width: 125,
+        ...currencyColumn<ChartSaleRow>({ currency: 'EUR', maximumFractionDigits: 0 }),
+        aggFunc: 'sum',
+        enableValue: true,
+      },
+    ];
+    return {
+      rowData: makePivotSales(),
+      columnDefs,
+      getRowId: ({ data }) => String(data.id),
+      pivotMode: true,
+      pivotPanelShow: 'always',
+      pivotRowTotals: 'after',
+      groupDefaultExpanded: 1,
+      pinnedBottomSummary: { label: 'Total' },
+      cellSelection: true,
+      contextMenu: true,
+      csvExport: { fileName: 'sales-by-quarter.csv' },
+      excelExport: { fileName: 'sales-by-quarter', sheetName: 'Sales by quarter' },
+    };
+  },
+};
+
 export const SHOWCASES: Showcase[] = [
   devicesShowcase,
   productsShowcase,
   tasksShowcase,
   salesShowcase,
   chartsShowcase,
+  pivotShowcase,
   auditShowcase,
   instantShowcase,
 ];

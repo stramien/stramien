@@ -1,4 +1,6 @@
 import {
+  type AggFunc,
+  type BuiltInAggFunc,
   type ColDef,
   type ColumnDefItem,
   type ColumnStateItem,
@@ -9,9 +11,11 @@ import {
   type ResponsivePinningConfig,
   type RowSelectionConfig,
 } from '../api/types.js';
+import { isUtilityColumn } from './utility-columns.js';
 
 export const SELECTION_COL_ID = '__st_selection__';
 export const DETAIL_COL_ID = '__st_detail__';
+export const ROW_NUMBER_COL_ID = '__st_row_number__';
 
 const DEFAULT_COL_WIDTH = 160;
 const DEFAULT_MIN_WIDTH = 64;
@@ -148,6 +152,26 @@ export class ColumnController<TData = Record<string, unknown>> {
   private hideGroupedColumns = true;
   /** Columns hidden because the rows are grouped by them (`groupHideGroupedColumns`). */
   private groupHidden = new Set<string>();
+  /** Pivot columns set through the API or menus; `null` uses the definitions. */
+  private userPivot: string[] | null = null;
+  /** Pivot columns declared by the column definitions (`pivot` / `pivotIndex`). */
+  private declaredPivot: string[] = [];
+  private declaredPivotKey = '';
+  /** The configured pivot columns: `userPivot` or else `declaredPivot`, existing columns only. */
+  private pivotIds: string[] = [];
+  /**
+   * Value columns changed through the API or the group bar: the aggFunc a column uses instead
+   * of its definition's, `null` for none. Like the overrides above it survives new definitions,
+   * unless those change the column's own aggFunc. Cleared by resetUserState().
+   */
+  private userAggFunc = new Map<string, AggFunc<TData> | null>();
+  /** Each column's aggFunc as its definition gives it (a key: the name, or `fn`). */
+  private declaredAggKey = new Map<string, string>();
+  private declaredAgg = new Map<string, AggFunc<TData> | undefined>();
+  /** Pivot mode in effect: only the generated columns are displayed. */
+  private pivotActive = false;
+  /** The columns pivot mode generates (group column, totals, result columns), in order. */
+  private pivotGenerated: ResolvedColDef<TData, unknown>[] = [];
 
   /** Forget user column changes; the next setColumnDefs uses the definitions as written. */
   resetUserState(): void {
@@ -155,11 +179,169 @@ export class ColumnController<TData = Record<string, unknown>> {
     this.userWidths.clear();
     this.userOrder = null;
     this.userRowGroup = null;
+    this.userPivot = null;
+    this.userAggFunc.clear();
   }
 
-  /** Whether a column is on screen: not hidden by the user and not hidden by grouping. */
+  /**
+   * Makes a column a value column with this aggFunc, or (`null`) stops it aggregating, until
+   * resetUserState() or definitions that change the column's aggFunc. Returns true when the
+   * column's aggFunc changed.
+   */
+  setColumnAggFunc(colId: string, aggFunc: AggFunc<TData> | null): boolean {
+    const col = this.getColumn(colId);
+    if (!col || this.isSystemColumn(col) || col.pivotRole !== undefined) return false;
+    const next = aggFunc ?? undefined;
+    if (col.aggFunc === next) return false;
+    if (next === this.declaredAgg.get(colId)) this.userAggFunc.delete(colId);
+    else this.userAggFunc.set(colId, aggFunc);
+    col.aggFunc = next;
+    return true;
+  }
+
+  /** The columns with an aggFunc, in column order. */
+  getValueColumnIds(): string[] {
+    return this.columns
+      .filter((c) => !this.isSystemColumn(c) && c.pivotRole === undefined && c.aggFunc)
+      .map((c) => c.colId);
+  }
+
+  /** Re-applies the aggFunc overrides to freshly resolved columns. */
+  private applyAggFuncOverrides(resolved: ResolvedColDef<TData, unknown>[]): void {
+    const keyOf = (f: AggFunc<TData> | undefined) =>
+      f === undefined ? '' : typeof f === 'function' ? 'fn' : f;
+    const seen = new Set<string>();
+    for (const col of resolved) {
+      if (this.isSystemColumn(col)) continue;
+      seen.add(col.colId);
+      const key = keyOf(col.aggFunc);
+      const before = this.declaredAggKey.get(col.colId);
+      // The definition changed the column's aggFunc: it wins over an earlier override
+      if (before !== undefined && before !== key) this.userAggFunc.delete(col.colId);
+      this.declaredAggKey.set(col.colId, key);
+      this.declaredAgg.set(col.colId, col.aggFunc);
+      if (this.userAggFunc.has(col.colId)) {
+        col.aggFunc = this.userAggFunc.get(col.colId) ?? undefined;
+      }
+    }
+    for (const id of [...this.declaredAggKey.keys()]) {
+      if (seen.has(id)) continue;
+      this.declaredAggKey.delete(id);
+      this.declaredAgg.delete(id);
+      this.userAggFunc.delete(id);
+    }
+  }
+
+  /**
+   * Whether a column is on screen: not hidden by the user and not hidden by grouping. In pivot
+   * mode only the generated pivot columns are.
+   */
+  private rowNumbers: { width?: number } | null = null;
+  private rowNumberDigits = 2;
+
+  /** Turns the row number column on or off, for the next setColumnDefs. */
+  setRowNumbers(config: boolean | { width?: number } | undefined): void {
+    this.rowNumbers = config ? (typeof config === 'object' ? config : {}) : null;
+  }
+
+  /** The digits of the highest row number. Returns true when the column's width changed. */
+  setRowNumberDigits(digits: number): boolean {
+    const next = Math.max(2, digits);
+    if (next === this.rowNumberDigits) return false;
+    this.rowNumberDigits = next;
+    const col = this.columns.find((c) => c.isRowNumberColumn);
+    if (!col || this.rowNumbers?.width) return false;
+    const width = this.rowNumberWidth();
+    if (width === col.width) return false;
+    col.width = width;
+    col.minWidth = width;
+    col.maxWidth = width;
+    return true;
+  }
+
+  private rowNumberWidth(): number {
+    const fixed = this.rowNumbers?.width;
+    if (fixed && fixed > 0) return Math.round(fixed);
+    // About 8px a digit at the default font size, plus the cell padding
+    return Math.max(44, 26 + this.rowNumberDigits * 8);
+  }
+
   private isDisplayed(col: ResolvedColDef<TData, unknown>): boolean {
-    return !col.hide && !this.groupHidden.has(col.colId);
+    if (col.isRowNumberColumn) return true;
+    if (this.pivotActive) return col.pivotRole !== undefined && !col.hide;
+    return !col.hide && !this.groupHidden.has(col.colId) && col.pivotRole === undefined;
+  }
+
+  /**
+   * Pivots by these columns (outermost first) until resetUserState() or definitions that
+   * change their pivot columns. Returns true when they changed.
+   */
+  setPivotColumns(colIds: string[]): boolean {
+    const before = this.pivotIds.join('\u0001');
+    this.userPivot = this.validRowGroupIds(colIds);
+    this.refreshPivot();
+    return this.pivotIds.join('\u0001') !== before;
+  }
+
+  /** The configured pivot columns, outermost first, even outside pivot mode. */
+  getPivotColumnIds(): string[] {
+    return [...this.pivotIds];
+  }
+
+  /**
+   * Turns pivot mode's column display on or off; off drops the generated columns. Returns true
+   * when it changed.
+   */
+  setPivotActive(active: boolean): boolean {
+    if (active === this.pivotActive) return false;
+    this.pivotActive = active;
+    if (!active) this.setPivotGeneratedColumns([]);
+    else this.relayout();
+    return true;
+  }
+
+  isPivotActive(): boolean {
+    return this.pivotActive;
+  }
+
+  /**
+   * Replaces the generated pivot columns. A column that is generated again keeps the width the
+   * user gave it.
+   */
+  setPivotGeneratedColumns(cols: ResolvedColDef<TData, unknown>[]): void {
+    const widths = new Map(
+      this.pivotGenerated
+        .filter((c) => this.manualWidths.has(c.colId))
+        .map((c) => [c.colId, c.width] as const),
+    );
+    for (const col of cols) {
+      const w = widths.get(col.colId);
+      if (w !== undefined) col.width = w;
+      this.baseWidths.set(col.colId, col.width);
+    }
+    this.columns = [...this.columns.filter((c) => c.pivotRole === undefined), ...cols];
+    this.pivotGenerated = cols;
+    this.relayout();
+  }
+
+  getPivotGeneratedColumns(): ResolvedColDef<TData, unknown>[] {
+    return this.pivotGenerated;
+  }
+
+  private relayout(): void {
+    if (this.viewportWidth > 0) this.applyFlexWidths(this.viewportWidth);
+    this.updatePinningCollapse();
+  }
+
+  /** Re-derives the pivot columns and mirrors them on the columns' `pivot` / `pivotIndex`. */
+  private refreshPivot(): void {
+    this.pivotIds = this.validRowGroupIds(this.userPivot ?? this.declaredPivot);
+    for (const col of this.columns) {
+      if (this.isSystemColumn(col)) continue;
+      const idx = this.pivotIds.indexOf(col.colId);
+      col.pivot = idx >= 0;
+      col.pivotIndex = idx >= 0 ? idx : undefined;
+    }
   }
 
   /**
@@ -287,6 +469,29 @@ export class ColumnController<TData = Record<string, unknown>> {
   ): void {
     const usedIds = new Set<string>();
     const resolved: ResolvedColDef<TData, unknown>[] = [];
+
+    if (this.rowNumbers) {
+      usedIds.add(ROW_NUMBER_COL_ID);
+      const width = this.rowNumberWidth();
+      resolved.push({
+        colId: ROW_NUMBER_COL_ID,
+        headerName: '',
+        width,
+        minWidth: width,
+        maxWidth: width,
+        resizable: false,
+        movable: false,
+        sortable: false,
+        pinned: 'left',
+        hide: false,
+        searchable: false,
+        wrapText: false,
+        autoHeight: false,
+        headerGroupPath: [],
+        align: 'right',
+        isRowNumberColumn: true,
+      });
+    }
 
     if (selectionConfig?.checkboxes) {
       usedIds.add(SELECTION_COL_ID);
@@ -450,10 +655,43 @@ export class ColumnController<TData = Record<string, unknown>> {
     }
     this.declaredRowGroup = declared;
 
+    // Pivot columns declared the same way: `pivotIndex` first, then the other `pivot: true`
+    const declaredPivot = resolved
+      .map((col, defIdx) => ({ col, defIdx }))
+      .filter(
+        ({ col }) =>
+          !this.isSystemColumn(col) &&
+          (col.pivot === true ||
+            (col.pivot !== false &&
+              typeof col.pivotIndex === 'number' &&
+              Number.isFinite(col.pivotIndex))),
+      )
+      .sort((a, b) => {
+        const ai = a.col.pivotIndex;
+        const bi = b.col.pivotIndex;
+        const aHas = typeof ai === 'number' && Number.isFinite(ai);
+        const bHas = typeof bi === 'number' && Number.isFinite(bi);
+        if (aHas && bHas && ai !== bi) return ai - bi;
+        if (aHas !== bHas) return aHas ? -1 : 1;
+        return a.defIdx - b.defIdx;
+      })
+      .map(({ col }) => col.colId);
+    const declaredPivotKey = declaredPivot.join('\u0001');
+    if (declaredPivotKey !== this.declaredPivotKey) {
+      this.userPivot = null;
+      this.declaredPivotKey = declaredPivotKey;
+    }
+    this.declaredPivot = declaredPivot;
+    this.applyAggFuncOverrides(resolved);
+
     this.columns = resolved;
     this.baseWidths = new Map(resolved.map((c) => [c.colId, c.width] as const));
     this.manualWidths.clear();
     this.applyUserState();
+    // The generated pivot columns outlive new definitions until the next pivot build
+    for (const col of this.pivotGenerated) this.baseWidths.set(col.colId, col.width);
+    if (this.pivotGenerated.length > 0) this.columns = [...this.columns, ...this.pivotGenerated];
+    this.refreshPivot();
     this.refreshRowGroups(false);
     if (this.viewportWidth > 0) {
       this.applyFlexWidths(this.viewportWidth);
@@ -518,7 +756,7 @@ export class ColumnController<TData = Record<string, unknown>> {
   }
 
   private isSystemColumn(col: ResolvedColDef<TData, unknown>): boolean {
-    return Boolean(col.isSelectionColumn || col.isDetailColumn);
+    return Boolean(isUtilityColumn(col) || col.pivotRole);
   }
 
   getAllColumns(): ResolvedColDef<TData, unknown>[] {
@@ -533,8 +771,9 @@ export class ColumnController<TData = Record<string, unknown>> {
     return [...left, ...center, ...right];
   }
 
+  /** Every column that holds row values: all but the selection and detail columns. */
   getDataColumns(): ResolvedColDef<TData, unknown>[] {
-    return this.columns.filter((c) => !this.isSystemColumn(c));
+    return this.columns.filter((c) => !isUtilityColumn(c));
   }
 
   /** Columns on screen: not hidden by the user nor by row grouping. */
@@ -724,34 +963,73 @@ export class ColumnController<TData = Record<string, unknown>> {
   moveColumn(colId: string, toDisplayedIndex: number, targetPinned?: PinnedDirection): boolean {
     const col = this.getColumn(colId);
     if (!col?.movable || this.isSystemColumn(col)) return false;
+    if (!this.placeColumn(col, toDisplayedIndex, targetPinned)) return false;
+    if (targetPinned !== undefined) this.setOverride(colId, { pinned: targetPinned });
+    this.recordUserOrder();
+    this.updatePinningCollapse();
+    return true;
+  }
 
+  /**
+   * Where `moveColumn` would put a column, without moving it: the displayed column ids after
+   * the move and the column's pin, or `null` when the column cannot move. A column drag draws
+   * its drop line from this, so the line, the no-op check and the move agree.
+   */
+  previewMove(
+    colId: string,
+    toDisplayedIndex: number,
+    targetPinned?: PinnedDirection,
+  ): { order: string[]; pinned: PinnedDirection } | null {
+    const col = this.getColumn(colId);
+    if (!col?.movable || this.isSystemColumn(col)) return null;
+    const savedColumns = [...this.columns];
+    const savedPinned = col.pinned;
+    try {
+      if (!this.placeColumn(col, toDisplayedIndex, targetPinned)) return null;
+      return { order: this.getDisplayedColumnsFlat().map((c) => c.colId), pinned: col.pinned };
+    } finally {
+      this.columns = savedColumns;
+      col.pinned = savedPinned;
+    }
+  }
+
+  /** Moves a column in the list (and sets its pin), without recording anything. */
+  private placeColumn(
+    col: ResolvedColDef<TData, unknown>,
+    toDisplayedIndex: number,
+    targetPinned?: PinnedDirection,
+  ): boolean {
     const currentIdx = this.columns.indexOf(col);
     if (currentIdx === -1) return false;
+    if (targetPinned !== undefined) col.pinned = targetPinned;
 
-    if (targetPinned !== undefined) {
-      col.pinned = targetPinned;
-      this.setOverride(colId, { pinned: targetPinned });
-    }
-
-    const flatWithout = this.getDisplayedColumnsFlat().filter((c) => c.colId !== colId);
+    const flatWithout = this.getDisplayedColumnsFlat().filter((c) => c.colId !== col.colId);
     let minIndex = 0;
     while (minIndex < flatWithout.length && this.isSystemColumn(flatWithout[minIndex]!)) {
       minIndex++;
     }
     const clampedIndex = Math.max(minIndex, Math.min(flatWithout.length, toDisplayedIndex));
 
-    const targetCol = flatWithout[clampedIndex];
+    // The grid shows the left-pinned columns, then the others, then the right-pinned ones, each
+    // group in list order: the column goes to its place within its own group, so that it shows
+    // where it was dropped however pinned and unpinned columns are mixed in the list
+    const group = col.pinned ?? null;
+    const groupCols = flatWithout.filter((c) => (c.pinned ?? null) === group);
+    const before = flatWithout
+      .slice(0, clampedIndex)
+      .filter((c) => (c.pinned ?? null) === group).length;
     this.columns.splice(currentIdx, 1);
 
-    if (targetCol) {
-      const insertIdx = this.columns.indexOf(targetCol);
-      this.columns.splice(insertIdx, 0, col);
+    const anchor = groupCols[before];
+    if (anchor) {
+      this.columns.splice(this.columns.indexOf(anchor), 0, col);
+    } else if (groupCols.length > 0) {
+      this.columns.splice(this.columns.indexOf(groupCols[groupCols.length - 1]!) + 1, 0, col);
     } else {
-      this.columns.push(col);
+      const targetCol = flatWithout[clampedIndex];
+      if (targetCol) this.columns.splice(this.columns.indexOf(targetCol), 0, col);
+      else this.columns.push(col);
     }
-
-    this.recordUserOrder();
-    this.updatePinningCollapse();
     return true;
   }
 
@@ -792,6 +1070,10 @@ export class ColumnController<TData = Record<string, unknown>> {
         ...(this.fitColumns && !this.userWidths.has(c.colId) ? {} : { width: c.width }),
         pinned: c.pinned,
         hide: c.hide,
+        // A value changed by the user, when it can be saved: a built-in name or none
+        ...(this.userAggFunc.has(c.colId) && typeof this.userAggFunc.get(c.colId) !== 'function'
+          ? { aggFunc: this.userAggFunc.get(c.colId) as BuiltInAggFunc | null }
+          : {}),
       }));
   }
 
@@ -817,6 +1099,11 @@ export class ColumnController<TData = Record<string, unknown>> {
         this.manualWidths.add(col.colId);
         if (this.fitColumns) this.userWidths.add(col.colId);
         this.setOverride(col.colId, { width: col.width });
+      }
+      // A listed column without aggFunc uses its definition's, so an older state undoes a change
+      if (item.aggFunc !== undefined) this.setColumnAggFunc(col.colId, item.aggFunc);
+      else if (this.userAggFunc.has(col.colId)) {
+        this.setColumnAggFunc(col.colId, this.declaredAgg.get(col.colId) ?? null);
       }
       ordered.push(col);
     }
