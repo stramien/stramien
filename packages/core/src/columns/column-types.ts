@@ -86,6 +86,35 @@ export interface CurrencyColumnOptions {
 }
 
 /**
+ * Decimals as an Excel number format: `0.00` for 2, `0.0#` for 1 to 2. A format with optional
+ * decimals only would leave a dangling point on whole numbers (`85.`), so 0 to 1 becomes `0.0`.
+ */
+function excelDecimals(formatter: Intl.NumberFormat): string {
+  const { minimumFractionDigits: min = 0, maximumFractionDigits: max = 0 } =
+    formatter.resolvedOptions();
+  if (max <= 0) return '0';
+  if (min === 0) return `0.${'0'.repeat(max)}`;
+  return `0.${'0'.repeat(min)}${'#'.repeat(Math.max(0, max - min))}`;
+}
+
+/** The Excel format for a currency formatter: the symbol where the locale puts it. */
+function excelCurrencyFormat(formatter: Intl.NumberFormat, accounting: boolean): string {
+  const parts = formatter.formatToParts(1);
+  const symbolAt = parts.findIndex((part) => part.type === 'currency');
+  const numberAt = parts.findIndex((part) => part.type === 'integer');
+  const symbol = symbolAt >= 0 ? parts[symbolAt]!.value.replace(/"/g, '') : '';
+  const spaced = parts.some((part) => part.type === 'literal' && /\s/.test(part.value));
+  const gap = spaced ? ' ' : '';
+  const amount = `#,##${excelDecimals(formatter)}`;
+  const positive = !symbol
+    ? amount
+    : symbolAt < numberAt
+      ? `"${symbol}"${gap}${amount}`
+      : `${amount}${gap}"${symbol}"`;
+  return accounting ? `${positive};(${positive})` : positive;
+}
+
+/**
  * Built-in financial / currency column preset using native `Intl.NumberFormat`
  * with tabular numerals, right alignment, numeric sorting/filtering, and optional accounting notation.
  */
@@ -125,6 +154,7 @@ export function currencyColumn<TData = Record<string, unknown>>(
       const n = toFiniteNumber(value);
       return n === null ? '' : formatter.format(n);
     },
+    excelNumberFormat: excelCurrencyFormat(formatter, currencySign === 'accounting'),
   };
 }
 
@@ -175,6 +205,9 @@ export function percentColumn<TData = Record<string, unknown>>(
       if (n === null) return '';
       return formatter.format(scale === 'percent' ? n / 100 : n);
     },
+    // Excel's % multiplies by 100: a 0–100 value gets a literal percent sign instead
+    excelNumberFormat:
+      scale === 'percent' ? `${excelDecimals(formatter)}"%"` : `${excelDecimals(formatter)}%`,
   };
 }
 

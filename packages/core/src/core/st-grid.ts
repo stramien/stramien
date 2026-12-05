@@ -13,6 +13,7 @@ import type {
   ContextMenuParams,
   CsvExportParams,
   CursorDatasource,
+  ExcelExportParams,
   FilterModel,
   GlobalSearchConfig,
   GridApi,
@@ -45,7 +46,13 @@ import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-colu
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
 import { parseClipboardTable, parsePastedNumber } from '../editing/clipboard.js';
 import { type CellEditRecord, UndoRedoStack } from '../editing/undo-redo-stack.js';
-import { buildCsvString, buildHtmlTable, downloadCsvFile } from '../export/csv-exporter.js';
+import {
+  buildCsvString,
+  buildHtmlTable,
+  downloadBlob,
+  downloadCsvFile,
+} from '../export/csv-exporter.js';
+import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
 import {
   BLANK_SET_KEY,
@@ -130,6 +137,7 @@ const RENDER_ONLY_OPTION_KEYS = [
   'globalSearch',
   'columnChooser',
   'csvExport',
+  'excelExport',
   'virtualization',
   'detailRowHeight',
   'detailCellRenderer',
@@ -391,6 +399,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getGlobalSearchConfig: () => normalizeGlobalSearch(this.options.globalSearch, this.t),
       getColumnChooserEnabled: () => Boolean(this.options.columnChooser),
       getCsvExportEnabled: () => Boolean(this.options.csvExport),
+      getExcelExportEnabled: () => Boolean(this.options.excelExport),
       getVirtualizationConfig: () => normalizeVirtualization(this.options.virtualization),
       getRowHeight: (node) => {
         const fn = this.options.getRowHeight;
@@ -449,6 +458,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onExportCsv: () => {
         const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
         this.api.exportDataAsCsv(cfg);
+      },
+      onExportExcel: () => {
+        const cfg =
+          typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
+        this.api.exportDataAsExcel(cfg);
       },
       onResetState: () => this.api.resetState(),
       onRetryServerSide: () => this.api.refreshServerSide(),
@@ -620,6 +634,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private isMasterRow(node: RowNode<TData>): boolean {
     if (node.isGroupRow) return false;
     return this.options.isRowMaster ? this.options.isRowMaster(node.data, node) : true;
+  }
+
+  /**
+   * The rows CSV and Excel export write: with row grouping the data rows in group order,
+   * collapsed groups included, and no group rows (the grouped columns, exported even while
+   * hidden by grouping, carry the keys); with server-side rows the loaded ones.
+   */
+  private getExportRows(): RowNode<TData>[] {
+    if (this.rowModel.getMode() === 'serverSide') return this.rowModel.getDisplayedNodes();
+    if (this.isRowGroupingActive()) {
+      return this.rowModel.getTreeOrderedNodes().filter((n) => !n.isGroupRow);
+    }
+    return this.rowModel.getSortedNodes();
   }
 
   /** Row grouping in effect: group columns set, client-side row model, no tree data. */
@@ -1754,6 +1781,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (this.rowModel.getMode() === 'clientSide' || this.options.csvExport) {
       defaultItems.push('exportCsv');
     }
+    if (this.options.excelExport) defaultItems.push('exportExcel');
     const items: ContextMenuItemDef<TData>[] | null | undefined = getContextMenuItems
       ? getContextMenuItems({
           api: this.api,
@@ -3486,26 +3514,42 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.emitStateChanged();
       },
 
-      getDataAsCsv: (params?: CsvExportParams) => {
-        // Row grouping exports the data rows in group order, collapsed groups included, and no
-        // group rows; the grouped columns (exported even while hidden by grouping) carry the keys
-        const rows =
-          this.rowModel.getMode() === 'serverSide'
-            ? this.rowModel.getDisplayedNodes()
-            : this.isRowGroupingActive()
-              ? this.rowModel.getTreeOrderedNodes().filter((n) => !n.isGroupRow)
-              : this.rowModel.getSortedNodes();
-        return buildCsvString(
-          rows,
+      getDataAsCsv: (params?: CsvExportParams) =>
+        buildCsvString(
+          this.getExportRows(),
           this.columnController.getAllColumnsInDisplayOrder(),
           this.api,
           params,
-        );
-      },
+        ),
 
       exportDataAsCsv: (params?: CsvExportParams) => {
         const csv = this.api.getDataAsCsv(params);
         downloadCsvFile(csv, params?.fileName ?? 'export.csv');
+      },
+
+      getDataAsExcel: (params?: ExcelExportParams) => {
+        const bytes = buildExcelFile(
+          this.getExportRows(),
+          this.columnController.getAllColumnsInDisplayOrder(),
+          this.api,
+          params,
+        );
+        return new Blob([bytes as BlobPart], { type: XLSX_MIME });
+      },
+
+      exportDataAsExcel: (params?: ExcelExportParams) => {
+        if (typeof Blob === 'undefined') return;
+        const name = params?.fileName ?? 'export.xlsx';
+        const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
+        // The rows as they are now; the deflating that follows runs in the background
+        buildExcelFileCompressed(
+          this.getExportRows(),
+          this.columnController.getAllColumnsInDisplayOrder(),
+          this.api,
+          params,
+        ).then((bytes) => {
+          downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
+        });
       },
 
       setServerSideDatasource: (

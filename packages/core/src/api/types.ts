@@ -218,7 +218,12 @@ export interface ColumnInsights {
 }
 
 /** Built-in context menu items. */
-export type ContextMenuBuiltInItem = 'copy' | 'copyWithHeaders' | 'exportCsv' | 'separator';
+export type ContextMenuBuiltInItem =
+  | 'copy'
+  | 'copyWithHeaders'
+  | 'exportCsv'
+  | 'exportExcel'
+  | 'separator';
 
 /** An item of your own in the context menu. */
 export interface ContextMenuItem<TData = Record<string, unknown>> {
@@ -749,6 +754,27 @@ export interface CsvExportParams {
   sanitizeFormulas?: boolean;
 }
 
+/**
+ * Options for Excel export (`getDataAsExcel`, `exportDataAsExcel`, `excelExport`). Numbers,
+ * dates and booleans go out as real Excel values; other cells as the text the grid shows.
+ */
+export interface ExcelExportParams {
+  /** Default: `'export.xlsx'`. `.xlsx` is added when missing. */
+  fileName?: string;
+  /** The worksheet's name (at most 31 characters, without `[]:*?/\`). Default: `'Sheet1'`. */
+  sheetName?: string;
+  onlySelected?: boolean;
+  includeHiddenColumns?: boolean;
+  columnIds?: string[];
+  skipHeader?: boolean;
+  /** Column group headers as merged rows above the column headers. Default: `true`. */
+  columnGroups?: boolean;
+  /** Keep the header rows in view while scrolling in Excel. Default: `true`. */
+  freezeHeader?: boolean;
+  /** Filter buttons on the column headers in Excel. Default: `true`. */
+  autoFilter?: boolean;
+}
+
 export interface VirtualizationConfig {
   enabled?: boolean;
   overscan?: number;
@@ -938,11 +964,18 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
 
   // Export
   /**
-   * Leave this column out of CSV export (`getDataAsCsv` / `exportDataAsCsv` and the toolbar
-   * button), even when it is listed in `CsvExportParams.columnIds`. Set by `actionsColumn()`.
-   * Clipboard copy is unaffected. Default: `false`.
+   * Leave this column out of CSV and Excel export (`getDataAsCsv`, `exportDataAsCsv`,
+   * `getDataAsExcel`, `exportDataAsExcel` and the toolbar buttons), even when it is listed in
+   * `columnIds`. Set by `actionsColumn()`. Clipboard copy is unaffected. Default: `false`.
    */
   suppressCsvExport?: boolean;
+  /**
+   * Excel number format for this column's cells in Excel export, such as `'#,##0.00'`,
+   * `'0.0%'` or `'dd-mm-yyyy'`. Number and date cells use it; text cells ignore it.
+   * `currencyColumn()` and `percentColumn()` set one. Default: none for numbers (Excel's
+   * General), `'yyyy-mm-dd'` (or `'yyyy-mm-dd hh:mm'` with a time) for dates.
+   */
+  excelNumberFormat?: string;
 
   // Styling & Text Wrap
   cellClass?: string | string[] | ((params: CellClassParams<TData, TValue>) => string | string[]);
@@ -1311,6 +1344,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   columnMenuInsights?: boolean;
   csvExport?: boolean | CsvExportParams;
+  /**
+   * An Export Excel button in the toolbar and an Export Excel item in the context menu.
+   * Pass `ExcelExportParams` to set the file name, sheet name and columns. Default: `false`.
+   */
+  excelExport?: boolean | ExcelExportParams;
 
   // Selection
   rowSelection?: 'single' | 'multiple' | RowSelectionConfig<TData>;
@@ -1723,6 +1761,18 @@ export interface GridApi<TData = Record<string, unknown>> {
   // Export & Clipboard
   getDataAsCsv: (params?: CsvExportParams) => string;
   exportDataAsCsv: (params?: CsvExportParams) => void;
+  /**
+   * The rows as an Excel workbook (.xlsx): the same rows and columns as `getDataAsCsv`, with
+   * numbers, dates and booleans as real Excel values, column group headers as merged cells,
+   * a frozen header and filter buttons.
+   */
+  getDataAsExcel: (params?: ExcelExportParams) => Blob;
+  /**
+   * Downloads the rows as an Excel file (default `export.xlsx`), compressed where the browser
+   * has `CompressionStream` (all current browsers), which makes it about ten times smaller
+   * than `getDataAsExcel`. The rows are read at once; the download follows a moment later.
+   */
+  exportDataAsExcel: (params?: ExcelExportParams) => void;
 
   // Server-Side Data Source
   setServerSideDatasource: (

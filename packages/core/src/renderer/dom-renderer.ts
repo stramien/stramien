@@ -142,6 +142,7 @@ export interface RendererCallbacks<TData> {
   getGlobalSearchConfig: () => Required<GlobalSearchConfig> | null;
   getColumnChooserEnabled: () => boolean;
   getCsvExportEnabled: () => boolean;
+  getExcelExportEnabled: () => boolean;
   getVirtualizationConfig: () => Required<VirtualizationConfig>;
   /** `getRowHeight` of this row in px, or undefined for the default row height. */
   getRowHeight: (node: RowNode<TData>) => number | undefined;
@@ -175,6 +176,7 @@ export interface RendererCallbacks<TData> {
   onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
   onClearAllFilters: () => void;
   onExportCsv: () => void;
+  onExportExcel: () => void;
   onResetState: () => void;
   onRetryServerSide: () => void;
   /**
@@ -451,6 +453,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private clearFiltersBtn: HTMLButtonElement | null = null;
   private columnChooserBtn: HTMLButtonElement | null = null;
   private exportCsvBtn: HTMLButtonElement | null = null;
+  private exportExcelBtn: HTMLButtonElement | null = null;
   private expandAllTreeBtn: HTMLButtonElement | null = null;
   private collapseAllTreeBtn: HTMLButtonElement | null = null;
   private pluginToolbarEl: HTMLDivElement | null = null;
@@ -1933,6 +1936,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const showSearch = Boolean(config?.enabled);
     const showChooser = this.callbacks.getColumnChooserEnabled();
     const showExport = this.callbacks.getCsvExportEnabled();
+    const showExcel = this.callbacks.getExcelExportEnabled();
     const showTreeButtons = Boolean(this.callbacks.getTreeExpandAllControl()?.toolbar);
     const layouts = this.callbacks.getLayoutToggle();
     const showLayouts = layouts !== null && layouts.length > 1;
@@ -1943,6 +1947,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       !showSearch &&
       !showChooser &&
       !showExport &&
+      !showExcel &&
       !showTreeButtons &&
       !showLayouts &&
       !showFilterToggle &&
@@ -2037,6 +2042,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.callbacks.onExportCsv();
       });
 
+      const excelBtn = document.createElement('button');
+      excelBtn.type = 'button';
+      excelBtn.className = 'st-toolbar-btn st-export-excel-btn';
+      excelBtn.textContent = this.t('exportExcel');
+      excelBtn.addEventListener('click', () => this.callbacks.onExportExcel());
+
       const expandAllBtn = document.createElement('button');
       expandAllBtn.type = 'button';
       expandAllBtn.className = 'st-toolbar-btn st-expand-all-btn';
@@ -2073,6 +2084,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         pluginToolbarEl,
         chooserBtn,
         exportBtn,
+        excelBtn,
       );
       this.layoutToggleEl = layoutGroup;
       this.filterPanelBtn = filtersBtn;
@@ -2086,6 +2098,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.clearFiltersBtn = clearFiltersBtn;
       this.columnChooserBtn = chooserBtn;
       this.exportCsvBtn = exportBtn;
+      this.exportExcelBtn = excelBtn;
       this.expandAllTreeBtn = expandAllBtn;
       this.collapseAllTreeBtn = collapseAllBtn;
       this.toolbarBuilt = true;
@@ -2138,6 +2151,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.exportCsvBtn) {
       this.exportCsvBtn.hidden = !showExport;
     }
+    if (this.exportExcelBtn) this.exportExcelBtn.hidden = !showExcel;
     if (this.expandAllTreeBtn) this.expandAllTreeBtn.hidden = !showTreeButtons;
     if (this.collapseAllTreeBtn) this.collapseAllTreeBtn.hidden = !showTreeButtons;
     this.syncPluginToolbarItems(pluginToolbarItems);
@@ -4295,6 +4309,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       } else if (item === 'exportCsv') {
         label = this.t('contextMenuExportCsv');
         run = () => this.callbacks.onExportCsv();
+      } else if (item === 'exportExcel') {
+        label = this.t('contextMenuExportExcel');
+        run = () => this.callbacks.onExportExcel();
       } else if (typeof item === 'object' && item) {
         label = item.label;
         disabled = Boolean(item.disabled);

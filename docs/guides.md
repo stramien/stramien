@@ -641,7 +641,7 @@ A function that returns nothing gives that cell no tooltip of its own (cut-off t
 
 ## 18. Context Menu
 
-`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export CSV** (Export CSV not with server-side rows, unless `csvExport` is set). Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
+`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export CSV** (Export CSV not with server-side rows, unless `csvExport` is set), and **Export Excel** with `excelExport`. Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
 
 To add your own items, use `getContextMenuItems`. It gets the cell (`data`, `node`, `colDef`, `value`, `rowIndex`, `api`) and the default items, and turns the menu on by itself:
 
@@ -848,4 +848,23 @@ Drag a column's header to move it. The drag starts once the pointer has moved a 
 Dropping a column among pinned columns pins it on that side; dropping a pinned column among the others unpins it. When the grid is too narrow to show pinned zones, a drag only reorders and keeps the column's pin.
 
 Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column's menu button and tell screen readers the new position. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
+
+## 34. Excel Export
+
+`excelExport: true` adds an **Export Excel** button to the toolbar and an **Export Excel** item to the context menu. Both download an .xlsx file of the rows that pass the filters, in the grid's sort order, with the columns in on-screen order:
+
+```ts
+excelExport: { fileName: 'orders', sheetName: 'Orders' },
+```
+
+Or export from your own button with `api.exportDataAsExcel(params)`. `api.getDataAsExcel(params)` returns the file as a `Blob`, to upload or attach.
+
+In the file:
+
+- **Numbers, dates and booleans are real Excel values**, so they can be summed, sorted and charted. A number column's numeric strings become numbers too. Text, and values that a `valueFormatter` turns into labels (a status code shown as "Open"), are the text the grid shows. Text never runs as a formula in Excel, and a leading zero (`01234`) stays.
+- **Formats:** `currencyColumn()` cells keep their currency symbol and decimals and `percentColumn()` cells their percent sign; set `excelNumberFormat` on a column for others (`'#,##0.00'`, `'0.0%'`, `'dd-mm-yyyy'`). Dates use `yyyy-mm-dd`, with `hh:mm` when they have a time. A `YYYY-MM-DD` string keeps its day in every time zone; dates before March 1900 go out as text.
+- **Layout:** column group headers become merged cells above the column headers, the header rows stay in view while scrolling, the headers get filter buttons, and the columns keep their grid widths. `columnGroups: false`, `freezeHeader: false` and `autoFilter: false` turn these off.
+- **The same rows as CSV:** `onlySelected`, `columnIds`, `includeHiddenColumns` and `skipHeader` work as in `CsvExportParams`. With row grouping, the data rows in group order (no group rows); columns with `suppressCsvExport` (such as `actionsColumn()`) are left out.
+
+The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet.
 

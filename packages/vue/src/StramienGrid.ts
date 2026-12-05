@@ -18,6 +18,7 @@ import {
   createGrid,
   type DetailCellRenderer,
   type DetailCellRendererParams,
+  type ExcelExportParams,
   type FilterChangedEvent,
   type FilterModel,
   type GlobalSearchConfig,
@@ -407,6 +408,7 @@ const OPTION_KEYS = [
   'quickFilterText',
   'columnChooser',
   'csvExport',
+  'excelExport',
   'rowSelection',
   'pagination',
   'paginationPageSize',
@@ -527,6 +529,10 @@ export const StramienGrid = defineComponent({
     columnChooser: { type: Boolean as PropType<boolean | undefined>, default: undefined },
     csvExport: {
       type: [Boolean, Object] as PropType<boolean | CsvExportParams>,
+      default: undefined,
+    },
+    excelExport: {
+      type: [Boolean, Object] as PropType<boolean | ExcelExportParams>,
       default: undefined,
     },
     rowSelection: {

@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Excel export.** `api.exportDataAsExcel(params)` downloads an .xlsx file and `api.getDataAsExcel(params)` returns one as a `Blob`. There are no dependencies.
+  - The rows and columns are the same as CSV export.
+  - Numbers, dates and booleans are real Excel values, and text stays text.
+  - Column groups become merged header cells; the header is frozen, has filter buttons and keeps the grid's column widths.
+  - `currencyColumn()` and `percentColumn()` keep their format, and the new column setting `excelNumberFormat` sets others.
+  - `excelExport: true` adds an Export Excel button to the toolbar and an Export Excel item to the context menu (built-in item `'exportExcel'`). It is a prop in React, Vue and Angular.
+  - Downloads are compressed where the browser has `CompressionStream`.
+  - New texts `exportExcel` and `contextMenuExportExcel` in every included language.
 - **Move Left / Move Right** in the column menu move a column without a mouse. Focus stays on the column's menu button and screen readers hear the new position. New texts `moveColumnLeft`, `moveColumnRight` and `columnMovedTo` in every included language.
 
 ### Fixed

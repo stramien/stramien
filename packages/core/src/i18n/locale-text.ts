@@ -56,6 +56,7 @@ export const DEFAULT_LOCALE_TEXT = {
   clearFilters: 'Clear filters',
   columns: 'Columns',
   exportCsv: 'Export CSV',
+  exportExcel: 'Export Excel',
   expandAll: 'Expand all',
   collapseAll: 'Collapse all',
   /** Result count without filters. Placeholders: `{count}`. */
@@ -234,6 +235,7 @@ export const DEFAULT_LOCALE_TEXT = {
   contextMenuCopy: 'Copy',
   contextMenuCopyWithHeaders: 'Copy with headers',
   contextMenuExportCsv: 'Export CSV',
+  contextMenuExportExcel: 'Export Excel',
 
   // Screen reader announcements
   copied: 'Copied to clipboard',

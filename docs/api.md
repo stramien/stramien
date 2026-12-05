@@ -77,6 +77,7 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 | `searchSyntax` | `boolean` | `true` | Column terms in the global search: `status:active`, `battery<20`, `city:"new york"`, `-status:done`. See [Search syntax](./guides.md#23-search-syntax). |
 | `columnMenuInsights` | `boolean` | `true` | The column menu starts with what the column holds: counts, and lowest / highest / average. See [Column summaries](./guides.md#21-column-summaries-in-the-column-menu). |
 | `csvExport` | `boolean \| CsvExportParams` | `false` | Adds an **Export CSV** button in the toolbar with optional default export settings. |
+| `excelExport` | `boolean \| ExcelExportParams` | `false` | Adds an **Export Excel** button in the toolbar and an **Export Excel** item to the context menu, with optional default export settings. See the [guide](./guides.md#34-excel-export). |
 
 ### Selection, Pagination & Virtualization
 
@@ -125,7 +126,7 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 | `rowClassRules` | `Record<string, (params) => boolean>` | `undefined` | Classes that body rows get while their rule returns true. Combined with `getRowClass`. |
 | `truncatedTextTooltip` | `boolean` | `true` | Shows the full text on hover for cell and header text cut off with an ellipsis. See [Tooltips](./guides.md#17-tooltips). |
 | `contextMenu` | `boolean` | `false` (`true` with `getContextMenuItems`) | The grid's own menu on a right-click on a body cell, or Shift+F10 / the context menu key: Copy, Copy with headers, Export CSV. See [Context menu](./guides.md#18-context-menu). |
-| `getContextMenuItems` | `({ data, node, colDef, value, rowIndex, api, defaultItems }) => ContextMenuItemDef[]` | `undefined` | The menu's items: `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'separator'` and `{ label, action, disabled?, danger?, shortcut? }`. An empty array shows the browser's menu. |
+| `getContextMenuItems` | `({ data, node, colDef, value, rowIndex, api, defaultItems }) => ContextMenuItemDef[]` | `undefined` | The menu's items: `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'` and `{ label, action, disabled?, danger?, shortcut? }`. An empty array shows the browser's menu. |
 | `getRowHeight` | `({ data, node, api }) => number \| undefined` | `undefined` | Height of one row from its data, for rows whose height is known before they render. `undefined` means `rowHeight`; with `autoHeight` columns it is the minimum. See [Row heights and scrolling](./guides.md#13-row-heights-and-scrolling). |
 | `headerHeight` | `number` | `42` | Leaf header row height in pixels. |
 | `theme` | `'auto' \| 'light' \| 'dark' \| 'inherit'` | `'auto'` | Color theme mode. `auto` follows the operating system (`prefers-color-scheme`), so a light app on a computer in dark mode gets a dark grid unless you pass `'light'`. `inherit` follows the `color-scheme` of the page or a wrapper, for apps with their own light/dark switch. |
@@ -198,7 +199,8 @@ interface ColGroupDef<TData> {
 | `filterValues` | `string[] \| ({ values, colDef, api }) => string[]` | Options of the set filter: an array replaces the values found in the data; a function receives them and returns the list (e.g. to add or reorder values). Empty cells are `'(Blank)'`. |
 | `searchable` | `boolean` | Includes/excludes the column from Global Search (`true` by default). |
 | `getQuickFilterText` | `({ value, data, node, colDef, api }) => string` | The text Global Search matches for this cell; `value` is the cell's value from `field` or `valueGetter`. |
-| `suppressCsvExport` | `boolean` | Leaves the column out of CSV export, even when listed in `CsvExportParams.columnIds` (`false` by default; `actionsColumn()` sets it). Clipboard copy is unaffected. |
+| `suppressCsvExport` | `boolean` | Leaves the column out of CSV and Excel export, even when listed in `columnIds` (`false` by default; `actionsColumn()` sets it). Clipboard copy is unaffected. |
+| `excelNumberFormat` | `string` | Excel number format for the column's number and date cells in Excel export, such as `'#,##0.00'`, `'0.0%'` or `'dd-mm-yyyy'`. `currencyColumn()` and `percentColumn()` set one. Dates default to `'yyyy-mm-dd'` (`'yyyy-mm-dd hh:mm'` with a time). |
 | `refreshInterval` | `number` (ms) | Renders the column's cells on screen again this often (at least 1000), for text that changes with the clock. Paused while the page is hidden. Set by `relativeTimeColumn()`. |
 | `wrapText` | `boolean` | Wraps cell text onto multiple lines instead of truncating with ellipsis. Line breaks in the value are kept. |
 | `autoHeight` | `boolean` | Auto-measures row height across pinned and center zones to fit wrapped content. |
@@ -250,9 +252,10 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `getCellRangeSummary()` → `{ count, numberCount, sum?, avg?, min?, max?, formatted } | null`: totals of the selected cells
 - `getColumnInsights(colId)` → `{ rowCount, emptyCount, distinctCount, min?, max?, avg?, filtered } | null`: what a column holds
 
-### State Persistence & CSV Export
+### State Persistence, CSV and Excel Export
 - `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, rowGroupColumns, sortModel, filterModel, quickFilterText, pagination? }`. `applyState` leaves grouping unchanged when `rowGroupColumns` is missing.
 - `getDataAsCsv(params?)` / `exportDataAsCsv(params?)` — columns in on-screen order. With row grouping, exports the filtered data rows in group order (collapsed groups included, no group rows) with the grouped columns, even while `groupHideGroupedColumns` hides them. With tree data, exports the displayed rows (group rows included, collapsed branches left out). `CsvExportParams`: `{ fileName?, onlySelected?, includeHiddenColumns?, columnSeparator?, columnIds?, skipHeader?, sanitizeFormulas? }`. `sanitizeFormulas` (default `true`) prefixes text cells starting with `=`, `+`, `-`, `@`, tab or carriage return with `'` so spreadsheet apps do not run them as formulas. Left unchanged: numbers such as `-5`, and signed text that a `valueFormatter` produced from a numeric raw value (`-$1,250`, `-5%`, `+3.2%` from `currencyColumn` / `percentColumn`), unless the text after the sign contains formula syntax (`=`, `+`, `-`, `(`, `\|`, `!`, `@`, `"`). This trusts your `valueFormatter`: if it copies untrusted text into a numeric column's output, that text is exported without the prefix only when it starts with `+`/`-` and contains none of those characters; text starting with `=` or `@` is always prefixed. Numeric raw values are finite numbers or strings that parse as one. Columns with `suppressCsvExport: true` (such as `actionsColumn()`) are omitted.
+- `getDataAsExcel(params?)` → `Blob` / `exportDataAsExcel(params?)` — the same rows and columns as CSV export, as an .xlsx workbook with numbers, dates and booleans as real Excel values. `getDataAsExcel` is synchronous and stores the file uncompressed; `exportDataAsExcel` compresses it (with `CompressionStream`) and downloads it a moment later. `ExcelExportParams`: `{ fileName?, sheetName?, onlySelected?, includeHiddenColumns?, columnIds?, skipHeader?, columnGroups?, freezeHeader?, autoFilter? }`. See the [guide](./guides.md#34-excel-export).
 
 ### Scrolling
 - `ensureRowVisible(rowId, align?)` / `ensureIndexVisible(index, align?)` — Scrolls a displayed row into view (the index counts the filtered and sorted rows over all pages), first moving to its page. `align`: `'auto'` (default, as little scrolling as needed), `'start'`, `'center'` or `'end'`. Returns `false` when the row is not displayed. Works in page-scroll mode too.

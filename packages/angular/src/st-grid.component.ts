@@ -32,6 +32,7 @@ import {
   type CursorDatasource,
   createGrid,
   type DetailCellRenderer,
+  type ExcelExportParams,
   type FilterChangedEvent,
   type FilterModel,
   type GlobalSearchConfig,
@@ -142,6 +143,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly quickFilterText = input<string | undefined>(undefined);
   readonly columnChooser = input<boolean | undefined>(undefined);
   readonly csvExport = input<boolean | CsvExportParams | undefined>(undefined);
+  readonly excelExport = input<boolean | ExcelExportParams | undefined>(undefined);
   readonly rowSelection = input<'single' | 'multiple' | RowSelectionConfig<TData> | undefined>(
     undefined,
   );
@@ -369,6 +371,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       quickFilterText: this.quickFilterText(),
       columnChooser: this.columnChooser(),
       csvExport: this.csvExport(),
+      excelExport: this.excelExport(),
       rowSelection: this.rowSelection(),
       pagination: this.pagination(),
       paginationPageSize: this.paginationPageSize(),

@@ -26,6 +26,7 @@ export const fr: CompleteLocaleText = {
   clearFilters: 'Effacer les filtres',
   columns: 'Colonnes',
   exportCsv: 'Exporter en CSV',
+  exportExcel: 'Exporter en Excel',
   expandAll: 'Tout développer',
   collapseAll: 'Tout réduire',
   rowCount: plural('{count} ligne', '{count} lignes'),
@@ -175,6 +176,7 @@ export const fr: CompleteLocaleText = {
   contextMenuCopy: 'Copier',
   contextMenuCopyWithHeaders: 'Copier avec les en-têtes',
   contextMenuExportCsv: 'Exporter en CSV',
+  contextMenuExportExcel: 'Exporter en Excel',
 
   // Screen reader announcements
   copied: 'Copié dans le presse-papiers',

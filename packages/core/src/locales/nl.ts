@@ -19,6 +19,7 @@ export const nl: CompleteLocaleText = {
   clearFilters: 'Filters wissen',
   columns: 'Kolommen',
   exportCsv: 'CSV exporteren',
+  exportExcel: 'Excel exporteren',
   expandAll: 'Alles uitklappen',
   collapseAll: 'Alles inklappen',
   rowCount: plural('{count} rij', '{count} rijen'),
@@ -164,6 +165,7 @@ export const nl: CompleteLocaleText = {
   contextMenuCopy: 'Kopiëren',
   contextMenuCopyWithHeaders: 'Kopiëren met kolomnamen',
   contextMenuExportCsv: 'CSV exporteren',
+  contextMenuExportExcel: 'Excel exporteren',
 
   // Screen reader announcements
   copied: 'Gekopieerd naar het klembord',

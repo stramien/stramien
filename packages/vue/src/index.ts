@@ -61,6 +61,7 @@ export type {
   DetailCellRenderer,
   DetailCellRendererParams,
   EditableParams,
+  ExcelExportParams,
   FilterChangedEvent,
   FilterModel,
   FilterPanelConfig,
