@@ -344,6 +344,8 @@ export function filterRowNodes<TData>(
   quickFilterText: string,
   api: GridApi<TData>,
   searchSyntax = true,
+  /** The app's own filter (`doesExternalFilterPass`), applied with the others. */
+  externalFilter?: ((node: RowNode<TData>) => boolean) | null,
 ): RowNode<TData>[] {
   const { words: tokens, terms } = parseSearchQuery(quickFilterText, columns, searchSyntax);
   const activeFilterEntries: Array<{
@@ -358,11 +360,17 @@ export function filterRowNodes<TData>(
     }
   }
 
-  if (tokens.length === 0 && terms.length === 0 && activeFilterEntries.length === 0) {
+  if (
+    tokens.length === 0 &&
+    terms.length === 0 &&
+    activeFilterEntries.length === 0 &&
+    !externalFilter
+  ) {
     return [...nodes];
   }
 
   return nodes.filter((node) => {
+    if (externalFilter && !externalFilter(node)) return false;
     for (const { colDef, model } of activeFilterEntries) {
       if (!matchesColumnFilter(node, colDef, model, api)) {
         return false;

@@ -898,3 +898,23 @@ Each quarter becomes a column group with a Sum of Revenue and a Sum of Profit co
 
 Limits: client-side rows only, not with `treeData`. Generated columns can't be filtered, edited, moved, pinned or hidden; filter the source columns instead (the filter panel and the search keep working). At most `pivotMaxColumns` (200) columns are generated. The selection column is not shown in pivot mode, the toolbar row count counts the data rows, and the charts plugin does not chart the pivot table yet.
 
+## 36. Your Own Filter
+
+For a filter that lives outside the grid, such as a "Show archived" switch or a date range picker above it, give the grid two functions:
+
+```ts
+let minAge: number | null = null;
+
+const api = createGrid(el, {
+  isExternalFilterPresent: () => minAge !== null,
+  doesExternalFilterPass: (node) => node.data.age >= minAge!,
+});
+
+ageInput.addEventListener('change', () => {
+  minAge = ageInput.value ? Number(ageInput.value) : null;
+  api.onFilterChanged();
+});
+```
+
+The grid asks `isExternalFilterPresent()` every time it filters; while it returns `true`, a row must pass `doesExternalFilterPass(node)` as well as the column filters and the search. After your filter changes, call `api.onFilterChanged()`: it filters again, goes back to the first page and fires `filterChanged`. With row grouping and tree data, groups without passing rows are left out, as with column filters; the filter panel counts and chart cross-filtering take it into account. "Clear filters" leaves it alone, as it is yours. With server-side rows, filter on the server instead.
+

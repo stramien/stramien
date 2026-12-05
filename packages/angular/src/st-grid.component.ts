@@ -172,6 +172,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly getRowHeight = input<GridOptions<TData>['getRowHeight']>(undefined);
   readonly getRowHref = input<GridOptions<TData>['getRowHref']>(undefined);
   readonly getRowClass = input<GridOptions<TData>['getRowClass']>(undefined);
+  readonly isExternalFilterPresent =
+    input<GridOptions<TData>['isExternalFilterPresent']>(undefined);
+  readonly doesExternalFilterPass = input<GridOptions<TData>['doesExternalFilterPass']>(undefined);
   readonly rowClassRules = input<GridOptions<TData>['rowClassRules']>(undefined);
   readonly truncatedTextTooltip = input<boolean | undefined>(undefined);
   readonly contextMenu = input<boolean | undefined>(undefined);
@@ -402,6 +405,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       getRowHeight: this.getRowHeight(),
       getRowHref: this.getRowHref(),
       getRowClass: this.getRowClass(),
+      isExternalFilterPresent: this.isExternalFilterPresent(),
+      doesExternalFilterPass: this.doesExternalFilterPass(),
       rowClassRules: this.rowClassRules(),
       truncatedTextTooltip: this.truncatedTextTooltip(),
       contextMenu: this.contextMenu(),

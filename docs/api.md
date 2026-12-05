@@ -85,6 +85,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `quickFilterText` | `string` | `''` | Controlled global search query. |
 | `columnChooser` | `boolean` | `false` | Adds a **Columns** button in the toolbar to show/hide columns. |
 | `searchSyntax` | `boolean` | `true` | Column terms in the global search: `status:active`, `battery<20`, `city:"new york"`, `-status:done`. See [Search syntax](./guides.md#23-search-syntax). |
+| `isExternalFilterPresent` / `doesExternalFilterPass` | `() => boolean` / `(node) => boolean` | `undefined` | Your own filter, next to the column filters and the search: while `isExternalFilterPresent()` returns `true`, rows must pass `doesExternalFilterPass(node)`. Call `api.onFilterChanged()` after your filter changes. Client-side rows. See the [guide](./guides.md#36-your-own-filter). |
 | `columnMenuInsights` | `boolean` | `true` | The column menu starts with what the column holds: counts, and lowest / highest / average. See [Column summaries](./guides.md#21-column-summaries-in-the-column-menu). |
 | `csvExport` | `boolean \| CsvExportParams` | `false` | Adds an **Export CSV** button in the toolbar with optional default export settings. |
 | `excelExport` | `boolean \| ExcelExportParams` | `false` | Adds an **Export Excel** button in the toolbar and an **Export Excel** item to the context menu, with optional default export settings. See the [guide](./guides.md#34-excel-export). |
@@ -247,6 +248,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 
 ### Search, Filters & Sorting
 - `setQuickFilter(text)` / `getQuickFilter()`
+- `onFilterChanged()` — filters the rows again after your external filter changed; fires `filterChanged`. `doesRowPassExternalFilter(node)` tells whether a row passes it (`true` when none is present).
 - `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()`
 - `setSortModel(model)` / `getSortModel()` / `toggleColumnSort(colId, multiSort?)`
 

@@ -1361,6 +1361,16 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   groupHideGroupedColumns?: boolean;
 
+  // External filter
+  /**
+   * Whether your own filter is on (asked before every filtering). While it returns `true`,
+   * rows must also pass `doesExternalFilterPass`. Call `api.onFilterChanged()` when your filter
+   * changes. Client-side rows only.
+   */
+  isExternalFilterPresent?: () => boolean;
+  /** Your own filter: `false` leaves the row out, as a column filter would. */
+  doesExternalFilterPass?: (node: RowNode<TData>) => boolean;
+
   // Pivoting (see ColDef.pivot)
   /**
    * Shows the rows as a pivot table: one row per group of the row group columns (only group
@@ -1729,6 +1739,13 @@ export interface GridApi<TData = Record<string, unknown>> {
   // Global search & filters
   setQuickFilter: (text: string) => void;
   getQuickFilter: () => string;
+  /**
+   * Filters the rows again: after your external filter (`isExternalFilterPresent` /
+   * `doesExternalFilterPass`) changed. Fires `filterChanged`.
+   */
+  onFilterChanged: () => void;
+  /** Whether a row passes the external filter (`true` when none is present). */
+  doesRowPassExternalFilter: (node: RowNode<TData>) => boolean;
   setFilterModel: (model: FilterModel) => void;
   getFilterModel: () => FilterModel;
   setColumnFilter: (colId: string, model: ColumnFilterModel | null) => void;

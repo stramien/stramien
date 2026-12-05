@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+
+type Row = { id: number; team: string; age: number };
+
+const ROWS: Row[] = [
+  { id: 1, team: 'Red', age: 20 },
+  { id: 2, team: 'Red', age: 40 },
+  { id: 3, team: 'Blue', age: 35 },
+  { id: 4, team: 'Blue', age: 18 },
+];
+
+const hosts: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of hosts.splice(0)) el.remove();
+});
+
+function setup(minAge: { value: number | null }, options: Partial<GridOptions<Row>> = {}) {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  const api: GridApi<Row> = createGrid<Row>(el, {
+    rowData: ROWS,
+    getRowId: ({ data }) => String(data.id),
+    columnDefs: [{ field: 'team' }, { field: 'age' }],
+    isExternalFilterPresent: () => minAge.value !== null,
+    doesExternalFilterPass: (node) => node.data.age >= (minAge.value ?? 0),
+    ...options,
+  });
+  return api;
+}
+
+const ids = (api: GridApi<Row>) => api.getDisplayedRows().map((n) => n.id);
+
+describe('external filter', () => {
+  it('leaves out rows that fail it, while it is present', () => {
+    const minAge = { value: 30 as number | null };
+    const api = setup(minAge);
+    expect(ids(api)).toEqual(['2', '3']);
+    expect(api.doesRowPassExternalFilter(api.getRowNode('1')!)).toBe(false);
+
+    minAge.value = null;
+    // Nothing changes until the app says so
+    expect(ids(api)).toEqual(['2', '3']);
+    api.onFilterChanged();
+    expect(ids(api)).toEqual(['1', '2', '3', '4']);
+    expect(api.doesRowPassExternalFilter(api.getRowNode('1')!)).toBe(true);
+  });
+
+  it('fires filterChanged and combines with column filters and the search', () => {
+    const minAge = { value: 19 as number | null };
+    const changed = vi.fn();
+    const api = setup(minAge, { onFilterChanged: changed });
+    api.setColumnFilter('team', { filterType: 'text', operator: 'equals', value: 'Blue' });
+    expect(ids(api)).toEqual(['3']);
+    minAge.value = 0;
+    api.onFilterChanged();
+    expect(ids(api)).toEqual(['3', '4']);
+    expect(changed).toHaveBeenCalledTimes(2);
+    api.setQuickFilter('18');
+    expect(ids(api)).toEqual(['4']);
+  });
+
+  it('prunes groups whose rows all fail it', () => {
+    const minAge = { value: 36 as number | null };
+    const api = setup(minAge, {
+      columnDefs: [{ field: 'team', rowGroup: true }, { field: 'age' }],
+      groupDefaultExpanded: -1,
+    });
+    expect(api.getDisplayedRows().map((n) => n.treeGroupKey ?? n.id)).toEqual(['Red', '2']);
+  });
+});

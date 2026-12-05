@@ -434,6 +434,8 @@ const OPTION_KEYS = [
   'getRowHeight',
   'getRowHref',
   'getRowClass',
+  'isExternalFilterPresent',
+  'doesExternalFilterPass',
   'rowClassRules',
   'truncatedTextTooltip',
   'columnMenuInsights',
@@ -594,6 +596,14 @@ export const StramienGrid = defineComponent({
     },
     getRowClass: {
       type: Function as PropType<GridOptions<any>['getRowClass']>,
+      default: undefined,
+    },
+    isExternalFilterPresent: {
+      type: Function as PropType<GridOptions<any>['isExternalFilterPresent']>,
+      default: undefined,
+    },
+    doesExternalFilterPass: {
+      type: Function as PropType<GridOptions<any>['doesExternalFilterPass']>,
       default: undefined,
     },
     rowClassRules: {

@@ -153,10 +153,22 @@ export function buildTreeResult<TData>(
   api: GridApi<TData>,
   config: TreeBuildConfig<TData>,
   searchSyntax = true,
+  externalFilter: ((node: RowNode<TData>) => boolean) | null = null,
 ): TreeBuildResult<TData> {
-  const hasFilter = Object.keys(filterModel).length > 0 || quickFilterText.trim().length > 0;
+  const hasFilter =
+    Object.keys(filterModel).length > 0 ||
+    quickFilterText.trim().length > 0 ||
+    externalFilter !== null;
   const realFilteredNodes = hasFilter
-    ? filterRowNodes(allNodes, columns, filterModel, quickFilterText, api, searchSyntax)
+    ? filterRowNodes(
+        allNodes,
+        columns,
+        filterModel,
+        quickFilterText,
+        api,
+        searchSyntax,
+        externalFilter,
+      )
     : allNodes;
   const matchedIds = hasFilter ? new Set(realFilteredNodes.map((n) => n.id)) : null;
   if (config.resolveColumns) columns = config.resolveColumns(realFilteredNodes);

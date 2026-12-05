@@ -876,7 +876,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   private hasActiveFilter(): boolean {
-    return Object.keys(this.filterModel).length > 0 || this.quickFilterText.trim().length > 0;
+    return (
+      Object.keys(this.filterModel).length > 0 ||
+      this.quickFilterText.trim().length > 0 ||
+      this.getExternalFilter() !== null
+    );
+  }
+
+  /** The app's external filter while it says it is present, for the next filtering. */
+  private getExternalFilter(): ((node: RowNode<TData>) => boolean) | null {
+    const { isExternalFilterPresent, doesExternalFilterPass } = this.options;
+    if (!doesExternalFilterPass || !isExternalFilterPresent?.()) return null;
+    return (node) => doesExternalFilterPass(node);
   }
 
   /**
@@ -1584,7 +1595,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return out;
     }
     const allCols = this.columnController.getAllColumns();
-    const nodes = this.rowModel.getAllNodes().filter((n) => !n.isGroupRow);
+    const external = this.getExternalFilter();
+    const nodes = this.rowModel
+      .getAllNodes()
+      .filter((n) => !n.isGroupRow && (!external || external(n)));
     const searched = this.quickFilterText.trim()
       ? filterRowNodes(
           nodes,
@@ -2293,6 +2307,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (this.destroyed) return;
     this.syncInferredColumns();
     this.syncRowGroupState();
+    this.rowModel.setExternalFilter(this.getExternalFilter());
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
       this.filterModel,
@@ -2457,6 +2472,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.syncRowGroupState();
     const aggBefore = cellChanges ? this.snapshotTreeAggregates() : null;
     this.pivotColumnsChanged = false;
+    this.rowModel.setExternalFilter(this.getExternalFilter());
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
       this.filterModel,
@@ -3271,6 +3287,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         this.emitFilterChanged();
         this.emitStateChanged();
+      },
+
+      onFilterChanged: () => {
+        if (this.rowModel.getMode() === 'serverSide') return;
+        this.treeFilterCollapsedIds.clear();
+        this.rowModel.resetPage();
+        this.recomputeAndRender();
+        this.renderer.announce(
+          this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
+        );
+        this.emitFilterChanged();
+      },
+
+      doesRowPassExternalFilter: (node: RowNode<TData>) => {
+        const external = this.getExternalFilter();
+        return !external || external(node);
       },
 
       clearAllFilters: () => {
