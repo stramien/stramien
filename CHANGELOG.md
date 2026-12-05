@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Column spanning.** `colSpan` on a column lets a cell cover the columns to its right, per row (a number or a function).
+  - The covered cells are hidden, the spanning cell follows column resizes and data updates, and spans stop at the pinned zone's edge.
+  - Keyboard navigation and Tab-editing skip covered cells.
+  - Milestone rows in the Tasks demo use it.
 - **Row numbers.** `rowNumbers: true` adds a column with each row's number. It follows sorting, filtering and grouping, counts on over pages, and grows with the row count. With `cellSelection`, clicking a number selects the row's cells, and Shift+click or a drag selects more rows. It is a prop in Vue and Angular, and the Sales demo shows it.
 - **Filters with two conditions.** A text, number or date filter in the column menu takes a second condition, with AND or OR between them. In the filter model the second is `condition2` with `join: 'and' | 'or'`; existing models are unchanged. An incomplete second condition is dropped.
   - Floating filters show two conditions read-only, and filter chips and the filter panel describe both.

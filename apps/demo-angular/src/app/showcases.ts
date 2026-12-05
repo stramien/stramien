@@ -202,6 +202,8 @@ export interface Task {
   points: number;
   due: string;
   notes: string;
+  /** A milestone row: its title spans the columns up to the notes. */
+  milestone?: boolean;
 }
 
 const STATUSES = ['Todo', 'In progress', 'Review', 'Done'] as const;
@@ -223,7 +225,7 @@ function makeTasks(): Task[] {
     'Rotate the API keys',
   ];
   const rand = mulberry32(11);
-  return titles.map((title, i) => ({
+  const tasks: Task[] = titles.map((title, i) => ({
     id: i + 1,
     title,
     status: STATUSES[Math.min(3, Math.floor(rand() * 4.4))]!,
@@ -235,6 +237,19 @@ function makeTasks(): Task[] {
         ? 'Check with design first.\nThe old version stays behind a flag until the next release.'
         : '',
   }));
+  const milestone = (id: number, title: string, day: number): Task => ({
+    id,
+    title: `${title} · ${isoDay(day)}`,
+    status: 'Todo',
+    owner: '',
+    points: 0,
+    due: isoDay(day),
+    notes: '',
+    milestone: true,
+  });
+  tasks.splice(6, 0, milestone(900, 'Sprint review: demo what we shipped', 4));
+  tasks.push(milestone(901, 'Release 2.4 goes out', 9));
+  return tasks;
 }
 
 const tasksShowcase: Showcase = {
@@ -246,6 +261,7 @@ const tasksShowcase: Showcase = {
     'Drag a row by its grip, or focus a cell and press Alt+↑ / Alt+↓.',
     'Double-click a cell to edit it; Ctrl/Cmd+Z undoes.',
     'Notes open a larger text box: Shift+Enter adds a line, Enter saves.',
+    'Milestone rows span their title over the status, owner, points and due columns.',
     'Overdue dates are red, due within three days amber; done tasks are greyed out.',
     'Right-click a task: Mark as done, Duplicate, Delete.',
   ],
@@ -267,6 +283,7 @@ const tasksShowcase: Showcase = {
         field: 'title',
         width: 280,
         editable: true,
+        colSpan: ({ data }) => (data.milestone ? 5 : 1),
         validator: ({ value }) => (String(value ?? '').trim() ? null : 'A task needs a title'),
       },
       {
@@ -327,7 +344,12 @@ const tasksShowcase: Showcase = {
       getRowId: ({ data }) => String(data.id),
       rowDragManaged: true,
       fitColumns: true,
-      getRowClass: ({ data }) => (data.status === 'Done' ? 'demo-row-done' : undefined),
+      getRowClass: ({ data }) =>
+        data.milestone
+          ? 'demo-row-milestone'
+          : data.status === 'Done'
+            ? 'demo-row-done'
+            : undefined,
       pinnedBottomSummary: { label: 'Total', labelColId: 'title' },
       getContextMenuItems: ({ data, node, api, defaultItems }) => [
         {

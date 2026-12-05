@@ -37,6 +37,7 @@ export type {
   CellValueChangedEvent,
   ColDef,
   ColGroupDef,
+  ColSpanParams,
   ColumnDefItem,
   ColumnFilterModel,
   ColumnInsights,

@@ -37,6 +37,7 @@ import type {
   VanillaCellEditorInstance,
   VirtualizationConfig,
 } from '../api/types.js';
+import { computeZoneSpans, spanOwnerIndex } from '../columns/col-span.js';
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
 import { ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
@@ -134,6 +135,8 @@ export interface RendererCallbacks<TData> {
   onCollapseAllTreeNodes: () => void;
   isCellSelectionEnabled: () => boolean;
   /** The selected cell block as inclusive display indices, with its fixed corner. */
+  /** Whether a displayed column has `colSpan`. */
+  hasColSpanColumns: () => boolean;
   /** Whether clicking a row number selects the row's cells (`rowNumbers`). */
   isRowNumberCellSelection: () => boolean;
   getCellRangeBounds: () => {
@@ -400,6 +403,8 @@ interface PooledRowEntry<TData> {
   /** Center column range whose cells this row renders (see `ColumnWindow`). */
   centerColStart: number;
   centerColEnd: number;
+  /** Whether a cell of the row spans columns (`colSpan`), so spans must be undone. */
+  hasSpans?: boolean;
   /** Classes from `getRowClass` / `rowClassRules` currently on the row's elements. */
   userRowClasses: string[];
 }
@@ -1751,6 +1756,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         entry.node = node;
         entry.rowIdx = win.start + idx;
         this.syncRowNumberCell(entry);
+        this.applyRowSpans(entry);
         // New data can mean new row classes, also from fields that have no column
         this.syncUserRowClasses(entry);
       }
@@ -3342,6 +3348,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           cellEl.dataset.stRowIndex = String(rowIdx);
         }
         this.syncRowNumberCell(entry);
+        this.applyRowSpans(entry);
         this.syncTreeRowState(entry);
 
         // Patch only specifically changed cells on this reused row
@@ -4204,6 +4211,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     entry.leftEl = createZoneRow(zones.left, leftOffset);
     entry.centerEl = createZoneRow(zones.center, centerOffset, true);
     entry.rightEl = createZoneRow(zones.right, rightOffset);
+    this.applyRowSpans(entry);
     this.linkZoneRowsForAria(linkedRows);
     this.syncTreeRowAriaAndClasses(entry);
     return entry;
@@ -5079,6 +5087,59 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
   }
 
+  /**
+   * `colSpan`: widens each spanning cell of a rendered row over the columns it covers and
+   * hides those; undoes spans the row no longer has.
+   */
+  private applyRowSpans(entry: PooledRowEntry<TData>): void {
+    if (!entry.hasSpans && !this.callbacks.hasColSpanColumns()) return;
+    const zones = this.callbacks.getColumnsByZone();
+    const api = this.callbacks.getApi();
+    let any = false;
+    let offset = 0;
+    for (const cols of [zones.left, zones.center, zones.right]) {
+      const spans = computeZoneSpans(entry.node, cols, api);
+      let owner = 0;
+      cols.forEach((col, i) => {
+        const cell = entry.cellElsByColId.get(col.colId);
+        const span = spans ? spans[i]! : 1;
+        if (span > 0) owner = i;
+        if (!cell) return;
+        if (span === 0) {
+          any = true;
+          cell.classList.add('st-cell-span-covered');
+          cell.dataset.stSpanOwner = String(offset + owner);
+          return;
+        }
+        cell.classList.remove('st-cell-span-covered');
+        delete cell.dataset.stSpanOwner;
+        let width = col.width;
+        for (let k = 1; k < span; k++) width += cols[i + k]!.width;
+        cell.style.width = `${width}px`;
+        if (span > 1) {
+          any = true;
+          cell.classList.add('st-cell-spanning');
+          cell.setAttribute('aria-colspan', String(span));
+        } else if (cell.classList.contains('st-cell-spanning')) {
+          cell.classList.remove('st-cell-spanning');
+          cell.removeAttribute('aria-colspan');
+        }
+      });
+      offset += cols.length;
+    }
+    entry.hasSpans = any;
+  }
+
+  /** Whether another cell of the row spans over the displayed column at `flatIndex`. */
+  private isCellCovered(node: RowNode<TData>, flatIndex: number): boolean {
+    if (!this.callbacks.hasColSpanColumns()) return false;
+    const zones = this.callbacks.getColumnsByZone();
+    const api = this.callbacks.getApi();
+    return (
+      spanOwnerIndex(node, [zones.left, zones.center, zones.right], flatIndex, api) !== flatIndex
+    );
+  }
+
   /** A row's number: its position in the displayed rows, counted over all pages. */
   private rowNumberText(rowIdx: number): string {
     const page = this.callbacks.getPaginationState();
@@ -5274,6 +5335,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     const cellEl = this.findBodyCell(rowId, colId);
     if (!cellEl) return false;
+    // A cell another one spans over is not shown, so it is not edited either
+    if (cellEl.classList.contains('st-cell-span-covered')) return false;
 
     const editor = this.callbacks.resolveCellEditor(node, col);
     const editorParams = editor.params;
@@ -5733,7 +5796,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       while (c >= 0 && c < cols.length) {
         const candidateRow = rows[r]!;
         const candidateCol = cols[c]!;
-        if (this.callbacks.isCellEditable(candidateRow, candidateCol)) {
+        if (
+          this.callbacks.isCellEditable(candidateRow, candidateCol) &&
+          !this.isCellCovered(candidateRow, c)
+        ) {
           // The next row may be outside the virtual window; render it first
           this.ensureRowRendered(r);
           return this.startEditingCell(candidateRow.id, candidateCol.colId);
@@ -5965,6 +6031,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const cfg = this.callbacks.getVirtualizationConfig();
     if (!cfg.enabled || !cfg.columns || this.columnWindowSuspended > 0 || this.cardMode) return all;
     if (cols.length < MIN_COLUMNS_TO_WINDOW || this.callbacks.hasAutoHeightColumns()) return all;
+    // A spanning cell may start left of the window: render every column
+    if (this.callbacks.hasColSpanColumns()) return all;
     const viewport = this.bodyCenterEl.clientWidth;
     if (viewport <= 0) return all;
 
@@ -6546,6 +6614,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         cell.style.width = `${w}px`;
       }
     }
+    // A spanning cell is as wide as the columns it covers
+    for (const entry of this.rowPool.values()) this.applyRowSpans(entry);
 
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     this.headerCenterInnerEl.style.width = `${centerWidth}px`;
@@ -6596,6 +6666,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       `[data-st-col-id="${escapeAttr(colId)}"]`,
     );
     for (const cell of cells) {
+      // A spanning cell's text has the room of several columns; covered cells show nothing
+      if (cell.classList.contains('st-cell-spanning')) continue;
+      if (cell.classList.contains('st-cell-span-covered')) continue;
       const inner = cell.querySelector<HTMLElement>('.st-cell-value, .st-header-label') ?? cell;
       const measured = Math.ceil(inner.scrollWidth) + 36;
       if (measured > max) max = measured;
@@ -6866,6 +6939,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   private focusGridCell(pos: GridFocusPosition, preventScroll = false): void {
+    const from = this.bodyCellPosition(document.activeElement);
     const query = () =>
       this.surfaceEl.querySelector<HTMLElement>(
         `[data-st-row-index="${pos.rowIndex}"][data-st-col-index="${pos.colIndex}"]`,
@@ -6880,6 +6954,26 @@ export class DomRenderer<TData = Record<string, unknown>> {
       // Target column is outside the rendered column window (e.g. End)
       this.ensureColumnRendered(pos.colIndex);
       target = query();
+    }
+    // colSpan: a covered cell's place belongs to the cell spanning over it; moving right
+    // from that cell jumps past the span
+    if (target && pos.rowIndex >= 0 && target.classList.contains('st-cell-span-covered')) {
+      const owner = Number(target.dataset.stSpanOwner);
+      const rowIndex = pos.rowIndex;
+      const cellAt = (c: number) =>
+        this.surfaceEl.querySelector<HTMLElement>(
+          `[data-st-row-index="${rowIndex}"][data-st-col-index="${c}"]`,
+        );
+      let next = owner;
+      // Spanned-over cells are skipped only when moving right within the row
+      if (from && from.rowIndex === rowIndex && pos.colIndex > from.colIndex) {
+        const count = this.callbacks.getDisplayedColumnsFlat().length;
+        let c = pos.colIndex + 1;
+        while (c < count && cellAt(c)?.classList.contains('st-cell-span-covered')) c++;
+        next = c < count ? c : owner;
+      }
+      pos = { rowIndex, colIndex: next };
+      target = cellAt(next);
     }
     // Cards: fields left out of the card are skipped (in the direction of travel); past the
     // last shown field, focus stays where it is

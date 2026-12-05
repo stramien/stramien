@@ -967,3 +967,28 @@ createGrid(el, { rowNumbers: true, cellSelection: true, /* ... */ });
 - With `cellSelection`, clicking a number selects all the row's cells, and Shift+click or dragging down the numbers selects more rows, ready to copy or chart. `rowNumbers: { suppressCellSelectionIntegration: true }` turns that off. Row selection by clicking a row works there as anywhere in the row.
 - The column is never exported, moved, hidden, filtered or saved in the grid state. It also shows in pivot mode, where it numbers the pivot rows.
 
+## 39. Column Spanning
+
+A cell can take the room of the columns to its right, for section headers, notes or milestone rows. `colSpan` says how many columns it covers, per row:
+
+```ts
+columnDefs: [
+  {
+    field: 'title',
+    colSpan: ({ data }) => (data.milestone ? 5 : 1),
+  },
+  { field: 'status' },
+  { field: 'owner' },
+  { field: 'points' },
+  { field: 'due' },
+  { field: 'notes' },
+],
+```
+
+- The spanning cell is as wide as the columns it covers together, also after resizing them, and the covered cells are not shown. Spans are worked out again when the row's data changes, and when columns move, are hidden or are pinned.
+- A span stops at the edge of the column's zone: a column pinned left never covers center columns. A number below 2, or a callback that throws, spans nothing.
+- Keyboard: moving down or up into a covered cell lands on the spanning cell, and moving right from the spanning cell jumps past the span. Covered cells are never edited; Tab while editing skips them.
+- Screen readers hear the span (`aria-colspan`). Auto-sizing a column ignores cells that span it.
+- The data is unchanged: CSV and Excel export, copying a cell range, filters and the search still see every cell, covered ones included.
+- Grids with a `colSpan` column render all columns rather than only those in view, so a span can start left of the visible area. Spans apply to body rows; pinned and summary rows don't span.
+

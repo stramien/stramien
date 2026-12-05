@@ -412,6 +412,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
       getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
+      hasColSpanColumns: () =>
+        this.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
       isRowNumberCellSelection: () => {
         const cfg = this.options.rowNumbers;
         return Boolean(cfg) && !(typeof cfg === 'object' && cfg.suppressCellSelectionIntegration);

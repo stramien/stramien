@@ -1250,6 +1250,11 @@
     cursor: cell;
   }
 
+  /* colSpan: the covered cells make room for the spanning one */
+  .st-cell.st-cell-span-covered {
+    display: none;
+  }
+
   /* rowNumbers: a row header column */
   .st-cell.st-cell-row-number {
     justify-content: flex-end;

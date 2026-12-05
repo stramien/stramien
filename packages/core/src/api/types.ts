@@ -34,6 +34,14 @@ export type NumberFilterOperator =
 
 export type DateFilterOperator = 'equals' | 'before' | 'after' | 'inRange' | 'blank' | 'notBlank';
 
+/** Passed to a column's `colSpan` function. */
+export interface ColSpanParams<TData = Record<string, unknown>, TValue = unknown> {
+  node: RowNode<TData>;
+  data: TData;
+  colDef: ResolvedColDef<TData, TValue>;
+  api: GridApi<TData>;
+}
+
 /** Settings of the row number column (`rowNumbers`). */
 export interface RowNumbersOptions {
   /** Width in pixels. By default it grows with the number of digits of the row count. */
@@ -1071,6 +1079,12 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
    * it shows for the mouse only.
    */
   tooltip?: boolean | ((params: CellTooltipParams<TData, TValue>) => string | null | undefined);
+  /**
+   * How many columns this cell covers, from here to the right (a number, or per row). The
+   * covered cells are not shown. A span stops at the edge of the column's pinned zone. Export,
+   * copy and filters still see every cell.
+   */
+  colSpan?: number | ((params: ColSpanParams<TData, TValue>) => number);
   headerClass?: string | string[];
   enableCellChangeFlash?: boolean;
   /** Wraps cell text onto multiple lines instead of truncating with an ellipsis. */
