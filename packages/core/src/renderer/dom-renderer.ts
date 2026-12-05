@@ -111,6 +111,10 @@ export interface RendererCallbacks<TData> {
   /** True when a column is hidden only because the rows are grouped by it. */
   isColumnGroupHidden: (colId: string) => boolean;
   onSetRowGroupColumns: (colIds: string[]) => void;
+  isPivotMode: () => boolean;
+  getPivotColumnIds: () => string[];
+  onSetPivotColumns: (colIds: string[]) => void;
+  onSetPivotMode: (pivotMode: boolean) => void;
   getTreeColumnId: () => string | null;
   getTreeShowChildCount: () => boolean;
   getTreeIndentPx: () => number;
@@ -6862,7 +6866,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const q = query.trim().toLowerCase();
       const dataCols = this.callbacks
         .getAllColumns()
-        .filter((c) => !c.isSelectionColumn && !c.isDetailColumn);
+        .filter((c) => !c.isSelectionColumn && !c.isDetailColumn && !c.pivotRole);
       for (const col of dataCols) {
         if (q && !col.headerName.toLowerCase().includes(q)) continue;
         const lbl = document.createElement('label');
@@ -6998,35 +7002,40 @@ export class DomRenderer<TData = Record<string, unknown>> {
       addDivider();
     }
 
-    // Pinning has no visible effect while the grid is too narrow to show pinned zones
-    const pinBlocked = this.callbacks.isPinningCollapsed() ? this.t('pinTooNarrow') : undefined;
-    addItem(
-      this.t('pinLeft'),
-      () => this.callbacks.onPinColumn(col.colId, 'left'),
-      col.pinned === 'left',
-      pinBlocked,
-    );
-    addItem(
-      this.t('pinRight'),
-      () => this.callbacks.onPinColumn(col.colId, 'right'),
-      col.pinned === 'right',
-      pinBlocked,
-    );
-    addItem(
-      this.t('noPin'),
-      () => this.callbacks.onPinColumn(col.colId, null),
-      col.pinned === null,
-      pinBlocked,
-    );
+    // Generated pivot columns come and go with the pivot: they cannot be pinned or hidden
+    const generated = col.pivotRole !== undefined;
+    if (!generated) {
+      // Pinning has no visible effect while the grid is too narrow to show pinned zones
+      const pinBlocked = this.callbacks.isPinningCollapsed() ? this.t('pinTooNarrow') : undefined;
+      addItem(
+        this.t('pinLeft'),
+        () => this.callbacks.onPinColumn(col.colId, 'left'),
+        col.pinned === 'left',
+        pinBlocked,
+      );
+      addItem(
+        this.t('pinRight'),
+        () => this.callbacks.onPinColumn(col.colId, 'right'),
+        col.pinned === 'right',
+        pinBlocked,
+      );
+      addItem(
+        this.t('noPin'),
+        () => this.callbacks.onPinColumn(col.colId, null),
+        col.pinned === null,
+        pinBlocked,
+      );
 
-    addDivider();
+      addDivider();
+    }
 
     addItem(this.t('autoSizeColumn'), () => this.callbacks.onAutoSizeColumn(col.colId));
     addItem(this.t('fitAllColumns'), () => this.callbacks.onSizeColumnsToFit());
 
-    addDivider();
-
-    addItem(this.t('hideColumn'), () => this.callbacks.onSetColumnVisible(col.colId, false));
+    if (!generated) {
+      addDivider();
+      addItem(this.t('hideColumn'), () => this.callbacks.onSetColumnVisible(col.colId, false));
+    }
 
     // Row grouping: "Group by" this column, and "Ungroup" for every grouped column that allows
     // it (grouped columns are usually hidden, so their own menus are out of reach)
@@ -7053,9 +7062,48 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
 
+    // Pivoting: "Pivot by" this column (which turns pivot mode on), and while pivoted "Stop
+    // pivoting by" every pivot column and "Leave pivot mode", as the source columns are hidden
+    if (this.callbacks.canRowGroup()) {
+      const pivotMode = this.callbacks.isPivotMode();
+      const pivotIds = this.callbacks.getPivotColumnIds();
+      const allCols = this.callbacks.getAllColumns();
+      const canPivotThis =
+        col.enablePivot &&
+        !generated &&
+        !col.isSelectionColumn &&
+        !col.isDetailColumn &&
+        !(pivotMode && pivotIds.includes(col.colId));
+      const pivoted = pivotMode
+        ? pivotIds
+            .map((id) => allCols.find((c) => c.colId === id))
+            .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c))
+        : [];
+      if (canPivotThis || pivotMode) {
+        addDivider();
+        if (canPivotThis) {
+          addItem(this.t('pivotBy', { column: col.headerName }), () => {
+            this.callbacks.onSetPivotColumns([
+              ...pivotIds.filter((id) => id !== col.colId),
+              col.colId,
+            ]);
+            this.callbacks.onSetPivotMode(true);
+          });
+        }
+        for (const pivotCol of pivoted) {
+          addItem(this.t('stopPivotBy', { column: pivotCol.headerName }), () =>
+            this.callbacks.onSetPivotColumns(pivotIds.filter((id) => id !== pivotCol.colId)),
+          );
+        }
+        if (pivotMode) {
+          addItem(this.t('leavePivotMode'), () => this.callbacks.onSetPivotMode(false));
+        }
+      }
+    }
+
     const hiddenCols = this.callbacks
       .getAllColumns()
-      .filter((c) => c.hide && !c.isSelectionColumn && !c.isDetailColumn);
+      .filter((c) => c.hide && !c.isSelectionColumn && !c.isDetailColumn && !c.pivotRole);
     if (hiddenCols.length > 0) {
       addDivider();
       const showTitle = document.createElement('div');

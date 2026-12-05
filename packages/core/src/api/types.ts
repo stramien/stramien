@@ -408,6 +408,14 @@ export type TreeExpansionChangeSource = 'node' | 'expandAll' | 'collapseAll';
  * `treeNodeToggled`) or `expandAllTreeNodes()` / `collapseAllTreeNodes()`, including the
  * built-in expand/collapse-all controls.
  */
+/** Fired after pivot mode or the pivot columns changed (API, menus or `applyState`). */
+export interface PivotChangedEvent<TData = Record<string, unknown>> {
+  api: GridApi<TData>;
+  pivotMode: boolean;
+  /** Column ids the columns are pivoted by, outermost first. */
+  pivotColumns: string[];
+}
+
 export interface TreeExpansionChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   source: TreeExpansionChangeSource;
@@ -722,6 +730,11 @@ export interface GridState {
    * `getState()`; `applyState()` leaves grouping unchanged when it is missing.
    */
   rowGroupColumns?: string[];
+  /**
+   * Pivot mode and the pivot columns. Always set by `getState()`; `applyState()` leaves
+   * pivoting unchanged when it is missing.
+   */
+  pivot?: { mode: boolean; columns: string[] };
   sortModel: SortModelItem[];
   filterModel: FilterModel;
   quickFilterText: string;
@@ -1040,6 +1053,24 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
    */
   enableRowGroup?: boolean;
 
+  // Pivoting
+  /**
+   * In pivot mode (`GridOptions.pivotMode`), turn this column's values into columns: one per
+   * distinct value (per combination, with more pivot columns), under which each value column
+   * (a column with an `aggFunc`) shows its aggregate. Client-side rows only.
+   */
+  pivot?: boolean;
+  /**
+   * Order of this column among the pivot columns (lower first, outermost header first).
+   * Setting it also pivots by the column unless `pivot` is `false`.
+   */
+  pivotIndex?: number;
+  /**
+   * Adds "Pivot by <column>" to this column's menu (it also turns pivot mode on). While pivoted,
+   * every column menu lists "Stop pivoting by" items and "Leave pivot mode". Default: `false`.
+   */
+  enablePivot?: boolean;
+
   // Aggregation (for pinned summary rows, tree data and row grouping)
   /**
    * Built-in (`'sum' | 'avg' | 'min' | 'max' | 'count'`) or custom aggregator for
@@ -1072,6 +1103,15 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
   headerGroupPath: HeaderGroupMeta[];
   isSelectionColumn?: boolean;
   isDetailColumn?: boolean;
+  /**
+   * Set on the columns pivot mode generates: `'group'` (the row keys), `'result'` (one value
+   * column under one pivot key) or `'total'` (a value column over all pivot keys).
+   */
+  pivotRole?: 'group' | 'result' | 'total';
+  /** On a `'result'` column: the pivot key path it shows, outermost first (display text). */
+  pivotKeys?: string[];
+  /** On `'result'` and `'total'` columns: the value column they aggregate. */
+  pivotValueColId?: string;
 }
 
 export interface GlobalSearchConfig {
@@ -1237,6 +1277,7 @@ export interface GridEventMap<TData = Record<string, unknown>> {
   treeNodeToggled: TreeNodeToggledEvent<TData>;
   cellSelectionChanged: CellSelectionChangedEvent<TData>;
   treeExpansionChanged: TreeExpansionChangedEvent<TData>;
+  pivotChanged: PivotChangedEvent<TData>;
   rowsNearEnd: RowsNearEndEvent<TData>;
 }
 
@@ -1319,6 +1360,25 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * state. When every visible column is grouped, none is hidden. Defaults to `true`.
    */
   groupHideGroupedColumns?: boolean;
+
+  // Pivoting (see ColDef.pivot)
+  /**
+   * Shows the rows as a pivot table: one row per group of the row group columns (only group
+   * rows; the data rows are left out), and one column per pivot key and value column. Without
+   * row group columns, one Total row. Client-side rows only; ignored with `treeData`.
+   * Default: `false`.
+   */
+  pivotMode?: boolean;
+  /**
+   * In pivot mode, a total column per value column over all pivot keys, before or after the
+   * pivot columns. Default: none. Grand totals per column: `pinnedBottomSummary`.
+   */
+  pivotRowTotals?: 'before' | 'after';
+  /**
+   * The most columns pivot mode generates (pivot keys times value columns); the rest are left
+   * out, with a console warning. Default: `200`.
+   */
+  pivotMaxColumns?: number;
 
   // Pinned Summary Rows
   pinnedTopRowData?: TData[];
@@ -1579,6 +1639,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
   onRowDetailToggled?: (event: RowDetailToggledEvent<TData>) => void;
   onTreeNodeToggled?: (event: TreeNodeToggledEvent<TData>) => void;
   onTreeExpansionChanged?: (event: TreeExpansionChangedEvent<TData>) => void;
+  onPivotChanged?: (event: PivotChangedEvent<TData>) => void;
   onCellSelectionChanged?: (event: CellSelectionChangedEvent<TData>) => void;
   /**
    * Called after the rows the grid shows were worked out again: new or changed data, a sort,
@@ -1803,6 +1864,21 @@ export interface GridApi<TData = Record<string, unknown>> {
   setRowGroupColumns: (colIds: string[]) => void;
   /** Column ids the rows are grouped by, outermost first (`[]` for no grouping). */
   getRowGroupColumns: () => string[];
+
+  // Pivoting
+  /** Turns pivot mode on or off (as `GridOptions.pivotMode`). */
+  setPivotMode: (pivotMode: boolean) => void;
+  /** Whether pivot mode is on (it only applies with client-side rows and without tree data). */
+  isPivotMode: () => boolean;
+  /**
+   * Pivots by these columns, outermost first (`[]` for none). Unknown ids are ignored.
+   * Overrides the `pivot` / `pivotIndex` of the column definitions until the definitions
+   * change their pivot columns or `resetState()` is called.
+   */
+  setPivotColumns: (colIds: string[]) => void;
+  getPivotColumns: () => string[];
+  /** The columns pivot mode generated, in display order (`[]` outside pivot mode). */
+  getPivotResultColumns: () => ResolvedColDef<TData, unknown>[];
 
   // Pinned Summary Rows
   setPinnedTopRowData: (rows: TData[]) => void;

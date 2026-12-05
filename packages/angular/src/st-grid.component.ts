@@ -47,6 +47,7 @@ import {
   type ModelUpdatedEvent,
   type PaginationChangedEvent,
   type PinnedSummaryConfig,
+  type PivotChangedEvent,
   type ResponsivePinningConfig,
   type RowClickedEvent,
   type RowDetailToggledEvent,
@@ -136,6 +137,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly treeToggleLabel = input<GridOptions<TData>['treeToggleLabel']>(undefined);
   readonly treeExpandAllControl = input<GridOptions<TData>['treeExpandAllControl']>(undefined);
   readonly groupHideGroupedColumns = input<boolean | undefined>(undefined);
+  readonly pivotMode = input<boolean | undefined>(undefined);
+  readonly pivotRowTotals = input<'before' | 'after' | undefined>(undefined);
+  readonly pivotMaxColumns = input<number | undefined>(undefined);
   readonly pinnedTopRowData = input<TData[] | undefined>(undefined);
   readonly pinnedBottomRowData = input<TData[] | undefined>(undefined);
   readonly pinnedBottomSummary = input<boolean | PinnedSummaryConfig | undefined>(undefined);
@@ -218,6 +222,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly rowDetailToggled = output<RowDetailToggledEvent<TData>>();
   readonly treeNodeToggled = output<TreeNodeToggledEvent<TData>>();
   readonly treeExpansionChanged = output<TreeExpansionChangedEvent<TData>>();
+  readonly pivotChanged = output<PivotChangedEvent<TData>>();
   readonly cellSelectionChanged = output<CellSelectionChangedEvent<TData>>();
   readonly rowsNearEnd = output<RowsNearEndEvent<TData>>();
   readonly rowDragEnd = output<RowDragEndEvent<TData>>();
@@ -255,6 +260,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
     onRowDetailToggled: (e) => this.rowDetailToggled.emit(e),
     onTreeNodeToggled: (e) => this.treeNodeToggled.emit(e),
     onTreeExpansionChanged: (e) => this.treeExpansionChanged.emit(e),
+    onPivotChanged: (e) => this.pivotChanged.emit(e),
     onCellSelectionChanged: (e) => this.cellSelectionChanged.emit(e),
     onRowsNearEnd: (e) => this.rowsNearEnd.emit(e),
     onRowDragEnd: (e) => this.rowDragEnd.emit(e),
@@ -364,6 +370,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       treeToggleLabel: this.treeToggleLabel(),
       treeExpandAllControl: this.treeExpandAllControl(),
       groupHideGroupedColumns: this.groupHideGroupedColumns(),
+      pivotMode: this.pivotMode(),
+      pivotRowTotals: this.pivotRowTotals(),
+      pivotMaxColumns: this.pivotMaxColumns(),
       pinnedTopRowData: this.pinnedTopRowData(),
       pinnedBottomRowData: this.pinnedBottomRowData(),
       pinnedBottomSummary: this.pinnedBottomSummary(),

@@ -132,6 +132,21 @@ export const DEFAULT_LOCALE_TEXT = {
   groupBy: 'Group by {column}',
   /** Row grouping. Placeholders: `{column}`. */
   ungroup: 'Ungroup {column}',
+  /** Pivoting. Placeholders: `{column}`. */
+  pivotBy: 'Pivot by {column}',
+  /** Pivoting. Placeholders: `{column}`. */
+  stopPivotBy: 'Stop pivoting by {column}',
+  leavePivotMode: 'Leave pivot mode',
+  /** Header of a pivot value column. Placeholders: `{agg}`, `{column}`. */
+  pivotValueHeader: '{agg} of {column}',
+  pivotTotal: 'Total',
+  /** Pivoting. Placeholders: `{column}`. */
+  pivotTotalOf: 'Total {column}',
+  pivotAggSum: 'Sum',
+  pivotAggAvg: 'Average',
+  pivotAggMin: 'Min',
+  pivotAggMax: 'Max',
+  pivotAggCount: 'Count',
   /** Column chooser tooltip of a column hidden because the rows are grouped by it. */
   groupHiddenHint: 'Hidden while the rows are grouped by this column',
   showHiddenColumns: 'Show Hidden Columns',

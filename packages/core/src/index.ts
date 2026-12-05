@@ -79,6 +79,7 @@ export type {
   PaginationState,
   PinnedDirection,
   PinnedSummaryConfig,
+  PivotChangedEvent,
   QuickFilterTextParams,
   RefreshCellsParams,
   ResolvedColDef,

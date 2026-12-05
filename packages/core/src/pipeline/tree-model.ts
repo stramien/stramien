@@ -16,6 +16,16 @@ export interface TreeBuildConfig<TData> {
     realDescendants: RowNode<TData>[],
   ) => void;
   groupDefaultExpanded: number;
+  /**
+   * Pivot mode: the data rows stay out of the displayed and ordered rows, so the deepest
+   * group rows are the leaves.
+   */
+  hideLeafRows?: boolean;
+  /**
+   * Called with the filtered data rows before the group rows are aggregated; returns the
+   * columns to aggregate and sort by (pivot mode generates columns from those rows).
+   */
+  resolveColumns?: (realFilteredNodes: RowNode<TData>[]) => ResolvedColDef<TData, unknown>[];
   expandAllMode: 'all' | 'none' | null;
   expandedOverrides: ReadonlyMap<string, boolean>;
   filterCollapsedIds: ReadonlySet<string>;
@@ -90,7 +100,7 @@ function toAggregatableNumbers(values: unknown[]): number[] {
   return out;
 }
 
-function computeGroupAggregation<TData>(
+export function computeGroupAggregation<TData>(
   col: ResolvedColDef<TData, unknown>,
   descendants: RowNode<TData>[],
   api: GridApi<TData>,
@@ -149,6 +159,7 @@ export function buildTreeResult<TData>(
     ? filterRowNodes(allNodes, columns, filterModel, quickFilterText, api, searchSyntax)
     : allNodes;
   const matchedIds = hasFilter ? new Set(realFilteredNodes.map((n) => n.id)) : null;
+  if (config.resolveColumns) columns = config.resolveColumns(realFilteredNodes);
 
   const roots: InternalTreeEntry<TData>[] = [];
   const rootByKey = new Map<string, InternalTreeEntry<TData>>();
@@ -350,14 +361,18 @@ export function buildTreeResult<TData>(
   const walk = (entries: InternalTreeEntry<TData>[], parentId: string | null, visible: boolean) => {
     for (const entry of entries) {
       const node = entry.node!;
-      const hasChildren = entry.children.length > 0;
+      if (config.hideLeafRows && !node.isGroupRow) continue;
+      const children = config.hideLeafRows
+        ? entry.children.filter((c) => c.node?.isGroupRow)
+        : entry.children;
+      const hasChildren = children.length > 0;
       const expanded = isExpanded(entry, node.id);
 
       node.treeLevel = entry.level;
       node.parentId = parentId;
       node.treePath = entry.path;
       node.hasChildren = hasChildren;
-      node.childCount = entry.children.length;
+      node.childCount = children.length;
       node.descendantCount = entry.descendantCount;
       node.expanded = hasChildren ? expanded : false;
       node.treeGroupKey = entry.key;
@@ -374,7 +389,7 @@ export function buildTreeResult<TData>(
       }
 
       if (hasChildren) {
-        walk(entry.children, node.id, visible && expanded);
+        walk(children, node.id, visible && expanded);
       }
     }
   };

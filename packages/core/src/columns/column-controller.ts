@@ -148,6 +148,17 @@ export class ColumnController<TData = Record<string, unknown>> {
   private hideGroupedColumns = true;
   /** Columns hidden because the rows are grouped by them (`groupHideGroupedColumns`). */
   private groupHidden = new Set<string>();
+  /** Pivot columns set through the API or menus; `null` uses the definitions. */
+  private userPivot: string[] | null = null;
+  /** Pivot columns declared by the column definitions (`pivot` / `pivotIndex`). */
+  private declaredPivot: string[] = [];
+  private declaredPivotKey = '';
+  /** The configured pivot columns: `userPivot` or else `declaredPivot`, existing columns only. */
+  private pivotIds: string[] = [];
+  /** Pivot mode in effect: only the generated columns are displayed. */
+  private pivotActive = false;
+  /** The columns pivot mode generates (group column, totals, result columns), in order. */
+  private pivotGenerated: ResolvedColDef<TData, unknown>[] = [];
 
   /** Forget user column changes; the next setColumnDefs uses the definitions as written. */
   resetUserState(): void {
@@ -155,11 +166,88 @@ export class ColumnController<TData = Record<string, unknown>> {
     this.userWidths.clear();
     this.userOrder = null;
     this.userRowGroup = null;
+    this.userPivot = null;
   }
 
-  /** Whether a column is on screen: not hidden by the user and not hidden by grouping. */
+  /**
+   * Whether a column is on screen: not hidden by the user and not hidden by grouping. In pivot
+   * mode only the generated pivot columns are.
+   */
   private isDisplayed(col: ResolvedColDef<TData, unknown>): boolean {
-    return !col.hide && !this.groupHidden.has(col.colId);
+    if (this.pivotActive) return col.pivotRole !== undefined && !col.hide;
+    return !col.hide && !this.groupHidden.has(col.colId) && col.pivotRole === undefined;
+  }
+
+  /**
+   * Pivots by these columns (outermost first) until resetUserState() or definitions that
+   * change their pivot columns. Returns true when they changed.
+   */
+  setPivotColumns(colIds: string[]): boolean {
+    const before = this.pivotIds.join('\u0001');
+    this.userPivot = this.validRowGroupIds(colIds);
+    this.refreshPivot();
+    return this.pivotIds.join('\u0001') !== before;
+  }
+
+  /** The configured pivot columns, outermost first, even outside pivot mode. */
+  getPivotColumnIds(): string[] {
+    return [...this.pivotIds];
+  }
+
+  /**
+   * Turns pivot mode's column display on or off; off drops the generated columns. Returns true
+   * when it changed.
+   */
+  setPivotActive(active: boolean): boolean {
+    if (active === this.pivotActive) return false;
+    this.pivotActive = active;
+    if (!active) this.setPivotGeneratedColumns([]);
+    else this.relayout();
+    return true;
+  }
+
+  isPivotActive(): boolean {
+    return this.pivotActive;
+  }
+
+  /**
+   * Replaces the generated pivot columns. A column that is generated again keeps the width the
+   * user gave it.
+   */
+  setPivotGeneratedColumns(cols: ResolvedColDef<TData, unknown>[]): void {
+    const widths = new Map(
+      this.pivotGenerated
+        .filter((c) => this.manualWidths.has(c.colId))
+        .map((c) => [c.colId, c.width] as const),
+    );
+    for (const col of cols) {
+      const w = widths.get(col.colId);
+      if (w !== undefined) col.width = w;
+      this.baseWidths.set(col.colId, col.width);
+    }
+    this.columns = [...this.columns.filter((c) => c.pivotRole === undefined), ...cols];
+    this.pivotGenerated = cols;
+    this.relayout();
+  }
+
+  getPivotGeneratedColumns(): ResolvedColDef<TData, unknown>[] {
+    return this.pivotGenerated;
+  }
+
+  private relayout(): void {
+    if (this.viewportWidth > 0) this.applyFlexWidths(this.viewportWidth);
+    this.updatePinningCollapse();
+  }
+
+  /** Re-derives the pivot columns and mirrors them on the columns' `pivot` / `pivotIndex`. */
+  private refreshPivot(): void {
+    this.pivotIds = this.validRowGroupIds(this.userPivot ?? this.declaredPivot);
+    for (const col of this.columns) {
+      if (this.isSystemColumn(col)) continue;
+      const idx = this.pivotIds.indexOf(col.colId);
+      col.pivot = idx >= 0;
+      col.pivotIndex = idx >= 0 ? idx : undefined;
+    }
   }
 
   /**
@@ -450,10 +538,42 @@ export class ColumnController<TData = Record<string, unknown>> {
     }
     this.declaredRowGroup = declared;
 
+    // Pivot columns declared the same way: `pivotIndex` first, then the other `pivot: true`
+    const declaredPivot = resolved
+      .map((col, defIdx) => ({ col, defIdx }))
+      .filter(
+        ({ col }) =>
+          !this.isSystemColumn(col) &&
+          (col.pivot === true ||
+            (col.pivot !== false &&
+              typeof col.pivotIndex === 'number' &&
+              Number.isFinite(col.pivotIndex))),
+      )
+      .sort((a, b) => {
+        const ai = a.col.pivotIndex;
+        const bi = b.col.pivotIndex;
+        const aHas = typeof ai === 'number' && Number.isFinite(ai);
+        const bHas = typeof bi === 'number' && Number.isFinite(bi);
+        if (aHas && bHas && ai !== bi) return ai - bi;
+        if (aHas !== bHas) return aHas ? -1 : 1;
+        return a.defIdx - b.defIdx;
+      })
+      .map(({ col }) => col.colId);
+    const declaredPivotKey = declaredPivot.join('\u0001');
+    if (declaredPivotKey !== this.declaredPivotKey) {
+      this.userPivot = null;
+      this.declaredPivotKey = declaredPivotKey;
+    }
+    this.declaredPivot = declaredPivot;
+
     this.columns = resolved;
     this.baseWidths = new Map(resolved.map((c) => [c.colId, c.width] as const));
     this.manualWidths.clear();
     this.applyUserState();
+    // The generated pivot columns outlive new definitions until the next pivot build
+    for (const col of this.pivotGenerated) this.baseWidths.set(col.colId, col.width);
+    if (this.pivotGenerated.length > 0) this.columns = [...this.columns, ...this.pivotGenerated];
+    this.refreshPivot();
     this.refreshRowGroups(false);
     if (this.viewportWidth > 0) {
       this.applyFlexWidths(this.viewportWidth);
@@ -518,7 +638,7 @@ export class ColumnController<TData = Record<string, unknown>> {
   }
 
   private isSystemColumn(col: ResolvedColDef<TData, unknown>): boolean {
-    return Boolean(col.isSelectionColumn || col.isDetailColumn);
+    return Boolean(col.isSelectionColumn || col.isDetailColumn || col.pivotRole);
   }
 
   getAllColumns(): ResolvedColDef<TData, unknown>[] {
@@ -533,8 +653,9 @@ export class ColumnController<TData = Record<string, unknown>> {
     return [...left, ...center, ...right];
   }
 
+  /** Every column that holds row values: all but the selection and detail columns. */
   getDataColumns(): ResolvedColDef<TData, unknown>[] {
-    return this.columns.filter((c) => !this.isSystemColumn(c));
+    return this.columns.filter((c) => !c.isSelectionColumn && !c.isDetailColumn);
   }
 
   /** Columns on screen: not hidden by the user nor by row grouping. */

@@ -97,6 +97,7 @@ export type {
   PercentColumnOptions,
   PinnedDirection,
   PinnedSummaryConfig,
+  PivotChangedEvent,
   QuickFilterTextParams,
   RatingColumnOptions,
   RefreshCellsParams,
