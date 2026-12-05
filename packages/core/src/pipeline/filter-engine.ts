@@ -15,6 +15,7 @@ import type {
   TextFilterModel,
   TextFilterOperator,
 } from '../api/types.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
 import { matchesSearchTerms, normalizeForSearch, parseSearchQuery } from './search-query.js';
 
 export function getRawCellValue<TData>(
@@ -96,7 +97,7 @@ export function getCellSubtitle<TData>(
 export function resolveColumnFilterType<TData>(
   colDef: ResolvedColDef<TData, unknown>,
 ): FilterType | null {
-  if (!colDef.filter || colDef.isSelectionColumn || colDef.isDetailColumn) return null;
+  if (!colDef.filter || isUtilityColumn(colDef)) return null;
   if (typeof colDef.filter === 'string') return colDef.filter;
   if (typeof colDef.filter === 'object') return colDef.filter.type;
   if (colDef.dataType === 'number') return 'number';
@@ -120,7 +121,7 @@ export function buildQuickFilterHaystack<TData>(
 ): string {
   const parts: string[] = [];
   for (const col of columns) {
-    if (!col.searchable || col.isSelectionColumn || col.isDetailColumn) continue;
+    if (!col.searchable || isUtilityColumn(col)) continue;
     const raw = getRawCellValue(node, col, api);
     if (col.getQuickFilterText) {
       const text = col.getQuickFilterText({ data: node.data, node, colDef: col, api, value: raw });

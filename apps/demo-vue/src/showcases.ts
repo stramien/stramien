@@ -409,6 +409,7 @@ const salesShowcase: Showcase = {
     'Spreadsheet-style numbers: select cells for totals, copy as a table, summaries per column.',
   tryThis: [
     'Drag across the Revenue cells: Sum, Avg, Min, Max and Count show at the bottom right.',
+    'Click a row number to select the row; Shift+click or drag down the numbers for more rows.',
     'Copy (Ctrl/Cmd+C) and paste into a document or chat: it stays a table.',
     'Right-click selected cells → Chart selection, or click Chart in the toolbar.',
     'Open the menu (⋮) of a column for what it holds: lowest, highest, average.',
@@ -455,6 +456,7 @@ const salesShowcase: Showcase = {
       treeColumnId: 'country',
       groupDefaultExpanded: 1,
       cellSelection: true,
+      rowNumbers: true,
       pinnedBottomSummary: { label: 'Total', labelColId: 'country' },
       csvExport: { fileName: 'sales.csv' },
       columnChooser: true,

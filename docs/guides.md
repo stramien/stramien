@@ -954,3 +954,16 @@ api.setColumnFilter('age', {
 - A floating filter can't hold two conditions, so it shows them read-only ("< 5 OR > 20"); change them in the column menu. Once the filter has one condition again, the floating filter takes typing again. The filter panel shows such a filter as a custom filter with a Clear button, and the column's filter chip shows both conditions.
 - **Server-side rows:** the datasource receives `condition2` and `join` in `filterModel` as they are. A backend written for one condition will ignore the second without an error, so handle both fields there.
 
+## 38. Row Numbers
+
+`rowNumbers: true` adds a column at the start of the grid that numbers the rows, as a spreadsheet does:
+
+```ts
+createGrid(el, { rowNumbers: true, cellSelection: true, /* ... */ });
+```
+
+- The number is the row's position in the displayed rows, so it follows sorting, filtering and grouping (group rows are numbered too) and counts on over pages: the first row of page 2 with 25 rows a page is 26. Pinned and summary rows have no number.
+- The column is pinned to the left, before the selection checkboxes. It grows by a digit when the row count does; `rowNumbers: { width: 60 }` fixes its width.
+- With `cellSelection`, clicking a number selects all the row's cells, and Shift+click or dragging down the numbers selects more rows, ready to copy or chart. `rowNumbers: { suppressCellSelectionIntegration: true }` turns that off. Row selection by clicking a row works there as anywhere in the row.
+- The column is never exported, moved, hidden, filtered or saved in the grid state. It also shows in pivot mode, where it numbers the pivot rows.
+

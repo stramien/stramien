@@ -1,4 +1,5 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
 
 /**
  * The global search's query syntax (`searchSyntax`): free words, plus terms scoped to a
@@ -51,7 +52,7 @@ export function parseSearchQuery<TData>(
   }
   const byKey = new Map<string, ResolvedColDef<TData, unknown>>();
   for (const col of columns) {
-    if (col.isSelectionColumn || col.isDetailColumn) continue;
+    if (isUtilityColumn(col)) continue;
     for (const name of [col.colId, col.field, col.headerName]) {
       if (!name) continue;
       const key = columnKey(name);

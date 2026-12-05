@@ -53,7 +53,7 @@ Try all four identical interactive playgrounds directly on GitHub Pages. Each ha
 - **Row Styles, Tooltips & Context Menu:** color rows from their data with `getRowClass` / `rowClassRules`, show the full text of cut-off cells on hover (or your own `tooltip` per column), and a keyboard-accessible right-click menu (`contextMenu`) with Copy, Copy with headers, Export CSV and items of your own (`getContextMenuItems`).
 - **CSV and Excel Export & Clipboard Copy:** RFC-4180 `api.exportDataAsCsv()` / `api.getDataAsCsv()`, Excel `.xlsx` files with typed numbers and dates, merged group headers and filter buttons (`api.exportDataAsExcel()`, no dependencies), toolbar **Export CSV** and **Export Excel** buttons, and `Cmd/Ctrl+C` TSV clipboard copy.
 - **Server-Side / Async Data Source:** `rowModelType: 'serverSide'` + `serverSideDatasource` with `AbortSignal` cancellation, non-disruptive loading bar, and retryable error overlay.
-- **Sorting, Column Filtering, Pagination, Column Interactions & Row Selection:** Multi-sort, `text`/`number`/`date`/`set` filters (text, number and date with an optional second AND/OR condition) + floating filters, a custom external filter, pagination bar, drag resize/reorder/pinning, single/multi/Shift-range selection, Light/Dark/Compact themes, and WAI-ARIA keyboard navigation.
+- **Sorting, Column Filtering, Pagination, Column Interactions & Row Selection:** Multi-sort, row numbers, `text`/`number`/`date`/`set` filters (text, number and date with an optional second AND/OR condition) + floating filters, a custom external filter, pagination bar, drag resize/reorder/pinning, single/multi/Shift-range selection, Light/Dark/Compact themes, and WAI-ARIA keyboard navigation.
 
 ## Quick Start (Monorepo)
 

@@ -1250,6 +1250,15 @@
     cursor: cell;
   }
 
+  /* rowNumbers: a row header column */
+  .st-cell.st-cell-row-number {
+    justify-content: flex-end;
+    color: var(--st-text-secondary);
+    font-variant-numeric: tabular-nums;
+    background-color: var(--st-surface);
+    user-select: none;
+  }
+
   .st-cell-editing {
     padding: 2px 4px;
     overflow: visible;

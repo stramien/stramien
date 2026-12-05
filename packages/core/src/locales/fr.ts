@@ -117,6 +117,7 @@ export const fr: CompleteLocaleText = {
   filterGreaterThan: 'Supérieur à',
   filterGreaterThanOrEqual: 'Supérieur ou égal à',
   filterInRange: 'Entre',
+  rowNumberHeader: 'Numéro de ligne',
   filterAnd: 'ET',
   filterOr: 'OU',
   filterJoinLabel: 'Combiner les conditions avec',

@@ -122,6 +122,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
     ServerSideDatasource<TData> | CursorDatasource<TData> | null | undefined
   >(undefined);
   readonly masterDetail = input<boolean | undefined>(undefined);
+  readonly rowNumbers = input<GridOptions<TData>['rowNumbers']>(undefined);
   readonly isRowMaster = input<((data: TData, node: RowNode<TData>) => boolean) | undefined>(
     undefined,
   );
@@ -360,6 +361,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       rowModelType: this.rowModelType(),
       serverSideDatasource: this.serverSideDatasource(),
       masterDetail: this.masterDetail(),
+      rowNumbers: this.rowNumbers(),
       isRowMaster: this.isRowMaster(),
       detailRowHeight: this.detailRowHeight(),
       detailCellRenderer: this.detailCellRenderer(),

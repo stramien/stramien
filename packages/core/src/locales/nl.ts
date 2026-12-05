@@ -106,6 +106,7 @@ export const nl: CompleteLocaleText = {
   filterGreaterThan: 'Groter dan',
   filterGreaterThanOrEqual: 'Groter dan of gelijk aan',
   filterInRange: 'Tussen',
+  rowNumberHeader: 'Rijnummer',
   filterAnd: 'EN',
   filterOr: 'OF',
   filterJoinLabel: 'Combineer de voorwaarden met',

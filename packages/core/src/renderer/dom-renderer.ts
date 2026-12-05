@@ -38,6 +38,8 @@ import type {
   VirtualizationConfig,
 } from '../api/types.js';
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
+import { ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
 import {
   isCheckedValue,
   normalizeEditorOptions,
@@ -132,6 +134,8 @@ export interface RendererCallbacks<TData> {
   onCollapseAllTreeNodes: () => void;
   isCellSelectionEnabled: () => boolean;
   /** The selected cell block as inclusive display indices, with its fixed corner. */
+  /** Whether clicking a row number selects the row's cells (`rowNumbers`). */
+  isRowNumberCellSelection: () => boolean;
   getCellRangeBounds: () => {
     top: number;
     bottom: number;
@@ -424,7 +428,7 @@ const COLUMN_OVERSCAN_PX = 240;
  */
 export function dependsOnRowData<TData>(col: ResolvedColDef<TData, unknown>): boolean {
   // Grid-owned columns (checkbox, detail toggle) are built by the renderer, not from data
-  if (col.isSelectionColumn || col.isDetailColumn) return false;
+  if (isUtilityColumn(col)) return false;
   return (
     !col.field ||
     col.valueGetter !== undefined ||
@@ -511,7 +515,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private renderedZoneColSig = '';
   private readonly rowPool = new Map<string, PooledRowEntry<TData>>();
   /** Mouse drag selecting a cell block. */
-  private rangeDrag: { anchor: GridFocusPosition; moved: boolean } | null = null;
+  private rangeDrag: { anchor: GridFocusPosition; moved: boolean; wholeRows?: boolean } | null =
+    null;
   private suppressRowClick = false;
   private rangeMouseUpHandler: (() => void) | null = null;
   /** Rendered center column range of the body rows. */
@@ -1162,9 +1167,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const rowChanged = allChanged || cellChanges.has(`${rowId}\u0001`);
     let out: Array<{ colId: string; patch: CellChangePatch }> | undefined;
     for (const col of flatCols) {
-      const refresh = allChanged
-        ? !col.isSelectionColumn && !col.isDetailColumn
-        : rowChanged && dependsOnRowData(col);
+      const refresh = allChanged ? !isUtilityColumn(col) : rowChanged && dependsOnRowData(col);
       const patch = cellChanges.get(`${rowId}\u0001${col.colId}`) ?? (refresh ? {} : undefined);
       if (!patch) continue;
       out ??= [];
@@ -1348,7 +1351,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           if (col.align === 'right') cell.classList.add('st-cell-align-right');
           if (col.align === 'center') cell.classList.add('st-cell-align-center');
 
-          if (!col.isSelectionColumn && !col.isDetailColumn) {
+          if (!isUtilityColumn(col)) {
             let text = '';
             if (pinnedRow.formattedCells && Object.hasOwn(pinnedRow.formattedCells, col.colId)) {
               text = pinnedRow.formattedCells[col.colId] ?? '';
@@ -1747,6 +1750,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (entry) {
         entry.node = node;
         entry.rowIdx = win.start + idx;
+        this.syncRowNumberCell(entry);
         // New data can mean new row classes, also from fields that have no column
         this.syncUserRowClasses(entry);
       }
@@ -1833,7 +1837,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       for (const [colId, cellEl] of entry.cellElsByColId) {
         if (colIds && !colIds.has(colId)) continue;
         const col = colById.get(colId);
-        if (!col || col.isSelectionColumn || col.isDetailColumn) continue;
+        if (!col || isUtilityColumn(col)) continue;
         if (this.editingCell?.rowId === entry.rowId && this.editingCell.colId === colId) continue;
         const handleKey = `${entry.rowId}\u0001${colId}`;
         this.patchSingleCellElement(cellEl, entry.node, col, handleKey);
@@ -2280,6 +2284,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
         cell.style.justifyContent = 'center';
         cell.appendChild(cb);
       }
+      return cell;
+    }
+
+    if (col.isRowNumberColumn) {
+      cell.classList.add('st-header-row-number');
+      cell.setAttribute('aria-label', this.t('rowNumberHeader'));
       return cell;
     }
 
@@ -3331,6 +3341,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         for (const cellEl of entry.cellElsByColId.values()) {
           cellEl.dataset.stRowIndex = String(rowIdx);
         }
+        this.syncRowNumberCell(entry);
         this.syncTreeRowState(entry);
 
         // Patch only specifically changed cells on this reused row
@@ -3534,7 +3545,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const max = this.cardVariant === 'gallery' ? view.galleryFields : view.fields;
     const cols = this.callbacks
       .getDisplayedColumnsFlat()
-      .filter((c) => !c.isSelectionColumn && !c.isDetailColumn && !c.cardHidden);
+      .filter((c) => !isUtilityColumn(c) && !c.cardHidden);
     const image = cols.find((c) => c.cardRole === 'image') ?? null;
     const actions = cols.find((c) => c.cardRole === 'actions') ?? null;
     const rest = cols.filter((c) => c !== image && c !== actions);
@@ -3546,7 +3557,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private cardRole(
     col: ResolvedColDef<TData, unknown>,
   ): 'title' | 'field' | 'image' | 'actions' | 'hidden' | 'system' {
-    if (col.isSelectionColumn || col.isDetailColumn) return 'system';
+    if (isUtilityColumn(col)) return 'system';
     const parts = this.cardParts();
     if (col === parts.image) return 'image';
     if (col === parts.actions) return 'actions';
@@ -3615,7 +3626,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     none.textContent = this.t('cardSortNone');
     select.appendChild(none);
     for (const col of this.callbacks.getDisplayedColumnsFlat()) {
-      if (col.isSelectionColumn || col.isDetailColumn || col.sortable === false) continue;
+      if (isUtilityColumn(col) || col.sortable === false) continue;
       const opt = document.createElement('option');
       opt.value = col.colId;
       opt.textContent = col.headerName;
@@ -4009,7 +4020,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private rowDragLabel(node: RowNode<TData>): string {
     const api = this.callbacks.getApi();
     for (const col of this.callbacks.getDisplayedColumnsFlat()) {
-      if (col.isSelectionColumn || col.isDetailColumn) continue;
+      if (isUtilityColumn(col)) continue;
       const text = getFormattedCellValue(node, col, getRawCellValue(node, col, api), api);
       if (text) return text;
     }
@@ -4247,7 +4258,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const col = this.callbacks.getDisplayedColumnsFlat()[colIndex];
     if (!node || !col) return false;
     this.callbacks.onCellContextMenu(node, col, rowIndex, event);
-    if (col.isSelectionColumn || col.isDetailColumn) return false;
+    if (isUtilityColumn(col)) return false;
     const items = this.callbacks.getContextMenuItems(node, col, rowIndex);
     if (!items || items.length === 0) return false;
 
@@ -4766,7 +4777,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const grid = document.createElement('div');
     grid.className = 'st-detail-default-grid';
     for (const col of this.callbacks.getAllColumns()) {
-      if (col.isSelectionColumn || col.isDetailColumn) continue;
+      if (isUtilityColumn(col)) continue;
       const item = document.createElement('div');
       item.className = 'st-detail-default-item';
       const lbl = document.createElement('span');
@@ -4987,7 +4998,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           const cell = document.createElement('div');
           cell.className = 'st-cell';
           cell.style.width = `${col.width}px`;
-          if (!col.isSelectionColumn && !col.isDetailColumn) {
+          if (!isUtilityColumn(col)) {
             const bar = document.createElement('span');
             bar.className = 'st-skeleton-bar';
             // Varied widths look like text rather than a pattern
@@ -5068,6 +5079,21 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
   }
 
+  /** A row's number: its position in the displayed rows, counted over all pages. */
+  private rowNumberText(rowIdx: number): string {
+    const page = this.callbacks.getPaginationState();
+    const offset = page.enabled && page.startRow > 0 ? page.startRow - 1 : 0;
+    return String(offset + rowIdx + 1);
+  }
+
+  /** A reused row shows the number of its new position. */
+  private syncRowNumberCell(entry: PooledRowEntry<TData>): void {
+    const cell = entry.cellElsByColId.get(ROW_NUMBER_COL_ID);
+    if (!cell) return;
+    const text = this.rowNumberText(entry.rowIdx);
+    if (cell.textContent !== text) cell.textContent = text;
+  }
+
   private createBodyCell(
     entry: PooledRowEntry<TData>,
     col: ResolvedColDef<TData, unknown>,
@@ -5107,6 +5133,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
         });
         cell.appendChild(cb);
       }
+      return cell;
+    }
+
+    if (col.isRowNumberColumn) {
+      cell.classList.add('st-cell-row-number');
+      cell.textContent = this.rowNumberText(rowIndex);
       return cell;
     }
 
@@ -5737,6 +5769,24 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const pos = this.bodyCellPosition(target);
       if (!pos) return;
       const bounds = this.callbacks.getCellRangeBounds();
+      const rowSpan = this.rowNumberRangeColumns(target);
+      if (rowSpan) {
+        // A row number: the whole row, from the last column to the first data column (the
+        // focus end, so the grid does not scroll sideways); Shift or a drag adds rows
+        e.preventDefault();
+        const focus = { rowIndex: pos.rowIndex, colIndex: rowSpan.first };
+        const anchor =
+          e.shiftKey && bounds
+            ? { rowIndex: bounds.anchor.rowIndex, colIndex: rowSpan.last }
+            : { rowIndex: pos.rowIndex, colIndex: rowSpan.last };
+        this.callbacks.onSetCellRange(anchor, focus);
+        if (e.shiftKey) {
+          this.suppressNextRowClick();
+          return;
+        }
+        this.rangeDrag = { anchor, moved: false, wholeRows: true };
+        return;
+      }
       if (e.shiftKey && bounds) {
         // Extend from the fixed corner; no text selection, no row range selection
         e.preventDefault();
@@ -5750,8 +5800,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyViewportEl.addEventListener('mouseover', (e) => {
       const drag = this.rangeDrag;
       if (!drag) return;
-      const pos = this.bodyCellPosition(e.target);
+      let pos = this.bodyCellPosition(e.target);
       if (!pos) return;
+      if (drag.wholeRows) {
+        const first = this.rowNumberRangeColumns(null)?.first ?? pos.colIndex;
+        pos = { rowIndex: pos.rowIndex, colIndex: first };
+        if (!drag.moved && pos.rowIndex === drag.anchor.rowIndex) return;
+      }
       if (
         !drag.moved &&
         (pos.rowIndex !== drag.anchor.rowIndex || pos.colIndex !== drag.anchor.colIndex)
@@ -5792,6 +5847,21 @@ export class DomRenderer<TData = Record<string, unknown>> {
       e.preventDefault();
       this.callbacks.onPasteCells(text, this.bodyCellPosition(target));
     });
+  }
+
+  /**
+   * For a mousedown on a row number (or `null` to just ask): the first data column and the
+   * last column of a whole-row selection, or `null` when row numbers don't select cells.
+   */
+  private rowNumberRangeColumns(
+    target: HTMLElement | null,
+  ): { first: number; last: number } | null {
+    if (target && !target.closest('.st-cell-row-number')) return null;
+    if (!this.callbacks.isRowNumberCellSelection()) return null;
+    const cols = this.callbacks.getDisplayedColumnsFlat();
+    const first = cols.findIndex((c) => !isUtilityColumn(c));
+    if (first === -1) return null;
+    return { first, last: cols.length - 1 };
   }
 
   private suppressNextRowClick(): void {
@@ -6954,7 +7024,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const q = query.trim().toLowerCase();
       const dataCols = this.callbacks
         .getAllColumns()
-        .filter((c) => !c.isSelectionColumn && !c.isDetailColumn && !c.pivotRole);
+        .filter((c) => !isUtilityColumn(c) && !c.pivotRole);
       for (const col of dataCols) {
         if (q && !col.headerName.toLowerCase().includes(q)) continue;
         const lbl = document.createElement('label');
@@ -6988,7 +7058,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     showAllBtn.textContent = this.t('showAllColumns');
     showAllBtn.addEventListener('click', () => {
       for (const col of this.callbacks.getAllColumns()) {
-        if (!col.isSelectionColumn && col.hide) {
+        if (!isUtilityColumn(col) && col.hide) {
           this.callbacks.onSetColumnVisible(col.colId, true);
         }
       }
@@ -7064,7 +7134,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     };
 
     // Moving from the keyboard: one place left or right, within the column's own zone
-    if (col.movable && !col.isSelectionColumn && !col.isDetailColumn) {
+    if (col.movable && !isUtilityColumn(col)) {
       const flat = this.callbacks.getDisplayedColumnsFlat();
       const idx = flat.findIndex((c) => c.colId === col.colId);
       const current = flat.map((c) => c.colId);
@@ -7133,8 +7203,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const ungroupable = groupIds
         .map((id) => allCols.find((c) => c.colId === id))
         .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c?.enableRowGroup));
-      const canGroupThis =
-        col.enableRowGroup && !col.isSelectionColumn && !col.isDetailColumn && !col.rowGroup;
+      const canGroupThis = col.enableRowGroup && !isUtilityColumn(col) && !col.rowGroup;
       if (canGroupThis || ungroupable.length > 0) {
         addDivider();
         if (canGroupThis) {
@@ -7159,8 +7228,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const canPivotThis =
         col.enablePivot &&
         !generated &&
-        !col.isSelectionColumn &&
-        !col.isDetailColumn &&
+        !isUtilityColumn(col) &&
         !(pivotMode && pivotIds.includes(col.colId));
       const pivoted = pivotMode
         ? pivotIds
@@ -7191,7 +7259,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     const hiddenCols = this.callbacks
       .getAllColumns()
-      .filter((c) => c.hide && !c.isSelectionColumn && !c.isDetailColumn && !c.pivotRole);
+      .filter((c) => c.hide && !isUtilityColumn(c) && !c.pivotRole);
     if (hiddenCols.length > 0) {
       addDivider();
       const showTitle = document.createElement('div');

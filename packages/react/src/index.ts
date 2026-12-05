@@ -117,6 +117,7 @@ export type {
   RowHrefParams,
   RowModelType,
   RowNode,
+  RowNumbersOptions,
   RowSelectionConfig,
   RowsNearEndEvent,
   ScrollAlign,

@@ -32,6 +32,7 @@ Passed as the second argument to `createGrid(container, options)`, as Signal inp
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `masterDetail` | `boolean` | `false` | Enables the pinned-left expand chevron column and collapsible detail panels. |
+| `rowNumbers` | `boolean \| { width?, suppressCellSelectionIntegration? }` | `false` | A column at the start with each row's number: its position in the displayed rows, counted over all pages (group rows included). It grows with the digits of the row count unless `width` is given. With `cellSelection`, clicking a number selects the row's cells, and Shift+click or a drag down the numbers selects more rows. Never exported, moved, hidden or saved in the state. See the [guide](./guides.md#38-row-numbers). |
 | `isRowMaster` | `(data, node) => boolean` | `() => true` | Controls which rows can be expanded. |
 | `detailRowHeight` | `number` | auto-measured | Optional minimum height (px) for expanded detail panels. |
 | `detailCellRenderer` | `DetailCellRenderer<TData>` | default JSON | Custom detail renderer (DOM/HTML function in Vanilla, React component in React, standalone component or `<ng-template stDetail>` in Angular). |

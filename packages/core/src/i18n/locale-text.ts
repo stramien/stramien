@@ -170,6 +170,7 @@ export const DEFAULT_LOCALE_TEXT = {
   filterGreaterThan: 'Greater than',
   filterGreaterThanOrEqual: 'Greater than or equal',
   filterInRange: 'In range',
+  rowNumberHeader: 'Row number',
   filterAnd: 'AND',
   filterOr: 'OR',
   filterJoinLabel: 'Combine the conditions with',

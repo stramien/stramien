@@ -96,6 +96,7 @@ import {
             [treeColumnId]="o.treeColumnId"
             [groupDefaultExpanded]="o.groupDefaultExpanded"
             [cellSelection]="o.cellSelection"
+            [rowNumbers]="o.rowNumbers"
             [csvExport]="o.csvExport"
             [excelExport]="o.excelExport"
             [pivotMode]="o.pivotMode"

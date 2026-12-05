@@ -110,6 +110,7 @@ export const de: CompleteLocaleText = {
   filterGreaterThan: 'Größer als',
   filterGreaterThanOrEqual: 'Größer oder gleich',
   filterInRange: 'Zwischen',
+  rowNumberHeader: 'Zeilennummer',
   filterAnd: 'UND',
   filterOr: 'ODER',
   filterJoinLabel: 'Bedingungen verknüpfen mit',

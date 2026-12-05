@@ -106,6 +106,7 @@ export const es: CompleteLocaleText = {
   filterGreaterThan: 'Mayor que',
   filterGreaterThanOrEqual: 'Mayor o igual que',
   filterInRange: 'Entre',
+  rowNumberHeader: 'Número de fila',
   filterAnd: 'Y',
   filterOr: 'O',
   filterJoinLabel: 'Combinar las condiciones con',

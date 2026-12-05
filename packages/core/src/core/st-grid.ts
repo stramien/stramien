@@ -194,6 +194,7 @@ function normalizeVirtualization(
   };
 }
 
+import { isUtilityColumn } from '../columns/utility-columns.js';
 import {
   normalizeSelectionConfig,
   SelectionController,
@@ -337,6 +338,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
     this.columnController.setResponsivePinning(options.responsivePinning);
     this.columnController.setFitColumns(Boolean(options.fitColumns));
+    this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       this.resolveColumnDefs(),
       options.defaultColDef,
@@ -410,6 +412,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
       getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
+      isRowNumberCellSelection: () => {
+        const cfg = this.options.rowNumbers;
+        return Boolean(cfg) && !(typeof cfg === 'object' && cfg.suppressCellSelectionIntegration);
+      },
       getCellRangeBounds: () => this.getCellRangeBounds(),
       onSetCellRange: (anchor, focus) => this.setCellRangeInternal(anchor, focus),
       onClearCellRange: () => this.setCellRangeInternal(null),
@@ -725,8 +731,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         (c) =>
           Boolean(c.aggFunc) &&
           c.pivotRole === undefined &&
-          !c.isSelectionColumn &&
-          !c.isDetailColumn &&
+          !isUtilityColumn(c) &&
           !pivotColumns.includes(c) &&
           !groupColumns.includes(c),
       );
@@ -918,7 +923,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (this.columnController.isPivotActive()) return PIVOT_GROUP_COL_ID;
     const displayed = this.columnController
       .getDisplayedColumnsFlat()
-      .filter((c) => !c.isSelectionColumn && !c.isDetailColumn);
+      .filter((c) => !isUtilityColumn(c));
     if (this.options.treeColumnId) {
       const explicit = displayed.find((c) => c.colId === this.options.treeColumnId);
       if (explicit) return explicit.colId;
@@ -992,7 +997,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   private isCellEditable(node: RowNode<TData>, colDef: ResolvedColDef<TData, unknown>): boolean {
     if (node.isGroupRow) return false;
-    if (colDef.isSelectionColumn || colDef.isDetailColumn || !colDef.editable) return false;
+    if (isUtilityColumn(colDef) || !colDef.editable) return false;
     if (typeof colDef.editable === 'function') {
       return colDef.editable({ data: node.data, node, colDef, api: this.api });
     }
@@ -1046,7 +1051,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const cols = this.columnController.getDataColumns();
     const visibleCols = this.columnController
       .getDisplayedColumnsFlat()
-      .filter((c) => !c.isSelectionColumn && !c.isDetailColumn);
+      .filter((c) => !isUtilityColumn(c));
     const labelColId = cfg.labelColId || visibleCols[0]?.colId || '';
     const formattedCells: Record<string, string> = {};
 
@@ -1306,7 +1311,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const cols = this.columnController
       .getDisplayedColumnsFlat()
       .slice(b.left, b.right + 1)
-      .filter((c) => !c.isSelectionColumn && !c.isDetailColumn);
+      .filter((c) => !isUtilityColumn(c));
     let count = 0;
     let numberCount = 0;
     let sum = 0;
@@ -1458,12 +1463,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (cellText === undefined) continue;
         lastRow = Math.max(lastRow, bounds.top + r);
         lastCol = Math.max(lastCol, bounds.left + c);
-        if (
-          node.isGroupRow ||
-          col.isSelectionColumn ||
-          col.isDetailColumn ||
-          !this.isCellEditable(node, col)
-        ) {
+        if (node.isGroupRow || isUtilityColumn(col) || !this.isCellEditable(node, col)) {
           skipped++;
           continue;
         }
@@ -1577,7 +1577,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       kind: 'set' | 'number' | 'date' | 'text';
     }> = [];
     for (const col of pick) {
-      if (col.isSelectionColumn || col.isDetailColumn) continue;
+      if (isUtilityColumn(col)) continue;
       const type = resolveColumnFilterType(col);
       if (!type) continue;
       if (type === 'text' && !listed) continue;
@@ -1678,7 +1678,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private computeColumnInsights(colId: string): ColumnInsights | null {
     if (this.rowModel.getMode() !== 'clientSide') return null;
     const col = this.columnController.getAllColumns().find((c) => c.colId === colId);
-    if (!col || col.isSelectionColumn || col.isDetailColumn) return null;
+    if (!col || isUtilityColumn(col)) return null;
     const nodes = this.rowModel.getRealFilteredNodes().filter((n) => !n.isGroupRow);
     const distinct = new Set<string>();
     let empty = 0;
@@ -2029,7 +2029,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     } else {
       const node = clickedNode;
       const col = displayedCols[colIndex];
-      if (!node || !col || col.isSelectionColumn) return;
+      if (!node || !col || isUtilityColumn(col)) return;
       if (
         node.isGroupRow &&
         this.isRowGroupingActive() &&
@@ -2048,7 +2048,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     let text: string;
     let html: string | null = null;
     if (block) {
-      const cols = block.cols.filter((c) => !c.isSelectionColumn && !c.isDetailColumn && !c.hide);
+      const cols = block.cols.filter((c) => !isUtilityColumn(c) && !c.hide);
       const body = block.rows.map((node) =>
         cols.map((col) =>
           getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api),
@@ -2310,6 +2310,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const before = this.inferredColumns?.signature;
     const defs = this.resolveColumnDefs();
     if (this.inferredColumns?.signature === before) return false;
+    this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       defs,
       this.options.defaultColDef,
@@ -2343,9 +2344,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const selectionPruned = this.syncSelectionAndExpansion();
     // Sorting, filtering or new columns move the cells: drop the selected block
     if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
+    this.syncRowNumberWidth();
     this.renderer.renderAll();
     if (selectionPruned) this.emitSelectionChanged();
     this.emitModelUpdated();
+  }
+
+  /** The row number column grows with the digits of the row count. */
+  private syncRowNumberWidth(): boolean {
+    if (!this.options.rowNumbers) return false;
+    const total = this.rowModel.getPaginationState().totalRows;
+    return this.columnController.setRowNumberDigits(String(Math.max(1, total)).length);
   }
 
   /**
@@ -2406,7 +2415,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   private snapshotCellValues(): CellSnapshot<TData> {
-    const dataCols = this.columnController.getAllColumns().filter((c) => !c.isSelectionColumn);
+    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
     const rows = new Map<string, { data: TData; values: unknown[] }>();
     for (const node of this.rowModel.getAllNodes()) {
       const values = new Array<unknown>(dataCols.length);
@@ -2437,7 +2446,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const changes = new Map<string, CellChangePatch>();
     if (prevSnapshot.rows.size === 0) return changes;
 
-    const dataCols = this.columnController.getAllColumns().filter((c) => !c.isSelectionColumn);
+    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
     // The columns are the ones of the snapshot, unless they changed in between
     const sameCols =
       dataCols.length === prevSnapshot.colIds.length &&
@@ -2511,6 +2520,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return;
     }
     if (cellChanges && aggBefore) this.addTreeAggregateChanges(cellChanges, aggBefore);
+    if (this.syncRowNumberWidth()) {
+      // A digit more: the column widens, so everything moves
+      this.renderer.renderAll();
+      if (selectionPruned) this.emitSelectionChanged();
+      this.emitModelUpdated();
+      return;
+    }
     this.renderer.renderDataUpdate(cellChanges, bodyMode);
     if (selectionPruned) this.emitSelectionChanged();
     this.emitModelUpdated();
@@ -2616,13 +2632,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // The first column with text: not a picture (imageColumn) or buttons (actionsColumn)
     return this.columnController
       .getDisplayedColumnsFlat()
-      .find(
-        (c) =>
-          !c.isSelectionColumn &&
-          !c.isDetailColumn &&
-          c.cardRole !== 'image' &&
-          c.cardRole !== 'actions',
-      )?.colId;
+      .find((c) => !isUtilityColumn(c) && c.cardRole !== 'image' && c.cardRole !== 'actions')
+      ?.colId;
   }
 
   /**
@@ -2912,6 +2923,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
         this.options.columnDefs = columnDefs;
+        this.columnController.setRowNumbers(this.options.rowNumbers);
         this.columnController.setColumnDefs(
           columnDefs,
           this.options.defaultColDef,
@@ -2953,6 +2965,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const prevGroupHide = this.options.groupHideGroupedColumns;
         const prevPivotTotals = this.options.pivotRowTotals;
         const prevPivotMax = this.options.pivotMaxColumns;
+        const prevRowNumbers = this.options.rowNumbers;
         const prevExternal = [
           this.options.isExternalFilterPresent,
           this.options.doesExternalFilterPass,
@@ -3067,8 +3080,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             !shallowEqual(partial.columnTypes, prevColumnTypes)) ||
           (partial.rowSelection !== undefined &&
             !shallowEqual(partial.rowSelection, prevSelection)) ||
-          (partial.masterDetail !== undefined && partial.masterDetail !== prevMasterDetail)
+          (partial.masterDetail !== undefined && partial.masterDetail !== prevMasterDetail) ||
+          ('rowNumbers' in partial && !shallowEqual(partial.rowNumbers, prevRowNumbers))
         ) {
+          this.columnController.setRowNumbers(this.options.rowNumbers);
           this.columnController.setColumnDefs(
             this.resolveColumnDefs(),
             this.options.defaultColDef,
@@ -3581,7 +3596,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // Measure every column's cells, also those outside the rendered column window
         this.renderer.withAllColumnsRendered(() => {
           for (const col of this.columnController.getVisibleColumns()) {
-            if (col.resizable && !col.isSelectionColumn) {
+            if (col.resizable && !isUtilityColumn(col)) {
               this.api.autoSizeColumn(col.colId);
             }
           }
@@ -3758,6 +3773,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       resetState: () => {
         this.layout = this.options.layout ?? 'table';
         this.columnController.resetUserState();
+        this.columnController.setRowNumbers(this.options.rowNumbers);
         this.columnController.setColumnDefs(
           this.resolveColumnDefs(),
           this.options.defaultColDef,

@@ -391,6 +391,7 @@ const OPTION_KEYS = [
   'rowModelType',
   'serverSideDatasource',
   'masterDetail',
+  'rowNumbers',
   'detailRowHeight',
   'detailCellRenderer',
   'expandOnRowClick',
@@ -490,6 +491,10 @@ export const StramienGrid = defineComponent({
       default: undefined,
     },
     masterDetail: { type: Boolean as PropType<boolean | undefined>, default: undefined },
+    rowNumbers: {
+      type: [Boolean, Object] as PropType<GridOptions<any>['rowNumbers']>,
+      default: undefined,
+    },
     isRowMaster: {
       type: Function as PropType<(data: any, node: RowNode<any>) => boolean>,
       default: undefined,

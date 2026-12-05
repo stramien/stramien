@@ -40,6 +40,7 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | Row click handlers that open a page | `getRowHref`: real links, with middle-click and Ctrl/Cmd-click opening a new tab. |
 | `asyncTransactionWaitMillis` | The same, for `applyTransactionAsync`. The queue is also held while the page is hidden. |
 | `rowSelection: { mode: 'multiRow' }` | `rowSelection: 'multiple'` or `{ mode: 'multiple', checkboxes, headerCheckbox, … }` |
+| `rowNumbers`, `rowNumbers: { suppressCellSelectionIntegration }` | The same, without an Enterprise licence. Stramien adds `width`; AG Grid's row resizer and `exportRowNumbers` are not there (row numbers are never exported). |
 | `autoGroupColumnDef` | `treeColumnId`: the column that shows the group key and toggle. |
 | `pivotMode`, `pivot`, `pivotIndex`, `enablePivot`, `pivotRowTotals` | The same names, without an Enterprise licence. Value columns are the columns with an `aggFunc`. Grand totals: `pinnedBottomSummary` instead of `grandTotalRow`. `pivotMaxColumns` caps the generated columns (200). No pivot panel (use the column menus), no `pivotDefaultExpanded`, no column group totals, no server-side pivoting. |
 | `api.setPivotMode()`, `setPivotColumns()`, `getPivotColumns()`, `getPivotResultColumns()` | The same names. `columnPivotChanged` / `columnPivotModeChanged` → one `pivotChanged` event. |

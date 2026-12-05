@@ -1,4 +1,5 @@
 import type { CsvExportParams, GridApi, ResolvedColDef, RowNode } from '../api/types.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
 import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
 
 function escapeCsvField(value: string, separator: string): string {
@@ -65,9 +66,7 @@ export function selectExportColumns<TData>(
   allColumns: ResolvedColDef<TData, unknown>[],
   params: { columnIds?: string[]; includeHiddenColumns?: boolean },
 ): ResolvedColDef<TData, unknown>[] {
-  let cols = allColumns.filter(
-    (c) => !c.isSelectionColumn && !c.isDetailColumn && !c.suppressCsvExport,
-  );
+  let cols = allColumns.filter((c) => !isUtilityColumn(c) && !c.suppressCsvExport);
   if (params.columnIds && params.columnIds.length > 0) {
     const idSet = new Set(params.columnIds);
     cols = cols.filter((c) => idSet.has(c.colId));
@@ -115,7 +114,7 @@ export function buildTsvString<TData>(
   visibleColumns: ResolvedColDef<TData, unknown>[],
   api: GridApi<TData>,
 ): string {
-  const cols = visibleColumns.filter((c) => !c.isSelectionColumn && !c.isDetailColumn && !c.hide);
+  const cols = visibleColumns.filter((c) => !isUtilityColumn(c) && !c.hide);
   return rows
     .map((node) =>
       cols

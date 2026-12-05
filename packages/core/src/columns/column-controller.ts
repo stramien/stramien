@@ -9,9 +9,11 @@ import {
   type ResponsivePinningConfig,
   type RowSelectionConfig,
 } from '../api/types.js';
+import { isUtilityColumn } from './utility-columns.js';
 
 export const SELECTION_COL_ID = '__st_selection__';
 export const DETAIL_COL_ID = '__st_detail__';
+export const ROW_NUMBER_COL_ID = '__st_row_number__';
 
 const DEFAULT_COL_WIDTH = 160;
 const DEFAULT_MIN_WIDTH = 64;
@@ -173,7 +175,38 @@ export class ColumnController<TData = Record<string, unknown>> {
    * Whether a column is on screen: not hidden by the user and not hidden by grouping. In pivot
    * mode only the generated pivot columns are.
    */
+  private rowNumbers: { width?: number } | null = null;
+  private rowNumberDigits = 2;
+
+  /** Turns the row number column on or off, for the next setColumnDefs. */
+  setRowNumbers(config: boolean | { width?: number } | undefined): void {
+    this.rowNumbers = config ? (typeof config === 'object' ? config : {}) : null;
+  }
+
+  /** The digits of the highest row number. Returns true when the column's width changed. */
+  setRowNumberDigits(digits: number): boolean {
+    const next = Math.max(2, digits);
+    if (next === this.rowNumberDigits) return false;
+    this.rowNumberDigits = next;
+    const col = this.columns.find((c) => c.isRowNumberColumn);
+    if (!col || this.rowNumbers?.width) return false;
+    const width = this.rowNumberWidth();
+    if (width === col.width) return false;
+    col.width = width;
+    col.minWidth = width;
+    col.maxWidth = width;
+    return true;
+  }
+
+  private rowNumberWidth(): number {
+    const fixed = this.rowNumbers?.width;
+    if (fixed && fixed > 0) return Math.round(fixed);
+    // About 8px a digit at the default font size, plus the cell padding
+    return Math.max(44, 26 + this.rowNumberDigits * 8);
+  }
+
   private isDisplayed(col: ResolvedColDef<TData, unknown>): boolean {
+    if (col.isRowNumberColumn) return true;
     if (this.pivotActive) return col.pivotRole !== undefined && !col.hide;
     return !col.hide && !this.groupHidden.has(col.colId) && col.pivotRole === undefined;
   }
@@ -375,6 +408,29 @@ export class ColumnController<TData = Record<string, unknown>> {
   ): void {
     const usedIds = new Set<string>();
     const resolved: ResolvedColDef<TData, unknown>[] = [];
+
+    if (this.rowNumbers) {
+      usedIds.add(ROW_NUMBER_COL_ID);
+      const width = this.rowNumberWidth();
+      resolved.push({
+        colId: ROW_NUMBER_COL_ID,
+        headerName: '',
+        width,
+        minWidth: width,
+        maxWidth: width,
+        resizable: false,
+        movable: false,
+        sortable: false,
+        pinned: 'left',
+        hide: false,
+        searchable: false,
+        wrapText: false,
+        autoHeight: false,
+        headerGroupPath: [],
+        align: 'right',
+        isRowNumberColumn: true,
+      });
+    }
 
     if (selectionConfig?.checkboxes) {
       usedIds.add(SELECTION_COL_ID);
@@ -638,7 +694,7 @@ export class ColumnController<TData = Record<string, unknown>> {
   }
 
   private isSystemColumn(col: ResolvedColDef<TData, unknown>): boolean {
-    return Boolean(col.isSelectionColumn || col.isDetailColumn || col.pivotRole);
+    return Boolean(isUtilityColumn(col) || col.pivotRole);
   }
 
   getAllColumns(): ResolvedColDef<TData, unknown>[] {
@@ -655,7 +711,7 @@ export class ColumnController<TData = Record<string, unknown>> {
 
   /** Every column that holds row values: all but the selection and detail columns. */
   getDataColumns(): ResolvedColDef<TData, unknown>[] {
-    return this.columns.filter((c) => !c.isSelectionColumn && !c.isDetailColumn);
+    return this.columns.filter((c) => !isUtilityColumn(c));
   }
 
   /** Columns on screen: not hidden by the user nor by row grouping. */

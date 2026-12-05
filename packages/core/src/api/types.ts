@@ -34,6 +34,14 @@ export type NumberFilterOperator =
 
 export type DateFilterOperator = 'equals' | 'before' | 'after' | 'inRange' | 'blank' | 'notBlank';
 
+/** Settings of the row number column (`rowNumbers`). */
+export interface RowNumbersOptions {
+  /** Width in pixels. By default it grows with the number of digits of the row count. */
+  width?: number;
+  /** Clicking a number does not select the row's cells (with `cellSelection`). */
+  suppressCellSelectionIntegration?: boolean;
+}
+
 /** How a filter's second condition combines with the first. */
 export type FilterJoin = 'and' | 'or';
 
@@ -1139,6 +1147,8 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
   headerGroupPath: HeaderGroupMeta[];
   isSelectionColumn?: boolean;
   isDetailColumn?: boolean;
+  /** The row number column of `rowNumbers`. */
+  isRowNumberColumn?: boolean;
   /**
    * Set on the columns pivot mode generates: `'group'` (the row keys), `'result'` (one value
    * column under one pivot key) or `'total'` (a value column over all pivot keys).
@@ -1346,6 +1356,12 @@ export interface GridOptions<TData = Record<string, unknown>> {
 
   // Master-Detail
   masterDetail?: boolean;
+  /**
+   * A column at the start of the grid with each row's number (its position in the displayed
+   * rows, counted over all pages). With `cellSelection`, clicking a number selects the row's
+   * cells; dragging over numbers selects several rows.
+   */
+  rowNumbers?: boolean | RowNumbersOptions;
   isRowMaster?: (data: TData, node: RowNode<TData>) => boolean;
   detailRowHeight?: number;
   detailCellRenderer?: DetailCellRenderer<TData>;
