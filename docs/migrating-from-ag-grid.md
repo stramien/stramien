@@ -11,6 +11,8 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | `filter: 'agNumberColumnFilter'` | `filter: 'number'`, or `filter: true` with `dataType: 'number'` |
 | `filter: 'agDateColumnFilter'` | `filter: 'date'` with `dataType: 'date'` |
 | `filter: 'agSetColumnFilter'` | `filter: 'set'` |
+| `cellEditor: 'agTextCellEditor'`, `'agNumberCellEditor'`, `'agDateCellEditor'`, `'agSelectCellEditor'`, `'agCheckboxCellEditor'` | `'text'`, `'number'`, `'date'`, `'select'` (`cellEditorParams.values`), `'checkbox'` |
+| `cellEditor: 'agLargeTextCellEditor'`, `cellEditorPopup: true` | `cellEditor: 'largeText'`, always in a panel over the cell. `cellEditorParams` `maxLength` and `rows` are the same; `cols` is left out (the panel is as wide as the cell, at least 320px). In Stramien `Enter` saves and `Shift+Enter` adds a line. |
 | `initialWidth` | `width` (the user's width is kept in the grid state) |
 | `cellStyle` | `cellClass`, a string, array or function of the cell |
 | `tooltipField`, `tooltipValueGetter` | `tooltip: true` (the formatted value) or `tooltip: (params) => text`. Cut-off text shows its full text on hover without either (`truncatedTextTooltip`). |

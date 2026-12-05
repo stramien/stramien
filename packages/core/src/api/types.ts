@@ -544,7 +544,11 @@ export interface CustomFilterDef<TData = Record<string, unknown>> {
   predicate?: (value: unknown, filterModel: ColumnFilterModel, node: RowNode<TData>) => boolean;
 }
 
-export type CellEditorType = 'text' | 'number' | 'select' | 'date' | 'checkbox';
+/**
+ * Built-in editors. `largeText` opens a multi-line text box over the cell: Enter saves,
+ * Shift+Enter adds a line, Escape cancels.
+ */
+export type CellEditorType = 'text' | 'largeText' | 'number' | 'select' | 'date' | 'checkbox';
 
 /**
  * Which editor a cell uses:
@@ -589,6 +593,10 @@ export interface CellEditorParams {
   max?: number;
   step?: number;
   placeholder?: string;
+  /** `largeText`: the most characters (none by default). */
+  maxLength?: number;
+  /** `largeText`: the height of the text box in lines (default `6`). */
+  rows?: number;
   /**
    * Accessible name of the editor control (and of the always-visible checkbox of a
    * `checkbox` cell). Defaults to the column's header name. Use the function form of

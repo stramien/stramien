@@ -5262,7 +5262,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     let focusEditor: (preventScroll: boolean) => void;
     let destroyEditor: () => void = () => {};
     /** The single built-in control, for its blur and change handling. */
-    let control: HTMLInputElement | HTMLSelectElement | null = null;
+    let control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null = null;
 
     if (editor.kind === 'custom') {
       const wrapper = document.createElement('div');
@@ -5426,6 +5426,68 @@ export class DomRenderer<TData = Record<string, unknown>> {
         };
         updateTextType();
         select.addEventListener('change', updateTextType, { signal: listeners.signal });
+      } else if (editorType === 'largeText') {
+        // The cell keeps showing its text; the text box opens in a panel over it, as wide as
+        // the cell or wider, since a cell is too small (and clipped) for several lines
+        const shown = document.createElement('span');
+        shown.className = 'st-cell-content';
+        shown.textContent = toEditorInputValue(rawVal, 'text');
+        const panel = document.createElement('div');
+        panel.className = 'st-cell-editor-large';
+        const area = document.createElement('textarea');
+        area.className = 'st-cell-editor-textarea';
+        area.rows = Math.max(2, Math.round(Number(editorParams.rows) || 6));
+        if (typeof editorParams.maxLength === 'number' && editorParams.maxLength > 0) {
+          area.maxLength = editorParams.maxLength;
+        }
+        if (editorParams.placeholder) area.placeholder = editorParams.placeholder;
+        area.value = toEditorInputValue(rawVal, 'text');
+        area.setAttribute('aria-label', ariaLabel);
+        const initialText = area.value;
+        if (resume?.changed && typeof resume.value === 'string') area.value = resume.value;
+        readValue = () => area.value;
+        isChanged = () => area.value !== initialText;
+        textEditorType = 'text';
+        panel.appendChild(area);
+        this.rootEl.appendChild(panel);
+        const place = () => {
+          if (!cellEl.isConnected) return;
+          const r = cellEl.getBoundingClientRect();
+          const width = Math.min(Math.max(r.width, 320), window.innerWidth - 16);
+          panel.style.width = `${Math.round(width)}px`;
+          panel.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - width - 8)))}px`;
+          const below = window.innerHeight - r.top;
+          const height = panel.offsetHeight;
+          panel.style.top = `${Math.round(height > below - 8 ? Math.max(8, r.bottom - height) : r.top)}px`;
+        };
+        place();
+        const onScroll = () => place();
+        this.bodyViewportEl.addEventListener('scroll', onScroll, { signal: listeners.signal });
+        this.bodyCenterEl.addEventListener('scroll', onScroll, { signal: listeners.signal });
+        window.addEventListener('scroll', onScroll, { capture: true, signal: listeners.signal });
+        window.addEventListener('resize', onScroll, { signal: listeners.signal });
+        // The panel is outside the cell, so its keys are handled here: Enter saves, Shift+Enter
+        // is a new line, and no key reaches the grid's own keyboard handling
+        panel.addEventListener(
+          'keydown',
+          (e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              cancel();
+            } else if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+              e.preventDefault();
+              commit();
+            } else if (e.key === 'Tab') {
+              e.preventDefault();
+              commit(e.shiftKey ? -1 : 1);
+            }
+            e.stopPropagation();
+          },
+          { signal: listeners.signal },
+        );
+        destroyEditor = () => panel.remove();
+        control = area;
+        root = shown;
       } else {
         const input = document.createElement('input');
         input.type = editorType === 'number' ? 'number' : editorType === 'date' ? 'date' : 'text';
@@ -5449,6 +5511,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const builtIn = control;
       focusEditor = (preventScroll) => {
         builtIn.focus({ preventScroll });
+        if (builtIn instanceof HTMLTextAreaElement) {
+          builtIn.setSelectionRange(builtIn.value.length, builtIn.value.length);
+          return;
+        }
         if (
           !resume &&
           builtIn instanceof HTMLInputElement &&

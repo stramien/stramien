@@ -1271,6 +1271,34 @@
     outline: none;
   }
 
+  /* largeText: a text box in a panel over the cell, wider than the cell when needed */
+  .st-cell-editor-large {
+    position: fixed;
+    z-index: 1000;
+    padding: 4px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 8px;
+    background-color: var(--st-surface-elevated);
+    box-shadow: 0 8px 22px var(--st-shadow-color);
+  }
+
+  .st-cell-editor-textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 3em;
+    padding: 6px 8px;
+    border: 2px solid var(--st-accent);
+    border-radius: 5px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: var(--st-font-size);
+    line-height: 1.45;
+    resize: vertical;
+    outline: none;
+  }
+
   /* Custom editors fill the cell; the editor itself decides its look */
   .st-cell-editor-custom {
     display: flex;

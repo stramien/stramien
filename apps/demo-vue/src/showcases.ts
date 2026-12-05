@@ -201,6 +201,7 @@ export interface Task {
   owner: string;
   points: number;
   due: string;
+  notes: string;
 }
 
 const STATUSES = ['Todo', 'In progress', 'Review', 'Done'] as const;
@@ -229,6 +230,10 @@ function makeTasks(): Task[] {
     owner: pick(OWNERS, rand),
     points: pick([1, 2, 3, 5, 8, 13], rand),
     due: isoDay(Math.round(rand() * 20) - 6),
+    notes:
+      i % 3 === 0
+        ? 'Check with design first.\nThe old version stays behind a flag until the next release.'
+        : '',
   }));
 }
 
@@ -240,6 +245,7 @@ const tasksShowcase: Showcase = {
   tryThis: [
     'Drag a row by its grip, or focus a cell and press Alt+↑ / Alt+↓.',
     'Double-click a cell to edit it; Ctrl/Cmd+Z undoes.',
+    'Notes open a larger text box: Shift+Enter adds a line, Enter saves.',
     'Overdue dates are red, due within three days amber; done tasks are greyed out.',
     'Right-click a task: Mark as done, Duplicate, Delete.',
   ],
@@ -305,6 +311,14 @@ const tasksShowcase: Showcase = {
               : String(value) <= soon
                 ? 'warning'
                 : undefined,
+      },
+      {
+        field: 'notes',
+        width: 260,
+        editable: true,
+        cellEditor: 'largeText',
+        cellEditorParams: { maxLength: 500 },
+        tooltip: true,
       },
     ];
     return {
