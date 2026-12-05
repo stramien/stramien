@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-05
+
 ### Added
 - **Fill handle.** `cellSelection: { handle: { mode: 'fill' } }` puts a handle on the selected cells' corner. Drag it to fill more cells.
   - Number and date series continue; anything else repeats. Alt copies a series or counts up a single number.
