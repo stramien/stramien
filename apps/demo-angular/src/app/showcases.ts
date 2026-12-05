@@ -432,6 +432,7 @@ const salesShowcase: Showcase = {
   tryThis: [
     'Drag across the Revenue cells: Sum, Avg, Min, Max and Count show at the bottom right.',
     'Click a row number to select the row; Shift+click or drag down the numbers for more rows.',
+    'Type “germ” in Find: matches light up without hiding rows; Enter jumps to the next one.',
     'Copy (Ctrl/Cmd+C) and paste into a document or chat: it stays a table.',
     'Right-click selected cells → Chart selection, or click Chart in the toolbar.',
     'Open the menu (⋮) of a column for what it holds: lowest, highest, average.',
@@ -479,6 +480,7 @@ const salesShowcase: Showcase = {
       groupDefaultExpanded: 1,
       cellSelection: true,
       rowNumbers: true,
+      find: true,
       pinnedBottomSummary: { label: 'Total', labelColId: 'country' },
       csvExport: { fileName: 'sales.csv' },
       columnChooser: true,

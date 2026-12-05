@@ -96,6 +96,7 @@ Stramien allows two conditions, as AG Grid does by default (`maxNumConditions: 2
 | `ensureNodeVisible(node)` | `ensureRowVisible(rowId)` |
 | `getVerticalPixelRange()` | `getScrollPosition()` → `{ top, left }`; restore with `setScrollPosition()`. |
 | `setGridOption('quickFilterText', text)` | `api.setQuickFilter(text)` |
+| `findSearchValue`, `findNext()`, `findPrevious()`, `findGoTo(n)`, `findClearActive()`, `findGetTotalMatches()`, `findGetActiveMatch()`, `findChanged` | The same names, without an Enterprise licence. `find: true` adds a ready-made find box to the toolbar. No `findOptions` (matching always ignores case and accents) and no `findRefresh()`: matches follow data, sorting and filtering by themselves. Full rows only; detail rows and pinned rows are not searched. |
 | `api.setGridOption(key, value)` | `api.updateOptions({ key: value })` |
 | `exportDataAsExcel(params)` / `getDataAsExcel(params)` | The same names, without an Enterprise licence. `fileName`, `sheetName`, `onlySelected`, `columnKeys` → `columnIds`, `skipColumnHeaders` → `skipHeader`. No `excelStyles`: set `excelNumberFormat` on a column for its number format. One sheet; no formulas, images or row group outlines. |
 

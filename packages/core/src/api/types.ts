@@ -453,6 +453,24 @@ export type TreeExpansionChangeSource = 'node' | 'expandAll' | 'collapseAll';
  * built-in expand/collapse-all controls.
  */
 /** Fired after pivot mode or the pivot columns changed (API, menus or `applyState`). */
+/** A match of find (`findSearchValue`). */
+export interface FindMatch<TData = Record<string, unknown>> {
+  node: RowNode<TData>;
+  colId: string;
+  /** Which match within the cell, from 1. */
+  numInMatch: number;
+  /** Which match over the whole grid, from 1. */
+  matchNumber: number;
+}
+
+export interface FindChangedEvent<TData = Record<string, unknown>> {
+  api: GridApi<TData>;
+  findSearchValue: string;
+  /** The active match, if any. */
+  activeMatch: FindMatch<TData> | undefined;
+  totalMatches: number;
+}
+
 export interface PivotChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   pivotMode: boolean;
@@ -1338,6 +1356,7 @@ export interface GridEventMap<TData = Record<string, unknown>> {
   cellSelectionChanged: CellSelectionChangedEvent<TData>;
   treeExpansionChanged: TreeExpansionChangedEvent<TData>;
   pivotChanged: PivotChangedEvent<TData>;
+  findChanged: FindChangedEvent<TData>;
   rowsNearEnd: RowsNearEndEvent<TData>;
 }
 
@@ -1716,6 +1735,20 @@ export interface GridOptions<TData = Record<string, unknown>> {
   onTreeNodeToggled?: (event: TreeNodeToggledEvent<TData>) => void;
   onTreeExpansionChanged?: (event: TreeExpansionChangedEvent<TData>) => void;
   onPivotChanged?: (event: PivotChangedEvent<TData>) => void;
+
+  // Find
+  /**
+   * Text to find in the displayed cells: matches are highlighted (ignoring case and accents)
+   * without filtering any row. Step through them with `api.findNext()` / `findPrevious()`.
+   */
+  findSearchValue?: string;
+  /**
+   * A find box in the toolbar, with the match count and previous / next buttons. Ctrl/Cmd+F
+   * inside the grid focuses it.
+   */
+  find?: boolean | { placeholder?: string };
+  /** After the find text, the active match or the matches changed. */
+  onFindChanged?: (event: FindChangedEvent<TData>) => void;
   onCellSelectionChanged?: (event: CellSelectionChangedEvent<TData>) => void;
   /**
    * Called after the rows the grid shows were worked out again: new or changed data, a sort,
@@ -1962,6 +1995,18 @@ export interface GridApi<TData = Record<string, unknown>> {
   getPivotColumns: () => string[];
   /** The columns pivot mode generated, in display order (`[]` outside pivot mode). */
   getPivotResultColumns: () => ResolvedColDef<TData, unknown>[];
+
+  // Find (findSearchValue)
+  /** Makes the next match active (after the last, the first) and scrolls to it. */
+  findNext: () => void;
+  /** Makes the previous match active (before the first, the last) and scrolls to it. */
+  findPrevious: () => void;
+  /** Makes match number `matchNumber` (from 1) active and scrolls to it. */
+  findGoTo: (matchNumber: number) => void;
+  /** No active match; the matches stay highlighted. */
+  findClearActive: () => void;
+  findGetTotalMatches: () => number;
+  findGetActiveMatch: () => FindMatch<TData> | undefined;
 
   // Pinned Summary Rows
   setPinnedTopRowData: (rows: TData[]) => void;

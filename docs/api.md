@@ -84,6 +84,8 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | --- | --- | --- | --- |
 | `globalSearch` | `boolean \| GlobalSearchConfig` | `false` | Renders the toolbar global search input. Config: `{ enabled?, placeholder?, debounceMs?, showResultCount?, ariaLabel? }`. |
 | `quickFilterText` | `string` | `''` | Controlled global search query. |
+| `findSearchValue` | `string` | `''` | Text to find: matching text in the displayed cells is highlighted (ignoring case and accents) and no row is hidden. Step through the matches with `api.findNext()` / `findPrevious()`. See [Find](./guides.md#40-find). |
+| `find` | `boolean \| { placeholder? }` | `false` | A find box in the toolbar with the match count and previous / next buttons. Enter goes to the next match, Shift+Enter to the previous one, and Ctrl/Cmd+F inside the grid focuses the box. |
 | `columnChooser` | `boolean` | `false` | Adds a **Columns** button in the toolbar to show/hide columns. |
 | `searchSyntax` | `boolean` | `true` | Column terms in the global search: `status:active`, `battery<20`, `city:"new york"`, `-status:done`. See [Search syntax](./guides.md#23-search-syntax). |
 | `isExternalFilterPresent` / `doesExternalFilterPass` | `() => boolean` / `(node) => boolean` | `undefined` | Your own filter, next to the column filters and the search: while `isExternalFilterPresent()` returns `true`, rows must pass `doesExternalFilterPass(node)`. Call `api.onFilterChanged()` after your filter changes. Client-side rows. See the [guide](./guides.md#36-your-own-filter). |
@@ -253,6 +255,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `onFilterChanged()` — filters the rows again after your external filter changed; fires `filterChanged`. `doesRowPassExternalFilter(node)` tells whether a row passes it (`true` when none is present).
 - `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()` — text, number and date filters take an optional second condition: `{ filterType: 'number', operator: 'lessThan', value: 5, join: 'or', condition2: { operator: 'greaterThan', value: 20 } }` (`join` is `'and'` by default; an incomplete second condition is dropped). See the [guide](./guides.md#37-filters-with-two-conditions).
 - `setSortModel(model)` / `getSortModel()` / `toggleColumnSort(colId, multiSort?)`
+- `findNext()` / `findPrevious()` / `findGoTo(matchNumber)` — makes a match of `findSearchValue` active (wrapping at the ends; `matchNumber` counts from 1) and scrolls to it, moving to its page. `findClearActive()` leaves no match active. `findGetTotalMatches()` and `findGetActiveMatch()` → `{ node, colId, numInMatch, matchNumber }` or `undefined`.
 
 ### Columns, Selection & Pagination
 - `getColumns()` / `setColumnWidth(colId, width, finished?)` / `setColumnPinned(colId, pinned)` / `moveColumn(colId, toIndex, targetPinned?)` / `setColumnVisible(colId, visible)`
@@ -330,6 +333,7 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `rowsNearEnd` | `{ api, lastVisibleRowIndex, rowCount }` — the user scrolled near the last row, or the rows don't fill the grid (see `onRowsNearEnd`). `lastVisibleRowIndex` is `-1` with no rows. |
 | `treeExpansionChanged` | `{ api, source: 'node' \| 'expandAll' \| 'collapseAll', node?, expanded, expandedIds }` — after any change to the expanded tree nodes: one node, `expandAllTreeNodes()` / `collapseAllTreeNodes()`, or the built-in expand/collapse-all controls. `expandedIds` is `getExpandedTreeNodeIds()` after the change, ready to persist. |
 | `pivotChanged` | `{ api, pivotMode, pivotColumns }` — after pivot mode or the pivot columns changed through the API, a column menu or `applyState`. |
+| `findChanged` | `{ api, findSearchValue, activeMatch, totalMatches }` — after the find text, the active match or the number of matches changed (also when sorting, filtering or new data change the matches). |
 
 ---
 

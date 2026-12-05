@@ -15,6 +15,8 @@ import type {
   CursorDatasource,
   ExcelExportParams,
   FilterModel,
+  FindChangedEvent,
+  FindMatch,
   GlobalSearchConfig,
   GridApi,
   GridDensity,
@@ -42,6 +44,7 @@ import type {
   TreeExpansionChangeSource,
   VirtualizationConfig,
 } from '../api/types.js';
+import { spanOwnerIndex } from '../columns/col-span.js';
 import { ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
@@ -69,6 +72,7 @@ import {
 } from '../pipeline/filter-engine.js';
 import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
+import { normalizeForSearch } from '../pipeline/search-query.js';
 import type { TreeBuildConfig } from '../pipeline/tree-model.js';
 import {
   ALL_ROWS_CHANGED,
@@ -78,6 +82,7 @@ import {
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
+import { countMatches, type FindActive, type FindCell, findIndexOf, findMatchAt } from './find.js';
 
 function shallowEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -160,6 +165,7 @@ const RENDER_ONLY_OPTION_KEYS = [
   'treeIndentPx',
   'treeExpandAllControl',
   'localeText',
+  'find',
 ] as const satisfies readonly (keyof GridOptions)[];
 
 /** Cell values and data objects of all rows, captured before a data update. */
@@ -412,6 +418,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
       getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
+      getFindSearchValue: () => this.findQuery,
+      getFindBarConfig: () => {
+        const cfg = this.options.find;
+        return cfg ? (typeof cfg === 'object' ? cfg : {}) : null;
+      },
+      onFindInput: (text) => this.setFindQuery(text),
+      onFindNext: () => this.stepFind(1),
+      onFindPrevious: () => this.stepFind(-1),
       hasColSpanColumns: () =>
         this.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
       isRowNumberCellSelection: () => {
@@ -627,6 +641,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
 
     this.recomputeAndRender();
+    if (options.findSearchValue) this.setFindQuery(options.findSearchValue);
 
     if (options.plugins && options.plugins.length > 0) {
       this.syncOptionPlugins(options.plugins);
@@ -791,6 +806,154 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.pivotColumnsChanged = true;
     }
     return cc.getAllColumns();
+  }
+
+  // ---------------------------------------------------------------- Find
+
+  private findQuery = '';
+  private findCells: FindCell[] = [];
+  private findTotal = 0;
+  private findActive: FindActive | null = null;
+  /** Total and active match the last findChanged reported. */
+  private findReported = '';
+
+  /** The text a cell shows, as find matches it. */
+  private findCellText(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>): string {
+    if (
+      node.isGroupRow &&
+      this.isHierarchyActive() &&
+      this.isRowGroupingActive() &&
+      col.colId === this.resolveTreeColumnId()
+    ) {
+      const key = node.treeGroupKey;
+      return key === undefined ? '' : key === BLANK_SET_KEY ? this.t('blankValue') : key;
+    }
+    return getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api);
+  }
+
+  /** Finds the matches again: every displayed cell over all pages, in display order. */
+  private computeFind(): void {
+    const q = normalizeForSearch(this.findQuery.trim());
+    this.findCells = [];
+    this.findTotal = 0;
+    if (!q) return;
+    const nodes =
+      this.rowModel.getMode() === 'clientSide'
+        ? this.rowModel.getSortedNodes()
+        : this.rowModel.getDisplayedNodes();
+    const flat = this.columnController.getDisplayedColumnsFlat();
+    const cols = flat
+      .map((col, index) => ({ col, index }))
+      .filter(({ col }) => !isUtilityColumn(col));
+    const byZone = cols.some(({ col }) => col.colSpan !== undefined)
+      ? this.columnController.getDisplayedColumnsByZone()
+      : null;
+    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
+    for (const node of nodes) {
+      for (const { col, index } of cols) {
+        // A covered cell (colSpan) is not shown
+        if (zones && spanOwnerIndex(node, zones, index, this.api) !== index) continue;
+        const count = countMatches(this.findCellText(node, col), q);
+        if (count === 0) continue;
+        this.findCells.push({ rowId: node.id, colId: col.colId, count });
+        this.findTotal += count;
+      }
+    }
+  }
+
+  /**
+   * After the find text (`'query'`: the first match becomes active) or the rows and columns
+   * changed (`'data'`: the active match stays when it still exists).
+   */
+  private refreshFind(reason: 'query' | 'data'): void {
+    if (!this.findQuery.trim() && this.findTotal === 0 && !this.findActive) {
+      this.renderer?.setFindState(null);
+      return;
+    }
+    this.computeFind();
+    if (reason === 'query') {
+      this.findActive = findMatchAt(this.findCells, 0);
+    } else if (this.findActive && findIndexOf(this.findCells, this.findActive) === -1) {
+      this.findActive = null;
+    }
+    this.pushFindState();
+  }
+
+  private pushFindState(): void {
+    if (!this.renderer) return;
+    const query = this.findQuery.trim();
+    if (!query) {
+      this.renderer.setFindState(null);
+    } else {
+      const counts = new Map<string, number>();
+      for (const cell of this.findCells) counts.set(`${cell.rowId}\u0001${cell.colId}`, cell.count);
+      this.renderer.setFindState({
+        query,
+        counts,
+        active: this.findActive,
+        total: this.findTotal,
+        activeNumber: this.findActive ? findIndexOf(this.findCells, this.findActive) + 1 : 0,
+      });
+    }
+    this.emitFindChanged();
+  }
+
+  private setFindQuery(text: string): void {
+    if (text === this.findQuery) return;
+    this.findQuery = text;
+    this.refreshFind('query');
+    this.revealFindMatch();
+  }
+
+  /** Makes the match at `index` (0-based, wrapping) active and scrolls to it. */
+  private goToFindMatch(index: number): void {
+    if (this.findTotal === 0) return;
+    const wrapped = ((index % this.findTotal) + this.findTotal) % this.findTotal;
+    this.findActive = findMatchAt(this.findCells, wrapped);
+    this.pushFindState();
+    this.revealFindMatch();
+  }
+
+  private stepFind(delta: 1 | -1): void {
+    if (this.findTotal === 0) return;
+    const current = this.findActive ? findIndexOf(this.findCells, this.findActive) : -1;
+    this.goToFindMatch(current === -1 ? (delta > 0 ? 0 : this.findTotal - 1) : current + delta);
+  }
+
+  private revealFindMatch(): void {
+    const active = this.findActive;
+    if (!active || !this.renderer) return;
+    if (this.api.ensureRowVisible(active.rowId)) {
+      this.renderer.scrollCellIntoView(active.rowId, active.colId);
+    }
+  }
+
+  private buildFindMatch(): FindMatch<TData> | undefined {
+    const active = this.findActive;
+    if (!active) return undefined;
+    const node = this.rowModel.getNodeById(active.rowId);
+    if (!node) return undefined;
+    return {
+      node,
+      colId: active.colId,
+      numInMatch: active.occurrence + 1,
+      matchNumber: findIndexOf(this.findCells, active) + 1,
+    };
+  }
+
+  private emitFindChanged(): void {
+    const match = this.buildFindMatch();
+    const key = `${this.findQuery}\u0002${this.findTotal}\u0002${match ? `${match.node.id}\u0001${match.colId}\u0001${match.matchNumber}` : ''}`;
+    if (key === this.findReported) return;
+    this.findReported = key;
+    const payload: FindChangedEvent<TData> = {
+      api: this.api,
+      findSearchValue: this.findQuery,
+      activeMatch: match,
+      totalMatches: this.findTotal,
+    };
+    this.options.onFindChanged?.(payload);
+    this.eventBus.emit('findChanged', payload);
   }
 
   private emitPivotChanged(): void {
@@ -2347,6 +2510,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // Sorting, filtering or new columns move the cells: drop the selected block
     if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
     this.syncRowNumberWidth();
+    this.refreshFind('data');
     this.renderer.renderAll();
     if (selectionPruned) this.emitSelectionChanged();
     this.emitModelUpdated();
@@ -2522,6 +2686,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return;
     }
     if (cellChanges && aggBefore) this.addTreeAggregateChanges(cellChanges, aggBefore);
+    this.refreshFind('data');
     if (this.syncRowNumberWidth()) {
       // A digit more: the column widens, so everything moves
       this.renderer.renderAll();
@@ -2968,6 +3133,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const prevPivotTotals = this.options.pivotRowTotals;
         const prevPivotMax = this.options.pivotMaxColumns;
         const prevRowNumbers = this.options.rowNumbers;
+        const prevFindSearchValue = this.options.findSearchValue;
         const prevExternal = [
           this.options.isExternalFilterPresent,
           this.options.doesExternalFilterPass,
@@ -3127,6 +3293,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // functions change on every render, so this is the cheap data-only pass that live
         // updates use: it keeps open groups, an open editor and the scroll position.
         let externalFilterChanged = false;
+        let queueFindValue: string | null = null;
         if (
           (('isExternalFilterPresent' in partial &&
             partial.isExternalFilterPresent !== prevExternal[0]) ||
@@ -3135,6 +3302,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           (this.externalFilterOn || this.getExternalFilter() !== null)
         ) {
           externalFilterChanged = true;
+        }
+        // Only a changed option: adapters pass every option on each update, and an unchanged
+        // one must not undo what was typed in the find box. Applied after the rest of the
+        // update, so the matches see the new rows and columns.
+        if ('findSearchValue' in partial && partial.findSearchValue !== prevFindSearchValue) {
+          queueFindValue = partial.findSearchValue ?? '';
         }
         if (partial.quickFilterText !== undefined && partial.quickFilterText !== prevQuickFilter) {
           this.quickFilterText = partial.quickFilterText;
@@ -3267,6 +3440,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if ('plugins' in partial) {
           this.syncOptionPlugins(partial.plugins ?? []);
         }
+        if (queueFindValue !== null) this.setFindQuery(queueFindValue);
       },
 
       getRowNode: (id: string) => this.rowModel.getNodeById(id),
@@ -3355,6 +3529,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         );
         this.emitFilterChanged();
       },
+
+      findNext: () => this.stepFind(1),
+      findPrevious: () => this.stepFind(-1),
+      findGoTo: (matchNumber: number) => {
+        if (Number.isFinite(matchNumber)) this.goToFindMatch(Math.floor(matchNumber) - 1);
+      },
+      findClearActive: () => {
+        if (!this.findActive) return;
+        this.findActive = null;
+        this.pushFindState();
+      },
+      findGetTotalMatches: () => this.findTotal,
+      findGetActiveMatch: () => this.buildFindMatch(),
 
       doesRowPassExternalFilter: (node: RowNode<TData>) => {
         const external = this.getExternalFilter();

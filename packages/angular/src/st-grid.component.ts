@@ -35,6 +35,7 @@ import {
   type ExcelExportParams,
   type FilterChangedEvent,
   type FilterModel,
+  type FindChangedEvent,
   type GlobalSearchConfig,
   type GridApi,
   type GridDensity,
@@ -123,6 +124,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   >(undefined);
   readonly masterDetail = input<boolean | undefined>(undefined);
   readonly rowNumbers = input<GridOptions<TData>['rowNumbers']>(undefined);
+  readonly findSearchValue = input<string | undefined>(undefined);
+  readonly find = input<GridOptions<TData>['find']>(undefined);
   readonly isRowMaster = input<((data: TData, node: RowNode<TData>) => boolean) | undefined>(
     undefined,
   );
@@ -227,6 +230,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly treeNodeToggled = output<TreeNodeToggledEvent<TData>>();
   readonly treeExpansionChanged = output<TreeExpansionChangedEvent<TData>>();
   readonly pivotChanged = output<PivotChangedEvent<TData>>();
+  readonly findChanged = output<FindChangedEvent<TData>>();
   readonly cellSelectionChanged = output<CellSelectionChangedEvent<TData>>();
   readonly rowsNearEnd = output<RowsNearEndEvent<TData>>();
   readonly rowDragEnd = output<RowDragEndEvent<TData>>();
@@ -265,6 +269,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
     onTreeNodeToggled: (e) => this.treeNodeToggled.emit(e),
     onTreeExpansionChanged: (e) => this.treeExpansionChanged.emit(e),
     onPivotChanged: (e) => this.pivotChanged.emit(e),
+    onFindChanged: (e) => this.findChanged.emit(e),
     onCellSelectionChanged: (e) => this.cellSelectionChanged.emit(e),
     onRowsNearEnd: (e) => this.rowsNearEnd.emit(e),
     onRowDragEnd: (e) => this.rowDragEnd.emit(e),
@@ -362,6 +367,8 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       serverSideDatasource: this.serverSideDatasource(),
       masterDetail: this.masterDetail(),
       rowNumbers: this.rowNumbers(),
+      findSearchValue: this.findSearchValue(),
+      find: this.find(),
       isRowMaster: this.isRowMaster(),
       detailRowHeight: this.detailRowHeight(),
       detailCellRenderer: this.detailCellRenderer(),

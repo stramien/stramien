@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Find.** `findSearchValue` highlights matching text in the grid without hiding rows, ignoring case and accents.
+  - `findNext()`, `findPrevious()` and `findGoTo(n)` step through the matches and scroll to them, over pages; `findChanged` reports the active match and the total.
+  - `find: true` adds a toolbar box with the count and previous / next buttons, which Ctrl/Cmd+F focuses.
+  - Uses the CSS Custom Highlight API, marking whole cells where a browser lacks it. The Sales demo has the box.
 - **Column spanning.** `colSpan` on a column lets a cell cover the columns to its right, per row (a number or a function).
   - The covered cells are hidden, the spanning cell follows column resizes and data updates, and spans stop at the pinned zone's edge.
   - Keyboard navigation and Tab-editing skip covered cells.

@@ -992,3 +992,27 @@ columnDefs: [
 - The data is unchanged: CSV and Excel export, copying a cell range, filters and the search still see every cell, covered ones included.
 - Grids with a `colSpan` column render all columns rather than only those in view, so a span can start left of the visible area. Spans apply to body rows; pinned and summary rows don't span.
 
+## 40. Find
+
+Find highlights text in the grid without hiding rows, like Ctrl+F in a document. The search (`globalSearch`) filters rows; find only marks them, and you step from match to match.
+
+```ts
+const api = createGrid(el, {
+  rowData,
+  columnDefs,
+  find: true, // a find box in the toolbar
+});
+
+// Or drive it yourself
+api.updateOptions({ findSearchValue: 'germ' });
+api.findNext();
+api.findGetActiveMatch(); // { node, colId, numInMatch: 1, matchNumber: 2 }
+```
+
+- Matching ignores case and accents ("arhus" finds "Århus") and looks at the text a cell shows, formatted values and group names included. Row numbers, the selection column and cells hidden by a column span are skipped.
+- Every row that is displayed counts, over all pages; rows under a collapsed group don't. Moving to a match changes the page when needed and scrolls the row and column into view.
+- The matches follow the data: sorting, filtering, editing and new rows count them again, and the active match stays where it is while it still exists.
+- `findChanged` (`onFindChanged`) fires with `{ findSearchValue, activeMatch, totalMatches }`, so you can build your own find box.
+- In the toolbar box, Enter goes to the next match, Shift+Enter to the previous one, and Escape clears it. Ctrl/Cmd+F inside the grid jumps to the box instead of the browser's own find.
+- The matched text is marked with the [CSS Custom Highlight API](https://developer.mozilla.org/docs/Web/API/CSS_Custom_Highlight_API), which leaves the cell's DOM alone. Where a browser doesn't have it, the whole cell is marked instead. The cell with the active match also gets an outline and the class `st-find-active`; every cell with a match has `st-find-match`. Colours: `--st-find-match`, `--st-find-match-text`, `--st-find-active` and `--st-find-active-text`.
+

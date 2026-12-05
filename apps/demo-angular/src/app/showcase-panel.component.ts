@@ -97,6 +97,7 @@ import {
             [groupDefaultExpanded]="o.groupDefaultExpanded"
             [cellSelection]="o.cellSelection"
             [rowNumbers]="o.rowNumbers"
+            [find]="o.find"
             [csvExport]="o.csvExport"
             [excelExport]="o.excelExport"
             [pivotMode]="o.pivotMode"

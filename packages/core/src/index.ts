@@ -57,6 +57,8 @@ export type {
   FilterModel,
   FilterPanelConfig,
   FilterType,
+  FindChangedEvent,
+  FindMatch,
   GalleryLayoutConfig,
   GetContextMenuItemsParams,
   GlobalSearchConfig,
