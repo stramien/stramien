@@ -706,7 +706,7 @@ const productsShowcase: Showcase = {
     const columnDefs: ColumnDefItem<Product>[] = [
       {
         field: 'image',
-        headerName: '',
+        headerName: 'Image',
         pinned: 'left',
         ...imageColumn<Product>({ width: 48, height: 48 }),
       },

@@ -1303,6 +1303,18 @@
     overflow: hidden;
   }
 
+  /*
+   * The pivot total column: bold, with a see-through tint that adds to the row under it.
+   * :where lets the cell range and other cell states win.
+   */
+  .st-cell:where(.st-cell-pivot-total) {
+    background-color: var(
+      --st-pivot-total-bg,
+      color-mix(in srgb, var(--st-text-primary) 4%, transparent)
+    );
+    font-weight: 600;
+  }
+
   .st-cell:focus-visible {
     outline: var(--st-focus-ring);
     outline-offset: -2px;
@@ -3205,6 +3217,27 @@
   .st-row.st-row-tree-group {
     background-color: var(--st-surface);
     font-weight: 600;
+  }
+
+  /*
+   * Pivot mode: the innermost groups are the table's data rows, striped like any other row;
+   * the subtotal rows above them get a clearer tint than ordinary group rows. :where keeps
+   * the hover rule below in charge.
+   */
+  .st-row.st-row-tree-group:where(.st-row-pivot-leaf) {
+    background-color: var(--st-row-odd);
+    font-weight: inherit;
+  }
+
+  .st-row.st-row-tree-group:where(.st-row-pivot-leaf.st-row-even) {
+    background-color: var(--st-row-even);
+  }
+
+  .st-row.st-row-tree-group:where(.st-row-pivot-subtotal) {
+    background-color: var(
+      --st-pivot-subtotal-bg,
+      color-mix(in srgb, var(--st-text-primary) 5%, var(--st-bg))
+    );
   }
 
   .st-row.st-row-tree-group.st-row-hovered {

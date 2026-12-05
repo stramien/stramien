@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Grand totals come from `pinnedBottomSummary`.
   - Column menus have Pivot by, Stop pivoting by and Leave pivot mode. While pivoted, every column menu offers Pivot by for each hidden column with `enablePivot`.
   - New API: `setPivotMode`, `isPivotMode`, `setPivotColumns`, `getPivotColumns` and `getPivotResultColumns`. New event: `pivotChanged`. `pivot` is now part of the grid state.
+  - Subtotal rows are tinted and bold, the deepest rows are striped like data rows, and the total columns are tinted and bold.
   - CSV and Excel export write the pivot table.
   - The options are props in React, Vue and Angular, and the texts are in every included language. A Pivot tab in the demos shows it.
 - **Excel export.** `api.exportDataAsExcel(params)` downloads an .xlsx file and `api.getDataAsExcel(params)` returns one as a `Blob`. There are no dependencies.

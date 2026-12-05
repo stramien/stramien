@@ -265,6 +265,30 @@ describe('pivot mode', () => {
     expect(api.isPivotMode()).toBe(false);
   });
 
+  it('marks subtotal rows, innermost rows and the total column', () => {
+    const { el, api } = setup({ pivotRowTotals: 'after', groupDefaultExpanded: 1 }, [
+      { field: 'region', rowGroup: true },
+      { field: 'country', rowGroup: true },
+      { field: 'quarter', pivot: true },
+      { field: 'amount', aggFunc: 'sum' },
+    ]);
+    const rowText = (sel: string) =>
+      [...el.querySelectorAll(`.st-body-center-inner ${sel}`)].map((r) => {
+        const idx = (r as HTMLElement).querySelector<HTMLElement>('.st-cell')!.dataset.stRowIndex!;
+        return api.getDisplayedRows()[Number(idx)]!.treeGroupKey;
+      });
+    expect(rowText('.st-row-pivot-subtotal')).toEqual(['Europe', 'Asia']);
+    expect(rowText('.st-row-pivot-leaf')).toEqual(['NL', 'DE', 'JP']);
+    const totals = el.querySelectorAll('.st-cell-pivot-total');
+    expect(totals.length).toBe(5);
+    expect([...totals].every((c) => (c as HTMLElement).dataset.stColId!.includes('total'))).toBe(
+      true,
+    );
+    api.setPivotMode(false);
+    expect(el.querySelector('.st-row-pivot-subtotal, .st-row-pivot-leaf')).toBeNull();
+    expect(el.querySelector('.st-cell-pivot-total')).toBeNull();
+  });
+
   it('exports the pivot table', () => {
     const { api } = setup({ pivotRowTotals: 'after' });
     expect(api.getDataAsCsv().split('\r\n')).toEqual([

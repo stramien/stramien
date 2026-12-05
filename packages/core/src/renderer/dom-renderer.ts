@@ -4651,9 +4651,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.syncUserRowClasses(entry);
     const isTree = this.callbacks.isTreeDataEnabled();
     const node = entry.node;
+    // A pivot table's innermost groups are its data rows: they look like ordinary rows, and
+    // only the subtotal rows above them stand out
+    const pivotGroup = isTree && this.callbacks.isPivotMode() && Boolean(node.isGroupRow);
     for (const rowEl of entry.linkedRows) {
       rowEl.classList.toggle('st-row-tree-parent', isTree && Boolean(node.hasChildren));
       rowEl.classList.toggle('st-row-tree-group', isTree && Boolean(node.isGroupRow));
+      rowEl.classList.toggle('st-row-pivot-subtotal', pivotGroup && Boolean(node.hasChildren));
+      rowEl.classList.toggle('st-row-pivot-leaf', pivotGroup && !node.hasChildren);
       if (rowEl.getAttribute('role') === 'row') {
         if (isTree) {
           rowEl.setAttribute('aria-level', String((node.treeLevel ?? 0) + 1));
@@ -5486,6 +5491,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (col.align === 'right') cell.classList.add('st-cell-align-right');
     if (col.align === 'center') cell.classList.add('st-cell-align-center');
     if (col.wrapText) cell.classList.add('st-cell-wrap');
+    if (col.pivotRole === 'total') cell.classList.add('st-cell-pivot-total');
 
     if (col.isSelectionColumn) {
       if (!node.isGroupRow) {
