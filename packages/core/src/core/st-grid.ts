@@ -336,6 +336,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   constructor(container: HTMLElement, options: GridOptions<TData>) {
     this.options = { ...options };
+    this.pivotModeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
     this.sortModel = options.initialState?.sortModel
       ? [...options.initialState.sortModel]
@@ -1014,6 +1015,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.options.onFindChanged?.(payload);
     this.eventBus.emit('findChanged', payload);
   }
+
+  /** The `pivotMode` option as last passed in; the mode in effect is `options.pivotMode`. */
+  private pivotModeOption: boolean | undefined;
 
   private emitPivotChanged(): void {
     const payload: PivotChangedEvent<TData> = {
@@ -3379,6 +3383,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const prevPivotMax = this.options.pivotMaxColumns;
         const prevRowNumbers = this.options.rowNumbers;
         const prevFindSearchValue = this.options.findSearchValue;
+        // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
+        // switched in the grid; only a new value applies
+        const keepPivotMode =
+          'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivotModeOption);
+        const currentPivotMode = this.options.pivotMode;
+        if ('pivotMode' in partial) this.pivotModeOption = partial.pivotMode;
         const prevExternal = [
           this.options.isExternalFilterPresent,
           this.options.doesExternalFilterPass,
@@ -3398,6 +3408,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             : null;
 
         this.options = { ...this.options, ...partial };
+        if (keepPivotMode) this.options.pivotMode = currentPivotMode;
         if ('getRowClass' in partial || 'rowClassRules' in partial) {
           this.renderer.refreshRowClasses();
         }

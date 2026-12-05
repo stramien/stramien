@@ -1162,9 +1162,10 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
    */
   rowGroupIndex?: number;
   /**
-   * Adds "Group by <column>" (or "Ungroup <column>" while grouped) to this column's menu.
-   * While the rows are grouped by such columns, every column menu lists their "Ungroup" items,
-   * so hidden grouped columns can be ungrouped too. Default: `false`.
+   * Adds "Group by <column>" (or "Ungroup <column>" while grouped) to this column's menu, and
+   * lets the group bar (`rowGroupPanelShow`, `pivotPanelShow`) add it to the Rows. While the
+   * rows are grouped by such columns and the bar is not shown, every column menu lists their
+   * "Ungroup" items, so hidden grouped columns can be ungrouped too. Default: `false`.
    */
   enableRowGroup?: boolean;
 

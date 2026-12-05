@@ -1100,7 +1100,11 @@ export class ColumnController<TData = Record<string, unknown>> {
         if (this.fitColumns) this.userWidths.add(col.colId);
         this.setOverride(col.colId, { width: col.width });
       }
+      // A listed column without aggFunc uses its definition's, so an older state undoes a change
       if (item.aggFunc !== undefined) this.setColumnAggFunc(col.colId, item.aggFunc);
+      else if (this.userAggFunc.has(col.colId)) {
+        this.setColumnAggFunc(col.colId, this.declaredAgg.get(col.colId) ?? null);
+      }
       ordered.push(col);
     }
 

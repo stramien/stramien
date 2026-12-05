@@ -411,6 +411,23 @@
   }
 
   /* The Pivot switch: a label with a small track and thumb */
+  /* Touch screens: chips and their buttons big enough to tap */
+  @media (pointer: coarse) {
+    .st-group-chip {
+      height: 32px;
+    }
+
+    .st-group-chip-remove {
+      width: 28px;
+      height: 28px;
+    }
+
+    .st-group-bar-add {
+      width: 32px;
+      height: 32px;
+    }
+  }
+
   .st-group-bar-switch {
     display: inline-flex;
     align-items: center;

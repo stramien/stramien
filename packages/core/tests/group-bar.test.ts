@@ -77,14 +77,57 @@ describe('value columns', () => {
     expect(api.getDataAsCsv().split('\r\n')[1]).toBe('Europe,2,1');
   });
 
-  it('drops a sort on a column that went away', () => {
+  it('keeps a sort on a column that went away, for when it comes back', () => {
     const { api } = setup();
     api.setColumnAggFunc('units', 'sum');
-    const unitsQ2 = api.getPivotResultColumns().find((c) => c.headerName === 'Sum of Units')!;
+    const unitsQ2 = api
+      .getPivotResultColumns()
+      .find((c) => c.headerName === 'Sum of Units' && c.pivotKeys?.[0] === 'Q2')!;
     api.setSortModel([{ colId: unitsQ2.colId, sort: 'desc' }]);
+    // Asia sold 4 in Q2, Europe 2
+    expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toEqual(['Asia', 'Europe']);
     api.setColumnAggFunc('units', null);
-    expect(() => api.getDisplayedRows()).not.toThrow();
-    expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toHaveLength(2);
+    expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toEqual(['Europe', 'Asia']);
+    // As when a filter hides a pivot key for a while: the sort applies again when it returns
+    expect(api.getSortModel()).toEqual([{ colId: unitsQ2.colId, sort: 'desc' }]);
+    api.setColumnAggFunc('units', 'sum');
+    expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toEqual(['Asia', 'Europe']);
+  });
+
+  it('an older state undoes a change, and pivotMode passed again keeps the switch', () => {
+    const { api } = setup();
+    const saved = api.getState();
+    api.setColumnAggFunc('amount', 'avg');
+    api.setColumnAggFunc('units', 'max');
+    api.applyState(saved);
+    expect(api.getColumns().find((c) => c.colId === 'amount')!.aggFunc).toBe('sum');
+    expect(api.getValueColumns()).toEqual(['amount']);
+
+    api.setPivotMode(false);
+    // An adapter passes all its props again on any change
+    api.updateOptions({ pivotMode: true, rowHeight: 40 });
+    expect(api.isPivotMode()).toBe(false);
+    api.updateOptions({ pivotMode: false });
+    api.updateOptions({ pivotMode: true });
+    expect(api.isPivotMode()).toBe(true);
+  });
+
+  it('names the columns and leaves out the totals without pivot columns', () => {
+    const { api } = setup({ pivotRowTotals: 'after' });
+    const shown = () =>
+      api
+        .getPivotResultColumns()
+        .filter((c) => c.pivotRole !== 'group')
+        .map((c) => c.headerName);
+    expect(shown()).toEqual(['Q1', 'Q2', 'Total']);
+    api.setPivotColumns([]);
+    expect(shown()).toEqual(['Sum of Amount']);
+    api.setColumnAggFunc('units', 'sum');
+    expect(shown()).toEqual(['Sum of Amount', 'Sum of Units']);
+    api.setColumnAggFunc('units', null);
+    api.setColumnAggFunc('amount', null);
+    expect(shown()).toEqual(['Count']);
+    expect(api.getDataAsCsv().split('\r\n')).toEqual(['Region,Count', 'Europe,3', 'Asia,1']);
   });
 
   it('changes group totals outside pivot mode too', () => {

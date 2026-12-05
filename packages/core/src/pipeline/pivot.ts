@@ -161,20 +161,22 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     pivotValueColId: isCount ? undefined : valueCol.colId,
   });
 
-  const totals: ResolvedColDef<TData, unknown>[] = input.rowTotals
-    ? valueColumns.map((valueCol, i) => {
-        const header = isCount ? text.count : text.valueHeader(valueCol);
-        return {
-          ...base(valueCol),
-          colId: `${TOTAL_PREFIX}${valueCol.colId}`,
-          field: `__st_pivot_t${i}`,
-          headerName: text.totalHeader(header, single),
-          headerGroupPath: [],
-          aggFunc: ({ nodes }) => aggregate(valueCol, nodes),
-          pivotRole: 'total' as const,
-        };
-      })
-    : [];
+  // Without pivot columns there is one column per value, which is its own total
+  const totals: ResolvedColDef<TData, unknown>[] =
+    input.rowTotals && pivotColumns.length > 0
+      ? valueColumns.map((valueCol, i) => {
+          const header = isCount ? text.count : text.valueHeader(valueCol);
+          return {
+            ...base(valueCol),
+            colId: `${TOTAL_PREFIX}${valueCol.colId}`,
+            field: `__st_pivot_t${i}`,
+            headerName: text.totalHeader(header, single),
+            headerGroupPath: [],
+            aggFunc: ({ nodes }) => aggregate(valueCol, nodes),
+            pivotRole: 'total' as const,
+          };
+        })
+      : [];
 
   const results: ResolvedColDef<TData, unknown>[] = [];
   const limit = Math.max(0, Math.floor(input.maxColumns));
@@ -198,11 +200,12 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
         ...base(valueCol),
         colId: `${RESULT_PREFIX}${encodeKey(pathKeys)}:${valueCol.colId}`,
         field: `__st_pivot_${fieldIdx++}`,
-        headerName: single
-          ? (labels[labels.length - 1] ?? '')
-          : isCount
-            ? text.count
-            : text.valueHeader(valueCol),
+        headerName:
+          single && labels.length > 0
+            ? labels[labels.length - 1]!
+            : isCount
+              ? text.count
+              : text.valueHeader(valueCol),
         headerGroupPath,
         aggFunc: ({ nodes }) =>
           aggregate(

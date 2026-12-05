@@ -237,7 +237,7 @@ interface ColGroupDef<TData> {
 | `enableValue` | `boolean` | Lets the group bar (`pivotPanelShow`) add the column to **Values** and change its aggFunc. Default `false`. |
 | `allowedAggFuncs` | `BuiltInAggFunc[]` | The aggFuncs the group bar offers for the column. Default: all built-in ones. Doesn't limit `aggFunc` or `setColumnAggFunc`. |
 | `defaultAggFunc` | `BuiltInAggFunc` | The aggFunc the group bar gives the column when it adds it to **Values**. Default `'sum'`. |
-| `enableRowGroup` | `boolean` | Adds **Group by &lt;column&gt;** (or **Ungroup &lt;column&gt;** while grouped) to the column menu. While rows are grouped by such columns, every column menu lists their **Ungroup** items, so hidden grouped columns can be ungrouped too. Default `false`. |
+| `enableRowGroup` | `boolean` | Adds **Group by &lt;column&gt;** (or **Ungroup &lt;column&gt;** while grouped) to the column menu, and lets the group bar add the column to **Rows**. While rows are grouped by such columns and the group bar is not shown, every column menu lists their **Ungroup** items, so hidden grouped columns can be ungrouped too. Default `false`. |
 | `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((params) => unknown)` | Aggregation used by `pinnedBottomSummary` and by the group rows of tree data and row grouping. Built-in functions skip blank (`null`, `undefined`, empty) and non-numeric cells; `count` counts non-blank cells. Without a `valueFormatter`/`summaryFormatter`, `avg` is shown with at most two decimals. |
 | `summaryFormatter` | `({ value, colDef, api }) => string` | Formats the aggregated value in the pinned summary row. |
 
