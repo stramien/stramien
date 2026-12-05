@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Move Left / Move Right** in the column menu move a column without a mouse. Focus stays on the column's menu button and screen readers hear the new position. New texts `moveColumnLeft`, `moveColumnRight` and `columnMovedTo` in every included language.
+
+### Fixed
+- **Moving columns by dragging** works reliably. The drag follows the pointer instead of the browser's drag and drop, so:
+  - letting go anywhere moves the column, also over the rows, instead of snapping back;
+  - the drop line shows where the column lands and does not show where nothing would change;
+  - the header scrolls near the edges of a wide grid, so far columns are within reach;
+  - pressing a header's filter or menu button no longer starts a drag, and the click that ends a drag no longer sorts;
+  - it works on touch screens, with a press and hold;
+  - a column lands where it was dropped also when pinned and unpinned columns are mixed in the column order.
+- **Column menu focus:** after Pin, Hide, Auto-size and the other items, focus goes back to the column's menu button instead of the page.
+- **Drop lines in forced colors:** the row and column drop lines stay visible in Windows high contrast mode.
+
 ## [0.19.0] - 2026-12-05
 
 ### Added

@@ -194,3 +194,5 @@ Stramien implements the WAI-ARIA `grid` pattern (`role="grid"`, `row`, `columnhe
 | `Cmd/Ctrl + Z` | Undo last cell edit |
 | `Cmd/Ctrl + Shift + Z` / `Ctrl + Y` | Redo undone cell edit |
 | `Shift + Click` on column header | Multi-column sort |
+| Column menu → Move Left / Move Right | Move the column one place (the new position is announced) |
+| `Escape` (while dragging a column) | Cancel the move |

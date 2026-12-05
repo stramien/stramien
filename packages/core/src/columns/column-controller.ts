@@ -724,34 +724,73 @@ export class ColumnController<TData = Record<string, unknown>> {
   moveColumn(colId: string, toDisplayedIndex: number, targetPinned?: PinnedDirection): boolean {
     const col = this.getColumn(colId);
     if (!col?.movable || this.isSystemColumn(col)) return false;
+    if (!this.placeColumn(col, toDisplayedIndex, targetPinned)) return false;
+    if (targetPinned !== undefined) this.setOverride(colId, { pinned: targetPinned });
+    this.recordUserOrder();
+    this.updatePinningCollapse();
+    return true;
+  }
 
+  /**
+   * Where `moveColumn` would put a column, without moving it: the displayed column ids after
+   * the move and the column's pin, or `null` when the column cannot move. A column drag draws
+   * its drop line from this, so the line, the no-op check and the move agree.
+   */
+  previewMove(
+    colId: string,
+    toDisplayedIndex: number,
+    targetPinned?: PinnedDirection,
+  ): { order: string[]; pinned: PinnedDirection } | null {
+    const col = this.getColumn(colId);
+    if (!col?.movable || this.isSystemColumn(col)) return null;
+    const savedColumns = [...this.columns];
+    const savedPinned = col.pinned;
+    try {
+      if (!this.placeColumn(col, toDisplayedIndex, targetPinned)) return null;
+      return { order: this.getDisplayedColumnsFlat().map((c) => c.colId), pinned: col.pinned };
+    } finally {
+      this.columns = savedColumns;
+      col.pinned = savedPinned;
+    }
+  }
+
+  /** Moves a column in the list (and sets its pin), without recording anything. */
+  private placeColumn(
+    col: ResolvedColDef<TData, unknown>,
+    toDisplayedIndex: number,
+    targetPinned?: PinnedDirection,
+  ): boolean {
     const currentIdx = this.columns.indexOf(col);
     if (currentIdx === -1) return false;
+    if (targetPinned !== undefined) col.pinned = targetPinned;
 
-    if (targetPinned !== undefined) {
-      col.pinned = targetPinned;
-      this.setOverride(colId, { pinned: targetPinned });
-    }
-
-    const flatWithout = this.getDisplayedColumnsFlat().filter((c) => c.colId !== colId);
+    const flatWithout = this.getDisplayedColumnsFlat().filter((c) => c.colId !== col.colId);
     let minIndex = 0;
     while (minIndex < flatWithout.length && this.isSystemColumn(flatWithout[minIndex]!)) {
       minIndex++;
     }
     const clampedIndex = Math.max(minIndex, Math.min(flatWithout.length, toDisplayedIndex));
 
-    const targetCol = flatWithout[clampedIndex];
+    // The grid shows the left-pinned columns, then the others, then the right-pinned ones, each
+    // group in list order: the column goes to its place within its own group, so that it shows
+    // where it was dropped however pinned and unpinned columns are mixed in the list
+    const group = col.pinned ?? null;
+    const groupCols = flatWithout.filter((c) => (c.pinned ?? null) === group);
+    const before = flatWithout
+      .slice(0, clampedIndex)
+      .filter((c) => (c.pinned ?? null) === group).length;
     this.columns.splice(currentIdx, 1);
 
-    if (targetCol) {
-      const insertIdx = this.columns.indexOf(targetCol);
-      this.columns.splice(insertIdx, 0, col);
+    const anchor = groupCols[before];
+    if (anchor) {
+      this.columns.splice(this.columns.indexOf(anchor), 0, col);
+    } else if (groupCols.length > 0) {
+      this.columns.splice(this.columns.indexOf(groupCols[groupCols.length - 1]!) + 1, 0, col);
     } else {
-      this.columns.push(col);
+      const targetCol = flatWithout[clampedIndex];
+      if (targetCol) this.columns.splice(this.columns.indexOf(targetCol), 0, col);
+      else this.columns.push(col);
     }
-
-    this.recordUserOrder();
-    this.updatePinningCollapse();
     return true;
   }
 

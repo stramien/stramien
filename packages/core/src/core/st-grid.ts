@@ -543,6 +543,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onResizeColumn: (colId, width, finished) => this.api.setColumnWidth(colId, width, finished),
       onAutoSizeColumn: (colId) => this.api.autoSizeColumn(colId),
       onMoveColumn: (colId, toIndex, pinned) => this.api.moveColumn(colId, toIndex, pinned),
+      previewColumnMove: (colId, toIndex, pinned) =>
+        this.columnController.previewMove(colId, toIndex, pinned),
       isPinningCollapsed: () => this.columnController.isPinningCollapsed(),
       onPinColumn: (colId, pinned) => this.api.setColumnPinned(colId, pinned),
       onSetColumnVisible: (colId, visible) => this.api.setColumnVisible(colId, visible),

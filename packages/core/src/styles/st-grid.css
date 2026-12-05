@@ -624,14 +624,6 @@
     outline-offset: -2px;
   }
 
-  .st-header-cell.st-drop-left {
-    box-shadow: inset 3px 0 0 var(--st-accent);
-  }
-
-  .st-header-cell.st-drop-right {
-    box-shadow: inset -3px 0 0 var(--st-accent);
-  }
-
   .st-header-cell.st-dragging {
     opacity: 0.45;
   }
@@ -2153,7 +2145,9 @@
   }
 
   .st-grid.st-row-dragging-active,
-  .st-grid.st-row-dragging-active * {
+  .st-grid.st-row-dragging-active *,
+  .st-grid.st-column-dragging-active,
+  .st-grid.st-column-dragging-active * {
     /* biome-ignore lint/complexity/noImportantStyles: the grabbing cursor wins over every cell cursor while dragging */
     cursor: grabbing !important;
     user-select: none;
@@ -2163,7 +2157,8 @@
     opacity: 0.45;
   }
 
-  .st-row-drag-ghost {
+  .st-row-drag-ghost,
+  .st-column-drag-ghost {
     position: fixed;
     z-index: 1001;
     max-width: 280px;
@@ -2179,6 +2174,19 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     pointer-events: none;
+  }
+
+  /* Column drag: where the column lands, over the header and the rows */
+  .st-column-drop-line {
+    position: fixed;
+    z-index: 1000;
+    width: 2px;
+    background-color: var(--st-accent);
+    pointer-events: none;
+  }
+
+  .st-column-drop-line[hidden] {
+    display: none;
   }
 
   .st-row-drop-line {
@@ -2875,6 +2883,13 @@
   }
 
   @media (forced-colors: active) {
+    /* The drop lines are backgrounds, which forced colors would paint away */
+    .st-column-drop-line,
+    .st-row-drop-line {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+
     .st-action-btn {
       border-color: ButtonText;
     }

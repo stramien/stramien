@@ -840,3 +840,12 @@ filterPanel: { columns: ['category', 'brand', 'price', 'rating'], position: 'lef
 - It uses the ordinary column filters: column menus, floating filters, Clear filters, `setFilterModel` and `getState` stay in step with it. A filter the panel can't show (say "not equal" from a column menu) is named, with a Clear button.
 
 Without `columns`, every column with a set, number or date filter gets a section, hidden columns too. A **Filters** button in the toolbar (with the number of active filters) shows and hides the panel; on a grid narrower than 760px the panel opens as a drawer over the rows instead, which Escape and × close. With server-side rows the checkboxes list the known values without counts.
+
+## 33. Moving Columns
+
+Drag a column's header to move it. The drag starts once the pointer has moved a few pixels, so a click still sorts; on a touch screen, press and hold the header first. A line shows where the column will land, over the header and the rows, and no line shows where dropping would change nothing. Only the left–right position of the pointer counts, so you can let go over the rows too. Near the edges of a wide grid, the columns scroll along. Escape cancels.
+
+Dropping a column among pinned columns pins it on that side; dropping a pinned column among the others unpins it. When the grid is too narrow to show pinned zones, a drag only reorders and keeps the column's pin.
+
+Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column's menu button and tell screen readers the new position. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
+

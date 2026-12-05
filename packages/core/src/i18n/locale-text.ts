@@ -120,6 +120,10 @@ export const DEFAULT_LOCALE_TEXT = {
   pinLeft: 'Pin Left',
   pinRight: 'Pin Right',
   noPin: 'No Pin',
+  moveColumnLeft: 'Move Left',
+  moveColumnRight: 'Move Right',
+  /** Placeholders: `{column}`, `{position}`, `{count}`. */
+  columnMovedTo: '{column} moved to column {position} of {count}',
   autoSizeColumn: 'Auto-size Column',
   fitAllColumns: 'Fit All Columns',
   hideColumn: 'Hide Column',

@@ -206,6 +206,12 @@ export interface RendererCallbacks<TData> {
   onResizeColumn: (colId: string, width: number, finished: boolean) => void;
   onAutoSizeColumn: (colId: string) => void;
   onMoveColumn: (colId: string, toIndex: number, pinned: PinnedDirection | undefined) => void;
+  /** Where a move would put the column, without moving it (`null`: it cannot move). */
+  previewColumnMove: (
+    colId: string,
+    toIndex: number,
+    pinned: PinnedDirection | undefined,
+  ) => { order: string[]; pinned: PinnedDirection } | null;
   /** True while pinned columns are shown in the center zone because the grid is too narrow. */
   isPinningCollapsed: () => boolean;
   onPinColumn: (colId: string, pinned: PinnedDirection) => void;
@@ -557,7 +563,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     next: HTMLButtonElement;
     last: HTMLButtonElement;
   } | null = null;
-  private draggedColId: string | null = null;
+  /** The column a header drag is moving, while it runs. */
+  private columnDragColId: string | null = null;
   private destroyed = false;
   /** Row counts used for aria-rowindex / aria-rowcount (header group rows, pinned rows). */
   private headerGroupRowCount = 0;
@@ -2348,56 +2355,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     cell.appendChild(actions);
 
-    // Drag-and-drop column reordering
+    // Column reordering: a pointer drag from the header (see startColumnDrag)
     if (col.movable) {
-      cell.draggable = true;
-      cell.addEventListener('dragstart', (e) => {
-        if ((e.target as HTMLElement)?.closest('.st-resize-handle')) {
-          e.preventDefault();
-          return;
-        }
-        this.draggedColId = col.colId;
-        cell.classList.add('st-dragging');
-        e.dataTransfer?.setData('text/plain', col.colId);
-        if (e.dataTransfer) {
-          e.dataTransfer.effectAllowed = 'move';
-        }
-      });
-      cell.addEventListener('dragend', () => {
-        this.draggedColId = null;
-        cell.classList.remove('st-dragging');
-        this.clearDropIndicators();
-      });
-      cell.addEventListener('dragover', (e) => {
-        if (!this.draggedColId || this.draggedColId === col.colId) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-        const rect = cell.getBoundingClientRect();
-        const isRightHalf = e.clientX > rect.left + rect.width / 2;
-        this.clearDropIndicators();
-        cell.classList.add(isRightHalf ? 'st-drop-right' : 'st-drop-left');
-      });
-      cell.addEventListener('dragleave', () => {
-        cell.classList.remove('st-drop-left', 'st-drop-right');
-      });
-      cell.addEventListener('drop', (e) => {
-        e.preventDefault();
-        const sourceId = this.draggedColId || e.dataTransfer?.getData('text/plain');
-        this.clearDropIndicators();
-        if (!sourceId || sourceId === col.colId) return;
-
-        const rect = cell.getBoundingClientRect();
-        const isRightHalf = e.clientX > rect.left + rect.width / 2;
-        const flatWithout = this.callbacks
-          .getDisplayedColumnsFlat()
-          .filter((c) => c.colId !== sourceId);
-        const targetIdx = flatWithout.findIndex((c) => c.colId === col.colId);
-        const insertIdx = targetIdx === -1 ? flatWithout.length : targetIdx + (isRightHalf ? 1 : 0);
-        // While pinning is collapsed every column is shown in the center zone, so the target's
-        // pin says nothing about where the user dropped: only reorder, keep the source's pin.
-        const targetPinned = this.callbacks.isPinningCollapsed() ? undefined : col.pinned;
-        this.callbacks.onMoveColumn(sourceId, insertIdx, targetPinned);
-      });
+      cell.classList.add('st-header-movable');
+      cell.addEventListener('pointerdown', (e) => this.startColumnDrag(col.colId, e));
+      // The header renders again during a drag (auto-scroll, data): keep the source marked
+      if (this.columnDragColId === col.colId) cell.classList.add('st-dragging');
     }
 
     // Column Resize Handle
@@ -2458,9 +2421,249 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return cell;
   }
 
-  private clearDropIndicators(): void {
-    for (const el of this.headerRootEl.querySelectorAll('.st-drop-left, .st-drop-right')) {
-      el.classList.remove('st-drop-left', 'st-drop-right');
+  /**
+   * Moves a column by dragging its header. It starts once the pointer has moved a few pixels
+   * (a touch first holds still), so a click still sorts. Where it lands comes from the
+   * pointer's x anywhere on the page, worked out from the column model rather than the header
+   * cells, which render again during the drag. The drop line shows the landing that
+   * `moveColumn` will give, and nothing when the drop would change nothing. The center
+   * scrolls when the pointer nears its edges; Escape cancels.
+   */
+  private startColumnDrag(colId: string, down: PointerEvent): void {
+    if (down.button !== 0 || this.columnDragColId !== null) return;
+    const target = down.target instanceof Element ? down.target : null;
+    if (target?.closest('.st-header-icon-btn, .st-resize-handle, input, select, textarea, a')) {
+      return;
+    }
+    const source = this.callbacks.getDisplayedColumnsFlat().find((c) => c.colId === colId);
+    if (!source) return;
+    const touch = down.pointerType === 'touch';
+    const startX = down.clientX;
+    const startY = down.clientY;
+    let lastX = startX;
+    let started = false;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let ghost: HTMLDivElement | null = null;
+    let line: HTMLDivElement | null = null;
+    let raf: number | null = null;
+    let landing: { index: number; pinned: PinnedDirection | undefined; noOp: boolean } | null =
+      null;
+
+    /** Where each displayed column is on screen, from the zones and the column widths. */
+    const layout = () => {
+      const zones = this.callbacks.getColumnsByZone();
+      const leftR = this.headerLeftEl.getBoundingClientRect();
+      const centerR = this.headerCenterEl.getBoundingClientRect();
+      const rightR = this.headerRightEl.getBoundingClientRect();
+      const pos = new Map<string, { left: number; right: number }>();
+      const place = (cols: ResolvedColDef<TData, unknown>[], x: number) => {
+        for (const c of cols) {
+          pos.set(c.colId, { left: x, right: x + c.width });
+          x += c.width;
+        }
+      };
+      place(zones.left, leftR.left);
+      place(zones.center, centerR.left - this.headerCenterEl.scrollLeft);
+      place(zones.right, rightR.left);
+      return { zones, pos, leftR, centerR, rightR };
+    };
+
+    const landingAt = (clientX: number) => {
+      const { zones, pos, leftR, rightR } = layout();
+      const collapsed = this.callbacks.isPinningCollapsed();
+      let zone: 'left' | 'center' | 'right' = 'center';
+      if (!collapsed && zones.left.length > 0 && clientX < leftR.right) zone = 'left';
+      else if (!collapsed && zones.right.length > 0 && clientX >= rightR.left) zone = 'right';
+      const zoneCols = zones[zone];
+      const flatWithout = this.callbacks.getDisplayedColumnsFlat().filter((c) => c.colId !== colId);
+      // The first column whose middle is right of the pointer: the column lands before it
+      let b = zoneCols.findIndex((c) => {
+        const p = pos.get(c.colId)!;
+        return clientX < (p.left + p.right) / 2;
+      });
+      if (b === -1) b = zoneCols.length;
+      const anchor = zoneCols.slice(b).find((c) => c.colId !== colId);
+      const last = [...zoneCols].reverse().find((c) => c.colId !== colId);
+      let index: number;
+      if (anchor) index = flatWithout.indexOf(anchor);
+      else if (last) index = flatWithout.indexOf(last) + 1;
+      else if (zone === 'left') index = 0;
+      else if (zone === 'right') index = flatWithout.length;
+      else index = flatWithout.filter((c) => c.pinned === 'left').length;
+      const pinned: PinnedDirection | undefined = collapsed
+        ? undefined
+        : zone === 'center'
+          ? null
+          : zone;
+      const preview = this.callbacks.previewColumnMove(colId, index, pinned);
+      if (!preview) return null;
+      const current = this.callbacks.getDisplayedColumnsFlat().map((c) => c.colId);
+      const noOp =
+        preview.pinned === (source.pinned ?? null) &&
+        preview.order.length === current.length &&
+        preview.order.every((id, i) => id === current[i]);
+      return { index, pinned, noOp, order: preview.order, zone };
+    };
+
+    const placeLine = (l: ReturnType<typeof landingAt>) => {
+      if (!line) return;
+      if (!l || l.noOp) {
+        line.hidden = true;
+        return;
+      }
+      const { zones, pos, leftR, centerR, rightR } = layout();
+      const zoneIds = new Set(zones[l.zone].map((c) => c.colId));
+      const i = l.order.indexOf(colId);
+      const next = l.order.slice(i + 1).find((id) => id !== colId && zoneIds.has(id));
+      const prevId = [...l.order.slice(0, i)].reverse().find((id) => zoneIds.has(id));
+      const zoneRect = l.zone === 'left' ? leftR : l.zone === 'right' ? rightR : centerR;
+      let x = next ? pos.get(next)!.left : prevId ? pos.get(prevId)!.right : zoneRect.left;
+      x = Math.min(Math.max(x, zoneRect.left), zoneRect.right);
+      // The header stack has no box of its own (display: contents): from the first header row
+      const groups = this.headerGroupsRootEl.getBoundingClientRect();
+      const top = groups.height > 0 ? groups.top : this.headerRootEl.getBoundingClientRect().top;
+      const bottom = Math.min(
+        this.bodyViewportEl.getBoundingClientRect().bottom,
+        window.innerHeight,
+      );
+      line.hidden = false;
+      line.style.left = `${Math.round(x) - 1}px`;
+      line.style.top = `${Math.round(top)}px`;
+      line.style.height = `${Math.max(0, Math.round(bottom - top))}px`;
+    };
+
+    const update = () => {
+      const l = landingAt(lastX);
+      landing = l ? { index: l.index, pinned: l.pinned, noOp: l.noOp } : null;
+      placeLine(l);
+    };
+
+    const markSource = (on: boolean) => {
+      const el = this.headerRootEl.querySelector<HTMLElement>(
+        `.st-header-cell[data-st-col-id="${escapeAttr(colId)}"]`,
+      );
+      el?.classList.toggle('st-dragging', on);
+    };
+
+    // Near the edges of the center, the center scrolls so the far columns come into reach
+    const autoScroll = () => {
+      raf = null;
+      if (!started) return;
+      const centerR = this.headerCenterEl.getBoundingClientRect();
+      const zones = this.callbacks.getColumnsByZone();
+      const rightR = this.headerRightEl.getBoundingClientRect();
+      const leftR = this.headerLeftEl.getBoundingClientRect();
+      const edge = 40;
+      let dx = 0;
+      const pastLeft = zones.left.length === 0 || lastX > leftR.right;
+      const pastRight = zones.right.length === 0 || lastX < rightR.left;
+      if (lastX < centerR.left + edge && pastLeft) {
+        dx = -Math.min(30, Math.ceil((centerR.left + edge - lastX) / 4));
+      } else if (lastX > centerR.right - edge && pastRight) {
+        dx = Math.min(30, Math.ceil((lastX - (centerR.right - edge)) / 4));
+      }
+      if (dx !== 0) {
+        const before = this.bodyCenterEl.scrollLeft;
+        this.setScrollPosition({ left: before + dx });
+        if (this.bodyCenterEl.scrollLeft !== before) update();
+      }
+      raf = requestAnimationFrame(autoScroll);
+    };
+
+    const begin = () => {
+      started = true;
+      this.columnDragColId = colId;
+      this.closePopover();
+      this.rootEl.classList.add('st-column-dragging-active');
+      markSource(true);
+      window.getSelection?.()?.removeAllRanges();
+      ghost = document.createElement('div');
+      ghost.className = 'st-column-drag-ghost';
+      ghost.textContent = source.headerName;
+      this.rootEl.appendChild(ghost);
+      line = document.createElement('div');
+      line.className = 'st-column-drop-line';
+      line.hidden = true;
+      this.rootEl.appendChild(line);
+      raf = requestAnimationFrame(autoScroll);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return;
+      lastX = e.clientX;
+      if (!started) {
+        const moved = Math.hypot(e.clientX - startX, e.clientY - startY);
+        if (touch) {
+          // A touch that moves before the hold is a scroll, not a drag
+          if (moved > 8) finish(false);
+          return;
+        }
+        if (moved < 4) return;
+        begin();
+      }
+      if (ghost) {
+        ghost.style.left = `${e.clientX + 12}px`;
+        ghost.style.top = `${e.clientY - 14}px`;
+      }
+      update();
+    };
+    // Once a touch drag runs, the page must not scroll under it
+    const onTouchMove = (e: TouchEvent) => {
+      if (started && e.cancelable) e.preventDefault();
+    };
+    const finish = (commit: boolean) => {
+      if (holdTimer !== null) clearTimeout(holdTimer);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('touchmove', onTouchMove);
+      if (raf !== null) cancelAnimationFrame(raf);
+      ghost?.remove();
+      line?.remove();
+      this.rootEl.classList.remove('st-column-dragging-active');
+      if (!started) return;
+      markSource(false);
+      this.columnDragColId = null;
+      // The drag ends with a click on whatever is under the pointer: not a sort
+      const swallow = (e: MouseEvent) => {
+        window.removeEventListener('click', swallow, true);
+        if (!(e.target instanceof Node) || !this.rootEl.contains(e.target)) return;
+        e.stopPropagation();
+        e.preventDefault();
+      };
+      window.addEventListener('click', swallow, true);
+      setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+      if (commit && landing && !landing.noOp) {
+        this.callbacks.onMoveColumn(colId, landing.index, landing.pinned);
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return;
+      if (started) {
+        lastX = e.clientX;
+        update();
+      }
+      finish(true);
+    };
+    const onCancel = () => finish(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !started) return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    if (touch) {
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        begin();
+        update();
+      }, 350);
     }
   }
 
@@ -6725,13 +6928,22 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (pressed !== undefined) {
         btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
       }
-      if (disabledReason) {
+      // A reason shows as a tooltip; an empty one only disables
+      if (disabledReason !== undefined) {
         btn.disabled = true;
-        btn.title = disabledReason;
+        if (disabledReason) btn.title = disabledReason;
       }
       btn.addEventListener('click', () => {
         onClick();
         this.closePopover();
+        // Most items render the header again, which replaces the button the menu opened from:
+        // focus goes to the new one, so a keyboard user carries on where they were
+        if (!trigger.isConnected) {
+          const cell = this.headerRootEl.querySelector<HTMLElement>(
+            `.st-header-cell[data-st-col-id="${escapeAttr(col.colId)}"]`,
+          );
+          (cell?.querySelector<HTMLElement>('.st-menu-btn') ?? cell)?.focus();
+        }
       });
       wrap.appendChild(btn);
     };
@@ -6741,6 +6953,33 @@ export class DomRenderer<TData = Record<string, unknown>> {
       div.className = 'st-menu-divider';
       wrap.appendChild(div);
     };
+
+    // Moving from the keyboard: one place left or right, within the column's own zone
+    if (col.movable && !col.isSelectionColumn && !col.isDetailColumn) {
+      const flat = this.callbacks.getDisplayedColumnsFlat();
+      const idx = flat.findIndex((c) => c.colId === col.colId);
+      const current = flat.map((c) => c.colId);
+      const changes = (toIndex: number) => {
+        const preview = this.callbacks.previewColumnMove(col.colId, toIndex, undefined);
+        return preview?.order.some((id, i) => id !== current[i]) ?? false;
+      };
+      const move = (toIndex: number) => {
+        this.callbacks.onMoveColumn(col.colId, toIndex, undefined);
+        const order = this.callbacks.getDisplayedColumnsFlat();
+        this.announce(
+          this.t('columnMovedTo', {
+            column: col.headerName,
+            position: order.findIndex((c) => c.colId === col.colId) + 1,
+            count: order.length,
+          }),
+        );
+      };
+      const canLeft = idx > 0 && changes(idx - 1);
+      const canRight = idx >= 0 && changes(idx + 1);
+      addItem(this.t('moveColumnLeft'), () => move(idx - 1), undefined, canLeft ? undefined : '');
+      addItem(this.t('moveColumnRight'), () => move(idx + 1), undefined, canRight ? undefined : '');
+      addDivider();
+    }
 
     // Pinning has no visible effect while the grid is too narrow to show pinned zones
     const pinBlocked = this.callbacks.isPinningCollapsed() ? this.t('pinTooNarrow') : undefined;
