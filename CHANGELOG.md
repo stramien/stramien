@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Pivoting.** `pivotMode: true` shows the grouped rows as a pivot table: one row per group (the data rows are left out) and one column per pivot key and value column.
+  - New column settings `pivot`, `pivotIndex` and `enablePivot`, and grid options `pivotRowTotals` and `pivotMaxColumns`. Value columns are the columns with an `aggFunc`, or a row count without them.
+  - The pivot keys come from the filtered rows, sorted by value. They become merged column group headers, and a pinned group column shows the row keys.
+  - Grand totals come from `pinnedBottomSummary`.
+  - Column menus have Pivot by, Stop pivoting by and Leave pivot mode.
+  - New API: `setPivotMode`, `isPivotMode`, `setPivotColumns`, `getPivotColumns` and `getPivotResultColumns`. New event: `pivotChanged`. `pivot` is now part of the grid state.
+  - CSV and Excel export write the pivot table.
+  - The options are props in React, Vue and Angular, and the texts are in every included language. A Pivot tab in the demos shows it.
 - **Excel export.** `api.exportDataAsExcel(params)` downloads an .xlsx file and `api.getDataAsExcel(params)` returns one as a `Blob`. There are no dependencies.
   - The rows and columns are the same as CSV export.
   - Numbers, dates and booleans are real Excel values, and text stays text.

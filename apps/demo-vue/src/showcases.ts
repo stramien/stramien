@@ -953,12 +953,96 @@ const chartsShowcase: Showcase = {
   },
 };
 
+// ---------------------------------------------------------------- Pivot (sales by quarter)
+
+function makePivotSales(): ChartSaleRow[] {
+  const rand = mulberry32(23);
+  const rows: ChartSaleRow[] = [];
+  let id = 1;
+  for (const [region, countries] of Object.entries(CHART_REGIONS)) {
+    for (const country of countries) {
+      for (const product of CHART_PRODUCTS) {
+        for (const quarter of CHART_QUARTERS) {
+          // Not every product sells everywhere every quarter: some cells stay empty
+          if (rand() < 0.12) continue;
+          const base =
+            product === 'Enterprise'
+              ? 54000
+              : product === 'Business'
+                ? 32000
+                : product === 'Team'
+                  ? 18000
+                  : 9500;
+          const revenue = Math.round(base * (0.65 + rand() * 0.9));
+          rows.push({
+            id: id++,
+            region,
+            country,
+            product,
+            quarter,
+            revenue,
+            profit: Math.round(revenue * (0.18 + rand() * 0.28)),
+            customers: Math.round(12 + rand() * 140),
+            nps: Math.round(28 + rand() * 58),
+          });
+        }
+      }
+    }
+  }
+  return rows;
+}
+
+const pivotShowcase: Showcase = {
+  id: 'pivot',
+  title: 'Pivot',
+  tagline: 'Sales by region and country, with a column per quarter: a pivot table with totals.',
+  tryThis: [
+    'Open the Region › Country column menu: pivot by Product instead, stop pivoting by Quarter, or leave pivot mode to see the sales rows.',
+    'Click a Sum of Revenue header to sort the regions by that quarter.',
+    'Export Excel: the quarters become merged header cells above the values, with a frozen header.',
+  ],
+  createOptions: () => {
+    const columnDefs: ColumnDefItem<ChartSaleRow>[] = [
+      { field: 'region', width: 115, filter: 'set', rowGroup: true, enableRowGroup: true },
+      { field: 'country', width: 140, filter: 'set', rowGroup: true, enableRowGroup: true },
+      { field: 'product', width: 120, filter: 'set', enablePivot: true },
+      { field: 'quarter', width: 110, filter: 'set', pivot: true, enablePivot: true },
+      {
+        field: 'revenue',
+        width: 130,
+        ...currencyColumn<ChartSaleRow>({ currency: 'EUR', maximumFractionDigits: 0 }),
+        aggFunc: 'sum',
+      },
+      {
+        field: 'profit',
+        width: 125,
+        ...currencyColumn<ChartSaleRow>({ currency: 'EUR', maximumFractionDigits: 0 }),
+        aggFunc: 'sum',
+      },
+    ];
+    return {
+      rowData: makePivotSales(),
+      columnDefs,
+      getRowId: ({ data }) => String(data.id),
+      pivotMode: true,
+      pivotRowTotals: 'after',
+      groupDefaultExpanded: 1,
+      pinnedBottomSummary: { label: 'Total' },
+      cellSelection: true,
+      contextMenu: true,
+      csvExport: { fileName: 'sales-by-quarter.csv' },
+      excelExport: { fileName: 'sales-by-quarter', sheetName: 'Sales by quarter' },
+    };
+  },
+};
+
 export const SHOWCASES: Showcase[] = [
   devicesShowcase,
   productsShowcase,
   tasksShowcase,
   salesShowcase,
   chartsShowcase,
+  pivotShowcase,
   auditShowcase,
   instantShowcase,
 ];

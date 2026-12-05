@@ -143,6 +143,18 @@ describe('pivot mode', () => {
     expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toEqual(['Europe', 'Asia']);
   });
 
+  it('sorts groups by the group column, and filters with the search', () => {
+    const { api } = setup();
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'asc' }]);
+    expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toEqual(['Asia', 'Europe']);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'desc' }]);
+    expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toEqual(['Europe', 'Asia']);
+    // The search reads the hidden source columns
+    api.setQuickFilter('JP');
+    expect(api.getDisplayedRows().map((n) => n.treeGroupKey)).toEqual(['Asia']);
+    expect(shown(api)).toEqual(['Region', 'Q2', 'Q3']);
+  });
+
   it('follows filters and data updates', () => {
     const { api } = setup();
     api.setColumnFilter('quarter', { filterType: 'set', values: ['Q1', 'Q2'] });

@@ -868,3 +868,33 @@ In the file:
 
 The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet.
 
+## 35. Pivoting
+
+Pivot mode turns grouped rows into a pivot table. The row group columns give the rows, the `pivot` columns give the columns, and the columns with an `aggFunc` give the values:
+
+```ts
+columnDefs: [
+  { field: 'region', rowGroup: true },
+  { field: 'country', rowGroup: true },
+  { field: 'quarter', pivot: true, enablePivot: true },
+  { field: 'product', enablePivot: true },
+  { field: 'revenue', aggFunc: 'sum', ...currencyColumn({ currency: 'EUR' }) },
+  { field: 'profit', aggFunc: 'sum', ...currencyColumn({ currency: 'EUR' }) },
+],
+pivotMode: true,
+pivotRowTotals: 'after',
+pinnedBottomSummary: { label: 'Total' },
+```
+
+Each quarter becomes a column group with a Sum of Revenue and a Sum of Profit column under it. With one value column, the quarters are the columns themselves.
+
+- **Rows:** one row per group; the data rows are left out, so the deepest groups (countries here) have no toggle. Group rows open and close as with row grouping. Without row group columns there is one Total row.
+- **Columns:** a pinned column on the left shows the group keys, under a header made of the grouped columns' names (Region › Country). The pivot keys are the pivot column's displayed text, in the order of their values: numbers by size, dates by date, text alphabetically, and `(Blank)` last; a `comparator` on the pivot column decides instead. With more pivot columns, every combination that occurs becomes a column, nested in that order. Without value columns, each key gets a Count column.
+- **Values:** each cell aggregates only the rows of its group and key, with the value column's `aggFunc` and formatting (so `currencyColumn` cells keep their currency). A group without rows for a key shows an empty cell. `pivotRowTotals: 'before' | 'after'` adds a total column per value column; `pinnedBottomSummary` gives the grand total of every column.
+- **Sorting:** click a pivot column's header to order the groups by it (within each parent). The group column sorts by the keys.
+- **Changing it:** columns with `enablePivot` get **Pivot by &lt;column&gt;** in their menu, which also turns pivot mode on. In pivot mode the source columns are not shown, so every column menu offers **Stop pivoting by &lt;column&gt;**, **Ungroup &lt;column&gt;** (with `enableRowGroup`) and **Leave pivot mode**. From code: `api.setPivotMode(true)`, `api.setPivotColumns(['product'])`, `api.getPivotResultColumns()`. Pivot mode and the pivot columns are part of `getState()` (`pivot: { mode, columns }`) and fire `pivotChanged`.
+- **Live data and filters:** the pivot keys come from the rows that pass the filters and the search, so filtering out a quarter removes its columns. Updates refresh the values in place; a new key adds its column.
+- **Export:** CSV and Excel export write the pivot table: every group row, with its key path in the group column (EMEA › Germany), and in Excel the pivot keys as merged header cells.
+
+Limits: client-side rows only, not with `treeData`. Generated columns can't be filtered, edited, moved, pinned or hidden; filter the source columns instead (the filter panel and the search keep working). At most `pivotMaxColumns` (200) columns are generated. The selection column is not shown in pivot mode, the toolbar row count counts the data rows, and the charts plugin does not chart the pivot table yet.
+

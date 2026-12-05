@@ -59,6 +59,16 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 | --- | --- | --- | --- |
 | `groupHideGroupedColumns` | `boolean` | `true` | Hides the grouped columns, as their values show in the group rows. They return when ungrouped, are still exported to CSV, and are not saved as hidden in the column state. |
 
+### Pivoting
+
+Pivot mode shows the grouped rows as a pivot table: one row per group of the row group columns (only group rows) and one column per pivot key and value column. See the [guide](./guides.md#35-pivoting).
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `pivotMode` | `boolean` | `false` | Turns pivot mode on. The columns with `pivot: true` (or `pivotIndex`) give the pivot keys; the columns with an `aggFunc` are the values (none: a row count per key). Without row group columns, one Total row. Client-side rows only; ignored with `treeData`. |
+| `pivotRowTotals` | `'before' \| 'after'` | none | A total column per value column, over all pivot keys, before or after the pivot columns. Grand totals per column: `pinnedBottomSummary`. |
+| `pivotMaxColumns` | `number` | `200` | The most columns pivot mode generates (keys times value columns); the rest are left out with a console warning. |
+
 ### Pinned Summary Rows
 
 | Option | Type | Default | Description |
@@ -214,6 +224,8 @@ interface ColGroupDef<TData> {
 | `enableCellChangeFlash` | `boolean` | Per-column override for live cell change flashing. |
 | `rowGroup` | `boolean` | Groups the rows by this column's values (see [Row Grouping](#row-grouping)). Rows are grouped by the column's displayed text; empty values form one `(Blank)` group. |
 | `rowGroupIndex` | `number` | Order among the grouped columns (lower is outer). Columns without it follow in definition order. Setting it alone also groups by the column, unless `rowGroup: false`. |
+| `pivot` / `pivotIndex` | `boolean` / `number` | In pivot mode, one column per distinct value of this column (per combination, with more pivot columns; `pivotIndex` orders them, outermost first, and pivots by itself). |
+| `enablePivot` | `boolean` | Adds **Pivot by &lt;column&gt;** to the column menu (it also turns pivot mode on). While pivoted, every column menu lists **Stop pivoting by &lt;column&gt;** and **Leave pivot mode**. |
 | `enableRowGroup` | `boolean` | Adds **Group by &lt;column&gt;** (or **Ungroup &lt;column&gt;** while grouped) to the column menu. While rows are grouped by such columns, every column menu lists their **Ungroup** items, so hidden grouped columns can be ungrouped too. Default `false`. |
 | `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((params) => unknown)` | Aggregation used by `pinnedBottomSummary` and by the group rows of tree data and row grouping. Built-in functions skip blank (`null`, `undefined`, empty) and non-numeric cells; `count` counts non-blank cells. Without a `valueFormatter`/`summaryFormatter`, `avg` is shown with at most two decimals. |
 | `summaryFormatter` | `({ value, colDef, api }) => string` | Formats the aggregated value in the pinned summary row. |
@@ -253,7 +265,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `getColumnInsights(colId)` → `{ rowCount, emptyCount, distinctCount, min?, max?, avg?, filtered } | null`: what a column holds
 
 ### State Persistence, CSV and Excel Export
-- `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, rowGroupColumns, sortModel, filterModel, quickFilterText, pagination? }`. `applyState` leaves grouping unchanged when `rowGroupColumns` is missing.
+- `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, rowGroupColumns, pivot: { mode, columns }, sortModel, filterModel, quickFilterText, pagination? }`. `applyState` leaves grouping unchanged when `rowGroupColumns` is missing.
 - `getDataAsCsv(params?)` / `exportDataAsCsv(params?)` — columns in on-screen order. With row grouping, exports the filtered data rows in group order (collapsed groups included, no group rows) with the grouped columns, even while `groupHideGroupedColumns` hides them. With tree data, exports the displayed rows (group rows included, collapsed branches left out). `CsvExportParams`: `{ fileName?, onlySelected?, includeHiddenColumns?, columnSeparator?, columnIds?, skipHeader?, sanitizeFormulas? }`. `sanitizeFormulas` (default `true`) prefixes text cells starting with `=`, `+`, `-`, `@`, tab or carriage return with `'` so spreadsheet apps do not run them as formulas. Left unchanged: numbers such as `-5`, and signed text that a `valueFormatter` produced from a numeric raw value (`-$1,250`, `-5%`, `+3.2%` from `currencyColumn` / `percentColumn`), unless the text after the sign contains formula syntax (`=`, `+`, `-`, `(`, `\|`, `!`, `@`, `"`). This trusts your `valueFormatter`: if it copies untrusted text into a numeric column's output, that text is exported without the prefix only when it starts with `+`/`-` and contains none of those characters; text starting with `=` or `@` is always prefixed. Numeric raw values are finite numbers or strings that parse as one. Columns with `suppressCsvExport: true` (such as `actionsColumn()`) are omitted.
 - `getDataAsExcel(params?)` → `Blob` / `exportDataAsExcel(params?)` — the same rows and columns as CSV export, as an .xlsx workbook with numbers, dates and booleans as real Excel values. `getDataAsExcel` is synchronous and stores the file uncompressed; `exportDataAsExcel` compresses it (with `CompressionStream`) and downloads it a moment later. `ExcelExportParams`: `{ fileName?, sheetName?, onlySelected?, includeHiddenColumns?, columnIds?, skipHeader?, columnGroups?, freezeHeader?, autoFilter? }`. See the [guide](./guides.md#34-excel-export).
 
@@ -264,6 +276,9 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 ### Tree Data & Row Grouping
 - `setTreeNodeExpanded(rowId, expanded)` / `toggleTreeNodeExpanded(rowId)` / `expandAllTreeNodes()` / `collapseAllTreeNodes()` / `getExpandedTreeNodeIds()` — also expand and collapse the group rows of row grouping.
 - `setRowGroupColumns(colIds)` / `getRowGroupColumns()` — Groups the rows by these columns, outermost first (`[]` removes grouping; unknown ids are ignored), and fires `stateChanged`. The API grouping (also set by the column menu and `applyState`) overrides the `rowGroup` / `rowGroupIndex` of the column definitions until definitions with a different grouping are passed or `resetState()` is called, so re-passing equal `columnDefs` (as framework adapters do) keeps it.
+- `setPivotMode(on)` / `isPivotMode()` — pivot mode on or off, as `pivotMode`.
+- `setPivotColumns(colIds)` / `getPivotColumns()` — Pivots by these columns, outermost first (`[]` for none; unknown ids are ignored). Overrides `pivot` / `pivotIndex` of the definitions until they change their pivot columns or `resetState()` is called.
+- `getPivotResultColumns()` — the columns pivot mode generated, in display order (`[]` outside pivot mode). Each has `pivotRole` (`'group'`, `'result'` or `'total'`), and result columns `pivotKeys` and `pivotValueColId`.
 
 ### Master–Detail, Pinned Summary & Server-Side
 - `setRowExpanded(rowId, expanded)` / `toggleRowExpanded(rowId)` / `expandAllRows()` / `collapseAllRows()` / `getExpandedRowIds()`
@@ -310,6 +325,7 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `rowDragEnd` | `{ api, node, data, fromIndex, toIndex }` — a row was dragged (or moved with Alt+↑/↓) to another displayed position. |
 | `rowsNearEnd` | `{ api, lastVisibleRowIndex, rowCount }` — the user scrolled near the last row, or the rows don't fill the grid (see `onRowsNearEnd`). `lastVisibleRowIndex` is `-1` with no rows. |
 | `treeExpansionChanged` | `{ api, source: 'node' \| 'expandAll' \| 'collapseAll', node?, expanded, expandedIds }` — after any change to the expanded tree nodes: one node, `expandAllTreeNodes()` / `collapseAllTreeNodes()`, or the built-in expand/collapse-all controls. `expandedIds` is `getExpandedTreeNodeIds()` after the change, ready to persist. |
+| `pivotChanged` | `{ api, pivotMode, pivotColumns }` — after pivot mode or the pivot columns changed through the API, a column menu or `applyState`. |
 
 ---
 
