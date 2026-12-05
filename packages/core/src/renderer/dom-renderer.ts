@@ -207,6 +207,11 @@ export interface RendererCallbacks<TData> {
   onCollapseAllTreeNodes: () => void;
   isCellSelectionEnabled: () => boolean;
   /** The selected cell block as inclusive display indices, with its fixed corner. */
+  /**
+   * Before rendering: lets the grid bring derived state up to date with changes that render
+   * without a recompute (columns hidden, moved or pinned; rows loaded).
+   */
+  beforeRender: () => void;
   /** The fill handle's directions (`cellSelection.handle`), or null without one. */
   getFillHandleDirection: () => 'x' | 'y' | 'xy' | null;
   /** The fill handle was dropped: fill (or clear) from `source` to `target`. */
@@ -1182,6 +1187,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderAll(): void {
+    this.callbacks.beforeRender();
     this.syncFilterPanel();
     this.syncCardLayout();
     this.syncGridRole();
@@ -3057,6 +3063,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderBody(cellChanges?: Map<string, CellChangePatch>, mode: RenderBodyMode = 'full'): void {
+    this.callbacks.beforeRender();
     const suspended = this.renderBodyContent(cellChanges, mode);
     if (suspended) this.resumeSuspendedEdit(suspended);
   }
@@ -5325,7 +5332,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     // Rendering after the scroll may be asynchronous: highlight the cell once it is there
     const cell = this.findBodyCell(rowId, colId);
-    if (cell) this.applyFindToCell(cell, rowId, colId);
+    if (cell) {
+      this.applyFindToCell(cell, rowId, colId);
+      // The grid may reach below the window: bring the cell on screen, as a browser's find does
+      cell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   /** The toolbar find box (`find`): text, match count, previous and next. */

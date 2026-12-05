@@ -432,6 +432,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
       getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
+      beforeRender: () => this.syncFindIfStale(),
       getFillHandleDirection: () => {
         const cfg = this.fillHandleConfig();
         return cfg ? (cfg.direction ?? 'xy') : null;
@@ -835,6 +836,29 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private findActive: FindActive | null = null;
   /** Total and active match the last findChanged reported. */
   private findReported = '';
+  /** The rows and the columns the matches were counted over. */
+  private findRowsRef: readonly RowNode<TData>[] | null = null;
+  private findColsKey = '';
+
+  private findRows(): readonly RowNode<TData>[] {
+    return this.rowModel.getMode() === 'clientSide'
+      ? this.rowModel.getSortedNodes()
+      : this.rowModel.getDisplayedNodes();
+  }
+
+  private findColumnsKey(): string {
+    return this.columnController
+      .getDisplayedColumnsFlat()
+      .map((c) => c.colId)
+      .join('\u0001');
+  }
+
+  /** Counts again when the rows or columns changed without a recompute. */
+  private syncFindIfStale(): void {
+    if (!this.findQuery.trim()) return;
+    if (this.findRowsRef === this.findRows() && this.findColsKey === this.findColumnsKey()) return;
+    this.refreshFind('data');
+  }
 
   /** The text a cell shows, as find matches it. */
   private findCellText(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>): string {
@@ -856,10 +880,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.findCells = [];
     this.findTotal = 0;
     if (!q) return;
-    const nodes =
-      this.rowModel.getMode() === 'clientSide'
-        ? this.rowModel.getSortedNodes()
-        : this.rowModel.getDisplayedNodes();
+    const nodes = this.findRows();
+    this.findRowsRef = nodes;
+    this.findColsKey = this.findColumnsKey();
     const flat = this.columnController.getDisplayedColumnsFlat();
     const cols = flat
       .map((col, index) => ({ col, index }))

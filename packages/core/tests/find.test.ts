@@ -126,6 +126,61 @@ describe('find', () => {
     expect(active(api)).toBe(before);
   });
 
+  it('follows collapsed groups, hidden columns, edits and pages', () => {
+    const { api } = setup({
+      findSearchValue: 'a',
+      columnDefs: [
+        { field: 'city', rowGroup: true },
+        { field: 'name', editable: true },
+        { field: 'age', dataType: 'number' },
+      ],
+      groupDefaultExpanded: 1,
+    });
+    const all = api.findGetTotalMatches();
+    expect(all).toBeGreaterThan(0);
+    const amsterdam = api
+      .getDisplayedRows()
+      .find((n) => n.isGroupRow && n.treeGroupKey === 'Amsterdam')!;
+    expect(amsterdam).toBeDefined();
+    const arnhem = api.getDisplayedRows().find((n) => n.isGroupRow && n.treeGroupKey === 'Arnhem')!;
+    api.setTreeNodeExpanded(arnhem.id, false);
+    expect(api.findGetTotalMatches()).toBe(all - 1);
+    api.setTreeNodeExpanded(arnhem.id, true);
+    expect(api.findGetTotalMatches()).toBe(all);
+
+    api.setColumnVisible('name', false);
+    // Anna Andersson (3) and Bram (1) go; the group names move to the next column
+    expect(api.findGetTotalMatches()).toBe(all - 4);
+    api.setColumnVisible('name', true);
+    expect(api.findGetTotalMatches()).toBe(all);
+
+    api.startEditingCell({ rowId: '3', colId: 'name' });
+    const input = document.querySelector<HTMLInputElement>('.st-cell-editor-input')!;
+    input.value = 'Chana';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(api.getRowNode('3')?.data.name).toBe('Chana');
+    expect(api.findGetTotalMatches()).toBe(all + 2);
+    api.undoCellEditing();
+    expect(api.findGetTotalMatches()).toBe(all);
+  });
+
+  it('moves to the page of a match', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      id: i + 1,
+      name: i === 10 ? 'Zed' : `P${i + 1}`,
+      city: 'x',
+      age: 1,
+    }));
+    const { api } = setup({
+      rowData: rows,
+      pagination: true,
+      paginationPageSize: 5,
+      findSearchValue: 'zed',
+    });
+    expect(api.findGetTotalMatches()).toBe(1);
+    expect(api.getPaginationState().currentPage).toBe(2);
+  });
+
   it('skips utility columns and the cells a span covers', () => {
     const { api } = setup({
       rowNumbers: true,
