@@ -124,6 +124,21 @@ describe('header and body horizontal scroll stay in sync', () => {
     expect(body.scrollLeft).toBe(180);
   });
 
+  it('Tab into the header right after a body scroll still drives the body', () => {
+    const { el, body, header, floating } = setup();
+    // A user scroll of the body: it leads for a moment, and zone scrolls count as its echo
+    body.scrollLeft = 400;
+    body.dispatchEvent(new Event('scroll'));
+    expect(header.scrollLeft).toBe(400);
+    // Within that moment Tab lands on the header's off-screen tab stop, and the browser
+    // scrolls the header's center zone back to show it
+    headerCell(el, 'c0').focus();
+    header.scrollLeft = 0;
+    header.dispatchEvent(new Event('scroll'));
+    expect(body.scrollLeft).toBe(0);
+    expect(floating.scrollLeft).toBe(0);
+  });
+
   it('the echo of a programmatic sync leaves the body where it is', () => {
     const { api, body, header } = setup();
     // No user scroll in progress: only the remembered offset tells the echo apart

@@ -1004,6 +1004,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.surfaceEl.addEventListener('keydown', (e) => this.handleGridKeyDown(e));
     // The active-cell mark follows focus (click, keyboard, script); see syncActiveCell
     this.surfaceEl.addEventListener('focusin', (e) => {
+      // Focus moving into the header rows (Tab onto an off-screen header cell or floating
+      // filter) is the user's next step, not an echo of a body scroll that may still hold the
+      // leader: the browser's scroll of that zone must lead (handleZoneScroll), or the header
+      // and the body stay apart
+      if (e.target instanceof Node && this.headerStackEl.contains(e.target)) {
+        this.releaseHScrollLeader();
+      }
       this.syncActiveCell(e.target);
       this.followFocusWithTabStop(e.target);
     });
@@ -1757,6 +1764,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
       ...this.pinnedTopRootEl.querySelectorAll<HTMLElement>('.st-zone-center'),
       ...this.pinnedBottomRootEl.querySelectorAll<HTMLElement>('.st-zone-center'),
     ];
+  }
+
+  /** Ends the body's or the scrollbar's lead early, so the zones may lead again. */
+  private releaseHScrollLeader(): void {
+    if (this.hScrollLeaderTimer !== null) clearTimeout(this.hScrollLeaderTimer);
+    this.hScrollLeaderTimer = null;
+    this.hScrollLeader = null;
   }
 
   private claimHScrollLeader(leader: 'body' | 'bar'): void {
