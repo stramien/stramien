@@ -89,6 +89,25 @@ describe('managed row drag with an external filter', () => {
     expect(api.getAllRows().map((n) => n.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
+  it('stays blocked while the rows the external filter hid are still hidden', () => {
+    let on = true;
+    const { el, order } = setup({
+      ...external(),
+      isExternalFilterPresent: () => on,
+    });
+    // The app turns its filter off but has not called onFilterChanged() yet
+    on = false;
+    expect(order()).toEqual(['a', 'd', 'e']);
+    const cell = el.querySelector<HTMLElement>(
+      '.st-body-viewport .st-row[data-st-row-id="a"] .st-cell[data-st-col-id="n"]',
+    )!;
+    cell.focus();
+    cell.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+    );
+    expect(order()).toEqual(['a', 'd', 'e']);
+  });
+
   it('marks column insights as filtered', () => {
     const { api } = setup(external());
     expect(api.getColumnInsights('n')).toMatchObject({ rowCount: 3, filtered: true });
@@ -162,6 +181,8 @@ describe('copying selected rows', () => {
       initialSortModel: [{ colId: 'n', sort: 'desc' }],
     });
     api.setSelectedRows(['x', 'x/x1', 'y', 'y/y1']);
+    api.collapseAllTreeNodes();
+    expect(api.getDisplayedRows().map((n) => n.id)).toEqual(['y', 'x']);
     const cell = el.querySelector<HTMLElement>('.st-body-viewport .st-cell[data-st-col-id="n"]')!;
     cell.focus();
     cell.dispatchEvent(

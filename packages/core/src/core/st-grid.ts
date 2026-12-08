@@ -2337,7 +2337,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const blocked =
       this.rowModel.getMode() !== 'clientSide' ||
       this.sortModel.length > 0 ||
+      // The external filter counts while it is on, and while the rows it hid are still hidden
       this.hasActiveFilter() ||
+      this.externalFilterOn ||
       Boolean(this.options.pagination) ||
       Boolean(this.options.treeData) ||
       this.isRowGroupingActive();
