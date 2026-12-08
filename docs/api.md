@@ -412,3 +412,25 @@ It returns an object with any of these:
 | `destroy()` | Called when the plugin is removed or the grid is destroyed. |
 
 A grid runs one instance per `id`. A `setup` that throws is logged and that plugin is left out; the grid and the other plugins keep working.
+
+---
+
+## Value & Filter Helpers
+
+These functions, exported from `@stramien/core`, read cells and test filters the way the grid does. A plugin uses them to work on what the user sees: `@stramien/charts` builds its charts with them. They take the `RowNode`s and `ResolvedColDef`s a plugin gets from `api`, such as `api.getDisplayedRows()` and `api.getColumns()`.
+
+| Export | Description |
+| --- | --- |
+| `getRawCellValue(node, colDef, api)` | The cell's value: the column's `valueGetter` result, or its (dotted) field. For a group row, the column's aggregate or the group key. |
+| `getFormattedCellValue(node, colDef, rawValue, api, options?)` | The text the cell shows: the column's `valueFormatter` result, or the grid's own format (locale-aware numbers in `dataType: 'number'` columns). `{ implicitFormat: false }` gives `String(value)` instead of the grid's own format. |
+| `resolveColumnFilterType(colDef)` | The column's filter type (`'text'`, `'number'`, `'date'` or `'set'`), or `null` for a column without a filter. |
+| `matchesColumnFilter(node, colDef, model, api)` | Whether a row passes one column's filter model. |
+| `filterRowNodes(nodes, columns, filterModel, quickFilterText, api, searchSyntax?)` | The rows that pass a filter model and search text, as the grid filters them. |
+| `setFilterKey(value, formatted)` | The key a value has in a set filter: its formatted text, or `BLANK_SET_KEY` for an empty cell. |
+| `BLANK_SET_KEY` | The set filter key of empty cells (`'(Blank)'`). |
+
+---
+
+## Internal Entry (`@stramien/core/internal`)
+
+`@stramien/core/internal` holds the engine's own classes and helpers: `ColumnController`, `RowModel`, `SelectionController`, `EventBus`, `UndoRedoStack`, `StramienGridCore`, `sortRowNodes`, `normalizeSelectionConfig`, `buildQuickFilterHaystack`, `parseQuickFilterTokens`, `DETAIL_COL_ID` and `SELECTION_COL_ID`. It is **not** public API: any of it can change or go away in any release, without a changelog note. Use `createGrid` and the `GridApi` it returns instead.

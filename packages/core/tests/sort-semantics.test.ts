@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  booleanColumn,
-  type ColDef,
-  ColumnController,
-  type GridApi,
-  type RowNode,
-  sortRowNodes,
-} from '../src/index.js';
+import { booleanColumn, type ColDef, type GridApi, type RowNode } from '../src/index.js';
+import { ColumnController, sortRowNodes } from '../src/internal.js';
 
 // The default sort comparator converts each value once and never compares non-finite numbers:
 // non-numeric values in number columns and unparseable dates sort as blanks, boolean text

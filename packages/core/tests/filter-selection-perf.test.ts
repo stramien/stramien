@@ -7,9 +7,9 @@ import {
   matchesColumnFilter,
   type ResolvedColDef,
   type RowNode,
-  SelectionController,
   type SetFilterModel,
 } from '../src/index.js';
+import { SelectionController } from '../src/internal.js';
 import { QuickFilterCache } from '../src/pipeline/filter-engine.js';
 
 type Row = { id: number; name: string; city: string };

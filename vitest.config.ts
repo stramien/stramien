@@ -6,6 +6,10 @@ export default defineConfig({
     // Adapter and chart tests run against source, not a possibly stale dist build
     alias: [
       {
+        find: /^@stramien\/core\/internal$/,
+        replacement: fileURLToPath(new URL('./packages/core/src/internal.ts', import.meta.url)),
+      },
+      {
         find: /^@stramien\/core$/,
         replacement: fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url)),
       },
