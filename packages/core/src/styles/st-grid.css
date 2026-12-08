@@ -2621,6 +2621,27 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /*
+   * A page-scrolling grid (data-st-page-scroll) is as tall as all its rows, so the drawer and
+   * scrim are fixed to the viewport instead: the drawer's head and footer stay in view and its
+   * body scrolls. They start below a sticky header's top offset (a fixed app bar). The drawer
+   * keeps its static inline position, the grid's inline-start edge.
+   */
+  .st-grid[data-st-page-scroll] > .st-filter-panel.st-filter-panel-drawer {
+    position: fixed;
+    inset-block: var(--st-sticky-top, 0px) 0;
+    inset-inline: auto;
+  }
+
+  .st-grid[data-st-page-scroll] > .st-filter-scrim {
+    position: fixed;
+    inset: var(--st-sticky-top, 0px) 0 0;
+  }
+
+  .st-grid[data-st-page-scroll] > .st-filter-panel-drawer > .st-filter-panel-body {
+    overscroll-behavior-y: contain;
+  }
+
   /* Drawer only (hidden in the sidebar): Clear all and Show rows, at the bottom of the drawer */
   .st-filter-panel-footer {
     display: flex;

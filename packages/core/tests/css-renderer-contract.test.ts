@@ -271,6 +271,16 @@ describe('filter drawer scrim and footer (renderer-19)', () => {
     expect(scrimZ).toBeGreaterThan(7);
   });
 
+  it('fixes the drawer and scrim to the viewport in a page-scrolling grid', () => {
+    // The grid is as tall as all its rows there (the browser test checks the geometry)
+    const drawer = decls('.st-grid[data-st-page-scroll] > .st-filter-panel.st-filter-panel-drawer');
+    expect(drawer.get('position')).toBe('fixed');
+    expect(drawer.get('inset-block')).toBe('var(--st-sticky-top, 0px) 0');
+    const scrim = decls('.st-grid[data-st-page-scroll] > .st-filter-scrim');
+    expect(scrim.get('position')).toBe('fixed');
+    expect(scrim.get('inset')).toBe('var(--st-sticky-top, 0px) 0 0');
+  });
+
   it('keeps the footer at the bottom of the drawer on an opaque surface', () => {
     const footer = decls('.st-filter-panel-footer');
     expect(footer.get('position')).toBe('sticky');
