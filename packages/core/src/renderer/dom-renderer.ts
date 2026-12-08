@@ -412,13 +412,18 @@ const CHEVRON_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="
 
 let popoverIdCounter = 0;
 
-/** The controls in a header cell that keep focus (and anchor a popover) across a rebuild. */
-type HeaderControlRole = 'sort' | 'filter' | 'menu';
+/**
+ * The controls in a header cell that keep focus across a rebuild; filter and menu also
+ * anchor a popover. 'cell' is the header cell itself.
+ */
+type HeaderControlRole = 'sort' | 'filter' | 'menu' | 'expandAll' | 'checkbox' | 'cell';
 
-const HEADER_CONTROL_SELECTORS: Record<HeaderControlRole, string> = {
+const HEADER_CONTROL_SELECTORS: Record<Exclude<HeaderControlRole, 'cell'>, string> = {
   sort: '.st-header-sort-btn',
   filter: '.st-filter-btn',
   menu: '.st-menu-btn',
+  expandAll: '.st-tree-expand-all-btn',
+  checkbox: '.st-checkbox',
 };
 
 function supportsNativePopover(): boolean {
@@ -701,7 +706,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * The header control the open popover was opened from (filter button, column menu
    * button), so renderHeader can move the popover to the new button; null for other triggers.
    */
-  private popoverHeaderOrigin: { colId: string; role: HeaderControlRole } | null = null;
+  private popoverHeaderOrigin: { colId: string; role: 'filter' | 'menu' } | null = null;
   /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */
   private contextMenuEl!: HTMLDivElement;
   /** `cellSelectionSummary` bar, created on first use. */
@@ -2393,16 +2398,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.reanchorHeaderPopover();
   }
 
-  /** The column and role of a header control (or of a header cell itself: role 'sort'). */
+  /** The column and role of a header control; 'cell' for the header cell or anything else in it. */
   private headerControlOf(el: Element): { colId: string; role: HeaderControlRole } | null {
     const cell = el.closest<HTMLElement>('.st-header-cell');
     const colId = cell?.dataset.stColId;
     if (!cell || colId === undefined) return null;
-    for (const role of Object.keys(HEADER_CONTROL_SELECTORS) as HeaderControlRole[]) {
-      const control = el.closest(HEADER_CONTROL_SELECTORS[role]);
-      if (control && cell.contains(control)) return { colId, role };
+    for (const [role, selector] of Object.entries(HEADER_CONTROL_SELECTORS)) {
+      const control = el.closest(selector);
+      if (control && cell.contains(control)) return { colId, role: role as HeaderControlRole };
     }
-    return { colId, role: 'sort' };
+    return { colId, role: 'cell' };
   }
 
   /** This grid's header cell for a column, if the column is displayed. */
@@ -2413,9 +2418,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   /**
-   * Focuses the sort, filter or column menu button of a column's header cell, for when the
-   * header was built again under the control that had focus (sort, filter Apply/Clear, column
-   * menu items). Falls back to the sort button and then the cell when that control is gone.
+   * Focuses a control (sort, filter or column menu button, ...) of a column's header cell,
+   * for when the header was built again under the control that had focus (sort, filter
+   * Apply/Clear, column menu items, app code). When that control is gone, focus goes where
+   * arrow keys would put it: the sort button, else the first button or input, else the cell.
    * The cell becomes the grid's tab stop and keyboard navigation carries on from it.
    * Returns false when the column is no longer displayed.
    */
@@ -2423,7 +2429,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const cell = this.headerCellFor(colId);
     if (!cell) return false;
     const target =
-      cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS[role]) ??
+      (role === 'cell' ? cell : cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS[role])) ??
       cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.sort) ??
       cell.querySelector<HTMLElement>('button, input') ??
       cell;
@@ -7718,7 +7724,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.popoverEl.appendChild(content);
     this.activePopoverTrigger = trigger;
     const origin = this.headerRootEl.contains(trigger) ? this.headerControlOf(trigger) : null;
-    this.popoverHeaderOrigin = origin && origin.role !== 'sort' ? origin : null;
+    this.popoverHeaderOrigin =
+      origin && (origin.role === 'filter' || origin.role === 'menu')
+        ? { colId: origin.colId, role: origin.role }
+        : null;
 
     if (supportsNativePopover()) {
       this.popoverEl.classList.remove('st-anchored');

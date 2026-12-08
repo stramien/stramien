@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createGrid, type GridApi } from '../src/index.js';
+import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
 
 type Row = { name: string; n: number };
 
@@ -10,7 +10,7 @@ afterEach(() => {
   for (const restore of restorers.splice(0).reverse()) restore();
 });
 
-function setup() {
+function setup(options: Partial<GridOptions<Row>> = {}) {
   const el = document.createElement('div');
   el.style.height = '400px';
   document.body.appendChild(el);
@@ -21,6 +21,7 @@ function setup() {
       { field: 'n', filter: 'number' },
     ],
     rowData: Array.from({ length: 5 }, (_, i) => ({ name: `Name ${i}`, n: i })),
+    ...options,
   });
   return { el, api };
 }
@@ -121,7 +122,40 @@ describe('focus stays on the header control', () => {
     const cell = el.querySelector<HTMLElement>('.st-cell[data-st-col-id="name"]')!;
     cell.focus();
     api.setSortModel([{ colId: 'name', sort: 'asc' }]);
-    expect(el.querySelector('.st-header-cell')!.contains(document.activeElement)).toBe(false);
+    expect(el.querySelector('.st-header-root')!.contains(document.activeElement)).toBe(false);
+  });
+
+  it('on the same kind of control: the select-all checkbox and the tree expand-all button', () => {
+    const { el, api } = setup({
+      rowSelection: { mode: 'multiple', checkboxes: true, headerCheckbox: true },
+    });
+    const selectAll = () => el.querySelector<HTMLInputElement>('.st-header-cell .st-checkbox')!;
+    selectAll().focus();
+    api.setSortModel([{ colId: 'n', sort: 'desc' }]);
+    expect(document.activeElement).toBe(selectAll());
+
+    type Item = { id: string; name: string; path: string[] };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    hosts.push(host);
+    const tree: GridApi<Item> = createGrid<Item>(host, {
+      rowData: [
+        { id: 'a', name: 'Alpha', path: ['a'] },
+        { id: 'b', name: 'Beta', path: ['a', 'b'] },
+      ],
+      columnDefs: [{ field: 'name', sortable: true, filter: 'text' }, { field: 'id' }],
+      getRowId: ({ data }) => data.id,
+      treeData: true,
+      getDataPath: (d) => d.path,
+      treeColumnId: 'name',
+      treeExpandAllControl: 'header',
+    });
+    const expandAll = () => host.querySelector<HTMLButtonElement>('.st-tree-expand-all-btn')!;
+    const before = expandAll();
+    before.focus();
+    tree.setSortModel([{ colId: 'id', sort: 'desc' }]);
+    expect(before.isConnected).toBe(false);
+    expect(document.activeElement).toBe(expandAll());
   });
 
   it('after a column menu item rebuilds the header', () => {
