@@ -131,14 +131,12 @@ import {
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import {
   BLANK_SET_KEY,
-  formatLocalDate,
   getCellSubtitle,
   getFormattedCellValue,
   getRawCellValue,
   resolveColumnFilterType,
   sameCellValue,
   secondFilterCondition,
-  setKeyLabel,
 } from '../pipeline/filter-engine.js';
 import {
   describeFilterModel,
@@ -146,8 +144,19 @@ import {
   parseNumberFilterText,
 } from '../pipeline/filter-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
+import {
+  capEditorValues,
+  escapeAttr,
+  SET_FILTER_LIST_CAP,
+  SET_FILTER_SEARCH_DEBOUNCE_MS,
+  supportsAnchorPositioning,
+  supportsNativePopover,
+  toEditorInputValue,
+} from './dom-utils.js';
 import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
+import { enabledMenuItems, isContextMenuEntry, wireMenuKeys } from './menu-keys.js';
+import { createRendererContext, type RendererContext } from './renderer-context.js';
 import {
   CHEVRON_ICON,
   DRAG_ICON,
@@ -470,75 +479,6 @@ const HEADER_CONTROL_SELECTORS: Record<Exclude<HeaderControlRole, 'cell'>, strin
   checkbox: '.st-checkbox',
 };
 
-function supportsNativePopover(): boolean {
-  return typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
-}
-
-function supportsAnchorPositioning(): boolean {
-  return (
-    typeof CSS !== 'undefined' &&
-    typeof CSS.supports === 'function' &&
-    CSS.supports('position-area: block-end')
-  );
-}
-
-/** Whether a context menu entry renders as an item (not a separator or an unknown name). */
-function isContextMenuEntry(item: unknown): boolean {
-  if (typeof item === 'object') return item !== null;
-  return (
-    item === 'copy' || item === 'copyWithHeaders' || item === 'exportCsv' || item === 'exportExcel'
-  );
-}
-
-/** The items of a menu that can take focus, in order. */
-function enabledMenuItems(list: HTMLElement): HTMLButtonElement[] {
-  return [...list.querySelectorAll<HTMLButtonElement>('.st-menu-item:not(:disabled)')];
-}
-
-/**
- * Keyboard use of a menu (context menu, column menu): ArrowDown / ArrowUp move focus between
- * the enabled items and wrap around, Home and End go to the first and last, and Escape or Tab
- * call `close`. The keys stop here, so the grid's own keyboard navigation does not see them.
- */
-function wireMenuKeys(list: HTMLElement, close: () => void): void {
-  list.addEventListener('keydown', (e) => {
-    const enabled = enabledMenuItems(list);
-    const idx = enabled.indexOf(document.activeElement as HTMLButtonElement);
-    let next: HTMLButtonElement | undefined;
-    if (e.key === 'ArrowDown') next = enabled[(idx + 1) % enabled.length];
-    else if (e.key === 'ArrowUp') next = enabled[(idx - 1 + enabled.length) % enabled.length];
-    else if (e.key === 'Home') next = enabled[0];
-    else if (e.key === 'End') next = enabled[enabled.length - 1];
-    else if (e.key === 'Escape' || e.key === 'Tab') {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-      return;
-    } else return;
-    e.preventDefault();
-    e.stopPropagation();
-    next?.focus();
-  });
-}
-
-/** String shown in an inline text/number/date editor for a raw cell value. */
-function toEditorInputValue(rawVal: unknown, editorType: string): string {
-  if (rawVal == null) return '';
-  if (editorType === 'date') {
-    if (rawVal instanceof Date) return formatLocalDate(rawVal);
-    const iso = /^\d{4}-\d{2}-\d{2}/.exec(String(rawVal));
-    return iso ? iso[0] : '';
-  }
-  return String(rawVal);
-}
-
-function escapeAttr(value: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
-    return CSS.escape(value);
-  }
-  return value.replace(/["\\]/g, '\\$&');
-}
-
 interface SuspendedEdit {
   rowId: string;
   colId: string;
@@ -658,38 +598,6 @@ const FLOATING_MULTI_VALUE = '\u0001st-multi';
 /** Value of the floating set filter's "More…" option, which opens the column's filter. */
 const FLOATING_MORE_VALUE = '\u0001st-more';
 
-/**
- * Most values a set filter list shows at once (the filter popover's checkboxes, the floating
- * select's options). The rest are found through the search, or the popover's "More…".
- */
-const SET_FILTER_LIST_CAP = 500;
-
-/**
- * The first SET_FILTER_LIST_CAP of a column's distinct values, for a select editor without
- * `values`, and how many were left out. The cell's current value always stays (first when it
- * is past the cap); when it is not among the values the editor adds it, so one value less is
- * taken and the list never passes the cap.
- */
-function capEditorValues(
-  distinct: readonly string[],
-  current: string,
-): { values: string[]; hidden: number } {
-  if (distinct.length <= SET_FILTER_LIST_CAP) return { values: [...distinct], hidden: 0 };
-  const at = distinct.indexOf(current);
-  if (at !== -1 && at < SET_FILTER_LIST_CAP) {
-    return {
-      values: distinct.slice(0, SET_FILTER_LIST_CAP),
-      hidden: distinct.length - SET_FILTER_LIST_CAP,
-    };
-  }
-  const values = distinct.slice(0, SET_FILTER_LIST_CAP - 1);
-  if (at !== -1) values.unshift(current);
-  return { values, hidden: distinct.length - values.length };
-}
-
-/** Pause in typing (ms) after which the set filter's search rebuilds its list. */
-const SET_FILTER_SEARCH_DEBOUNCE_MS = 150;
-
 export class DomRenderer<TData = Record<string, unknown>> {
   private readonly host: HTMLElement;
   private readonly callbacks: RendererCallbacks<TData>;
@@ -697,6 +605,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   private rootEl!: HTMLDivElement;
   private liveRegionEl!: HTMLDivElement;
+  /** What the views share (see RendererContext); built right after the shell. */
+  private ctx!: RendererContext<TData>;
   private toolbarEl!: HTMLDivElement;
   /** rowGroupPanelShow / pivotPanelShow: the Rows, Columns and Values chips. */
   private groupBarEl!: HTMLDivElement;
@@ -968,6 +878,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Unique per grid instance, so popovers of two grids never anchor to each other
     this.anchorName = `--st-anchor-${++popoverIdCounter}`;
     this.buildShell();
+    this.ctx = createRendererContext<TData>({
+      host: this.host,
+      rootEl: this.rootEl,
+      liveRegionEl: this.liveRegionEl,
+      callbacks: this.callbacks,
+      lifetime: this.lifetime,
+      activeGestures: this.activeGestures,
+      isDestroyed: () => this.destroyed,
+      anchorName: this.anchorName,
+      setNavPosition: (pos) => this.keyboardNav.setPosition(pos),
+    });
     this.attachCellRangeListeners();
   }
 
@@ -1437,15 +1358,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /** Built-in text (see `localeText`). */
   private t(key: LocaleTextKey, params?: LocaleTextParams): string {
-    return this.callbacks.translate(key, params);
+    return this.ctx.t(key, params);
   }
 
-  /**
-   * Display label of a set filter key of `col`: the translated `blankValue` for `(Blank)`, the
-   * translated label of a `booleanColumn()` key, other keys as they are.
-   */
+  /** See RendererContext.setValueLabel. */
   private setValueLabel(col: ResolvedColDef<TData, unknown> | undefined, key: string): string {
-    return setKeyLabel(col, key, this.callbacks.translate);
+    return this.ctx.setValueLabel(col, key);
   }
 
   /**
@@ -1474,9 +1392,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   announce(message: string): void {
-    this.liveRegionEl.textContent = '';
-    // Re-assign so assistive technologies announce repeated state transitions
-    this.liveRegionEl.textContent = message;
+    this.ctx.announce(message);
   }
 
   getViewportWidth(): number {
@@ -7262,24 +7178,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return false;
   }
 
-  /**
-   * Whether `el` belongs to this grid itself. The content of its detail panels is the app's
-   * own, and may be a whole grid of its own (master-detail with a nested grid) whose cells
-   * carry the same data attributes and often the same column ids. Event handlers and DOM
-   * lookups that start from `rootEl` must skip what this returns false for.
-   */
+  /** See RendererContext.ownsCell: whether `el` belongs to this grid, not a nested one. */
   private ownsCell(el: Element): boolean {
-    return el.closest('.st-grid, .st-detail-row') === this.rootEl;
+    return this.ctx.ownsCell(el);
   }
 
-  /** The first element under `scope` matching `selector` that this grid owns (see ownsCell). */
+  /** See RendererContext.ownQuery. */
   private ownQuery<E extends Element = HTMLElement>(scope: ParentNode, selector: string): E | null {
-    const first = scope.querySelector<E>(selector);
-    if (!first || this.ownsCell(first)) return first;
-    for (const el of scope.querySelectorAll<E>(selector)) {
-      if (this.ownsCell(el)) return el;
-    }
-    return null;
+    return this.ctx.ownQuery<E>(scope, selector);
   }
 
   /** This grid's own cell at a focus position (row -1 is the header), or `null`. */
@@ -10188,28 +10094,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     );
   }
 
-  /**
-   * Destroys a mounted user or framework component (cell renderer, editor, detail). A
-   * destroy() that throws is logged with the row and column it belonged to, and teardown
-   * carries on: one broken component must not keep the others mounted.
-   *
-   * @param key A cell's handle key (`rowId` U+0001 `colId`), or the row id of a detail.
-   */
+  /** See RendererContext.safeDestroy. */
   private safeDestroy(
     handle: { destroy(): void },
     kind: 'cell' | 'editor' | 'detail',
     key?: string,
   ): void {
-    try {
-      handle.destroy();
-    } catch (err) {
-      const [rowId, colId] = key?.split('\u0001') ?? [];
-      console.error(
-        `[stramien] A ${kind} component threw an error while being destroyed`,
-        colId === undefined ? { rowId } : { rowId, colId },
-        err,
-      );
-    }
+    this.ctx.safeDestroy(handle, kind, key);
   }
 
   private destroyMountedComponents(): void {

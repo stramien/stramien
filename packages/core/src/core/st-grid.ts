@@ -52,6 +52,7 @@ import type {
 import { spanOwnerIndex } from '../columns/col-span.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
 import {
   clipboardTextKey,
@@ -107,8 +108,24 @@ import {
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
+import {
+  normalizeSelectionConfig,
+  SelectionController,
+} from '../selection/selection-controller.js';
+import { EventBus } from '../state/event-bus.js';
+import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
+import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { countMatches, type FindActive, type FindCell, findIndexOf, findMatchAt } from './find.js';
+import {
+  optionValidationEnabled,
+  validateColumnDefs,
+  validateColumnFilter,
+  validateColumnIds,
+  validateFilterModel,
+  validateGridOptions,
+  validateSortModel,
+} from './validate-options.js';
 
 function shallowEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -432,24 +449,6 @@ function normalizeVirtualization(
     columns: input.columns ?? true,
   };
 }
-
-import { isUtilityColumn } from '../columns/utility-columns.js';
-import {
-  normalizeSelectionConfig,
-  SelectionController,
-} from '../selection/selection-controller.js';
-import { EventBus } from '../state/event-bus.js';
-import { normalizeStateWithWarning } from '../state/normalize-state.js';
-import { isSafeNavigationUrl } from '../values/url-safety.js';
-import {
-  optionValidationEnabled,
-  validateColumnDefs,
-  validateColumnFilter,
-  validateColumnIds,
-  validateFilterModel,
-  validateGridOptions,
-  validateSortModel,
-} from './validate-options.js';
 
 function normalizeGlobalSearch(
   input: boolean | GlobalSearchConfig | undefined,

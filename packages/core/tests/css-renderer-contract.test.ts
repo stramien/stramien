@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -11,10 +11,22 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+/** Every .ts file under `dir` (recursively, sorted); none when `dir` does not exist. */
+function sourceFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .sort()
+    .flatMap((name) => {
+      const path = resolve(dir, name);
+      return statSync(path).isDirectory() ? sourceFiles(path) : path.endsWith('.ts') ? [path] : [];
+    });
+}
 const rendererSource = [
-  readFileSync(resolve(here, '../src/renderer/dom-renderer.ts'), 'utf8'),
-  readFileSync(resolve(here, '../src/renderer/filter-panel.ts'), 'utf8'),
-].join('\n');
+  ...sourceFiles(resolve(here, '../src/renderer')),
+  ...sourceFiles(resolve(here, '../src/features')),
+]
+  .map((file) => readFileSync(file, 'utf8'))
+  .join('\n');
 
 interface Rule {
   prelude: string;
