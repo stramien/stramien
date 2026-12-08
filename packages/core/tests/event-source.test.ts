@@ -320,7 +320,23 @@ describe('source of sort, filter and column events', () => {
 
     // Auto-size from the column menu goes through setColumnWidth: still 'ui'
     onColumnResized.mockClear();
-    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(80);
+    // Autosize measures each cell's laid-out width at max-content
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const width =
+        this.classList.contains('st-cell') || this.classList.contains('st-header-cell') ? 80 : 0;
+      return {
+        x: 0,
+        y: 0,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 20,
+        width,
+        height: 20,
+      } as DOMRect;
+    });
     menuItem(el, 'id', 'Auto-size Column').click();
     expect(onColumnResized).toHaveBeenCalledTimes(1);
     expect(onColumnResized).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'ui' }));

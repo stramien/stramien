@@ -234,7 +234,8 @@ describe('row grouping', () => {
       ],
     });
     const salaryOf = (text: string) => {
-      const row = [...el.querySelectorAll<HTMLElement>('.st-body-center .st-row')].find((r) =>
+      // The group's label sits in the pinned automatic group column, in another zone's row
+      const row = [...el.querySelectorAll<HTMLElement>('.st-body-viewport .st-row')].find((r) =>
         r.textContent?.includes(text),
       );
       const id = row?.dataset.stRowId ?? '';
