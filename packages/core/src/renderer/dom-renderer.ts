@@ -54,7 +54,7 @@ import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnDragController } from './column-drag.js';
 import { ColumnMenus } from './column-menus.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
-import { escapeAttr } from './dom-utils.js';
+import { escapeAttr, isInControl, isInLink } from './dom-utils.js';
 import { ExportControls } from './export-controls.js';
 import { type CellBounds, FillHandleView } from './fill-handle-view.js';
 import type { FacetKind } from './filter-panel.js';
@@ -64,6 +64,7 @@ import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
 import { GroupBarView } from './group-bar-view.js';
 import { HeaderView, setHeaderCellWidth } from './header-view.js';
+import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
 import { MasterDetailView } from './master-detail-view.js';
 import { PaginationView } from './pagination-view.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
@@ -596,8 +597,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private findView: FindView<TData> | null = null;
   /** `csvExport` / `excelExport`: the toolbar's export buttons and status. */
   private exportControls!: ExportControls<TData>;
-  /** Column of the last focused body cell (cards skip hidden fields in that direction). */
-  private lastFocusedColIndex = 0;
   /** Holds the filter panel and the surface side by side. */
   private mainEl!: HTMLDivElement;
   /** `filterPanel`: the filter panel as a sidebar or a drawer, and its toolbar button. */
@@ -606,11 +605,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private rowAnimator!: RowAnimator;
   /** Placeholder rows shown while loading (`loadingSkeleton`). */
   private skeletonEls: HTMLElement[] = [];
-  /**
-   * Body cell marked `st-cell-active`: the cell holding focus (typing, paste and Delete act
-   * there), whatever the input method, since `:focus-visible` skips pointer focus.
-   */
-  private activeCellEl: HTMLElement | null = null;
+  /** The keydown chain, focus moves between cells, the tab stops and the active-cell mark. */
+  private keyboard!: KeyboardController<TData>;
 
   constructor(host: HTMLElement, callbacks: RendererCallbacks<TData>) {
     this.host = host;
@@ -702,7 +698,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.rowHeights.refreshRowHeightPx();
         this.renderedZoneColSig = '';
       },
-      focusGridCell: (pos) => this.focusGridCell(pos),
+      focusGridCell: (pos) => this.keyboard.focusGridCell(pos),
     });
     this.exportControls = new ExportControls<TData>(this.ctx, {
       getCsvExportEnabled: () => this.callbacks.getCsvExportEnabled(),
@@ -756,7 +752,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onClearCellRange: () => this.callbacks.onClearCellRange(),
       getApi: () => this.callbacks.getApi(),
       closePopover: () => this.popoverHost.close(),
-      focusGridCell: (pos, preventScroll) => this.focusGridCell(pos, preventScroll),
+      focusGridCell: (pos, preventScroll) => this.keyboard.focusGridCell(pos, preventScroll),
       runExport: (kind) => this.exportControls.run(kind),
     });
     this.groupBarView = new GroupBarView<TData>(this.ctx, {
@@ -871,7 +867,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
       findBodyCell: (rowId, colId) => this.findBodyCell(rowId, colId),
-      focusGridCell: (pos) => this.focusGridCell(pos),
+      focusGridCell: (pos) => this.keyboard.focusGridCell(pos),
       currentEdit: () => this.cellEditor.current,
     });
     this.cellEditor = new CellEditorController<TData>(this.ctx, {
@@ -889,7 +885,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.populateBodyCellContent(cell, node, col, handleKey),
       ensureRowRendered: (rowIndex) => this.ensureRowRendered(rowIndex),
       isCellCovered: (node, flatIndex) => this.isCellCovered(node, flatIndex),
-      focusGridCell: (pos) => this.focusGridCell(pos),
+      focusGridCell: (pos) => this.keyboard.focusGridCell(pos),
       bodyViewportEl: this.bodyViewportEl,
       bodyCenterEl: this.bodyCenterEl,
       mountedHandleMap: this.mountedHandleMap,
@@ -902,7 +898,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyViewportEl: this.bodyViewportEl,
       rowPool: this.rowPool,
       isCellSelectionOn: () => this.cellRange.isCellSelectionOn(),
-      bodyCellPosition: (target) => this.bodyCellPosition(target),
+      bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
     });
     this.cellRange = new CellRangeView<TData>(this.ctx, {
@@ -917,7 +913,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       statusStripEl: this.statusStripEl,
       rowPool: this.rowPool,
       isCardMode: () => this.card.active,
-      bodyCellPosition: (target) => this.bodyCellPosition(target),
+      bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
       syncFillHandle: (bounds) => this.fillHandle.sync(bounds),
     });
@@ -932,7 +928,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       rowPool: this.rowPool,
       isPageScroll: () => this.pageScroll,
       findBodyCell: (rowId, colId) => this.findBodyCell(rowId, colId),
-      setOwnTabStop: (target) => this.setOwnTabStop(target),
+      setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
     });
     this.columnDrag = new ColumnDragController<TData>(this.ctx, {
@@ -978,7 +974,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       filterPopover: this.filterPopover,
       columnDrag: this.columnDrag,
       createExpandAllButton: () => this.treeRows.createExpandAllButton(),
-      setOwnTabStop: (target) => this.setOwnTabStop(target),
+      setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
       refreshCachedSyncCenterEls: () => this.refreshCachedSyncCenterEls(),
       ownedCells: () => this.ownedCells(),
       isColumnOutsideWindow: (colId) => this.colWindow.active && !this.isColumnRendered(colId),
@@ -1005,6 +1001,47 @@ export class DomRenderer<TData = Record<string, unknown>> {
       rowPool: this.rowPool,
       renderedRowIds: () => this.renderedRowIds,
       isEditing: () => this.cellEditor.current !== null,
+    });
+    this.keyboard = new KeyboardController<TData>(this.ctx, {
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
+      getPaginationState: () => this.callbacks.getPaginationState(),
+      onGoToPage: (page) => this.callbacks.onGoToPage(page),
+      onToggleRowSelection: (node, shiftKey) => this.callbacks.onToggleRowSelection(node, shiftKey),
+      onCopy: (rowIndex, colIndex) => this.callbacks.onCopy(rowIndex, colIndex),
+      onUndo: () => this.callbacks.onUndo(),
+      onRedo: () => this.callbacks.onRedo(),
+      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
+      onSetCellRange: (anchor, focus) => this.callbacks.onSetCellRange(anchor, focus),
+      onClearCellRange: () => this.callbacks.onClearCellRange(),
+      isTreeDataEnabled: () => this.callbacks.isTreeDataEnabled(),
+      getTreeColumnId: () => this.callbacks.getTreeColumnId(),
+      onSetTreeNodeExpanded: (rowId, expanded) =>
+        this.callbacks.onSetTreeNodeExpanded(rowId, expanded),
+      handlers: buildKeyHandlers<TData>({
+        openContextMenuFromKey: (target, event) => this.contextMenuView.openFromKey(target, event),
+        handleHeaderCellKeys: (event) => this.headerView.handleHeaderCellKeys(event),
+        handleGalleryKeys: (event) => this.card.handleGalleryKeys(event),
+        handleRowDragKeys: (event) => this.rowDrag.handleRowDragKeys(event),
+        rowNode: (rowId) => this.rowPool.get(rowId)?.node,
+        onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
+        handleCheckboxCellKeys: (event) => this.checkboxCells.handleKeys(event),
+        handleDetailToggleKeys: (event) => this.masterDetail.handleDetailToggleKeys(event),
+      }),
+      nav: this.keyboardNav,
+      surfaceEl: this.surfaceEl,
+      headerRootEl: this.headerRootEl,
+      bodyViewportEl: this.bodyViewportEl,
+      noteHeaderTabStop: (colId) => this.headerView.noteTabStop(colId),
+      ensureRowRendered: (rowIndex) => this.ensureRowRendered(rowIndex),
+      scrollColumnIntoView: (colIndex) => this.scrollColumnIntoView(colIndex),
+      revealRowLine: (rowIndex) => this.revealRowLine(rowIndex),
+      isStretched: () => this.bodyStretch !== null,
+      isCardMode: () => this.card.active,
+      isCellSelectionOn: () => this.cellRange.isCellSelectionOn(),
+      startEditingCell: (rowId, colId) => this.cellEditor.startEditingCell(rowId, colId),
+      getBodyViewportHeight: () => this.getBodyViewportHeight(),
+      rowHeightPx: () => this.rowHeights.rowHeightPx,
     });
     this.cellRange.attachListeners();
     this.attachRowClickSuppression();
@@ -1040,8 +1077,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.surfaceEl = document.createElement('div');
     this.surfaceEl.className = 'st-grid-surface';
     this.surfaceEl.setAttribute('role', 'grid');
-    this.surfaceEl.addEventListener('keydown', (e) => this.handleGridKeyDown(e));
-    // The active-cell mark follows focus (click, keyboard, script); see syncActiveCell
+    this.surfaceEl.addEventListener('keydown', (e) => this.keyboard.handleGridKeyDown(e));
+    // The active-cell mark follows focus (click, keyboard, script); see
+    // KeyboardController.syncActiveCell
     this.surfaceEl.addEventListener('focusin', (e) => {
       // Focus moving into the header rows (Tab onto an off-screen header cell or floating
       // filter) is the user's next step, not an echo of a body scroll that may still hold the
@@ -1050,11 +1088,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (e.target instanceof Node && this.headerStackEl.contains(e.target)) {
         this.releaseHScrollLeader();
       }
-      this.syncActiveCell(e.target);
-      this.followFocusWithTabStop(e.target);
+      this.keyboard.syncActiveCell(e.target);
+      this.keyboard.followFocusWithTabStop(e.target);
     });
     this.surfaceEl.addEventListener('focusout', (e) =>
-      this.syncActiveCell((e as FocusEvent).relatedTarget),
+      this.keyboard.syncActiveCell((e as FocusEvent).relatedTarget),
     );
     this.rootEl.addEventListener('mouseover', (e) => this.syncTruncatedTextTooltip(e));
 
@@ -2693,19 +2731,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
           const cb = targetCell.querySelector<HTMLInputElement>('.st-checkbox');
           cb?.focus({ preventScroll: true });
         } else {
-          this.setOwnTabStop(targetCell);
+          this.keyboard.setOwnTabStop(targetCell);
           targetCell.focus({ preventScroll: true });
         }
         restored = true;
       }
     }
-    if (!restored && !this.hasBodyTabStop()) {
-      const firstCell = this.ownCellAt(win.start, 0);
-      if (firstCell) this.setOwnTabStop(firstCell);
+    if (!restored && !this.keyboard.hasBodyTabStop()) {
+      const firstCell = this.keyboard.ownCellAt(win.start, 0);
+      if (firstCell) this.keyboard.setOwnTabStop(firstCell);
     }
     this.syncCellRange();
     // Rows may have left, been rebuilt or reused: the mark goes where focus is now
-    this.syncActiveCell(document.activeElement);
+    this.keyboard.syncActiveCell(document.activeElement);
     if (this.findView?.state) this.findView.syncFindHighlights();
     if (flipFrom) this.rowAnimator.animateRowMoves(flipFrom);
 
@@ -2783,12 +2821,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
       // getRowHref: middle-click anywhere on the row opens it in a new tab, like the link
       rowEl.addEventListener('mousedown', (e) => {
         // No autoscroll cursor on a link row (the link itself never shows one)
-        if (e.button === 1 && !this.isInLink(e) && this.callbacks.getRowHref(entry.node)) {
+        if (e.button === 1 && !isInLink(e) && this.callbacks.getRowHref(entry.node)) {
           e.preventDefault();
         }
       });
       rowEl.addEventListener('auxclick', (e) => {
-        if (e.button !== 1 || this.isInLink(e) || this.isInControl(e)) return;
+        if (e.button !== 1 || isInLink(e) || isInControl(e)) return;
         if (!this.callbacks.getRowHref(entry.node)) return;
         e.preventDefault();
         this.callbacks.onOpenRowInNewTab(entry.node);
@@ -3231,14 +3269,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return this.ctx.ownQuery<E>(scope, selector);
   }
 
-  /** This grid's own cell at a focus position (row -1 is the header), or `null`. */
-  private ownCellAt(rowIndex: number, colIndex: number): HTMLElement | null {
-    return this.ownQuery(
-      this.surfaceEl,
-      `[data-st-row-index="${rowIndex}"][data-st-col-index="${colIndex}"]`,
-    );
-  }
-
   /**
    * The cells of this grid that belong to a column (`data-st-col-id`): its header cells, its
    * pinned-row cells and its rendered body cells. Never the cells of a grid nested in one of
@@ -3256,32 +3286,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
     for (const entry of this.rowPool.values()) yield* entry.cellElsByColId.values();
-  }
-
-  /**
-   * Moves the `st-cell-active` mark to the body cell holding `focused` (the cell itself, or a
-   * checkbox or editor inside it), or removes it when focus is elsewhere: in a header, a menu,
-   * a nested grid or outside the grid.
-   */
-  private syncActiveCell(focused: EventTarget | null): void {
-    let cell: HTMLElement | null = null;
-    if (focused instanceof Element && this.bodyCellPosition(focused)) {
-      cell = focused.closest<HTMLElement>('.st-cell[data-st-row-index][data-st-col-index]');
-    }
-    if (cell === this.activeCellEl && (!cell || cell.classList.contains('st-cell-active'))) return;
-    if (this.activeCellEl !== cell) this.activeCellEl?.classList.remove('st-cell-active');
-    cell?.classList.add('st-cell-active');
-    this.activeCellEl = cell;
-  }
-
-  /** Body cell position of an event target, or `null` outside this grid's own body cells. */
-  private bodyCellPosition(target: EventTarget | null): GridFocusPosition | null {
-    if (!(target instanceof Element)) return null;
-    const el = target.closest<HTMLElement>('.st-cell[data-st-row-index][data-st-col-index]');
-    if (!el || !this.bodyViewportEl.contains(el) || !this.ownsCell(el)) return null;
-    const rowIndex = Number(el.dataset.stRowIndex);
-    const colIndex = Number(el.dataset.stColIndex);
-    return rowIndex >= 0 && Number.isFinite(colIndex) ? { rowIndex, colIndex } : null;
   }
 
   /** The click that follows a cell range, fill or row drag gesture is not a row click. */
@@ -3380,7 +3384,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.syncCenterCells(entry, zones.center, zones.left.length);
     }
     this.syncCellRange();
-    this.syncActiveCell(document.activeElement);
+    this.keyboard.syncActiveCell(document.activeElement);
     if (this.findView?.state) this.findView.syncFindHighlights();
   }
 
@@ -3915,335 +3919,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     this.setScrollPosition({ left });
     this.lastSyncedBodyScrollLeft = this.bodyCenterEl.scrollLeft;
-  }
-
-  private rowsPerViewport(): number {
-    const height = this.getBodyViewportHeight();
-    return Math.max(1, Math.floor(height / this.rowHeights.rowHeightPx));
-  }
-
-  /**
-   * Keyboard access to the buttons of an actions cell. The buttons are not tab stops (the grid
-   * uses a roving tabindex), so Enter or F2 on the cell moves focus to its first enabled button,
-   * Left/Right move between buttons and Escape returns to the cell. Returns true if handled.
-   */
-  private handleActionCellKeys(event: KeyboardEvent): boolean {
-    const target = event.target as HTMLElement | null;
-    if (!target || event.ctrlKey || event.metaKey || event.altKey) return false;
-    const enabledButtons = (scope: Element) => [
-      ...scope.querySelectorAll<HTMLButtonElement>(
-        '.st-actions-cell .st-action-btn:not(:disabled)',
-      ),
-    ];
-
-    if (target.classList.contains('st-action-btn')) {
-      const cell = target.closest<HTMLElement>('.st-cell');
-      if (!cell) return false;
-      if (event.key === 'Escape') {
-        cell.focus();
-        event.preventDefault();
-        event.stopPropagation();
-        return true;
-      }
-      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-        const buttons = enabledButtons(cell);
-        const next =
-          buttons[
-            buttons.indexOf(target as HTMLButtonElement) + (event.key === 'ArrowRight' ? 1 : -1)
-          ];
-        if (next) {
-          next.focus();
-          event.preventDefault();
-          return true;
-        }
-      }
-      return false;
-    }
-
-    if ((event.key === 'Enter' || event.key === 'F2') && target.classList.contains('st-cell')) {
-      const first = enabledButtons(target)[0];
-      if (first) {
-        first.focus();
-        event.preventDefault();
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private isInLink(event: Event): boolean {
-    return event.target instanceof Element && event.target.closest('a[href]') !== null;
-  }
-
-  private isInControl(event: Event): boolean {
-    return (
-      event.target instanceof Element &&
-      event.target.closest('button, input, select, textarea, .st-cell-editing') !== null
-    );
-  }
-
-  /**
-   * Enter on a cell that shows the row link follows it (Ctrl/Cmd+Enter: in a new tab), unless
-   * the cell is editable, where Enter edits.
-   */
-  private handleRowLinkKeys(event: KeyboardEvent): boolean {
-    if (event.key !== 'Enter' || event.altKey || event.shiftKey) return false;
-    const cell = event.target instanceof HTMLElement ? event.target : null;
-    if (!cell?.classList.contains('st-cell') || cell.classList.contains('st-cell-editable')) {
-      return false;
-    }
-    const link = cell.querySelector<HTMLAnchorElement>('a.st-row-link');
-    if (!link) return false;
-    event.preventDefault();
-    if (event.ctrlKey || event.metaKey) {
-      const rowId = cell.closest<HTMLElement>('.st-row')?.dataset.stRowId;
-      const node = rowId ? this.rowPool.get(rowId)?.node : undefined;
-      if (node) this.callbacks.onOpenRowInNewTab(node);
-    } else {
-      // A click, so onCellClicked / onRowClicked can take over (single-page apps)
-      link.click();
-    }
-    return true;
-  }
-
-  private handleGridKeyDown(event: KeyboardEvent): void {
-    // Keys in a detail panel are the app's own; a grid nested there handles its own keys
-    if (!(event.target instanceof Element) || !this.ownsCell(event.target)) return;
-    // Shift+F10 opens the context menu (the context menu key sends a `contextmenu` event)
-    if (
-      event.key === 'F10' &&
-      event.shiftKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey
-    ) {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('.st-cell[data-st-row-index]')) {
-        if (this.contextMenuView.openFromKey(target, event)) {
-          event.preventDefault();
-          return;
-        }
-      }
-    }
-    if (this.headerView.handleHeaderCellKeys(event)) return;
-    if (this.card.handleGalleryKeys(event)) return;
-    if (this.rowDrag.handleRowDragKeys(event)) return;
-    if (this.handleRowLinkKeys(event)) return;
-    if (this.handleActionCellKeys(event)) return;
-    if (this.checkboxCells.handleKeys(event)) return;
-    if (this.masterDetail.handleDetailToggleKeys(event)) return;
-    const pagination = this.callbacks.getPaginationState();
-    this.keyboardNav.handleKeyDown(event, {
-      getRowCount: () => this.callbacks.getDisplayedRows().length,
-      getColCount: () => this.callbacks.getDisplayedColumnsFlat().length,
-      focusCell: (pos) => this.focusGridCell(pos),
-      onActivateRowSelection: (rowIndex, shiftKey) => {
-        const node = this.callbacks.getDisplayedRows()[rowIndex];
-        if (node) {
-          this.callbacks.onToggleRowSelection(node, shiftKey);
-        }
-      },
-      onPageNext: (rowIndex, colIndex) => {
-        if (pagination.enabled) {
-          if (pagination.currentPage < pagination.totalPages - 1) {
-            this.callbacks.onGoToPage(pagination.currentPage + 1);
-          }
-          return;
-        }
-        // Without pagination, PageDown moves focus one viewport down
-        const last = this.callbacks.getDisplayedRows().length - 1;
-        const next = Math.min(last, Math.max(0, rowIndex) + this.rowsPerViewport());
-        if (next >= 0) this.focusGridCell({ rowIndex: next, colIndex });
-      },
-      onPagePrev: (rowIndex, colIndex) => {
-        if (pagination.enabled) {
-          if (pagination.currentPage > 0) {
-            this.callbacks.onGoToPage(pagination.currentPage - 1);
-          }
-          return;
-        }
-        if (rowIndex < 0) return;
-        const next = Math.max(0, rowIndex - this.rowsPerViewport());
-        this.focusGridCell({ rowIndex: next, colIndex });
-      },
-      onStartEditing: (rowIndex, colIndex) => {
-        const node = this.callbacks.getDisplayedRows()[rowIndex];
-        const col = this.callbacks.getDisplayedColumnsFlat()[colIndex];
-        if (node && col) {
-          this.cellEditor.startEditingCell(node.id, col.colId);
-        }
-      },
-      onCopy: (rowIndex, colIndex) => this.callbacks.onCopy(rowIndex, colIndex),
-      onExtendSelection: (from, to) => {
-        if (!this.cellRange.isCellSelectionOn()) return false;
-        const anchor = this.callbacks.getCellRangeBounds()?.anchor ?? from;
-        this.callbacks.onSetCellRange(anchor, to);
-        return true;
-      },
-      onMoveSelection: (to) => {
-        if (!this.cellRange.isCellSelectionOn()) return;
-        if (to.rowIndex >= 0) this.callbacks.onSetCellRange(to, to);
-        else this.callbacks.onClearCellRange();
-      },
-      onClearSelection: () => {
-        const b = this.callbacks.getCellRangeBounds();
-        if (!b || (b.top === b.bottom && b.left === b.right)) return false;
-        return this.callbacks.onClearCellRange();
-      },
-      onUndo: () => this.callbacks.onUndo(),
-      onRedo: () => this.callbacks.onRedo(),
-      onTreeArrowRight: (rowIndex, colIndex) => {
-        if (!this.callbacks.isTreeDataEnabled()) return false;
-        const col = this.callbacks.getDisplayedColumnsFlat()[colIndex];
-        if (!col || col.colId !== this.callbacks.getTreeColumnId()) return false;
-        const node = this.callbacks.getDisplayedRows()[rowIndex];
-        if (node?.hasChildren && !node.expanded) {
-          this.callbacks.onSetTreeNodeExpanded(node.id, true);
-          this.focusGridCell({ rowIndex, colIndex });
-          return true;
-        }
-        return false;
-      },
-      onTreeArrowLeft: (rowIndex, colIndex) => {
-        if (!this.callbacks.isTreeDataEnabled()) return false;
-        const col = this.callbacks.getDisplayedColumnsFlat()[colIndex];
-        if (!col || col.colId !== this.callbacks.getTreeColumnId()) return false;
-        const rows = this.callbacks.getDisplayedRows();
-        const node = rows[rowIndex];
-        if (!node) return false;
-        if (node.hasChildren && node.expanded) {
-          this.callbacks.onSetTreeNodeExpanded(node.id, false);
-          this.focusGridCell({ rowIndex, colIndex });
-          return true;
-        }
-        if (node.parentId) {
-          const parentIdx = rows.findIndex((r) => r.id === node.parentId);
-          if (parentIdx >= 0) {
-            this.keyboardNav.setPosition({ rowIndex: parentIdx, colIndex });
-            this.focusGridCell({ rowIndex: parentIdx, colIndex });
-            return true;
-          }
-        }
-        return false;
-      },
-    });
-  }
-
-  private focusGridCell(pos: GridFocusPosition, preventScroll = false): void {
-    const from = this.bodyCellPosition(document.activeElement);
-    const query = () => this.ownCellAt(pos.rowIndex, pos.colIndex);
-    let target = query();
-    if (!target && pos.rowIndex >= 0) {
-      // Target row is outside the virtual window (e.g. Ctrl+End): render it first
-      this.ensureRowRendered(pos.rowIndex);
-      target = query();
-    }
-    if (!target && pos.rowIndex >= 0) {
-      // Target column is outside the rendered column window (e.g. End)
-      this.scrollColumnIntoView(pos.colIndex);
-      target = query();
-    }
-    // colSpan: a covered cell's place belongs to the cell spanning over it; moving right
-    // from that cell jumps past the span
-    if (target && pos.rowIndex >= 0 && target.classList.contains('st-cell-span-covered')) {
-      const owner = Number(target.dataset.stSpanOwner);
-      const rowIndex = pos.rowIndex;
-      const cellAt = (c: number) => this.ownCellAt(rowIndex, c);
-      let next = owner;
-      // Spanned-over cells are skipped only when moving right within the row
-      if (from && from.rowIndex === rowIndex && pos.colIndex > from.colIndex) {
-        const count = this.callbacks.getDisplayedColumnsFlat().length;
-        let c = pos.colIndex + 1;
-        while (c < count && cellAt(c)?.classList.contains('st-cell-span-covered')) c++;
-        next = c < count ? c : owner;
-      }
-      pos = { rowIndex, colIndex: next };
-      target = cellAt(next);
-    }
-    // Cards: fields left out of the card are skipped (in the direction of travel); past the
-    // last shown field, focus stays where it is
-    if (
-      target &&
-      this.card.active &&
-      pos.rowIndex >= 0 &&
-      target.classList.contains('st-card-hidden')
-    ) {
-      const dir = pos.colIndex >= this.lastFocusedColIndex ? 1 : -1;
-      const count = this.callbacks.getDisplayedColumnsFlat().length;
-      let found: HTMLElement | null = null;
-      for (let c = pos.colIndex + dir; c >= 0 && c < count; c += dir) {
-        const el = this.ownCellAt(pos.rowIndex, c);
-        if (el && !el.classList.contains('st-card-hidden')) {
-          found = el;
-          pos = { rowIndex: pos.rowIndex, colIndex: c };
-          break;
-        }
-      }
-      if (!found) {
-        pos = { rowIndex: pos.rowIndex, colIndex: this.lastFocusedColIndex };
-        found = this.ownCellAt(pos.rowIndex, pos.colIndex);
-      }
-      target = found;
-      this.keyboardNav.setPosition(pos);
-    }
-    // Only move the tab stop once there is a target, so the grid always keeps one
-    if (!target) return;
-    if (!preventScroll) {
-      // The whole column, clear of the pinned zones, with header and body moving together
-      this.scrollColumnIntoView(pos.colIndex);
-      if (!target.isConnected) target = this.ownCellAt(pos.rowIndex, pos.colIndex);
-      if (!target) return;
-    }
-    // A stretched body can't take the browser's own focus scroll: a scroll px there is more
-    // than a px of rows, so the row would move past where the browser put it
-    let stretchedReveal = false;
-    if (this.bodyStretch && pos.rowIndex >= 0 && !preventScroll) {
-      this.revealRowLine(pos.rowIndex);
-      if (!target.isConnected) target = this.ownCellAt(pos.rowIndex, pos.colIndex);
-      if (!target) return;
-      stretchedReveal = true;
-    }
-    if (pos.rowIndex >= 0) this.lastFocusedColIndex = pos.colIndex;
-    this.setOwnTabStop(target);
-    // The cell itself, also in the header (its buttons are not tab stops). Header cells never
-    // scroll natively: that would scroll the header's center zone alone. Body cells keep the
-    // native scroll, which reveals the row vertically (and on the page)
-    target.focus({ preventScroll: pos.rowIndex < 0 || preventScroll || stretchedReveal });
-  }
-
-  /**
-   * Makes `target` the tab stop of its part of the grid: the header row and the body each
-   * keep one (roving tabindex), so Tab goes header, body, then on out of the grid. A nested
-   * grid (or detail panel content) keeps its own.
-   */
-  private setOwnTabStop(target: HTMLElement): void {
-    const inHeader = this.headerRootEl.contains(target);
-    for (const prev of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
-      if (prev === target || !this.ownsCell(prev)) continue;
-      if (this.headerRootEl.contains(prev) === inHeader) prev.tabIndex = -1;
-    }
-    target.tabIndex = 0;
-    if (inHeader && target.dataset.stColId !== undefined) {
-      this.headerView.noteTabStop(target.dataset.stColId);
-    }
-  }
-
-  /**
-   * The cell that gets focus (a click, or a control in it) becomes the tab stop of its part,
-   * so Tab back into the header or the body returns to where focus was.
-   */
-  private followFocusWithTabStop(focused: EventTarget | null): void {
-    if (!(focused instanceof Element)) return;
-    const cell = focused.closest<HTMLElement>('[data-st-row-index][data-st-col-index]');
-    if (cell && cell.tabIndex !== 0 && this.ownsCell(cell)) this.setOwnTabStop(cell);
-  }
-
-  /** Whether one of this grid's body (not header) elements is the body's tab stop. */
-  private hasBodyTabStop(): boolean {
-    for (const el of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
-      if (this.ownsCell(el) && !this.headerRootEl.contains(el)) return true;
-    }
-    return false;
   }
 
   /** See RendererContext.safeDestroy. */

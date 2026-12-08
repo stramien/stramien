@@ -73,7 +73,10 @@ export interface HeaderViewDeps<TData>
   columnDrag: Pick<ColumnDragController<TData>, 'startColumnDrag' | 'draggingColId'>;
   /** The expand/collapse-all chevron of the tree column's header (TreeRowDecorator). */
   createExpandAllButton(): HTMLButtonElement;
-  /** Makes an element the tab stop of its part of the grid (see DomRenderer.setOwnTabStop). */
+  /**
+   * Makes an element the tab stop of its part of the grid (see
+   * KeyboardController.setOwnTabStop).
+   */
   setOwnTabStop(target: HTMLElement): void;
   /** The header group rows were rebuilt: their center zones join the horizontal scroll sync. */
   refreshCachedSyncCenterEls(): void;
@@ -113,7 +116,10 @@ export class HeaderView<TData> {
     return this.headerGroupRowCount;
   }
 
-  /** A header cell of `colId` became the header row's tab stop (see DomRenderer.setOwnTabStop). */
+  /**
+   * A header cell of `colId` became the header row's tab stop (see
+   * KeyboardController.setOwnTabStop).
+   */
   noteTabStop(colId: string): void {
     this.headerTabStopColId = colId;
   }

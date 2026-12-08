@@ -30,6 +30,19 @@ export function escapeAttr(value: string): string {
   return value.replace(/["\\]/g, '\\$&');
 }
 
+/** Whether an event started inside a link (`a[href]`). */
+export function isInLink(event: Event): boolean {
+  return event.target instanceof Element && event.target.closest('a[href]') !== null;
+}
+
+/** Whether an event started inside a control (button, input, select, textarea, an editor). */
+export function isInControl(event: Event): boolean {
+  return (
+    event.target instanceof Element &&
+    event.target.closest('button, input, select, textarea, .st-cell-editing') !== null
+  );
+}
+
 /**
  * Most values a set filter list shows at once (the filter popover's checkboxes, the floating
  * select's options). The rest are found through the search, or the popover's "More…".
