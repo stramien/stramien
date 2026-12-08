@@ -65,8 +65,14 @@ export const de: CompleteLocaleText = {
   findColumn: 'Spalte suchen…',
   showAllColumns: 'Alle anzeigen',
   resetLayout: 'Layout zurücksetzen',
+  columnChooserPivotNote: 'Im Pivot-Modus nicht verfügbar',
 
   // Column menu
+  menuSortAscending: 'Aufsteigend sortieren',
+  menuSortDescending: 'Absteigend sortieren',
+  menuClearSort: 'Sortierung entfernen',
+  menuFilter: 'Filtern…',
+  menuClearFilter: 'Filter entfernen',
   pinTooNarrow: 'Die Tabelle ist zu schmal, um Spalten zu fixieren',
   pinLeft: 'Links fixieren',
   pinRight: 'Rechts fixieren',

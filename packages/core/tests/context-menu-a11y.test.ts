@@ -130,7 +130,7 @@ describe('menus: checked choices and visible disabled reasons', () => {
 
   it('column menu pin choices are menuitemradio with aria-checked', () => {
     const { el } = setup({
-      columnDefs: [{ field: 'id', width: 100, pinned: 'left' }, { field: 'name' }],
+      columnDefs: [{ field: 'id', width: 100, pinned: 'left', sortable: false }, { field: 'name' }],
     });
     openColumnMenu(el, 'id');
     const pin = columnMenuItems(el).filter((b) => b.getAttribute('role') === 'menuitemradio');

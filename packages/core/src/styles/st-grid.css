@@ -1853,6 +1853,14 @@
     margin: 0 0 8px 0;
   }
 
+  /* Column chooser: why the column list is missing (pivot mode) */
+  .st-popover-note {
+    font-size: 13px;
+    color: var(--st-text-secondary);
+    margin: 0;
+    max-width: 240px;
+  }
+
   .st-popover-stack {
     display: flex;
     flex-direction: column;

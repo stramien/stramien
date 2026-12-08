@@ -88,7 +88,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `quickFilterText` | `string` | `''` | Controlled global search query. |
 | `findSearchValue` | `string` | `''` | Text to find: matching text in the displayed cells is highlighted (ignoring case and accents) and no row is hidden. Step through the matches with `api.findNext()` / `findPrevious()`. See [Find](./guides.md#40-find). |
 | `find` | `boolean \| { placeholder? }` | `false` | A find box in the toolbar with the match count and previous / next buttons. Enter goes to the next match, Shift+Enter to the previous one, and Ctrl/Cmd+F inside the grid focuses the box. |
-| `columnChooser` | `boolean` | `false` | Adds a **Columns** button in the toolbar to show/hide columns. |
+| `columnChooser` | `boolean` | `false` | Adds a **Columns** button in the toolbar to show/hide columns. In pivot mode it shows a note instead, as only the pivot result columns show then. |
 | `searchSyntax` | `boolean` | `true` | Column terms in the global search: `status:active`, `battery<20`, `city:"new york"`, `-status:done`. See [Search syntax](./guides.md#23-search-syntax). |
 | `isExternalFilterPresent` / `doesExternalFilterPass` | `() => boolean` / `(node) => boolean` | `undefined` | Your own filter, next to the column filters and the search: while `isExternalFilterPresent()` returns `true`, rows must pass `doesExternalFilterPass(node)`. Call `api.onFilterChanged()` after your filter changes. Client-side rows. See the [guide](./guides.md#36-your-own-filter). |
 | `columnMenuInsights` | `boolean` | `true` | The column menu starts with what the column holds: counts, and lowest / highest / average. See [Column summaries](./guides.md#21-column-summaries-in-the-column-menu). |
@@ -207,10 +207,10 @@ interface ColGroupDef<TData> {
 | `pinned` | `'left' \| 'right' \| null` | Pins the column to the left or right sticky zone. |
 | `hide` | `boolean` | Hides the column (can be toggled back via Column Chooser or `setColumnVisible`). |
 | `align` | `'left' \| 'center' \| 'right'` | Horizontal cell alignment. |
-| `sortable` | `boolean` | Enables column sorting (`true` by default). |
+| `sortable` | `boolean` | Enables column sorting (`true` by default): a click on the header, or **Sort Ascending**, **Sort Descending** and **Clear Sort** in the column menu. Clear Sort removes only this column from a multi-sort. |
 | `dataType` | `'text' \| 'number' \| 'date' \| 'boolean'` | Controls default sort comparator, editor, and filter behavior. Dates: `Date` objects and timestamps are shown, searched and filtered by their **local** calendar day (`YYYY-MM-DD`); `YYYY-MM-DD` strings keep their literal day. The date editor keeps `Date` values as `Date` objects (local midnight). |
 | `comparator` | `(a, b, nodeA, nodeB) => number` | Custom sort comparator. |
-| `filter` | `boolean \| 'text' \| 'number' \| 'date' \| 'set' \| CustomFilterDef` | Enables header filter popover. |
+| `filter` | `boolean \| 'text' \| 'number' \| 'date' \| 'set' \| CustomFilterDef` | Enables header filter popover, also opened by **Filter…** in the column menu (with **Clear Filter** while a filter is active). |
 | `floatingFilter` | `boolean` | Renders an inline filter input/dropdown beneath the column header. The number input accepts `20`, `<20`, `<=20`, `>50`, `>=50`, `!=0` and ranges `10-20`. Filterable columns without one show their active filter (set in the column menu) as a small summary with a clear button. |
 | `filterValues` | `string[] \| ({ values, colDef, api }) => string[]` | Options of the set filter: an array replaces the values found in the data; a function receives them and returns the list (e.g. to add or reorder values). Empty cells are `'(Blank)'`. |
 | `searchable` | `boolean` | Includes/excludes the column from Global Search (`true` by default). |

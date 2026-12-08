@@ -61,8 +61,14 @@ export const nl: CompleteLocaleText = {
   findColumn: 'Kolom zoeken…',
   showAllColumns: 'Alles tonen',
   resetLayout: 'Indeling herstellen',
+  columnChooserPivotNote: 'Niet beschikbaar in een draaitabel',
 
   // Column menu
+  menuSortAscending: 'Oplopend sorteren',
+  menuSortDescending: 'Aflopend sorteren',
+  menuClearSort: 'Sortering wissen',
+  menuFilter: 'Filteren…',
+  menuClearFilter: 'Filter wissen',
   pinTooNarrow: 'De tabel is te smal om kolommen vast te zetten',
   pinLeft: 'Links vastzetten',
   pinRight: 'Rechts vastzetten',

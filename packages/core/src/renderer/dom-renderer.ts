@@ -31,6 +31,7 @@ import type {
   RowNode,
   RowSelectionConfig,
   ScrollAlign,
+  SortDirection,
   SortModelItem,
   TextFilterCondition,
   TextFilterModel,
@@ -8257,6 +8258,31 @@ export class DomRenderer<TData = Record<string, unknown>> {
     title.textContent = this.t('columns');
     wrap.appendChild(title);
 
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'st-btn st-btn-primary';
+    resetBtn.textContent = this.t('resetLayout');
+    resetBtn.addEventListener('click', () => {
+      this.callbacks.onResetState();
+      this.closePopover(true);
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'st-popover-actions';
+
+    // Pivot mode shows only the generated columns, whatever the source columns' hide state:
+    // a checkbox here would change nothing on screen, yet hide the column after pivot mode
+    if (this.callbacks.isPivotMode()) {
+      const note = document.createElement('p');
+      note.className = 'st-popover-note';
+      note.textContent = this.t('columnChooserPivotNote');
+      actions.append(resetBtn);
+      wrap.append(note, actions);
+      this.openPopover(trigger, wrap, { role: 'dialog', label: this.t('columns') });
+      this.focusPopover(resetBtn);
+      return;
+    }
+
     const searchInput = document.createElement('input');
     searchInput.type = 'search';
     searchInput.className = 'st-popover-input';
@@ -8295,9 +8321,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     searchInput.addEventListener('input', () => renderList(searchInput.value));
     renderList('');
 
-    const actions = document.createElement('div');
-    actions.className = 'st-popover-actions';
-
     const showAllBtn = document.createElement('button');
     showAllBtn.type = 'button';
     showAllBtn.className = 'st-btn';
@@ -8309,15 +8332,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
         }
       }
       renderList(searchInput.value);
-    });
-
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'st-btn st-btn-primary';
-    resetBtn.textContent = this.t('resetLayout');
-    resetBtn.addEventListener('click', () => {
-      this.callbacks.onResetState();
-      this.closePopover(true);
     });
 
     actions.append(showAllBtn, resetBtn);
@@ -8344,11 +8358,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
       wrap.appendChild(this.createColumnInsights(insights));
     }
 
+    /**
+     * `pressed` makes it a menuitemradio, `disabledReason` disables it (shown as a note unless
+     * empty). With `opensPopover` the item hands the shared popover over to the one it opens.
+     */
     const addItem = (
       label: string,
       onClick: () => void,
       pressed?: boolean,
       disabledReason?: string,
+      opensPopover = false,
     ) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -8377,6 +8396,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
         }
       }
       btn.addEventListener('click', () => {
+        if (opensPopover) {
+          this.closePopover();
+          onClick();
+          return;
+        }
         onClick();
         // Focus goes back to the menu button; most items render the header again, which
         // replaces it, so to the new one: a keyboard user carries on where they were
@@ -8391,6 +8415,63 @@ export class DomRenderer<TData = Record<string, unknown>> {
       div.setAttribute('role', 'separator');
       wrap.appendChild(div);
     };
+
+    // Sorting and filtering, as the header's own buttons do: the menu is a complete fallback
+    // (on desktop those buttons show on hover), and the one way to drop a single column from
+    // a multi-sort without cycling it
+    if (col.sortable) {
+      const sortModel = this.callbacks.getSortModel();
+      const current = sortModel.find((s) => s.colId === col.colId);
+      const announceSort = (sort: SortDirection | null) =>
+        this.announce(
+          sort
+            ? this.t('sortedBy', {
+                column: col.headerName,
+                direction: this.t(sort === 'asc' ? 'sortAscending' : 'sortDescending'),
+                count: this.callbacks.getFilteredRowCount(),
+              })
+            : this.t('sortCleared', { column: col.headerName }),
+        );
+      // A sorted column changes direction in place (a multi-sort keeps its order); an
+      // unsorted one becomes the only sort, as a click on its header does
+      const sortBy = (sort: SortDirection) => {
+        if (current?.sort === sort) return;
+        this.callbacks.onSetSortModel(
+          current
+            ? sortModel.map((s) => (s.colId === col.colId ? { ...s, sort } : s))
+            : [{ colId: col.colId, sort }],
+        );
+        announceSort(sort);
+      };
+      addItem(this.t('menuSortAscending'), () => sortBy('asc'), current?.sort === 'asc');
+      addItem(this.t('menuSortDescending'), () => sortBy('desc'), current?.sort === 'desc');
+      addItem(
+        this.t('menuClearSort'),
+        () => {
+          this.callbacks.onSetSortModel(sortModel.filter((s) => s.colId !== col.colId));
+          announceSort(null);
+        },
+        undefined,
+        current ? undefined : '',
+      );
+    }
+    if (resolveColumnFilterType(col)) {
+      // The filter opens from the column's funnel when it shows, so Escape, Apply and Clear
+      // return focus there, as when it opens from the funnel itself
+      const openFilter = () => {
+        const funnel = this.headerCellFor(col.colId)?.querySelector<HTMLElement>(
+          HEADER_CONTROL_SELECTORS.filter,
+        );
+        this.openFilterPopover(col, funnel ?? trigger);
+      };
+      addItem(this.t('menuFilter'), openFilter, undefined, undefined, true);
+      if (this.callbacks.getFilterModel()[col.colId]) {
+        addItem(this.t('menuClearFilter'), () =>
+          this.callbacks.onColumnFilterChange(col.colId, null),
+        );
+      }
+    }
+    if (wrap.querySelector('.st-menu-item')) addDivider();
 
     // Moving from the keyboard: one place left or right, within the column's own zone
     if (col.movable && !isUtilityColumn(col)) {
@@ -8526,9 +8607,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
 
-    const hiddenCols = this.callbacks
-      .getAllColumns()
-      .filter((c) => c.hide && !isUtilityColumn(c) && !c.pivotRole);
+    // Pivot mode shows only generated columns: showing a source column would change nothing
+    // on screen, yet show it after pivot mode
+    const hiddenCols = this.callbacks.isPivotMode()
+      ? []
+      : this.callbacks.getAllColumns().filter((c) => c.hide && !isUtilityColumn(c) && !c.pivotRole);
     if (hiddenCols.length > 0) {
       addDivider();
       const showTitle = document.createElement('div');

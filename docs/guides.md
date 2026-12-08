@@ -416,6 +416,8 @@ const initialState = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') ?? 
 }
 ```
 
+In pivot mode the column chooser shows "Not available in pivot mode" instead of the column list (the grid then shows only the pivot result columns, so hiding a source column would change nothing on screen), and column menus leave out **Show hidden columns**.
+
 Reset back to defaults at any time with `api.resetState()`, or trigger programmatic CSV exports with `api.exportDataAsCsv({ onlySelected: true })`.
 
 `initialState` is applied while the grid is created, before `gridReady`, and does not fire `stateChanged`. Neither do new `columnDefs` or `rowData`, nor columns resizing with the grid. `stateChanged` fires when the user changes the state (sorting, filtering, searching, resizing or moving a column, changing page) and when you call an API method that changes it, `applyState` and `resetState` included. Saving the state in `onStateChanged` from the start is therefore safe: it never writes back the state the grid was restored from.
@@ -847,6 +849,8 @@ Without `columns`, every column with a set, number or date filter gets a section
 Drag a column's header to move it. The drag starts once the pointer has moved a few pixels, so a click still sorts; on a touch screen, press and hold the header first. A line shows where the column will land, over the header and the rows, and no line shows where dropping would change nothing. Only the left–right position of the pointer counts, so you can let go over the rows too. Near the edges of a wide grid, the columns scroll along. Escape cancels.
 
 Dropping a column among pinned columns pins it on that side; dropping a pinned column among the others unpins it. When the grid is too narrow to show pinned zones, a drag only reorders and keeps the column's pin.
+
+The column menu also has **Sort Ascending**, **Sort Descending** and **Clear Sort** (on a multi-sort it changes or removes only this column), **Filter…**, which opens the column's filter, and **Clear Filter** while one is active, so everything the header's own buttons do can be done from the menu.
 
 Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column's menu button and tell screen readers the new position. Enter on the menu button opens the menu with focus on its first item; arrow keys, Home and End move through it, and Escape or Tab closes it and returns focus to the button. The filter popover works the same way: it opens with focus in its first value box, and Escape returns focus to the filter button. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
 

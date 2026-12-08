@@ -85,8 +85,17 @@ function stubNativePopover() {
 }
 
 describe('column menu popover', () => {
+  // Without sort and filter items (column-menu-items.test.ts), Move Left/Right come first
+  const plainColumns: Partial<GridOptions<Row>> = {
+    columnDefs: [
+      { field: 'name', sortable: false },
+      { field: 'n', sortable: false },
+      { field: 'team', sortable: false },
+    ],
+  };
+
   it('is a menu that takes focus on its first enabled item', () => {
-    const { el } = setup();
+    const { el } = setup(plainColumns);
     const trigger = menuBtn(el, 'name');
     expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
     open(trigger);
@@ -179,7 +188,7 @@ describe('column menu popover', () => {
 
   it('with the native Popover API: takes focus, and Escape closes it and returns focus', () => {
     stubNativePopover();
-    const { el } = setup();
+    const { el } = setup(plainColumns);
     const trigger = menuBtn(el, 'n');
     open(trigger);
     expect(isOpen(el)).toBe(true);

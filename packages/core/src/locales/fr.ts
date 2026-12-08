@@ -72,8 +72,14 @@ export const fr: CompleteLocaleText = {
   findColumn: 'Rechercher une colonne…',
   showAllColumns: 'Tout afficher',
   resetLayout: 'Réinitialiser la disposition',
+  columnChooserPivotNote: 'Non disponible en mode pivot',
 
   // Column menu
+  menuSortAscending: 'Trier par ordre croissant',
+  menuSortDescending: 'Trier par ordre décroissant',
+  menuClearSort: 'Effacer le tri',
+  menuFilter: 'Filtrer…',
+  menuClearFilter: 'Effacer le filtre',
   pinTooNarrow: 'Le tableau est trop étroit pour épingler des colonnes',
   pinLeft: 'Épingler à gauche',
   pinRight: 'Épingler à droite',

@@ -61,8 +61,14 @@ export const es: CompleteLocaleText = {
   findColumn: 'Buscar columna…',
   showAllColumns: 'Mostrar todas',
   resetLayout: 'Restablecer diseño',
+  columnChooserPivotNote: 'No disponible en modo pivote',
 
   // Column menu
+  menuSortAscending: 'Orden ascendente',
+  menuSortDescending: 'Orden descendente',
+  menuClearSort: 'Quitar orden',
+  menuFilter: 'Filtrar…',
+  menuClearFilter: 'Quitar filtro',
   pinTooNarrow: 'La tabla es demasiado estrecha para fijar columnas',
   pinLeft: 'Fijar a la izquierda',
   pinRight: 'Fijar a la derecha',

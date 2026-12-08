@@ -115,8 +115,16 @@ export const DEFAULT_LOCALE_TEXT = {
   findColumn: 'Find column…',
   showAllColumns: 'Show all',
   resetLayout: 'Reset layout',
+  /** Column chooser, in place of the column list while pivot mode is on. */
+  columnChooserPivotNote: 'Not available in pivot mode',
 
   // Column menu
+  menuSortAscending: 'Sort Ascending',
+  menuSortDescending: 'Sort Descending',
+  menuClearSort: 'Clear Sort',
+  /** Opens the column's filter. */
+  menuFilter: 'Filter…',
+  menuClearFilter: 'Clear Filter',
   pinTooNarrow: 'The grid is too narrow to pin columns',
   pinLeft: 'Pin Left',
   pinRight: 'Pin Right',
