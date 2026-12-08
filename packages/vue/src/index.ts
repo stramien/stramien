@@ -79,6 +79,7 @@ export type {
   GridApi,
   GridDensity,
   GridEventMap,
+  GridEventSource,
   GridLayout,
   GridOptions,
   GridPlugin,

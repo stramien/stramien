@@ -24,6 +24,7 @@ import type {
   GridApi,
   GridDensity,
   GridEventMap,
+  GridEventSource,
   GridLayout,
   GridOptions,
   GridPlugin,
@@ -139,10 +140,30 @@ function toAggregatableNumbers(values: unknown[]): number[] {
   return out;
 }
 
+/**
+ * A copy of plain objects and arrays, nested ones too; other values (dates, class instances)
+ * are kept as they are. The grid copies sort and filter models it takes and hands out, so that
+ * an app changing its copy in place cannot change the grid's model behind its back.
+ */
+function copyPlain<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(copyPlain) as T;
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value)) out[k] = copyPlain(v);
+      return out as T;
+    }
+  }
+  return value;
+}
+
 /** A copy of a filter model with every column filter normalised (see normalizeFilterModel). */
 function normalizeFilters(model: FilterModel): FilterModel {
   const out: FilterModel = {};
-  for (const [colId, m] of Object.entries(model)) if (m) out[colId] = normalizeFilterModel(m);
+  for (const [colId, m] of Object.entries(model)) {
+    if (m) out[colId] = normalizeFilterModel(copyPlain(m));
+  }
   return out;
 }
 
@@ -479,6 +500,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   private sortModel: SortModelItem[] = [];
   private filterModel: FilterModel = {};
+  /** The `source` of the sort, filter and column events fired now (see withSource). */
+  private changeSource: GridEventSource = 'api';
   private quickFilterText = '';
   private theme: GridThemeMode = 'auto';
   private density: GridDensity = 'default';
@@ -577,11 +600,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
     // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
     const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
-    this.sortModel = initialState.sortModel
-      ? [...initialState.sortModel]
-      : options.initialSortModel
-        ? [...options.initialSortModel]
-        : [];
+    this.sortModel = copyPlain(initialState.sortModel ?? options.initialSortModel ?? []);
     this.filterModel = initialState.filterModel
       ? normalizeFilters(initialState.filterModel)
       : options.initialFilterModel
@@ -775,10 +794,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getNoMatchingRowsMessage: () =>
         this.options.noMatchingRowsMessage ?? this.t('noMatchingRows'),
       isCellEditable: (node, colDef) => this.isCellEditable(node, colDef),
-      onQuickFilterInput: (text) => this.api.setQuickFilter(text),
-      onToggleSort: (colId, multiSort) => this.api.toggleColumnSort(colId, multiSort),
-      onColumnFilterChange: (colId, model) => this.api.setColumnFilter(colId, model),
-      onClearAllFilters: () => this.api.clearAllFilters(),
+      onQuickFilterInput: (text) => this.withSource('ui', () => this.api.setQuickFilter(text)),
+      onToggleSort: (colId, multiSort) =>
+        this.withSource('ui', () => this.api.toggleColumnSort(colId, multiSort)),
+      onColumnFilterChange: (colId, model) =>
+        this.withSource('ui', () => this.api.setColumnFilter(colId, model)),
+      onClearAllFilters: () => this.withSource('ui', () => this.api.clearAllFilters()),
       onExportCsv: () => {
         const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
         this.api.exportDataAsCsv(cfg);
@@ -838,7 +859,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onCardLayoutChange: (on) => {
         this.columnController.setForcePinningCollapsed(on);
       },
-      onSetSortModel: (model) => this.api.setSortModel(model),
+      onSetSortModel: (model) => this.withSource('ui', () => this.api.setSortModel(model)),
       onRowDragEnd: (rowId, fromIndex, toIndex) => this.handleRowDragEnd(rowId, fromIndex, toIndex),
       getCellRangeSummary: () =>
         this.options.cellSelectionSummary === false ? null : this.computeCellRangeSummary(),
@@ -876,14 +897,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
       onToggleRowSelection: (node, shiftKey) => this.handleToggleRowSelection(node, shiftKey),
       onToggleHeaderCheckbox: () => this.handleToggleHeaderCheckbox(),
-      onResizeColumn: (colId, width, finished) => this.api.setColumnWidth(colId, width, finished),
-      onAutoSizeColumn: (colId) => this.api.autoSizeColumn(colId),
-      onMoveColumn: (colId, toIndex, pinned) => this.api.moveColumn(colId, toIndex, pinned),
+      onResizeColumn: (colId, width, finished) =>
+        this.withSource('ui', () => this.api.setColumnWidth(colId, width, finished)),
+      onAutoSizeColumn: (colId) => this.withSource('ui', () => this.api.autoSizeColumn(colId)),
+      onMoveColumn: (colId, toIndex, pinned) =>
+        this.withSource('ui', () => this.api.moveColumn(colId, toIndex, pinned)),
       previewColumnMove: (colId, toIndex, pinned) =>
         this.columnController.previewMove(colId, toIndex, pinned),
       isPinningCollapsed: () => this.columnController.isPinningCollapsed(),
-      onPinColumn: (colId, pinned) => this.api.setColumnPinned(colId, pinned),
-      onSetColumnVisible: (colId, visible) => this.api.setColumnVisible(colId, visible),
+      onPinColumn: (colId, pinned) =>
+        this.withSource('ui', () => this.api.setColumnPinned(colId, pinned)),
+      onSetColumnVisible: (colId, visible) =>
+        this.withSource('ui', () => this.api.setColumnVisible(colId, visible)),
       onSizeColumnsToFit: () => this.api.sizeColumnsToFit(),
       onGoToPage: (page) => this.api.goToPage(page),
       onSetPageSize: (size) => this.api.setPageSize(size),
@@ -2596,14 +2621,31 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const handler = this.options[EVENT_OPTION[event]] as
       | ((payload: GridEventMap<TData>[K]) => void)
       | undefined;
-    if (handler) {
-      try {
-        handler.call(this.options, payload);
-      } catch (err) {
-        console.error(`[stramien] ${event} listener failed.`, err);
+    // What a listener changes through the API is its own change, not the user's
+    this.withSource('api', () => {
+      if (handler) {
+        try {
+          handler.call(this.options, payload);
+        } catch (err) {
+          console.error(`[stramien] ${event} listener failed.`, err);
+        }
       }
+      this.eventBus.emit(event, payload);
+    });
+  }
+
+  /**
+   * Runs `run` with `source` as the `source` of the sort, filter and column events it fires.
+   * The grid's own controls change the grid through the API, inside `withSource('ui', …)`.
+   */
+  private withSource<R>(source: GridEventSource, run: () => R): R {
+    const previous = this.changeSource;
+    this.changeSource = source;
+    try {
+      return run();
+    } finally {
+      this.changeSource = previous;
     }
-    this.eventBus.emit(event, payload);
   }
 
   /**
@@ -2915,8 +2957,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         endRow: startRow + pageSize,
         page: Math.floor(startRow / pageSize),
         pageSize,
-        sortModel: [...this.sortModel],
-        filterModel: { ...this.filterModel },
+        sortModel: copyPlain(this.sortModel),
+        filterModel: copyPlain(this.filterModel),
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
@@ -2992,8 +3034,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       res = await ds.getRowsAfter({
         cursor,
         pageSize: Math.max(1, this.options.paginationPageSize ?? 50),
-        sortModel: [...this.sortModel],
-        filterModel: { ...this.filterModel },
+        sortModel: copyPlain(this.sortModel),
+        filterModel: copyPlain(this.filterModel),
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
@@ -3134,8 +3176,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // Without pagination this is block 0; currentPage may be left over from paging
         page: pagination.enabled ? pagination.currentPage : 0,
         pageSize,
-        sortModel: [...this.sortModel],
-        filterModel: { ...this.filterModel },
+        sortModel: copyPlain(this.sortModel),
+        filterModel: copyPlain(this.filterModel),
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
@@ -3717,10 +3759,20 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private emitFilterChanged(): void {
     const payload = {
       api: this.api,
-      filterModel: { ...this.filterModel },
+      filterModel: copyPlain(this.filterModel),
       quickFilterText: this.quickFilterText,
+      source: this.changeSource,
     };
     this.emit('filterChanged', payload);
+  }
+
+  private emitSortChanged(): void {
+    const payload = {
+      api: this.api,
+      sortModel: copyPlain(this.sortModel),
+      source: this.changeSource,
+    };
+    this.emit('sortChanged', payload);
   }
 
   private emitPaginationChanged(): void {
@@ -4209,7 +4261,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getQuickFilter: () => this.quickFilterText,
 
       setFilterModel: (model: FilterModel) => {
-        this.filterModel = normalizeFilters(model);
+        const next = normalizeFilters(model);
+        if (sameEditValue(next, this.filterModel)) return;
+        this.filterModel = next;
         this.treeFilterCollapsedIds.clear();
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
@@ -4223,14 +4277,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.emitStateChanged();
       },
 
-      getFilterModel: () => ({ ...this.filterModel }),
+      getFilterModel: () => copyPlain(this.filterModel),
 
       setColumnFilter: (colId: string, model: ColumnFilterModel | null) => {
         const next = { ...this.filterModel };
         if (model === null) {
           delete next[colId];
         } else {
-          next[colId] = normalizeFilterModel(model);
+          next[colId] = normalizeFilterModel(copyPlain(model));
         }
         this.filterModel = next;
         this.treeFilterCollapsedIds.clear();
@@ -4300,19 +4354,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       setSortModel: (model: SortModelItem[]) => {
-        this.sortModel = [...model];
+        if (sameEditValue(model, this.sortModel)) return;
+        this.sortModel = copyPlain(model);
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           void this.fetchServerSideRows();
         } else {
           this.recomputeAndRender();
         }
-        const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.emit('sortChanged', payload);
+        this.emitSortChanged();
         this.emitStateChanged();
       },
 
-      getSortModel: () => [...this.sortModel],
+      getSortModel: () => copyPlain(this.sortModel),
 
       toggleColumnSort: (colId: string, multiSort = false) => {
         const col = this.columnController.getColumn(colId);
@@ -4359,8 +4413,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
               : this.t('sortCleared', { column: col.headerName }),
           );
         }
-        const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.emit('sortChanged', payload);
+        this.emitSortChanged();
         this.emitStateChanged();
       },
 
@@ -4455,7 +4508,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.renderer.updateColumnWidthsOnly(finished);
         }
-        const payload = { api: this.api, colId, width: clamped, finished };
+        const payload = {
+          api: this.api,
+          colId,
+          width: clamped,
+          finished,
+          source: this.changeSource,
+        };
         this.emit('columnResized', payload);
         if (finished) this.emitStateChanged();
       },
@@ -4463,7 +4522,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setColumnPinned: (colId: string, pinned: PinnedDirection) => {
         if (!this.columnController.setColumnPinned(colId, pinned)) return;
         this.renderer.renderAll();
-        const payload = { api: this.api, colId, pinned };
+        const payload = { api: this.api, colId, pinned, source: this.changeSource };
         this.emit('columnPinned', payload);
         this.emitStateChanged();
       },
@@ -4472,7 +4531,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (!this.columnController.moveColumn(colId, toIndex, targetPinned)) return;
         const col = this.columnController.getColumn(colId)!;
         this.renderer.renderAll();
-        const payload = { api: this.api, colId, toIndex, pinned: col.pinned };
+        const payload = {
+          api: this.api,
+          colId,
+          toIndex,
+          pinned: col.pinned,
+          source: this.changeSource,
+        };
         this.emit('columnMoved', payload);
         this.emitStateChanged();
       },
@@ -4480,7 +4545,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setColumnVisible: (colId: string, visible: boolean) => {
         if (!this.columnController.setColumnVisible(colId, visible)) return;
         this.renderer.renderAll();
-        const payload = { api: this.api, colId, visible };
+        const payload = { api: this.api, colId, visible, source: this.changeSource };
         this.emit('columnVisibilityChanged', payload);
         this.emitStateChanged();
       },
@@ -4627,8 +4692,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             columns: this.columnController.getPivotColumnIds(),
           },
           ...(this.options.layoutToggle ? { layout: this.layout } : {}),
-          sortModel: [...this.sortModel],
-          filterModel: { ...this.filterModel },
+          sortModel: copyPlain(this.sortModel),
+          filterModel: copyPlain(this.filterModel),
           quickFilterText: this.quickFilterText,
           // A restored page still waiting for rows is the page the grid will show
           pagination: pag.enabled
@@ -4661,14 +4726,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             modeBefore !== this.options.pivotMode ||
             columnsBefore !== this.columnController.getPivotColumnIds().join('\u0001');
         }
-        if (state.sortModel !== undefined) {
-          this.sortModel = [...state.sortModel];
+        let sortChanged = false;
+        let filterChanged = false;
+        if (state.sortModel !== undefined && !sameEditValue(state.sortModel, this.sortModel)) {
+          this.sortModel = copyPlain(state.sortModel);
+          sortChanged = true;
         }
         if (state.filterModel !== undefined) {
-          this.filterModel = normalizeFilters(state.filterModel);
+          const filterModel = normalizeFilters(state.filterModel);
+          if (!sameEditValue(filterModel, this.filterModel)) {
+            this.filterModel = filterModel;
+            filterChanged = true;
+          }
         }
-        if (state.quickFilterText !== undefined) {
+        if (state.quickFilterText !== undefined && state.quickFilterText !== this.quickFilterText) {
           this.quickFilterText = state.quickFilterText;
+          filterChanged = true;
         }
         if (state.pagination) {
           this.pendingPage = undefined;
@@ -4691,6 +4764,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.recomputeAndRender();
         }
         if (pivotChanged) this.emitPivotChanged();
+        this.withSource('state', () => {
+          if (sortChanged) this.emitSortChanged();
+          if (filterChanged) this.emitFilterChanged();
+        });
         this.emitStateChanged();
       },
 

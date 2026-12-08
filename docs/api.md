@@ -259,8 +259,8 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 ### Search, Filters & Sorting
 - `setQuickFilter(text)` / `getQuickFilter()`
 - `onFilterChanged()` — filters the rows again after your external filter changed; fires `filterChanged`. `doesRowPassExternalFilter(node)` tells whether a row passes it (`true` when none is present).
-- `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()` — text, number and date filters take an optional second condition: `{ filterType: 'number', operator: 'lessThan', value: 5, join: 'or', condition2: { operator: 'greaterThan', value: 20 } }` (`join` is `'and'` by default; an incomplete second condition is dropped). See the [guide](./guides.md#37-filters-with-two-conditions).
-- `setSortModel(model)` / `getSortModel()` / `toggleColumnSort(colId, multiSort?)`
+- `setFilterModel(model)` / `getFilterModel()` / `setColumnFilter(colId, model)` / `clearAllFilters()` — text, number and date filters take an optional second condition: `{ filterType: 'number', operator: 'lessThan', value: 5, join: 'or', condition2: { operator: 'greaterThan', value: 20 } }` (`join` is `'and'` by default; an incomplete second condition is dropped). See the [guide](./guides.md#37-filters-with-two-conditions). `setFilterModel` with the filters the grid already has (by content, in any key order) does nothing: no reload, no page reset, no `filterChanged` or `stateChanged`. `getFilterModel()` returns a copy, and the grid copies the model you pass, so changing either object in place later does not change the grid.
+- `setSortModel(model)` / `getSortModel()` / `toggleColumnSort(colId, multiSort?)` — `setSortModel` with the sort the grid already has does nothing (no reload, no `sortChanged` or `stateChanged`). `getSortModel()` returns a copy.
 - `findNext()` / `findPrevious()` / `findGoTo(matchNumber)` — makes a match of `findSearchValue` active (wrapping at the ends; `matchNumber` counts from 1) and scrolls to it, moving to its page. `findClearActive()` leaves no match active. `findGetTotalMatches()` and `findGetActiveMatch()` → `{ node, colId, numInMatch, matchNumber }` or `undefined`.
 
 ### Columns, Selection & Pagination
@@ -326,12 +326,12 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `cellValueChanged` | `{ api, node, data, colDef, colId, oldValue, newValue, source: 'edit' \| 'undo' \| 'redo' \| 'paste' \| 'fill' }` |
 | `cellSelectionChanged` | `{ api, range: { startRowIndex, endRowIndex, colIds } \| null }` — the selected cell block changed (`cellSelection`). |
 | `selectionChanged` | `{ api, selectedNodes, selectedRows }` |
-| `sortChanged` | `{ api, sortModel }` |
-| `filterChanged` | `{ api, filterModel, quickFilterText }` |
-| `columnResized` | `{ api, colId, width, finished }` |
-| `columnMoved` | `{ api, colId, toIndex, pinned }` |
-| `columnPinned` | `{ api, colId, pinned }` |
-| `columnVisibilityChanged` | `{ api, colId, visible }` |
+| `sortChanged` | `{ api, sortModel, source }` — `source` (`GridEventSource`) says who changed the sort: `'ui'` (a header click or the card layout's sort control), `'api'` (`setSortModel`, `toggleColumnSort`) or `'state'` (`applyState`, which fires it only when the sort changed). |
+| `filterChanged` | `{ api, filterModel, quickFilterText, source }` — `'ui'` (a column or floating filter, the filter panel, the search box, Clear filters), `'api'` (`setFilterModel`, `setColumnFilter`, `setQuickFilter`, `clearAllFilters`, `onFilterChanged`) or `'state'` (`applyState`, only when the filters or search text changed). |
+| `columnResized` | `{ api, colId, width, finished, source }` — `source` is `'ui'` for the resize handle and auto-size from the header, `'api'` for `setColumnWidth` and `autoSizeColumn`. |
+| `columnMoved` | `{ api, colId, toIndex, pinned, source }` — `'ui'` for a header drag or the column menu, `'api'` for `moveColumn`. |
+| `columnPinned` | `{ api, colId, pinned, source }` — `'ui'` for the column menu, `'api'` for `setColumnPinned`. |
+| `columnVisibilityChanged` | `{ api, colId, visible, source }` — `'ui'` for the column menu and its column list, `'api'` for `setColumnVisible`. |
 | `paginationChanged` | `{ api, currentPage, pageSize, totalRows, totalPages }` |
 | `stateChanged` | `{ api, state }` |
 | `rowDetailToggled` | `{ api, node, data, expanded }` |

@@ -1323,15 +1323,34 @@ export interface SelectionChangedEvent<TData = Record<string, unknown>> {
   selectedRows: TData[];
 }
 
+/**
+ * Who made the change a sort, filter or column event reports:
+ * - `'ui'`: the user, with the grid's own controls (a header click, a filter, the column menu,
+ *   dragging a column or its resize handle, the toolbar).
+ * - `'api'`: a call of a `GridApi` method, also one made by an event listener or a plugin.
+ * - `'state'`: `api.applyState()`.
+ *
+ * An app that keeps the sort or filter in the URL or in storage can skip its own restores
+ * (`'state'`, or `'api'` when it calls `setSortModel` itself).
+ */
+export type GridEventSource = 'api' | 'ui' | 'state';
+
 export interface SortChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   sortModel: SortModelItem[];
+  /** Who changed the sort: the user (`'ui'`), an API call (`'api'`) or `applyState` (`'state'`). */
+  source: GridEventSource;
 }
 
 export interface FilterChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   filterModel: FilterModel;
   quickFilterText: string;
+  /**
+   * Who changed the filters: the user (`'ui'`), an API call (`'api'`, also
+   * `onFilterChanged()` after an external filter changed) or `applyState` (`'state'`).
+   */
+  source: GridEventSource;
 }
 
 export interface ColumnResizedEvent<TData = Record<string, unknown>> {
@@ -1339,6 +1358,8 @@ export interface ColumnResizedEvent<TData = Record<string, unknown>> {
   colId: string;
   width: number;
   finished: boolean;
+  /** `'ui'` for the resize handle and auto-size from the header, `'api'` for API calls. */
+  source: GridEventSource;
 }
 
 export interface ColumnMovedEvent<TData = Record<string, unknown>> {
@@ -1346,18 +1367,24 @@ export interface ColumnMovedEvent<TData = Record<string, unknown>> {
   colId: string;
   toIndex: number;
   pinned: PinnedDirection;
+  /** `'ui'` for a header drag or the column menu, `'api'` for `moveColumn()`. */
+  source: GridEventSource;
 }
 
 export interface ColumnPinnedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   colId: string;
   pinned: PinnedDirection;
+  /** `'ui'` for the column menu, `'api'` for `setColumnPinned()`. */
+  source: GridEventSource;
 }
 
 export interface ColumnVisibilityChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   colId: string;
   visible: boolean;
+  /** `'ui'` for the column menu and its column list, `'api'` for `setColumnVisible()`. */
+  source: GridEventSource;
 }
 
 export interface PaginationChangedEvent<TData = Record<string, unknown>> {
@@ -1940,13 +1967,23 @@ export interface GridApi<TData = Record<string, unknown>> {
   onFilterChanged: () => void;
   /** Whether a row passes the external filter (`true` when none is present). */
   doesRowPassExternalFilter: (node: RowNode<TData>) => boolean;
+  /**
+   * Replaces all column filters. A model with the same content as the current one changes
+   * nothing: no reload, no page reset and no `filterChanged` or `stateChanged`.
+   */
   setFilterModel: (model: FilterModel) => void;
+  /** A copy of the column filters: changing it does not change the grid. */
   getFilterModel: () => FilterModel;
   setColumnFilter: (colId: string, model: ColumnFilterModel | null) => void;
   clearAllFilters: () => void;
 
   // Sorting
+  /**
+   * Replaces the sort. A model with the same columns and directions as the current one changes
+   * nothing: no reload and no `sortChanged` or `stateChanged`.
+   */
   setSortModel: (model: SortModelItem[]) => void;
+  /** A copy of the sort: changing it does not change the grid. */
   getSortModel: () => SortModelItem[];
   toggleColumnSort: (colId: string, multiSort?: boolean) => void;
 
