@@ -177,6 +177,48 @@ describe('filter drawer (phone widths)', () => {
     expect(document.activeElement).toBe(last);
   });
 
+  it('keeps focus and Escape in the drawer after a tap on a blank part of it', () => {
+    const { panel, btn } = setup();
+    btn.click();
+    expect(panel.tabIndex).toBe(-1);
+    panel.focus();
+    expect(document.activeElement).toBe(panel);
+    const back = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    panel.dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(panel);
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel.hidden).toBe(true);
+    expect(document.activeElement).toBe(btn);
+  });
+
+  it('stays open on a pointerdown inside the drawer when the grid is in a shadow root', () => {
+    const outer = document.createElement('div');
+    document.body.appendChild(outer);
+    hosts.push(outer);
+    const shadow = outer.attachShadow({ mode: 'open' });
+    const el = document.createElement('div');
+    shadow.appendChild(el);
+    createGrid<Item>(el, {
+      rowData: items(),
+      columnDefs: [{ field: 'name' }, { field: 'cat', filter: 'set' }],
+      filterPanel: true,
+    });
+    el.querySelector<HTMLButtonElement>('.st-filter-panel-btn')!.click();
+    const panel = el.querySelector<HTMLElement>('.st-filter-panel')!;
+    expect(panel.hidden).toBe(false);
+    panel
+      .querySelector('.st-filter-section')!
+      .dispatchEvent(new Event('pointerdown', { bubbles: true, composed: true }));
+    expect(panel.hidden).toBe(false);
+  });
+
   it('drops the modal state when the grid widens to a sidebar', () => {
     const { api, root, panel, btn, scrim, footer } = setup();
     btn.click();
@@ -185,8 +227,9 @@ describe('filter drawer (phone widths)', () => {
     api.setFilterModel({ cat: { filterType: 'set', values: ['Audio'] } });
     // A wide grid shows the sidebar: no dialog, no scrim, nothing inert, no footer
     expect(panel.classList.contains('st-filter-panel-drawer')).toBe(false);
-    expect(panel.hasAttribute('role')).toBe(false);
+    expect(panel.getAttribute('role')).toBe('complementary');
     expect(panel.hasAttribute('aria-modal')).toBe(false);
+    expect(panel.hasAttribute('tabindex')).toBe(false);
     expect(scrim()).toBeNull();
     expect(root.querySelector('[inert]')).toBeNull();
     expect(footer().hidden).toBe(true);

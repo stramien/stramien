@@ -67,8 +67,10 @@ export class FilterPanel<TData> {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly deps: FilterPanelDeps<TData>) {
-    this.el = document.createElement('aside');
+    // A div, not an aside: the drawer is a dialog, which an aside can't be
+    this.el = document.createElement('div');
     this.el.className = 'st-filter-panel';
+    this.el.setAttribute('role', 'complementary');
     const head = document.createElement('div');
     head.className = 'st-filter-panel-head';
     this.titleEl = document.createElement('h2');
@@ -117,17 +119,19 @@ export class FilterPanel<TData> {
 
   /**
    * Sidebar or drawer. The drawer is a modal dialog (the grid makes the rest inert and adds
-   * the scrim) with a footer; the sidebar is a plain landmark.
+   * the scrim) with a footer; the sidebar is a complementary landmark.
    */
   setDrawer(drawer: boolean): void {
     this.drawer = drawer;
     this.el.classList.toggle('st-filter-panel-drawer', drawer);
+    this.el.setAttribute('role', drawer ? 'dialog' : 'complementary');
     if (drawer) {
-      this.el.setAttribute('role', 'dialog');
       this.el.setAttribute('aria-modal', 'true');
+      // A tap on a blank part of the drawer keeps focus in it (and Escape working)
+      this.el.tabIndex = -1;
     } else {
-      this.el.removeAttribute('role');
       this.el.removeAttribute('aria-modal');
+      this.el.removeAttribute('tabindex');
     }
     this.footerEl.hidden = !drawer;
   }
@@ -207,7 +211,10 @@ export class FilterPanel<TData> {
     const last = items[items.length - 1]!;
     const active = document.activeElement;
     const inside = active instanceof HTMLElement && this.el.contains(active);
-    if (e.shiftKey ? !inside || active === first : !inside || active === last) {
+    const wrap = e.shiftKey
+      ? !inside || active === first || active === this.el
+      : !inside || active === last;
+    if (wrap) {
       e.preventDefault();
       (e.shiftKey ? last : first).focus();
     }

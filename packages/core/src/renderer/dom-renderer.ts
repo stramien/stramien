@@ -4205,8 +4205,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** A pointerdown outside the grid closes the open drawer; focus goes where the user tapped. */
   private onFilterDrawerOutsidePointer(e: Event): void {
     if (!this.filterScrimEl) return;
-    // Inside the grid there is only the drawer and the scrim (the rest is inert)
-    if (e.target instanceof Node && this.rootEl.contains(e.target)) return;
+    // Inside the grid there is only the drawer and the scrim (the rest is inert). The path,
+    // not the target: in a shadow root the target is the host
+    if (e.composedPath().includes(this.rootEl)) return;
     this.closeFilterDrawer(false);
   }
 
