@@ -8293,7 +8293,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     resetBtn.textContent = this.t('resetLayout');
     resetBtn.addEventListener('click', () => {
       this.callbacks.onResetState();
-      this.closePopover();
+      this.closePopover(true);
     });
 
     actions.append(showAllBtn, resetBtn);
@@ -8345,10 +8345,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
       btn.addEventListener('click', () => {
         onClick();
-        this.closePopover();
-        // Most items render the header again, which replaces the button the menu opened from:
-        // focus goes to the new one, so a keyboard user carries on where they were
-        if (!trigger.isConnected) this.restoreHeaderFocus(col.colId, 'menu');
+        // Focus goes back to the menu button; most items render the header again, which
+        // replaces it, so to the new one: a keyboard user carries on where they were
+        this.closePopover(true);
       });
       wrap.appendChild(btn);
     };
@@ -8865,11 +8864,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
 
     this.openPopover(trigger, form, { role: 'dialog', label: title.textContent ?? '' });
-    // The first value box that shows (a set filter's search), so typing filters at once
+    // The first condition's value box (a set filter's search), so typing filters at once;
+    // its operator while the value box is hidden (blank, not blank)
+    const firstBox = form.querySelector<HTMLElement>('.st-filter-condition') ?? form;
     this.focusPopover(
-      [...form.querySelectorAll<HTMLInputElement>('input.st-popover-input')].find(
+      [...firstBox.querySelectorAll<HTMLInputElement>('input.st-popover-input')].find(
         (input) => !input.closest('[hidden]'),
-      ),
+      ) ?? firstBox.querySelector<HTMLSelectElement>('select'),
     );
   }
 

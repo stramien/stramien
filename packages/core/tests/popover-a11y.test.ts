@@ -151,6 +151,19 @@ describe('column menu popover', () => {
     expect(active()).toBe(trigger);
   });
 
+  it('returns focus to its button after an item that leaves the header as it was', () => {
+    const { el } = setup();
+    const trigger = menuBtn(el, 'n');
+    open(trigger);
+    const noPin = [...popover(el).querySelectorAll<HTMLButtonElement>('.st-menu-item')].find(
+      (b) => b.textContent === 'No Pin',
+    )!;
+    noPin.focus();
+    noPin.click();
+    expect(isOpen(el)).toBe(false);
+    expect(menuBtn(el, 'n').contains(active())).toBe(true);
+  });
+
   it('returns focus to the new button when the header was built again while open', () => {
     const { el, api } = setup();
     const trigger = menuBtn(el, 'n');
@@ -206,6 +219,14 @@ describe('filter popover', () => {
     expect(active()).toBe(trigger);
   });
 
+  it('with a blank operator, focuses the operator rather than the second condition', () => {
+    const { el, api } = setup();
+    api.setFilterModel({ name: { filterType: 'text', operator: 'blank' } } as never);
+    open(filterBtn(el, 'name'));
+    const first = popover(el).querySelector('.st-filter-condition')!;
+    expect(active()).toBe(first.querySelector('select'));
+  });
+
   it('switching from the column menu to the filter drops the menu role', () => {
     const { el } = setup();
     open(menuBtn(el, 'name'));
@@ -227,6 +248,16 @@ describe('column chooser popover', () => {
     key('Escape');
     expect(isOpen(el)).toBe(false);
     expect(active()).toBe(trigger);
+  });
+
+  it('returns focus to its button after Reset layout', () => {
+    const { el } = setup({ columnChooser: true });
+    open(el.querySelector<HTMLButtonElement>('.st-column-chooser-btn')!);
+    const reset = popover(el).querySelector<HTMLButtonElement>('.st-btn-primary')!;
+    reset.focus();
+    reset.click();
+    expect(isOpen(el)).toBe(false);
+    expect(active()).toBe(el.querySelector('.st-column-chooser-btn'));
   });
 });
 
