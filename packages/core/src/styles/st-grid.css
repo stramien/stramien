@@ -960,9 +960,11 @@
     outline-offset: -2px;
   }
 
+  /* As wide as its text, so the sort indicator follows it in every alignment (U24, U32); it
+     still shrinks to an ellipsis when the header is narrow */
   .st-header-label {
     display: block;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-inline-size: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -1014,12 +1016,14 @@
 
   .st-header-cell[aria-sort="ascending"] .st-sort-indicator::before {
     content: "▲";
-    font-size: 9px;
+    font-size: 12px;
+    line-height: 1;
   }
 
   .st-header-cell[aria-sort="descending"] .st-sort-indicator::before {
     content: "▼";
-    font-size: 9px;
+    font-size: 12px;
+    line-height: 1;
   }
 
   .st-sort-order {
@@ -1032,6 +1036,17 @@
     color: var(--st-accent);
   }
 
+  /* Right-aligned (numeric) headers: indicator and badge go before the text, so the text keeps
+     lining up with the values below it */
+  /* biome-ignore lint/style/noDescendingSpecificity: sets only order, which no other rule sets */
+  .st-header-align-right .st-sort-indicator,
+  .st-header-align-right .st-sort-order {
+    order: -1;
+  }
+
+  /* Filter and menu buttons. Hidden, they float over the header's end and take no room. Shown,
+     they join the header's flex row, so the label ellipsizes before the icons and the sort
+     indicator stays in view (C139, U5) */
   .st-header-actions {
     position: absolute;
     right: 4px;
@@ -1051,6 +1066,12 @@
   .st-header-cell:focus-within .st-header-actions,
   /* biome-ignore lint/style/noDescendingSpecificity: state rule; specificity, not order, decides */
   .st-header-actions:has(.st-active) {
+    position: static;
+    transform: none;
+    flex: none;
+    margin-inline-end: 4px;
+    padding-left: 0;
+    background: none;
     opacity: 1;
     pointer-events: auto;
   }
@@ -2922,8 +2943,15 @@
 
   /* ================= Touch & Narrow Container Responsiveness ================= */
   @media (hover: none) {
-    /* On touch devices there is no hover; keep header filter & menu controls discoverable */
+    /* On touch devices there is no hover; keep header filter & menu controls discoverable, in
+       the header's flex row so they never cover the label or the sort indicator (C139, U5) */
     .st-header-actions {
+      position: static;
+      transform: none;
+      flex: none;
+      margin-inline-end: 4px;
+      padding-left: 0;
+      background: none;
       opacity: 1;
       pointer-events: auto;
     }
