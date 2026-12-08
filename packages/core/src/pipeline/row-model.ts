@@ -11,10 +11,9 @@ import type {
 import {
   BLANK_SET_KEY,
   filterRowNodes,
-  getFormattedCellValue,
+  getCellSetKey,
   getRawCellValue,
   QuickFilterCache,
-  setFilterKey,
 } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
 import {
@@ -691,10 +690,7 @@ export class RowModel<TData = Record<string, unknown>> {
     const values = new Set<string>();
     for (const node of this.allNodes) {
       const raw = getRawCellValue(node, colDef, api);
-      const key = setFilterKey(
-        raw,
-        getFormattedCellValue(node, colDef, raw, api, { implicitFormat: false }),
-      );
+      const key = getCellSetKey(node, colDef, raw, api);
       if (skipBlankParents && key === BLANK_SET_KEY && node.hasChildren) continue;
       values.add(key);
     }

@@ -506,6 +506,7 @@ createGrid(el, { localeText: pt /* ... */ });
 - `DEFAULT_LOCALE_TEXT` lists every key with its English text; the comments in its type name the placeholders each key gets.
 - Counts are passed already formatted for the user's locale (`1,234`), so a function value receives them as strings.
 - `blankValue` only changes the label of the empty-value choice in set filters. The filter model keeps `(Blank)`, so saved filters keep working in every language.
+- `booleanTrue` and `booleanFalse` work the same way for `booleanColumn()`: the cells, set filter lists and group rows show the translated text, but the filter model and the row group keys keep `Yes` and `No` (or the column's own `trueLabel` / `falseLabel`). A saved filter `{ filterType: 'set', values: ['Yes'] }` works in every language, and expanded groups stay open when the language changes.
 - Options that set a text themselves still win: `noRowsMessage`, `noMatchingRowsMessage`, `ariaLabel`, `globalSearch.placeholder` / `ariaLabel`, `pinnedBottomSummary.label`, `treeToggleLabel`.
 - `api.updateOptions({ localeText })` (or the `localeText` input/prop in the adapters) switches language at runtime.
 

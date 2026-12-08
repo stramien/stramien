@@ -82,8 +82,8 @@ import {
   roundAggregate,
 } from '../pipeline/aggregate.js';
 import {
-  BLANK_SET_KEY,
   filterRowNodes,
+  getCellSetKey,
   getFormattedCellValue,
   getRawCellValue,
   matchesColumnFilter,
@@ -92,7 +92,7 @@ import {
   resolveColumnFilterType,
   sameCellValue,
   setFieldValue,
-  setFilterKey,
+  setKeyLabel,
 } from '../pipeline/filter-engine.js';
 import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
@@ -819,6 +819,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           ? fv({ values: [...values], colDef: col, api: this.api })
           : values;
       },
+      getGroupKeyLabel: (node) => this.groupRowLabel(node),
       getMountAdapter: () => this.options.componentMountAdapter,
       getLoading: () => this.loading,
       getErrorMessage: () => this.errorMessage,
@@ -1198,6 +1199,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       maxColumns: this.options.pivotMaxColumns ?? 200,
       text: {
         blank: this.t('blankValue'),
+        keyLabel: (col, key) => setKeyLabel(col, key, this.t),
         count: this.t('pivotAggCount'),
         total: this.t('pivotTotal'),
         valueHeader: (col) => {
@@ -1299,8 +1301,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.isRowGroupingActive() &&
       col.colId === this.resolveTreeColumnId()
     ) {
-      const key = node.treeGroupKey;
-      return key === undefined ? '' : key === BLANK_SET_KEY ? this.t('blankValue') : key;
+      return this.groupRowLabel(node);
     }
     return getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api);
   }
@@ -1617,8 +1618,29 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.columnController.setAutoGroupConfig(
       this.options.autoGroupColumn,
       this.options.treeColumnId,
-      () => this.t('blankValue'),
+      this.groupKeyText,
     );
+  }
+
+  /**
+   * The text a row group key at `level` shows: the translated `blankValue` for `(Blank)` and
+   * the translated label of a `booleanColumn()` key (keys stay the same in every language, so
+   * group ids and their expanded state survive a language switch). Tree data paths show as
+   * they are, apart from `(Blank)`.
+   */
+  private readonly groupKeyText = (key: string, level: number): string => {
+    let col: ResolvedColDef<TData, unknown> | undefined;
+    if (!this.isTreeDataActive()) {
+      const id = this.columnController.getActiveRowGroupColumnIds()[level];
+      col = id === undefined ? undefined : this.columnController.getColumn(id);
+    }
+    return setKeyLabel(col, key, this.t);
+  };
+
+  /** The text a group row's key shows (see {@link groupKeyText}); `''` without a key. */
+  private groupRowLabel(node: RowNode<TData>): string {
+    const key = node.treeGroupKey;
+    return key === undefined ? '' : this.groupKeyText(key, node.treeLevel ?? 0);
   }
 
   /** The grouping and row count the automatic group column was last sized for. */
@@ -1650,13 +1672,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // Toggle and its gap, cell padding; the count badge when shown
     const chrome = 24 + 24 + (showCount ? 16 + digits * 8 : 0);
     let widest = col.headerName.length * charPx + 48;
-    const blank = this.t('blankValue');
     groupCols.forEach((group, level) => {
       let longest = 0;
       for (const node of nodes) {
         const raw = getRawCellValue(node, group, this.api);
-        const label = setFilterKey(raw, getFormattedCellValue(node, group, raw, this.api));
-        const len = label === BLANK_SET_KEY ? blank.length : label.length;
+        const len = setKeyLabel(group, getCellSetKey(node, group, raw, this.api), this.t).length;
         if (len > longest) longest = len;
       }
       widest = Math.max(widest, level * indent + longest * charPx + chrome);
@@ -1710,12 +1730,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const path: string[] = totalKey === null ? [] : [totalKey];
         for (const col of groupCols) {
           const raw = getRawCellValue(node, col, this.api);
-          path.push(
-            setFilterKey(
-              raw,
-              getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
-            ),
-          );
+          path.push(getCellSetKey(node, col, raw, this.api));
         }
         path.push(node.id);
         return path;
@@ -1736,10 +1751,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           const col = groupCols[level];
           const raw = col ? getRawCellValue(first, col, this.api) : undefined;
           (data as Record<string, unknown>)[PIVOT_GROUP_COL_ID] = col
-            ? setFilterKey(
-                raw,
-                getFormattedCellValue(first, col, raw, this.api, { implicitFormat: false }),
-              )
+            ? getCellSetKey(first, col, raw, this.api)
             : totalKey;
         }
       };
@@ -2693,13 +2705,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           Boolean(e.col && e.model),
       );
     const counts = new Map<string, Map<string, number>>(cols.map((c) => [c.colId, new Map()]));
-    const keyOf = (node: RowNode<TData>, col: ResolvedColDef<TData, unknown>) => {
-      const raw = getRawCellValue(node, col, this.api);
-      return setFilterKey(
-        raw,
-        getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
-      );
-    };
+    const keyOf = (node: RowNode<TData>, col: ResolvedColDef<TData, unknown>) =>
+      getCellSetKey(node, col, getRawCellValue(node, col, this.api), this.api);
     for (const node of searched) {
       let failedCol: string | null = null;
       let failures = 0;
@@ -3157,8 +3164,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         col.colId === this.resolveTreeColumnId()
       ) {
         // The hierarchy cell of a group row shows (and copies) the group key
-        const key = node.treeGroupKey ?? '';
-        single = { col, text: key === BLANK_SET_KEY ? this.t('blankValue') : key, plain: false };
+        single = { col, text: this.groupRowLabel(node), plain: false };
       } else {
         const raw = getRawCellValue(node, col, this.api);
         // Copied text keeps the raw number of columns without a valueFormatter
@@ -5505,7 +5511,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         this.recomputeExpansion();
         const updated = this.rowModel.getNodeById(rowId) ?? node;
-        const label = updated.treeGroupKey ?? updated.id;
+        const label = this.groupRowLabel(updated) || updated.id;
         this.renderer.announce(this.t(expanded ? 'nodeExpanded' : 'nodeCollapsed', { label }));
         const payload = { api: this.api, node: updated, data: updated.data, expanded };
         this.emit('treeNodeToggled', payload);

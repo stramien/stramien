@@ -1,4 +1,5 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
+import type { Translate } from '../i18n/locale-text.js';
 
 /**
  * The single place that reads and writes cell values by column. A column's value comes from
@@ -208,6 +209,38 @@ export interface FormatCellValueOptions {
    * Columns with a `valueFormatter` are formatted either way. Default: `true`.
    */
   implicitFormat?: boolean;
+  /**
+   * `true` gives the text of the cell's set-filter, row group and pivot key (implies
+   * `implicitFormat: false`). It is the formatted text, except for a built-in formatter whose
+   * text follows `localeText`: `booleanColumn()` gives `'Yes'` / `'No'` (or its own
+   * `trueLabel` / `falseLabel`) in every language, so saved filters keep working.
+   */
+  key?: boolean;
+}
+
+/**
+ * The language-independent key of a built-in formatter whose text follows `localeText`, and
+ * the text that key shows. Keyed by the formatter function, so it survives `...spread`; a
+ * column with a `valueFormatter` of its own keys on that formatter's text.
+ */
+export interface SetKeyCodec {
+  /** The key text of a cell value (`''` for an empty cell, which keys as `(Blank)`). */
+  key: (value: unknown) => string;
+  /** The text a key shows in the grid's language; other keys show as they are. */
+  label: (key: string, t: Translate) => string;
+}
+
+const setKeyCodecs = new WeakMap<object, SetKeyCodec>();
+
+/** Gives a built-in formatter a language-independent key (see above). Returns the formatter. */
+export function markSetKeyCodec<F extends object>(formatter: F, codec: SetKeyCodec): F {
+  setKeyCodecs.set(formatter, codec);
+  return formatter;
+}
+
+/** The key codec of a column's `valueFormatter`, if it was marked by {@link markSetKeyCodec}. */
+export function getSetKeyCodec(formatter: unknown): SetKeyCodec | undefined {
+  return typeof formatter === 'function' ? setKeyCodecs.get(formatter) : undefined;
 }
 
 /**
@@ -230,6 +263,11 @@ export function getFormattedCellValue<TData>(
   api: GridApi<TData>,
   options?: FormatCellValueOptions,
 ): string {
+  if (options?.key) {
+    const codec = getSetKeyCodec(colDef.valueFormatter);
+    if (codec) return codec.key(rawValue);
+    options = { implicitFormat: false };
+  }
   if (colDef.valueFormatter) {
     // A formatter that shows numbers as typed gets a group row's average with two decimals
     const value =

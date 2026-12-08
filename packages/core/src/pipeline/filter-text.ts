@@ -2,11 +2,12 @@ import type {
   ColumnFilterModel,
   NumberFilterModel,
   NumberFilterOperator,
+  ResolvedColDef,
   SetFilterModel,
 } from '../api/types.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
 import { formatLocaleNumber, parseLocaleNumber } from '../values/value-semantics.js';
-import { BLANK_SET_KEY, secondFilterCondition } from './filter-engine.js';
+import { secondFilterCondition, setKeyLabel } from './filter-engine.js';
 
 const englishText: Translate = createTranslator(() => undefined);
 
@@ -102,12 +103,14 @@ export function formatNumberFilterText(model: NumberFilterModel, locale?: string
 /**
  * A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`.
  * Numbers use the decimal separator of `locale` (the grid's `locale`; `undefined` means the
- * runtime default).
+ * runtime default). With the column, a set filter value shows as its label (a translated
+ * `booleanColumn()` key).
  */
-export function describeFilterModel(
+export function describeFilterModel<TData = unknown>(
   model: ColumnFilterModel,
   t: Translate = englishText,
   locale?: string,
+  colDef?: ResolvedColDef<TData, unknown>,
 ): string {
   const second = secondFilterCondition(model);
   if (second) {
@@ -119,7 +122,7 @@ export function describeFilterModel(
     const join = t(model.filterType !== 'set' && model.join === 'or' ? 'filterOr' : 'filterAnd');
     return `${describeCondition(first as ColumnFilterModel, t, locale)} ${join} ${describeCondition(second, t, locale)}`;
   }
-  return describeCondition(model, t, locale);
+  return describeCondition(model, t, locale, colDef);
 }
 
 const SUMMARY_SYMBOL_BY_OPERATOR: Partial<Record<NumberFilterOperator, string>> = {
@@ -130,10 +133,11 @@ const SUMMARY_SYMBOL_BY_OPERATOR: Partial<Record<NumberFilterOperator, string>> 
   greaterThanOrEqual: '≥',
 };
 
-function describeCondition(
+function describeCondition<TData>(
   model: ColumnFilterModel,
   t: Translate,
   locale: string | undefined,
+  colDef?: ResolvedColDef<TData, unknown>,
 ): string {
   if ('operator' in model) {
     if (model.operator === 'blank') return t('filterBlank');
@@ -145,7 +149,7 @@ function describeCondition(
     case 'set': {
       if (model.values.length !== 1) return t('selectedCount', { count: model.values.length });
       const only = model.values[0]!;
-      return only === BLANK_SET_KEY ? t('blankValue') : only;
+      return setKeyLabel(colDef, only, t);
     }
     case 'number': {
       if (model.operator === 'inRange') return `${num(model.value)}–${num(model.valueTo)}`;

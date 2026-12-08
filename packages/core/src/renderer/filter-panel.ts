@@ -8,7 +8,7 @@ import type {
   TextFilterModel,
 } from '../api/types.js';
 import type { LocaleTextKey, LocaleTextParams } from '../i18n/locale-text.js';
-import { BLANK_SET_KEY } from '../pipeline/filter-engine.js';
+import { BLANK_SET_KEY, setKeyLabel } from '../pipeline/filter-engine.js';
 import {
   dateInputValue,
   dateRangeCondition,
@@ -325,10 +325,15 @@ export class FilterPanel<TData> {
     }
     // A fixed order (alphabetical, blanks last), so nothing moves when a box is ticked or
     // the counts change
+    // By the text that shows (a translated boolean label), not the key
+    const labelOf = (key: string) => setKeyLabel(col, key, this.deps.t);
     all.sort(
       (a, b) =>
         Number(a.key === BLANK_SET_KEY) - Number(b.key === BLANK_SET_KEY) ||
-        a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }),
+        labelOf(a.key).localeCompare(labelOf(b.key), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        }),
     );
     const expanded = this.expanded.has(col.colId);
     // The first values, plus any ticked value further down
@@ -351,7 +356,7 @@ export class FilterPanel<TData> {
         box.addEventListener('change', () => this.commitSet(col.colId, list));
         const text = document.createElement('span');
         text.className = 'st-filter-value-label';
-        text.textContent = key === BLANK_SET_KEY ? this.deps.t('blankValue') : key;
+        text.textContent = labelOf(key);
         label.append(box, text);
         if (count !== null) {
           const n = document.createElement('span');

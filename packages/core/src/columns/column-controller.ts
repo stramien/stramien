@@ -199,7 +199,7 @@ export class ColumnController<TData = Record<string, unknown>> {
   private autoGroupConfig: AutoGroupColumnDef | null = {};
   /** `treeColumnId`: while it is displayed and not grouped, the automatic column stays away. */
   private treeColumnId: string | undefined;
-  private autoGroupBlankText: () => string = () => '';
+  private autoGroupKeyLabel: (key: string, level: number) => string = (key) => key;
   /**
    * The automatic group column while rows are configured to group (and it is on). It sits after
    * the utility columns; isDisplayed() shows it only while it is in effect.
@@ -210,17 +210,17 @@ export class ColumnController<TData = Record<string, unknown>> {
 
   /**
    * Configures the automatic group column of row grouping: `autoGroupColumn`, `treeColumnId`
-   * and the text of empty keys.
+   * and the text a group key shows at a level (`(Blank)` and boolean keys translated).
    */
   setAutoGroupConfig(
     config: boolean | AutoGroupColumnDef | undefined,
     treeColumnId: string | undefined,
-    blankText: () => string,
+    keyLabel: (key: string, level: number) => string,
   ): void {
     this.autoGroupConfig =
       config === false ? null : typeof config === 'object' && config !== null ? config : {};
     this.treeColumnId = treeColumnId;
-    this.autoGroupBlankText = blankText;
+    this.autoGroupKeyLabel = keyLabel;
     this.refreshAutoGroup();
     // A new treeColumnId can show or hide the column without adding or dropping it
     this.relayout();
@@ -290,7 +290,9 @@ export class ColumnController<TData = Record<string, unknown>> {
     const headerName = config.headerName ?? groupCols.map((c) => c.headerName).join(' › ');
     const col =
       this.autoGroupCol ??
-      buildGroupColumn<TData>(AUTO_GROUP_COL_ID, headerName, () => this.autoGroupBlankText());
+      buildGroupColumn<TData>(AUTO_GROUP_COL_ID, headerName, (key, level) =>
+        this.autoGroupKeyLabel(key, level),
+      );
     col.headerName = headerName;
     // Exports write the data rows, where it is blank; the grouped columns carry the keys
     col.suppressCsvExport = true;

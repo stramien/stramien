@@ -23,6 +23,7 @@ import {
   getNumberFormat,
   isPlainNumberText,
   markAverageInput,
+  markSetKeyCodec,
 } from '../values/cell-value.js';
 import { isSafeImageUrl } from '../values/url-safety.js';
 import { toBooleanValue } from '../values/value-semantics.js';
@@ -607,12 +608,13 @@ export interface BooleanColumnOptions {
   style?: 'icon' | 'pill' | 'text';
   /**
    * Accessible / formatted label for `true`. Default: the grid's `localeText.booleanTrue`
-   * (`'Yes'` in English).
+   * (`'Yes'` in English). The set filter model and row group keys hold this label when given,
+   * else `'Yes'` in every language, so saved filters keep working after a language switch.
    */
   trueLabel?: string;
   /**
    * Accessible / formatted label for `false`. Default: the grid's `localeText.booleanFalse`
-   * (`'No'` in English).
+   * (`'No'` in English). As a key: this label when given, else `'No'` in every language.
    */
   falseLabel?: string;
 }
@@ -680,15 +682,33 @@ export function booleanColumn<TData = Record<string, unknown>>(
     },
   );
 
+  // Set filter and row group keys stay the same in every language, as `(Blank)` does: the
+  // own labels when given, else the English default. The translated label only shows.
+  const trueKey = options.trueLabel ?? 'Yes';
+  const falseKey = options.falseLabel ?? 'No';
+  const valueFormatter = markSetKeyCodec<NonNullable<ColDef<TData, boolean>['valueFormatter']>>(
+    ({ value, api }) => {
+      if (value === null || value === undefined) return '';
+      return labelFor(toBooleanValue(value), api);
+    },
+    {
+      key: (value) =>
+        value === null || value === undefined ? '' : toBooleanValue(value) ? trueKey : falseKey,
+      label: (key, t) =>
+        key === trueKey
+          ? (options.trueLabel ?? t('booleanTrue'))
+          : key === falseKey
+            ? (options.falseLabel ?? t('booleanFalse'))
+            : key,
+    },
+  );
+
   return {
     dataType: 'boolean',
     align: 'center',
     filter: 'set',
     cellEditor: 'checkbox',
-    valueFormatter: ({ value, api }) => {
-      if (value === null || value === undefined) return '';
-      return labelFor(toBooleanValue(value), api);
-    },
+    valueFormatter,
     cellRenderer: renderer,
   };
 }

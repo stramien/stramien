@@ -157,8 +157,7 @@ function buildGridColumnMetas<TData>(api: GridApi<TData>): ChartColumnMeta<TData
       colDef,
       nodeToRaw: (node) => getRawCellValue(node, colDef, api),
       nodeToFormatted: (node, raw) => getFormattedCellValue(node, colDef, raw, api),
-      nodeToKeyText: (node, raw) =>
-        getFormattedCellValue(node, colDef, raw, api, { implicitFormat: false }),
+      nodeToKeyText: (node, raw) => getFormattedCellValue(node, colDef, raw, api, { key: true }),
     }));
 }
 

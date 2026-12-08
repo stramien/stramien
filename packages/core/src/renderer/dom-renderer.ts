@@ -138,6 +138,7 @@ import {
   resolveColumnFilterType,
   sameCellValue,
   secondFilterCondition,
+  setKeyLabel,
 } from '../pipeline/filter-engine.js';
 import {
   describeFilterModel,
@@ -305,6 +306,8 @@ export interface RendererCallbacks<TData> {
   getPaginationState: () => PaginationState;
   getPageSizeSelector: () => number[] | false;
   getDistinctValues: (colId: string) => readonly string[];
+  /** The text a group row's key shows (translated `(Blank)` and boolean keys). */
+  getGroupKeyLabel: (node: RowNode<TData>) => string;
   getMountAdapter: () => ComponentMountAdapter | undefined;
   getLoading: () => boolean;
   getErrorMessage: () => string | null;
@@ -1400,14 +1403,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return this.callbacks.translate(key, params);
   }
 
-  /** Label of a row group key: the empty-value group gets the translated `blankValue`. */
-  private groupKeyLabel(key: string | undefined): string {
-    return key === undefined ? '' : this.setValueLabel(key);
-  }
-
-  /** Display label of a set filter key: the empty-value key gets the translated label. */
-  private setValueLabel(key: string): string {
-    return key === BLANK_SET_KEY ? this.t('blankValue') : key;
+  /**
+   * Display label of a set filter key of `col`: the translated `blankValue` for `(Blank)`, the
+   * translated label of a `booleanColumn()` key, other keys as they are.
+   */
+  private setValueLabel(col: ResolvedColDef<TData, unknown> | undefined, key: string): string {
+    return setKeyLabel(col, key, this.callbacks.translate);
   }
 
   /**
@@ -3738,6 +3739,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           current,
           this.callbacks.translate,
           this.callbacks.getLocale(),
+          this.callbacks.getAllColumns().find((c) => c.colId === colId),
         );
         control.title = control.value;
         continue;
@@ -3753,7 +3755,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (const [colId, cell] of this.floatingSummaryCells.entries()) {
       const model = filterModel[colId];
       const text = model
-        ? describeFilterModel(model, this.callbacks.translate, this.callbacks.getLocale())
+        ? describeFilterModel(
+            model,
+            this.callbacks.translate,
+            this.callbacks.getLocale(),
+            this.callbacks.getAllColumns().find((c) => c.colId === colId),
+          )
         : '';
       const existing = cell.querySelector<HTMLElement>(':scope > .st-floating-summary');
       if (!model) {
@@ -3804,8 +3811,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       distinct.length > SET_FILTER_LIST_CAP ? distinct.slice(0, SET_FILTER_LIST_CAP) : distinct;
     const more = capped.length < distinct.length;
     const values = single !== null && !capped.includes(single) ? [single, ...capped] : capped;
-    // What the options show, so at most a few hundred keys: never every distinct value
-    const signature = `${multi ?? ''}\u0001${more ? 'more' : ''}\u0001${values.join('\u0001')}`;
+    const col = this.callbacks.getAllColumns().find((c) => c.colId === colId);
+    const labels = values.map((v) => this.setValueLabel(col, v));
+    // What the options show, so at most a few hundred keys: never every distinct value. The
+    // labels too, which a language switch changes while the keys stay.
+    const signature = `${multi ?? ''}\u0001${more ? 'more' : ''}\u0001${values.join('\u0001')}\u0002${labels.join('\u0001')}`;
     if (select.dataset.stOptions !== signature) {
       select.dataset.stOptions = signature;
       select.replaceChildren();
@@ -3819,7 +3829,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       add('', this.t('floatingSetAll'));
       // Several values chosen in the column menu: shown, but not offered as a choice
       if (multi) add(FLOATING_MULTI_VALUE, multi, true);
-      for (const v of values) add(v, this.setValueLabel(v));
+      for (let i = 0; i < values.length; i++) add(values[i]!, labels[i]!);
       if (more) add(FLOATING_MORE_VALUE, this.t('setFilterMoreValues'));
     }
     select.value = multi ? FLOATING_MULTI_VALUE : (single ?? '');
@@ -5641,7 +5651,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (!node.isGroupRow && col) {
       label = getFormattedCellValue(node, col, getRawCellValue(node, col, api), api);
     }
-    if (!label) label = node.treeGroupKey ?? node.id;
+    if (!label) label = this.callbacks.getGroupKeyLabel(node) || node.id;
     const custom = this.callbacks.getTreeToggleLabel();
     if (custom) {
       return custom({ node, data: node.data, label, expanded: Boolean(node.expanded), api });
@@ -7848,7 +7858,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // formatter (say, a currency) is not called with the key of another column.
     const groupKeyCell = isTreeCell && node.isGroupRow && this.callbacks.isRowGroupingActive();
     const formattedValue = groupKeyCell
-      ? this.groupKeyLabel(node.treeGroupKey)
+      ? this.callbacks.getGroupKeyLabel(node)
       : getFormattedCellValue(node, col, rawValue, api);
 
     // Re-populated cells (live patches, finished edits) must drop classes from the old value
@@ -9960,7 +9970,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const matchesFor = (query: string) => {
         const q = query.trim().toLowerCase();
         if (q !== matchingQuery) {
-          matching = q ? distinct.filter((v) => v.toLowerCase().includes(q)) : distinct;
+          // By the text the value shows (a translated boolean or blank label), not its key
+          matching = q
+            ? distinct.filter((v) => this.setValueLabel(col, v).toLowerCase().includes(q))
+            : distinct;
           matchingQuery = q;
         }
         return matching;
@@ -9983,7 +9996,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
             syncSelectAll();
           });
           const txt = document.createElement('span');
-          txt.textContent = this.setValueLabel(val);
+          txt.textContent = this.setValueLabel(col, val);
           lbl.append(cb, txt);
           listEl.appendChild(lbl);
         }

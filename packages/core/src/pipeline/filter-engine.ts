@@ -16,10 +16,12 @@ import type {
   TextFilterOperator,
 } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
+import type { Translate } from '../i18n/locale-text.js';
 import {
   formatLocalDate,
   getFormattedCellValue,
   getRawCellValue,
+  getSetKeyCodec,
   isPlainNumberText,
   setFieldValue,
 } from '../values/cell-value.js';
@@ -337,6 +339,34 @@ export function setFilterKey(value: unknown, formatted: string): string {
 }
 
 /**
+ * The set filter, row group and pivot key of a cell: {@link setFilterKey} of its key text
+ * (`getFormattedCellValue` with `{ key: true }`), which does not follow the language.
+ */
+export function getCellSetKey<TData>(
+  node: RowNode<TData>,
+  colDef: ResolvedColDef<TData, unknown>,
+  raw: unknown,
+  api: GridApi<TData>,
+): string {
+  return setFilterKey(raw, getFormattedCellValue(node, colDef, raw, api, { key: true }));
+}
+
+/**
+ * The text a set filter or row group key shows: the translated `blankValue` for `(Blank)`,
+ * the translated label of a `booleanColumn()` key, and any other key as it is (also keys of
+ * values no row has now, and server-side distinct values).
+ */
+export function setKeyLabel<TData>(
+  colDef: ResolvedColDef<TData, unknown> | undefined,
+  key: string,
+  t: Translate,
+): string {
+  if (key === BLANK_SET_KEY) return t('blankValue');
+  const codec = colDef ? getSetKeyCodec(colDef.valueFormatter) : undefined;
+  return codec ? codec.label(key, t) : key;
+}
+
+/**
  * The set filter's ticked values as a `Set`, per model: built once instead of scanning the
  * array for every row. An entry is rebuilt when the model holds another array or the array
  * changed length; `filterRowNodes` rebuilds it once per call, so a value replaced in place
@@ -382,8 +412,11 @@ export function matchesColumnFilter<TData>(
         return matchesNumberFilter(raw, m);
       case 'date':
         return matchesDateFilter(raw, m);
-      case 'set':
-        return matchesSetFilter(raw, formatted, m);
+      case 'set': {
+        // A language-independent key where the column has one (booleanColumn)
+        const codec = getSetKeyCodec(colDef.valueFormatter);
+        return matchesSetFilter(raw, codec ? codec.key(raw) : formatted, m);
+      }
       default:
         return true;
     }

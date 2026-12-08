@@ -1,7 +1,7 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
-import { getFormattedCellValue, getRawCellValue } from '../values/cell-value.js';
+import { getRawCellValue } from '../values/cell-value.js';
 import { aggregate as aggregateColumn } from './aggregate.js';
-import { BLANK_SET_KEY, setFilterKey } from './filter-engine.js';
+import { BLANK_SET_KEY, getCellSetKey } from './filter-engine.js';
 
 export const PIVOT_GROUP_COL_ID = '__st_pivot_group__';
 const RESULT_PREFIX = '__st_pivot__:';
@@ -20,6 +20,11 @@ export interface PivotBuildInput<TData> {
   maxColumns: number;
   text: {
     blank: string;
+    /**
+     * The text a key of `col` shows (`(Blank)`, a `booleanColumn()` key in the grid's
+     * language). Default: `blank` for `(Blank)`, other keys as they are.
+     */
+    keyLabel?: (col: ResolvedColDef<TData, unknown> | undefined, key: string) => string;
     count: string;
     total: string;
     /** "Sum of Sales" for a value column. */
@@ -95,7 +100,7 @@ export { isPivotColId };
 export function buildGroupColumn<TData>(
   colId: string,
   headerName: string,
-  blankText: () => string,
+  keyLabel: (key: string, level: number) => string,
 ): ResolvedColDef<TData, unknown> {
   return {
     colId,
@@ -119,9 +124,7 @@ export function buildGroupColumn<TData>(
     // The key of each level, with its ancestors' keys for copies and exports
     valueFormatter: ({ node }) =>
       node?.isGroupRow
-        ? (node.treePath ?? [])
-            .map((key) => (key === BLANK_SET_KEY ? blankText() : key))
-            .join(' › ')
+        ? (node.treePath ?? []).map((key, level) => keyLabel(key, level)).join(' › ')
         : '',
     comparator: (a, b) =>
       String(a ?? '').localeCompare(String(b ?? ''), undefined, {
@@ -146,6 +149,10 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   } as ResolvedColDef<TData, unknown>;
   const valueColumns = input.valueColumns.length > 0 ? input.valueColumns : [countColumn];
   const isCount = input.valueColumns.length === 0;
+  const labelOf =
+    text.keyLabel ??
+    ((_col: ResolvedColDef<TData, unknown> | undefined, key: string) =>
+      key === BLANK_SET_KEY ? text.blank : key);
 
   // Every row's key path, and the distinct paths in order
   const keyOf = new Map<RowNode<TData>, string>();
@@ -155,11 +162,10 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     const levels: KeyLevel<TData>[] = pivotColumns.map((col) => {
       const raw = getRawCellValue(node, col, api);
       // Keys match set-filter keys: the raw number, not its display format
-      const formatted = getFormattedCellValue(node, col, raw, api, { implicitFormat: false });
-      const key = setFilterKey(raw, formatted);
+      const key = getCellSetKey(node, col, raw, api);
       return {
         key,
-        label: key === BLANK_SET_KEY ? text.blank : key,
+        label: labelOf(col, key),
         raw,
         node,
       };
@@ -286,10 +292,11 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   }
 
   const groupHeader = groupColumns.map((c) => c.headerName).join(' › ');
+  // Group key paths start with "Total" when there are no group columns
   const groupCol = buildGroupColumn<TData>(
     PIVOT_GROUP_COL_ID,
     groupHeader || text.total,
-    () => text.blank,
+    (key, level) => labelOf(groupColumns[level], key),
   );
 
   const columns = [
@@ -303,7 +310,10 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     signature: [
       groupHeader,
       input.rowTotals ?? '',
-      ...columns.map((c) => `${c.colId}\u0002${c.headerName}`),
+      // The labels too: a language switch renames the group headers above the columns
+      ...columns.map(
+        (c) => `${c.colId}\u0002${c.headerName}\u0002${c.pivotKeys?.join('\u0003') ?? ''}`,
+      ),
     ].join(KEY_SEP),
     droppedColumns: dropped,
     keys,
