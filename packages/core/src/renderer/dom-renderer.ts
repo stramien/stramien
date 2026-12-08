@@ -741,6 +741,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private skeletonEls: HTMLElement[] = [];
   /** Cell the open context menu belongs to (focus returns there). */
   private contextMenuCell: HTMLElement | null = null;
+  /**
+   * Body cell marked `st-cell-active`: the cell holding focus (typing, paste and Delete act
+   * there), whatever the input method, since `:focus-visible` skips pointer focus.
+   */
+  private activeCellEl: HTMLElement | null = null;
   private contextMenuDismissHandler: ((e: Event) => void) | null = null;
   /**
    * Shift+F10 is handled on keydown; the `contextmenu` event some browsers send right after
@@ -788,6 +793,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.surfaceEl.className = 'st-grid-surface';
     this.surfaceEl.setAttribute('role', 'grid');
     this.surfaceEl.addEventListener('keydown', (e) => this.handleGridKeyDown(e));
+    // The active-cell mark follows focus (click, keyboard, script); see syncActiveCell
+    this.surfaceEl.addEventListener('focusin', (e) => this.syncActiveCell(e.target));
+    this.surfaceEl.addEventListener('focusout', (e) =>
+      this.syncActiveCell((e as FocusEvent).relatedTarget),
+    );
     this.rootEl.addEventListener('mouseover', (e) => this.syncTruncatedTextTooltip(e));
 
     // Subtle top progress bar for non-disruptive server-side / async reloads
@@ -3736,6 +3746,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
     this.syncCellRange();
+    // Rows may have left, been rebuilt or reused: the mark goes where focus is now
+    this.syncActiveCell(document.activeElement);
     if (this.findState) this.syncFindHighlights();
     if (flipFrom) this.animateRowMoves(flipFrom);
 
@@ -4681,6 +4693,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     menu.appendChild(list);
     this.contextMenuCell = cell;
+    // Shows which cell (and row) the menu acts on while focus is in the menu
+    cell.classList.add('st-cell-context-target');
 
     if (supportsNativePopover()) {
       try {
@@ -4735,6 +4749,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const cell = this.contextMenuCell;
     if (!cell) return;
     this.contextMenuCell = null;
+    cell.classList.remove('st-cell-context-target');
     const menu = this.contextMenuEl;
     if (this.contextMenuDismissHandler) {
       document.removeEventListener('pointerdown', this.contextMenuDismissHandler, true);
@@ -6311,6 +6326,22 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (const entry of this.rowPool.values()) yield* entry.cellElsByColId.values();
   }
 
+  /**
+   * Moves the `st-cell-active` mark to the body cell holding `focused` (the cell itself, or a
+   * checkbox or editor inside it), or removes it when focus is elsewhere: in a header, a menu,
+   * a nested grid or outside the grid.
+   */
+  private syncActiveCell(focused: EventTarget | null): void {
+    let cell: HTMLElement | null = null;
+    if (focused instanceof Element && this.bodyCellPosition(focused)) {
+      cell = focused.closest<HTMLElement>('.st-cell[data-st-row-index][data-st-col-index]');
+    }
+    if (cell === this.activeCellEl && (!cell || cell.classList.contains('st-cell-active'))) return;
+    if (this.activeCellEl !== cell) this.activeCellEl?.classList.remove('st-cell-active');
+    cell?.classList.add('st-cell-active');
+    this.activeCellEl = cell;
+  }
+
   /** Body cell position of an event target, or `null` outside this grid's own body cells. */
   private bodyCellPosition(target: EventTarget | null): GridFocusPosition | null {
     if (!(target instanceof Element)) return null;
@@ -6722,6 +6753,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.syncCenterCells(entry, zones.center, zones.left.length);
     }
     this.syncCellRange();
+    this.syncActiveCell(document.activeElement);
     if (this.findState) this.syncFindHighlights();
   }
 
