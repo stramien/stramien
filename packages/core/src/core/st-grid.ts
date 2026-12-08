@@ -2890,6 +2890,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.cursorLoadingMore = false;
       this.renderer.setLoadingMore(false);
     }
+    // A Retry for a next page of the old datasource has nothing left to retry
+    this.renderer.setLoadMoreError(null);
     // The loading option of the app stays; only the loading of the requests ends
     const loading = Boolean(this.options.loading);
     if (this.loading !== loading) {

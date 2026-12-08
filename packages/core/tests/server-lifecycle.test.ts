@@ -112,6 +112,15 @@ describe('server requests end with the datasource, the row model or the grid', (
     expect(loadingBarShown(el)).toBe(false);
   });
 
+  it('keeps the loading state the app set on a row model switch', async () => {
+    const { ds } = pending();
+    const { el, api } = setup({ serverSideDatasource: ds });
+    await tick();
+    api.setLoading(true);
+    api.updateOptions({ rowModelType: 'clientSide', rowData: [{ name: 'client1' }] });
+    expect(loadingBarShown(el)).toBe(true);
+  });
+
   it('shows the client rows of the options after switching back without new rowData', async () => {
     const ds: ServerSideDatasource<Row> = {
       getRows: async () => ({ rows: [{ name: 'server1' }], totalRows: 1 }),
@@ -337,6 +346,9 @@ describe('server-side row numbers', () => {
     await scrollToEnd(el, api);
     // 120 rows: three digits
     expect(api.getDisplayedRows()).toHaveLength(120);
+    // Rendering everything for the wider column keeps the scroll position
+    const viewport = el.querySelector('.st-body-viewport') as HTMLDivElement;
+    expect(viewport.scrollTop).toBe(60 * ROW_HEIGHT);
     const threeDigits = setup({
       rowModelType: 'clientSide',
       rowNumbers: true,
