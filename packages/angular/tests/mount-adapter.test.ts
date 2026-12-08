@@ -5,7 +5,7 @@ import {
   createComponent,
   Directive,
   inject,
-  provideExperimentalZonelessChangeDetection,
+  provideZonelessChangeDetection,
   TemplateRef,
 } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
@@ -47,7 +47,7 @@ Component({
 
 async function createAdapter() {
   const app = await createApplication({
-    providers: [provideExperimentalZonelessChangeDetection()],
+    providers: [provideZonelessChangeDetection()],
   });
   const detachView = vi.spyOn(app, 'detachView');
   return { adapter: new AngularMountAdapter(app, app.injector), app, detachView };

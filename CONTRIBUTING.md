@@ -33,7 +33,7 @@ pnpm test
 | `pnpm release:version` | Apply the pending changesets: bump every `@stramien/*` package, the root and the demos to one version |
 | `pnpm release:check vX.Y.Z` | Check that a release tag matches every `package.json` (the publish workflow runs it too) |
 | `pnpm lint:fix` | Auto-fix safe Biome lint and formatting issues |
-| `pnpm dev:angular` | Start the Angular 19 playground (`http://localhost:4200`) |
+| `pnpm dev:angular` | Start the Angular 22 playground (`http://localhost:4200`) |
 | `pnpm dev:react` | Start the React 19 playground (`http://localhost:5173`) |
 | `pnpm dev:vue` | Start the Vue 3 playground (`http://localhost:5174`) |
 | `pnpm dev:vanilla` | Start the Vanilla TypeScript playground |
