@@ -601,7 +601,7 @@ When every row opens a page of its own, `getRowHref` makes the rows links:
 getRowHref: ({ data }) => `/devices/${data.id}`,
 ```
 
-- The row's first column (with tree data or row grouping, the hierarchy column) shows its text as a real `<a href>`. Clicking it, middle-clicking, Ctrl/Cmd-clicking, the browser's "Open link in new tab" and screen readers all treat it as the link it is.
+- The row's first column with text (with tree data or row grouping, the group column, the one with the expand buttons) shows its text as a real `<a href>`. The automatic group column is blank on data rows, so while it shows the groups, the link goes in the first column after it. Clicking the link, middle-clicking, Ctrl/Cmd-clicking, the browser's "Open link in new tab" and screen readers all treat it as the link it is.
 - Middle-click or Ctrl/Cmd-click anywhere else on the row opens the link in a new tab too. A plain click elsewhere does what it did before: select, expand, or nothing.
 - With the keyboard, Enter on the link cell follows the link, and Ctrl/Cmd+Enter opens it in a new tab. If that cell is editable, Enter edits it as usual.
 - Return nothing for rows without a page. Group rows the grid builds have no link.

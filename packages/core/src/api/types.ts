@@ -473,12 +473,6 @@ export interface TreeNodeToggledEvent<TData = Record<string, unknown>> {
 /** What changed the expanded tree nodes: one node, or expand/collapse all. */
 export type TreeExpansionChangeSource = 'node' | 'expandAll' | 'collapseAll';
 
-/**
- * Fired after any change to the expanded tree nodes: a single node (also fires
- * `treeNodeToggled`) or `expandAllTreeNodes()` / `collapseAllTreeNodes()`, including the
- * built-in expand/collapse-all controls.
- */
-/** Fired after pivot mode or the pivot columns changed (API, menus or `applyState`). */
 /** A match of find (`findSearchValue`). */
 export interface FindMatch<TData = Record<string, unknown>> {
   node: RowNode<TData>;
@@ -497,6 +491,7 @@ export interface FindChangedEvent<TData = Record<string, unknown>> {
   totalMatches: number;
 }
 
+/** Fired after pivot mode or the pivot columns changed (API, menus or `applyState`). */
 export interface PivotChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   pivotMode: boolean;
@@ -504,6 +499,11 @@ export interface PivotChangedEvent<TData = Record<string, unknown>> {
   pivotColumns: string[];
 }
 
+/**
+ * Fired after any change to the expanded tree nodes: a single node (also fires
+ * `treeNodeToggled`) or `expandAllTreeNodes()` / `collapseAllTreeNodes()`, including the
+ * built-in expand/collapse-all controls.
+ */
 export interface TreeExpansionChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   source: TreeExpansionChangeSource;
@@ -1946,14 +1946,17 @@ export interface GridOptions<TData = Record<string, unknown>> {
   clipboardSanitizeFormulas?: boolean;
   /**
    * Opens the grid's own menu on a right-click on a body cell (and with the context menu key
-   * or Shift+F10 on the focused cell): Copy, Copy with headers and Export all rows as CSV (client-side
-   * rows, or with `csvExport`), or the items from `getContextMenuItems`. Cells being edited and detail panels keep the browser's
-   * menu. Default: `false`, or `true` when `getContextMenuItems` is set.
+   * or Shift+F10 on the focused cell): Copy, Copy with headers, Export all rows as CSV
+   * (client-side rows, or with `csvExport`) and Export all rows to Excel (with
+   * `excelExport`), or the items from `getContextMenuItems`. Cells being edited and detail
+   * panels keep the browser's menu. Default: `false`, or `true` when `getContextMenuItems` is
+   * set.
    */
   contextMenu?: boolean;
   /**
    * The items of the context menu for a cell: built-in items by name (`'copy'`,
-   * `'copyWithHeaders'`, `'exportCsv'`, `'separator'`) and items of your own. Return an empty
+   * `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'`) and items of your own.
+   * `params.defaultItems` holds the grid's own items for the cell. Return an empty
    * array to show the browser's menu for that cell instead.
    */
   getContextMenuItems?: (params: GetContextMenuItemsParams<TData>) => ContextMenuItemDef<TData>[];
@@ -1987,7 +1990,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   localeText?: LocaleText;
 
-  // Framework adapter hook
+  /**
+   * How framework components are mounted as cells, editors and detail panels. The Angular,
+   * React and Vue components set it themselves; with `createGrid`, an adapter of your own can
+   * mount another framework's components.
+   */
   componentMountAdapter?: ComponentMountAdapter;
   /** External plugins (such as `@stramien/charts`'s `gridCharts()`). */
   plugins?: GridPlugin<TData>[];

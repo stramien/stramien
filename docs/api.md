@@ -1,14 +1,14 @@
 # API Reference
 
-Complete reference for `@stramien/core`, `@stramien/angular`, and `@stramien/react`.
+Complete reference for `@stramien/core`, `@stramien/angular`, `@stramien/react` and `@stramien/vue`.
 
-> All types listed below are exported from `@stramien/core` and re-exported from `@stramien/angular` and `@stramien/react`.
+> All types listed below are exported from `@stramien/core` and re-exported from `@stramien/angular`, `@stramien/react` and `@stramien/vue`.
 
 ---
 
 ## `GridOptions<TData>`
 
-Passed as the second argument to `createGrid(container, options)`, as Signal inputs on `<stramien-grid>` (Angular), or as props on `<StramienGrid>` (React).
+Passed as the second argument to `createGrid(container, options)`, as Signal inputs on `<stramien-grid>` (Angular), or as props on `<StramienGrid>` (React, and Vue, where templates write them in kebab case: `:row-data`).
 
 In development the grid checks the options it gets from `createGrid`, `updateOptions`, `setColumnDefs`, `setSortModel`, `setFilterModel`, `setColumnFilter` and `applyState`. Each of these problems logs one console warning, and the grid still uses the value as given: an unknown option name (AG Grid names and likely typos come with the Stramien name), an unknown `rowSelection` mode, `pinned` other than `'left'`, `'right'` or `null`, a `filter` that is not a filter type, a `type` missing from `columnTypes`, a sort other than `'asc'` or `'desc'`, a column filter without a known `filterType` or without an `operator` (AG Grid's `type` and `filter` keys are named), and a column id no column has in the sort model, the filter model or restored column state. TypeScript catches the same mistakes at compile time, so the checks are meant for JavaScript, JSON configs and `as any` code. They are off when `process.env.NODE_ENV` is `'production'`.
 
@@ -19,6 +19,7 @@ In development the grid checks the options it gets from `createGrid`, `updateOpt
 | `rowData` | `TData[]` | `[]` | Row items rendered by the grid (client-side row model). Optional: leave it out for the server-side row model. |
 | `columnDefs` | `ColumnDefItem<TData>[]` | picked from the data | Leaf `ColDef` items and/or nested `ColGroupDef` column groups. Left out (not `[]`), the grid picks columns from the data: see [A grid without column definitions](./guides.md#28-a-grid-without-column-definitions). |
 | `defaultColDef` | `Partial<ColDef<TData>>` | `undefined` | Defaults merged into every leaf `ColDef`. |
+| `columnTypes` | `Record<string, ColumnTypeDef<TData>>` | `undefined` | Named column presets that a `ColDef.type` refers to, such as `{ money: currencyColumn({ currency: 'EUR' }) }`. A column gets `defaultColDef`, then its types from left to right, then its own properties, so each later one wins. A preset can have a `type` of its own (applied before it; a cycle stops). `createBuiltInColumnTypes()` returns the built-in ones: `currency`, `accounting`, `percent`, `bar`, `badge`, `boolean`, `sparkline`, `relativeTime`, `image` and `rating`. |
 | `getRowId` | `({ data, index }) => string` | auto | Stable unique ID per row. Two rows with the same ID log a console warning (once per grid), as lookups by ID (`getRowNode`, transactions, selection) reach only one of them. Without it, IDs are assigned automatically (`"0"`, `"1"`, … on the first load): a row object keeps its ID while it stays in the data (so removals and reordering do not move selection), and a new object that replaces one that left the data at the same position inherits that ID (so replacing rows with updated copies keeps them). Provide `getRowId` for `applyTransaction` updates, for immutable data that also adds, removes or reorders rows, and for server-side selection across pages. |
 | `asyncTransactionWaitMillis` | `number` | `50` | How long `applyTransactionAsync` collects transactions before applying them together, in ms. |
 
@@ -37,7 +38,8 @@ In development the grid checks the options it gets from `createGrid`, `updateOpt
 | `rowNumbers` | `boolean \| { width?, suppressCellSelectionIntegration? }` | `false` | A column at the start with each row's number: its position in the displayed rows, counted over all pages (group rows included). It grows with the digits of the row count unless `width` is given. With `cellSelection`, clicking a number selects the row's cells, and Shift+click or a drag down the numbers selects more rows. Never exported, moved, hidden or saved in the state. See the [guide](./guides.md#38-row-numbers). |
 | `isRowMaster` | `(data, node) => boolean` | `() => true` | Controls which rows can be expanded. |
 | `detailRowHeight` | `number` | auto-measured | Optional minimum height (px) for expanded detail panels. |
-| `detailCellRenderer` | `DetailCellRenderer<TData>` | default JSON | Custom detail renderer (DOM/HTML function in Vanilla, React component in React, standalone component or `<ng-template stDetail>` in Angular). |
+| `detailCellRenderer` | `DetailCellRenderer<TData>` | default JSON | Custom detail renderer (DOM/HTML function in Vanilla, React component in React, standalone component or `<ng-template stDetail>` in Angular, component or `#detail` slot in Vue). |
+| `expandOnRowClick` | `boolean` | `false` | With `masterDetail`, a click on a row opens or closes its detail panel. Clicks on checkboxes, buttons, inputs and cells being edited are left alone. A click then no longer selects the row, unless `rowSelection.enableClickSelection` is `true`. |
 
 ### Tree Data
 
@@ -173,6 +175,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `plugins` | `GridPlugin[]` | `[]` | Extensions of the grid, such as `gridCharts()` from `@stramien/charts`. Can be changed at runtime: a plugin whose `id` is already running is updated, one that is no longer passed is removed. See [Plugins](#plugins-1). |
+| `componentMountAdapter` | `ComponentMountAdapter` | set by the adapter | How framework components are mounted as cells, editors and detail panels. The Angular, React and Vue components set it themselves, so leave it unset there. With `createGrid`, an adapter of your own can mount the components of another framework. |
 
 ---
 
@@ -212,8 +215,10 @@ const columnDefs = [
 | `colId` | `string` | Unique column identifier (defaults to `field`). An explicit `colId` always wins: a column whose ID comes from its `field` (or is generated) gets a suffix (`name_1`) when that ID is taken by an explicit `colId` elsewhere. When two columns ask for the same `colId`, the first keeps it, the other gets a suffix and the console logs a warning. |
 | `field` | `keyof TData \| (string & {})` | Property key (supports dot-paths like `'address.city'`). Editors suggest the keys of `TData`. A path with a `__proto__`, `constructor` or `prototype` segment is never read or written. |
 | `headerName` | `string` | Display title (auto-formatted from `field` if omitted). |
+| `type` | `string \| string[]` | One or more names from `GridOptions.columnTypes`, applied left to right after `defaultColDef` and before the column's own properties. In development, a name `columnTypes` lacks logs a console warning and is ignored. Also allowed in `defaultColDef`, for columns without a `type` of their own. |
 | `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. Called for data rows only: on the group rows of row grouping and tree data, the column shows its `aggFunc` aggregate (`node.aggData[colId]`), or nothing without one. |
 | `cellSubtitle` | `string \| (params) => string \| null` | Muted secondary text next to (or with `cellSubtitlePosition: 'below'`, under) the value, e.g. an ID. Searched by the quick filter and matched by the column's text filter; shown in the cell tooltip. Sorting, set filters and CSV use the value only. Drawn by the default renderer; custom renderers get it as `params.subtitle` (Angular `stCell` templates: `let-sub="subtitle"`). |
+| `cellSubtitlePosition` | `'inline' \| 'below'` | Where `cellSubtitle` goes: after the value (`'inline'`, the default) or under it (`'below'`). |
 | `valueFormatter` | `(params) => string` | Formats the raw value for display, CSV export, copy and search. Without one, a `dataType: 'number'` column shows numbers in the grid's `locale` format (see `locale`) but exports and copies the raw number. |
 | `cellRenderer` | `CellRenderer` | Custom renderer (DOM function, React component, Vue component, Angular component, or matched by `<ng-template stCell="colId">`). Renderer names (strings) are not accepted. |
 | `singleClickEdit` | `boolean` | Per-column override of the grid's `singleClickEdit`. |
@@ -268,7 +273,7 @@ const columnDefs = [
 
 ## `GridApi<TData>`
 
-Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridReady` (React).
+Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridReady` (React) / `@grid-ready` (Vue).
 
 ### Data & Live Transactions
 - `setRowData(rows)` — Replaces all client-side rows. With `getRowId`, only the cells whose value changed are updated (see [Live Data Updates](./guides.md#2-live-data-updates)).
@@ -289,7 +294,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 ### Columns, Selection & Pagination
 - `getColumns()` / `setColumnWidth(colId, width, finished?)` / `setColumnPinned(colId, pinned)` / `moveColumn(colId, toIndex, targetPinned?)` / `setColumnVisible(colId, visible)`
 - `sizeColumnsToFit()` / `autoSizeColumn(colId)` / `autoSizeAllColumns()`
-- `selectRow(rowId, selected?)` / `selectAll(scope?)` / `deselectAll()` / `setSelectedRows(rowIds)` / `getSelectedNodes()` / `getSelectedRows()` — `setSelectedRows` replaces the selection in one step and fires `selectionChanged` once (the first row only in single selection mode). In the server-side row model, selection is kept across page, sort and filter changes, and these return selected rows from other pages too (as last loaded). `selectionChanged` also fires when selected rows disappear from client-side data.
+- `selectRow(rowId, selected?)` / `selectAll(scope?)` / `deselectAll()` / `setSelectedRows(rowIds)` / `getSelectedNodes()` / `getSelectedRows()` — `setSelectedRows` replaces the selection in one step and fires `selectionChanged` once (the first row only in single selection mode). In the server-side row model, selection is kept across page, sort and filter changes, and these return selected rows from other pages too (as last loaded). `selectionChanged` also fires when selected rows disappear from client-side data. With client-side rows, `getSelectedNodes()`, `getSelectedRows()` and the `selectionChanged` payload list the selected rows in the order of the row data, not as sorted on screen, and include selected rows that a filter or the search hides; with server-side rows they come in the order they were selected. (Copying selected rows, by contrast, follows the order on screen and leaves hidden rows out.)
 - `goToPage(index)` / `goToNextPage()` / `goToPreviousPage()` / `goToFirstPage()` / `goToLastPage()` / `setPageSize(size)` / `getPaginationState()`
 
 ### Inline Editing & Undo/Redo
@@ -301,7 +306,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `getColumnInsights(colId)` → `{ rowCount, emptyCount, distinctCount, min?, max?, avg?, filtered } | null`: what a column holds
 
 ### State Persistence, CSV and Excel Export
-- `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, rowGroupColumns, pivot: { mode, columns }, sortModel, filterModel, quickFilterText, pagination? }`. A column's entry has `aggFunc` when the user changed it (a built-in name, or `null` for none). `applyState` takes a `PartialGridState`: any part of the state, and of `pagination` the page or the page size alone. It leaves grouping unchanged when `rowGroupColumns` is missing. `initialState` and `applyState` drop invalid fields and entries (with one console warning) instead of throwing, and with client-side rows apply the page after the restored filters and sort (see the State Persistence guide).
+- `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, layout?, rowGroupColumns, pivot: { mode, columns }, sortModel, filterModel, quickFilterText, pagination? }`. `layout` is there when the user can switch it (`layoutToggle`). A column's entry has `aggFunc` when the user changed it (a built-in name, or `null` for none). `applyState` takes a `PartialGridState`: any part of the state, and of `pagination` the page or the page size alone. It leaves grouping unchanged when `rowGroupColumns` is missing. `initialState` and `applyState` drop invalid fields and entries (with one console warning) instead of throwing, and with client-side rows apply the page after the restored filters and sort (see the State Persistence guide).
 - `getDataAsCsv(params?)` / `exportDataAsCsv(params?)` — columns in on-screen order. With row grouping, exports the filtered data rows in group order (collapsed groups included, no group rows) with the grouped columns, even while `groupHideGroupedColumns` hides them. With tree data, exports the displayed rows (group rows included, collapsed branches left out). `CsvExportParams`: `{ fileName?, onlySelected?, includeHiddenColumns?, columnSeparator?, columnIds?, skipHeader?, sanitizeFormulas? }`. `sanitizeFormulas` (default `true`) prefixes text cells starting with `=`, `+`, `-`, `@`, tab or carriage return with `'` so spreadsheet apps do not run them as formulas. Left unchanged: numbers such as `-5`, and signed text that a `valueFormatter` produced from a numeric raw value (`-$1,250`, `-5%`, `+3.2%` from `currencyColumn` / `percentColumn`), unless the text after the sign contains formula syntax (`=`, `+`, `-`, `(`, `\|`, `!`, `@`, `"`). This trusts your `valueFormatter`: if it copies untrusted text into a numeric column's output, that text is exported without the prefix only when it starts with `+`/`-` and contains none of those characters; text starting with `=` or `@` is always prefixed. Numeric raw values are finite numbers or strings that parse as one. Columns with `suppressCsvExport: true` (such as `actionsColumn()`) are omitted.
 - `getDataAsExcel(params?)` → `Blob` / `exportDataAsExcel(params?)` → `Promise<void>` — the same rows and columns as CSV export, as an .xlsx workbook with numbers, dates and booleans as real Excel values. `getDataAsExcel` is synchronous and stores the file uncompressed; `exportDataAsExcel` compresses it (with `CompressionStream`) and downloads it a moment later; its promise rejects, after a `console.error`, when the file can't be built. Rows past Excel's 1,048,576-row limit (header rows included) are left out with a `console.warn`. `ExcelExportParams`: `{ fileName?, sheetName?, onlySelected?, includeHiddenColumns?, columnIds?, skipHeader?, columnGroups?, freezeHeader?, autoFilter? }`. See the [guide](./guides.md#34-excel-export).
 
@@ -336,7 +341,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 
 ## Events
 
-Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase outputs on Angular `<stramien-grid>` (e.g. `(cellValueChanged)`), and via `api.on('<eventName>', fn)`:
+Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase outputs on Angular `<stramien-grid>` (e.g. `(cellValueChanged)`), kebab-case events on Vue `<StramienGrid>` (e.g. `@cell-value-changed`), and via `api.on('<eventName>', fn)`:
 
 | Event | Payload Highlights |
 | --- | --- |
