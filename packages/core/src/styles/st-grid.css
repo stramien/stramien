@@ -2929,90 +2929,6 @@
     }
   }
 
-  /* Touch screens (C114, U2, U6). Text entry uses 16px, below which iOS Safari zooms the page on
-     focus and leaves it zoomed. Controls are at least 40px tall and small icons get a 24px or
-     larger hit area (WCAG 2.5.8). Sizes are min-height/min-width, so they win over a desktop
-     `height`/`width` whatever its specificity; the compact density rules that set their own
-     font-size and min-width are listed explicitly. */
-  @media (pointer: coarse) {
-    .st-search-input,
-    .st-find-input,
-    .st-floating-input,
-    .st-floating-select,
-    .st-popover-input,
-    .st-popover-select,
-    .st-page-size-select,
-    .st-grid[data-st-density="compact"] .st-page-size-select {
-      min-height: 40px;
-      font-size: 16px;
-    }
-
-    .st-cell-editor-input,
-    .st-cell-editor-select,
-    .st-cell-editor-textarea {
-      font-size: max(16px, var(--st-font-size));
-    }
-
-    /* Room for the 40px floating filter inputs */
-    .st-floating-root {
-      min-height: max(48px, var(--st-floating-filter-height));
-    }
-
-    .st-floating-cell {
-      min-height: 48px;
-    }
-
-    .st-find-btn,
-    .st-page-btn,
-    .st-grid[data-st-density="compact"] .st-page-btn,
-    .st-filter-panel-close {
-      min-width: 40px;
-      min-height: 40px;
-    }
-
-    /* Borderless glyphs do not read as buttons without hover */
-    .st-find-btn {
-      border: 1px solid var(--st-border-strong);
-      background-color: var(--st-control-bg);
-    }
-
-    .st-btn {
-      min-height: 40px;
-    }
-
-    /* Filter and menu: 28px each, far enough apart that 24px circles do not overlap */
-    .st-header-actions {
-      gap: 4px;
-    }
-
-    .st-header-icon-btn {
-      min-width: 28px;
-      min-height: 28px;
-    }
-
-    /* The box keeps its look; an invisible square around it takes the tap */
-    .st-checkbox {
-      position: relative;
-    }
-
-    .st-checkbox::after {
-      content: "";
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      width: 28px;
-      height: 28px;
-      transform: translate(-50%, -50%);
-    }
-
-    /* The cell clips its overflow, so the square grows inward from the cell's corner */
-    .st-fill-handle::before {
-      inset: auto -1px -1px auto;
-      width: 28px;
-      height: 28px;
-    }
-  }
-
   /* Narrow grids (600px or less). The renderer sets .st-narrow from the grid's measured width;
      a CSS container query would need inline-size containment on .st-grid, which makes the grid
      collapse to zero width inside shrink-to-fit parents (inline-block, unsized flex items). */
@@ -3865,5 +3781,90 @@
   .st-grid[data-st-sticky] .st-cell {
     scroll-margin-top: calc(var(--st-sticky-top, 0px) + var(--st-header-stack-height, 0px));
     scroll-margin-bottom: 16px;
+  }
+
+  /* Touch screens (C114, U2, U6). Text entry uses 16px, below which iOS Safari zooms the page on
+     focus and leaves it zoomed. Controls are at least 40px tall and small icons get a 24px or
+     larger hit area (WCAG 2.5.8). Sizes are min-height/min-width, so they win over a desktop
+     `height`/`width` whatever its specificity. This block stays last in the layer: where a
+     desktop rule sets the same font-size or min-width, the touch rule repeats its selector
+     (compact density) and wins by coming later. */
+  @media (pointer: coarse) {
+    .st-search-input,
+    .st-find-input,
+    .st-floating-input,
+    .st-floating-select,
+    .st-popover-input,
+    .st-popover-select,
+    .st-page-size-select,
+    .st-grid[data-st-density="compact"] .st-page-size-select {
+      min-height: 40px;
+      font-size: 16px;
+    }
+
+    .st-cell-editor-input,
+    .st-cell-editor-select,
+    .st-cell-editor-textarea {
+      font-size: max(16px, var(--st-font-size));
+    }
+
+    /* Room for the 40px floating filter inputs */
+    .st-floating-root {
+      min-height: max(48px, var(--st-floating-filter-height));
+    }
+
+    .st-floating-cell {
+      min-height: 48px;
+    }
+
+    .st-find-btn,
+    .st-page-btn,
+    .st-grid[data-st-density="compact"] .st-page-btn,
+    .st-filter-panel-close {
+      min-width: 40px;
+      min-height: 40px;
+    }
+
+    /* Borderless glyphs do not read as buttons without hover */
+    .st-find-btn {
+      border: 1px solid var(--st-border-strong);
+      background-color: var(--st-control-bg);
+    }
+
+    .st-btn {
+      min-height: 40px;
+    }
+
+    /* Filter and menu: 28px each, far enough apart that 24px circles do not overlap */
+    .st-header-actions {
+      gap: 4px;
+    }
+
+    .st-header-icon-btn {
+      min-width: 28px;
+      min-height: 28px;
+    }
+
+    /* The box keeps its look; an invisible square around it takes the tap */
+    .st-checkbox {
+      position: relative;
+    }
+
+    .st-checkbox::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+    }
+
+    /* The cell clips its overflow, so the square grows inward from the cell's corner */
+    .st-fill-handle::before {
+      inset: auto -1px -1px auto;
+      width: 28px;
+      height: 28px;
+    }
   }
 }

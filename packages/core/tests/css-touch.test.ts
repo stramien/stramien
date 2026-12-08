@@ -93,28 +93,67 @@ function declarations(body: string): Map<string, string> {
 }
 
 const rules = parseRules(css);
-const isCoarse = (r: Rule) => r.ancestors.some((a) => /pointer\s*:\s*coarse/.test(a));
 
-/** Merged declarations of the coarse-pointer rules that list `selector`, later rules winning. */
-function coarse(selector: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const r of rules) {
-    if (!isCoarse(r) || !r.selectors.includes(selector)) continue;
-    for (const [k, v] of declarations(r.body)) out.set(k, v);
-  }
-  return out;
+/** At-rules that hold on a touch screen: layers, a coarse pointer, no hover. */
+const holdsOnTouch = (r: Rule) =>
+  r.ancestors.every(
+    (a) => a.startsWith('@layer') || /^@media \((pointer: coarse|hover: none)\)$/.test(a),
+  );
+
+/** Layer order of `@layer stramien.base, stramien.theme`; unlayered styles come last. */
+function layerRank(r: Rule): number {
+  const layer = r.ancestors.find((a) => a.startsWith('@layer'));
+  if (!layer) return 2;
+  return layer.includes('stramien.theme') ? 1 : 0;
 }
 
-/** What a coarse pointer sees: the plain rules for `selector`, then its coarse-pointer rules. */
-function onTouch(selector: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const r of rules) {
-    if (!r.selectors.includes(selector)) continue;
-    if (!isCoarse(r) && !r.ancestors.every((a) => a.startsWith('@layer'))) continue;
-    for (const [k, v] of declarations(r.body)) out.set(k, v);
-  }
-  return out;
+/** Specificity of a plain compound/descendant selector, as [ids, classes, types]. */
+function specificity(selector: string): [number, number, number] {
+  if (selector.includes('(')) throw new Error(`specificity() does not handle ${selector}`);
+  const s = selector.replace(/\[[^\]]*\]/g, ' .attr ');
+  const ids = (s.match(/#[\w-]+/g) ?? []).length;
+  const classes =
+    (s.match(/\.[\w-]+/g) ?? []).length + (s.match(/(^|[^:]):(?!:)[\w-]+/g) ?? []).length;
+  const types =
+    (s.match(/::[\w-]+/g) ?? []).length + (s.match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+  return [ids, classes, types];
 }
+
+/**
+ * What the cascade gives an element on a touch screen (coarse pointer, no hover), per property.
+ * `selectors` are the selectors that match the element, written as they appear in st-grid.css;
+ * every rule that lists one of them competes by importance, layer, specificity, then source
+ * order, the way the browser decides.
+ */
+function touch(...selectors: string[]): Map<string, string> {
+  type Rank = [number, number, number, number, number, number];
+  const won = new Map<string, { rank: Rank; value: string }>();
+  rules.forEach((r, order) => {
+    if (!holdsOnTouch(r)) return;
+    const matched = r.selectors.filter((sel) => selectors.includes(sel));
+    if (matched.length === 0) return;
+    const spec = matched
+      .map(specificity)
+      .sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0];
+    for (const [prop, raw] of declarations(r.body)) {
+      const important = /!important$/.test(raw);
+      const value = raw.replace(/\s*!important$/, '');
+      // Important declarations reverse the layer order
+      const layer = important ? 2 - layerRank(r) : layerRank(r);
+      const rank: Rank = [important ? 1 : 0, layer, ...spec, order];
+      const prev = won.get(prop);
+      if (!prev || compare(rank, prev.rank) >= 0) won.set(prop, { rank, value });
+    }
+  });
+  return new Map([...won].map(([prop, { value }]) => [prop, value]));
+}
+
+function compare(a: number[], b: number[]): number {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
+const compact = (selector: string) => `.st-grid[data-st-density="compact"] ${selector}`;
 
 /**
  * The smallest pixel size a length guarantees: `16px` is 16, and `max(16px, var(--x))` is at
@@ -129,25 +168,31 @@ function atLeastPx(value: string | undefined): number {
   return 0;
 }
 
+const inputs = [
+  '.st-search-input',
+  '.st-find-input',
+  '.st-floating-input',
+  '.st-floating-select',
+  '.st-popover-input',
+  '.st-popover-select',
+  '.st-page-size-select',
+  '.st-cell-editor-input',
+  '.st-cell-editor-select',
+  '.st-cell-editor-textarea',
+];
+
 describe('touch screens: no iOS zoom on focus (U2)', () => {
-  it.each([
-    '.st-search-input',
-    '.st-find-input',
-    '.st-floating-input',
-    '.st-floating-select',
-    '.st-popover-input',
-    '.st-popover-select',
-    '.st-page-size-select',
-    '.st-grid[data-st-density="compact"] .st-page-size-select',
-    '.st-cell-editor-input',
-    '.st-cell-editor-select',
-    '.st-cell-editor-textarea',
-  ])('%s uses at least 16px text under a coarse pointer', (selector) => {
-    expect(atLeastPx(coarse(selector).get('font-size'))).toBeGreaterThanOrEqual(16);
+  it.each(inputs)('%s uses at least 16px text', (selector) => {
+    expect(atLeastPx(touch(selector).get('font-size'))).toBeGreaterThanOrEqual(16);
+  });
+
+  it('the compact page size select too, over the compact 12px', () => {
+    const select = touch('.st-page-size-select', compact('.st-page-size-select'));
+    expect(atLeastPx(select.get('font-size'))).toBeGreaterThanOrEqual(16);
   });
 
   it('the cell editors keep a larger density font', () => {
-    expect(coarse('.st-cell-editor-input').get('font-size')).toMatch(/var\(--st-font-size\)/);
+    expect(touch('.st-cell-editor-input').get('font-size')).toMatch(/var\(--st-font-size\)/);
   });
 });
 
@@ -165,30 +210,35 @@ describe('touch screens: controls at least 40px tall (U6)', () => {
     '.st-floating-select',
     '.st-btn',
   ])('%s', (selector) => {
-    // min-height wins over the desktop `height`, whatever its specificity (compact density)
-    expect(atLeastPx(coarse(selector).get('min-height'))).toBeGreaterThanOrEqual(40);
+    expect(atLeastPx(touch(selector).get('min-height'))).toBeGreaterThanOrEqual(40);
   });
 
-  it('square buttons are as wide as they are tall', () => {
-    for (const selector of [
-      '.st-find-btn',
-      '.st-page-btn',
-      // compact density sets its own, more specific min-width
-      '.st-grid[data-st-density="compact"] .st-page-btn',
-      '.st-filter-panel-close',
-    ]) {
-      expect(atLeastPx(coarse(selector).get('min-width')), selector).toBeGreaterThanOrEqual(40);
-    }
+  it.each(['.st-page-btn', '.st-page-size-select'])('compact %s', (selector) => {
+    // min-height wins over the compact `height: 24px`
+    const d = touch(selector, compact(selector));
+    expect(atLeastPx(d.get('min-height'))).toBeGreaterThanOrEqual(40);
+  });
+
+  it.each(['.st-find-btn', '.st-page-btn', '.st-filter-panel-close'])(
+    '%s is as wide as it is tall',
+    (selector) => {
+      expect(atLeastPx(touch(selector).get('min-width'))).toBeGreaterThanOrEqual(40);
+    },
+  );
+
+  it('the compact pager buttons too, over the compact min-width: 24px', () => {
+    const d = touch('.st-page-btn', compact('.st-page-btn'));
+    expect(atLeastPx(d.get('min-width'))).toBeGreaterThanOrEqual(40);
   });
 
   it('the floating filter row grows to fit its 40px inputs', () => {
-    const cell = atLeastPx(coarse('.st-floating-cell').get('min-height'));
+    const cell = atLeastPx(touch('.st-floating-cell').get('min-height'));
     expect(cell).toBeGreaterThanOrEqual(48);
-    expect(atLeastPx(coarse('.st-floating-root').get('min-height'))).toBeGreaterThanOrEqual(cell);
+    expect(atLeastPx(touch('.st-floating-root').get('min-height'))).toBeGreaterThanOrEqual(cell);
   });
 
   it('the find buttons read as buttons: a visible border and fill', () => {
-    const d = coarse('.st-find-btn');
+    const d = touch('.st-find-btn');
     expect(d.get('border') ?? 'none').not.toMatch(/^(none|0)/);
     expect(d.get('background-color') ?? 'transparent').not.toBe('transparent');
   });
@@ -196,16 +246,16 @@ describe('touch screens: controls at least 40px tall (U6)', () => {
 
 describe('touch screens: small icons get 24px or larger hit areas (C114)', () => {
   it('header filter and menu buttons are at least 28px with room between them', () => {
-    const d = coarse('.st-header-icon-btn');
+    const d = touch('.st-header-icon-btn');
     expect(atLeastPx(d.get('min-width'))).toBeGreaterThanOrEqual(28);
     expect(atLeastPx(d.get('min-height'))).toBeGreaterThanOrEqual(28);
-    expect(atLeastPx(coarse('.st-header-actions').get('gap'))).toBeGreaterThanOrEqual(2);
+    expect(atLeastPx(touch('.st-header-actions').get('gap'))).toBeGreaterThanOrEqual(2);
   });
 
   it.each(['.st-checkbox::after', '.st-fill-handle::before'])(
     '%s is an invisible hit area of at least 24x24',
     (pseudo) => {
-      const d = onTouch(pseudo);
+      const d = touch(pseudo);
       expect(d.get('content')).toBe('""');
       expect(d.get('position')).toBe('absolute');
       expect(atLeastPx(d.get('width'))).toBeGreaterThanOrEqual(24);
@@ -214,13 +264,24 @@ describe('touch screens: small icons get 24px or larger hit areas (C114)', () =>
   );
 
   it('the fill handle hit area grows inward, since the cell clips its overflow', () => {
-    const d = onTouch('.st-fill-handle::before');
+    const d = touch('.st-fill-handle::before');
     expect(d.get('inset')).toBe('auto -1px -1px auto');
     expect(d.has('transform')).toBe(false);
   });
 
   it('the checkbox is the containing block of its hit area', () => {
     // The fill handle is already absolutely positioned; the checkbox needs to be positioned
-    expect(coarse('.st-checkbox').get('position')).toBe('relative');
+    expect(touch('.st-checkbox').get('position')).toBe('relative');
+  });
+});
+
+describe('the cascade model these tests rely on', () => {
+  it('ranks by specificity, then source order', () => {
+    expect(specificity(compact('.st-page-btn'))).toEqual([0, 3, 0]);
+    expect(specificity('.st-checkbox::after')).toEqual([0, 1, 1]);
+    // Without a coarse pointer the compact rule wins over the plain one
+    const desktop = rules.filter((r) => r.ancestors.every((a) => a.startsWith('@layer')));
+    const last = desktop.findLast((r) => r.selectors.includes(compact('.st-page-btn')));
+    expect(declarations(last?.body ?? '').get('min-width')).toBe('24px');
   });
 });
