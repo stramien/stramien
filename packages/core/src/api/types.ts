@@ -1794,6 +1794,10 @@ export interface GridOptions<TData = Record<string, unknown>> {
   plugins?: GridPlugin<TData>[];
 
   // Event callbacks
+  /**
+   * Called once, inside `createGrid`, when the grid is built. It comes before every other
+   * event: the events raised while building (such as the first `modelUpdated`) follow it.
+   */
   onGridReady?: (event: GridReadyEvent<TData>) => void;
   onRowClicked?: (event: RowClickedEvent<TData>) => void;
   onCellClicked?: (event: CellClickedEvent<TData>) => void;
@@ -2138,9 +2142,19 @@ export interface GridApi<TData = Record<string, unknown>> {
    * a data update (a relative time, data mutated in place). Does not filter or sort again.
    */
   refreshCells: (params?: RefreshCellsParams) => void;
+  /**
+   * Subscribes to a grid event and returns the function that unsubscribes. `gridReady` fires
+   * once, inside `createGrid`: a `gridReady` listener added after that is called once on the
+   * next microtask, unless it is removed or the grid destroyed first.
+   */
   on: <K extends keyof GridEventMap<TData>>(
     event: K,
     listener: (payload: GridEventMap<TData>[K]) => void,
   ) => () => void;
+  /**
+   * Removes the grid and lets go of its rows. Afterwards the methods that change something do
+   * nothing and return their empty value (the first such call logs a warning); read methods
+   * (`get…`, `is…`, `has…`, `can…`) still answer, with no rows.
+   */
   destroy: () => void;
 }

@@ -60,7 +60,7 @@ describe('API calls after destroy()', () => {
     api.setRowData([{ id: 9, name: 'zucchini' }]);
     api.setColumnVisible('name', false);
     api.setDensity('compact');
-    api.startEditingCell({ rowIndex: 0, colKey: 'name' });
+    api.startEditingCell({ rowId: '1', colId: 'name' });
     const tx = api.applyTransaction({ add: [{ id: 4, name: 'plum' }] });
 
     expect(onSortChanged).not.toHaveBeenCalled();
@@ -122,6 +122,50 @@ describe('API calls after destroy()', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('release what find, selection, cell selection and undo held', () => {
+    const { el, api } = setup({
+      findSearchValue: 'apple',
+      rowSelection: { mode: 'multiRow' },
+      cellSelection: true,
+    });
+    api.selectRow('1');
+    api.setCellRange({ startRowIndex: 0, endRowIndex: 1, startColId: 'id', endColId: 'name' });
+    api.startEditingCell({ rowId: '3', colId: 'name' });
+    const input = el.querySelector<HTMLInputElement>('.st-cell-editor-input')!;
+    expect(input).toBeTruthy();
+    input.value = 'peach';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(api.canUndo()).toBe(true);
+    expect(api.findGetTotalMatches()).toBe(2);
+    expect(api.getSelectedRows()).toHaveLength(1);
+    api.destroy();
+    expect(api.findGetTotalMatches()).toBe(0);
+    expect(api.findGetActiveMatch()).toBeUndefined();
+    expect(api.getSelectedNodes()).toEqual([]);
+    expect(api.getSelectedRows()).toEqual([]);
+    expect(api.canUndo()).toBe(false);
+    expect(api.canRedo()).toBe(false);
+    expect(() => api.getCellRangeSummary()).not.toThrow();
+  });
+
+  it('a search typed just before destroy() logs no warning when its debounce ends', () => {
+    vi.useFakeTimers();
+    try {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const onFilterChanged = vi.fn();
+      const { el, api } = setup({ globalSearch: true, onFilterChanged });
+      const input = el.querySelector<HTMLInputElement>('.st-search-input')!;
+      input.value = 'pear';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      api.destroy();
+      vi.advanceTimersByTime(1000);
+      expect(warn).not.toHaveBeenCalled();
+      expect(onFilterChanged).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a second destroy() stays silent', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { api } = setup();
@@ -140,7 +184,7 @@ describe('API calls after destroy()', () => {
       },
     };
     const { api } = setup({ plugins: [plugin] });
-    api.startEditingCell({ rowIndex: 0, colKey: 'name' });
+    api.startEditingCell({ rowId: '1', colId: 'name' });
     api.destroy();
     await settle();
     expect(warn).not.toHaveBeenCalled();

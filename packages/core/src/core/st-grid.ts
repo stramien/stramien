@@ -5022,6 +5022,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.pinnedBottomRows = [];
         this.options.pinnedTopRowData = undefined;
         this.options.pinnedBottomRowData = undefined;
+        this.findCells = [];
+        this.findTotal = 0;
+        this.findActive = null;
+        this.undoRedoStack.clear();
         this.apiClosed = true;
       },
     });
