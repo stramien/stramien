@@ -228,6 +228,8 @@ export class RowModel<TData = Record<string, unknown>> {
       }
     }
     for (const { node, data } of plan.update) node.data = data;
+    // The node stays, and an update can pass the same object changed in place: search it afresh
+    this.quickFilterCache.invalidate(plan.update.map((u) => u.node));
     const added = plan.add.map(({ id, data }) => {
       const nodeId = id ?? this.newAutoId(data);
       const node: RowNode<TData> = {

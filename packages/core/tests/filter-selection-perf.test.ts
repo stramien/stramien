@@ -189,6 +189,21 @@ describe('quick-filter haystack cache (C87)', () => {
     expect(api.getFilteredRows().map((n) => n.id)).toEqual(['4']);
   });
 
+  it('a transaction update of a row object changed in place is searched afresh', () => {
+    // applyTransaction patches the row's node in place, so the data object stays the same
+    const { api } = searchGrid(10);
+    api.setQuickFilter('name 3');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['3']);
+    const row = api.getRowNode('3')!.data;
+    row.name = 'other';
+    api.applyTransaction({ update: [row] });
+    expect(api.getFilteredRows()).toHaveLength(0);
+    const other = api.getRowNode('4')!.data;
+    other.name = 'name 3b';
+    api.applyTransaction({ update: [other] });
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['4']);
+  });
+
   it('a node that now holds another data object is searched afresh', () => {
     const nodes = makeNodes(3);
     const cache = new QuickFilterCache<Row>();
