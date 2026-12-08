@@ -141,6 +141,7 @@ describe('renderer class contract (css-13)', () => {
     'st-large-editor-footer',
     'st-large-editor-hint',
     'st-large-editor-counter',
+    'st-cell-content',
     'st-menu-item-label',
     'st-menu-item-note',
     'menuitemradio',
@@ -254,6 +255,17 @@ describe('large text editor footer (renderer-16)', () => {
     expect(counter.get('margin-inline-start')).toBe('auto');
     expect(counter.get('font-variant-numeric')).toBe('tabular-nums');
     expect(counter.get('white-space')).toBe('nowrap');
+  });
+
+  it('keeps the edited cell text on one clipped line, like .st-cell-value', () => {
+    // The editing cell has overflow: visible (for inline inputs), so unstyled text that wraps
+    // spills over the rows above and below the cell while the panel is open
+    const shown = decls('.st-cell-editing > .st-cell-content');
+    expect(shown.get('display')).toBe('block');
+    expect(shown.get('min-inline-size')).toBe('0');
+    expect(shown.get('white-space')).toBe('nowrap');
+    expect(shown.get('overflow')).toBe('hidden');
+    expect(shown.get('text-overflow')).toBe('ellipsis');
   });
 });
 

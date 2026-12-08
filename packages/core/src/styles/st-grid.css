@@ -1783,6 +1783,17 @@
     z-index: 4;
   }
 
+  /* largeText: the text the cell keeps under the panel. One clipped line, like .st-cell-value,
+     since the editing cell's overflow is visible and wrapped text would spill over the rows
+     above and below it */
+  .st-cell-editing > .st-cell-content {
+    display: block;
+    min-inline-size: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .st-cell-editor-input,
   .st-cell-editor-select {
     width: 100%;
