@@ -4,8 +4,20 @@ import type {
   CellTone,
   ColDef,
   ColumnTypeDef,
+  GridApi,
   VanillaCellRendererFn,
 } from '../api/types.js';
+import {
+  markPasteNumberParser,
+  normalizeShownText,
+  parsePastedNumber,
+  shiftDecimal,
+} from '../editing/clipboard.js';
+import {
+  createTranslator,
+  type LocaleTextKey,
+  type LocaleTextParams,
+} from '../i18n/locale-text.js';
 import { getGridLocale, getNumberFormat, markAverageInput } from '../values/cell-value.js';
 import { toBooleanValue } from '../values/value-semantics.js';
 
@@ -24,6 +36,19 @@ export function markVanillaRenderer<TData = Record<string, unknown>, TValue = un
 ): VanillaCellRendererFn<TData, TValue> {
   Object.defineProperty(fn, VANILLA_RENDERER_SYMBOL, { value: true, configurable: true });
   return fn;
+}
+
+/**
+ * A grid text for a preset default, read when the cell renders so it follows `localeText`.
+ * Reads the API defensively: formatters called without one get the English default.
+ */
+function presetText<TData>(
+  api: GridApi<TData> | undefined,
+  key: LocaleTextKey,
+  params?: LocaleTextParams,
+): string {
+  const overrides = typeof api?.getLocaleText === 'function' ? api.getLocaleText() : undefined;
+  return createTranslator(() => overrides)(key, params);
 }
 
 function toFiniteNumber(value: unknown): number | null {
@@ -157,16 +182,30 @@ export function currencyColumn<TData = Record<string, unknown>>(
     notation: compact ? 'compact' : 'standard',
   });
 
+  const symbol = formatter.formatToParts(1).find((part) => part.type === 'currency')?.value ?? '';
+  // Paste reads the amounts this column shows: its locale's separators, and compact amounts
+  // ($1.4M) as the amount they show, or skipped when no amount shows as that text
+  const parse = (text: string): number | null => {
+    const n = parsePastedNumber(text, locale);
+    if (n === null || !compact) return n;
+    const shown = normalizeShownText(text);
+    for (const digits of [0, 3, 6, 9, 12]) {
+      const amount = shiftDecimal(n, digits);
+      if (normalizeShownText(formatter.format(amount)) === shown) return amount;
+    }
+    return /\p{L}/u.test(text.split(symbol).join('')) ? null : n;
+  };
+
   return withExactAverages<TData>({
     dataType: 'number',
     filter: 'number',
     cellEditor: 'number',
     align,
     cellClass: ({ value }: CellClassParams<TData, number>) => signClassFor(value, colorizeSign),
-    valueFormatter: ({ value }) => {
+    valueFormatter: markPasteNumberParser(({ value }: { value: number | null | undefined }) => {
       const n = toFiniteNumber(value);
       return n === null ? '' : formatter.format(n);
-    },
+    }, parse),
     excelNumberFormat: excelCurrencyFormat(formatter, currencySign === 'accounting'),
   });
 }
@@ -213,11 +252,18 @@ export function percentColumn<TData = Record<string, unknown>>(
     cellEditor: 'number',
     align,
     cellClass: ({ value }: CellClassParams<TData, number>) => signClassFor(value, colorizeSign),
-    valueFormatter: ({ value }) => {
-      const n = toFiniteNumber(value);
-      if (n === null) return '';
-      return formatter.format(scale === 'percent' ? n / 100 : n);
-    },
+    valueFormatter: markPasteNumberParser(
+      ({ value }: { value: number | null | undefined }) => {
+        const n = toFiniteNumber(value);
+        if (n === null) return '';
+        return formatter.format(scale === 'percent' ? n / 100 : n);
+      },
+      // Paste: `50%` is 0.5 with scale 'unit', as in a spreadsheet; `0.5` stays 0.5
+      (text) => {
+        const n = parsePastedNumber(text, locale);
+        return n !== null && scale === 'unit' && /[%٪]/.test(text) ? shiftDecimal(n, -2) : n;
+      },
+    ),
     // Excel's % multiplies by 100: a 0–100 value gets a literal percent sign instead
     excelNumberFormat:
       scale === 'percent' ? `${excelDecimals(formatter)}"%"` : `${excelDecimals(formatter)}%`,
@@ -268,11 +314,14 @@ export function numberColumn<TData = Record<string, unknown>>(
     cellEditor: 'number',
     align,
     cellClass: ({ value }: CellClassParams<TData, number>) => signClassFor(value, false),
-    valueFormatter: ({ value, api }) => {
-      const n = toFiniteNumber(value);
-      if (n === null) return '';
-      return getNumberFormat(locale ?? getGridLocale(api), { decimals, grouping })(n);
-    },
+    valueFormatter: markPasteNumberParser(
+      ({ value, api }: { value: number | null | undefined; api: GridApi<TData> }) => {
+        const n = toFiniteNumber(value);
+        if (n === null) return '';
+        return getNumberFormat(locale ?? getGridLocale(api), { decimals, grouping })(n);
+      },
+      (text, gridLocale) => parsePastedNumber(text, locale ?? gridLocale),
+    ),
     // Without fixed decimals, Excel's General format shows the number as it is
     ...(decimals === undefined
       ? {}
@@ -522,9 +571,15 @@ export function badgeColumn<TData = Record<string, unknown>>(
 export interface BooleanColumnOptions {
   /** Visual presentation: `'icon'` (default), `'pill'`, or `'text'`. */
   style?: 'icon' | 'pill' | 'text';
-  /** Accessible / formatted label for `true` (default `'Yes'`). */
+  /**
+   * Accessible / formatted label for `true`. Default: the grid's `localeText.booleanTrue`
+   * (`'Yes'` in English).
+   */
   trueLabel?: string;
-  /** Accessible / formatted label for `false` (default `'No'`). */
+  /**
+   * Accessible / formatted label for `false`. Default: the grid's `localeText.booleanFalse`
+   * (`'No'` in English).
+   */
   falseLabel?: string;
 }
 
@@ -533,18 +588,23 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
  * Built-in boolean column preset with checkbox editing and icon/pill/text rendering.
  * `null`/`undefined` render empty. String values `'false'`, `'0'`, `'no'`, `'off'` (trimmed,
- * case-insensitive) and `''` count as false; any other string counts as true.
+ * case-insensitive) and `''` count as false; any other string counts as true. The labels
+ * are also what copy produces, and paste reads them back.
  */
 export function booleanColumn<TData = Record<string, unknown>>(
   options: BooleanColumnOptions = {},
 ): Partial<ColDef<TData, boolean>> {
-  const { style = 'icon', trueLabel = 'Yes', falseLabel = 'No' } = options;
+  const { style = 'icon' } = options;
+  const labelFor = (truthy: boolean, api: GridApi<TData> | undefined) =>
+    truthy
+      ? (options.trueLabel ?? presetText(api, 'booleanTrue'))
+      : (options.falseLabel ?? presetText(api, 'booleanFalse'));
 
   const renderer = markVanillaRenderer<TData, boolean>(
-    ({ value }: CellRendererParams<TData, boolean>) => {
+    ({ value, api }: CellRendererParams<TData, boolean>) => {
       if (value === null || value === undefined) return '';
       const truthy = toBooleanValue(value);
-      const label = truthy ? trueLabel : falseLabel;
+      const label = labelFor(truthy, api);
 
       if (style === 'text') {
         const span = document.createElement('span');
@@ -591,9 +651,9 @@ export function booleanColumn<TData = Record<string, unknown>>(
     align: 'center',
     filter: 'set',
     cellEditor: 'checkbox',
-    valueFormatter: ({ value }) => {
+    valueFormatter: ({ value, api }) => {
       if (value === null || value === undefined) return '';
-      return toBooleanValue(value) ? trueLabel : falseLabel;
+      return labelFor(toBooleanValue(value), api);
     },
     cellRenderer: renderer,
   };
@@ -1240,10 +1300,11 @@ export interface RatingColumnOptions<TData = Record<string, unknown>> {
   /** BCP 47 locale for the numbers (default `'en-US'`). */
   locale?: string;
   /**
-   * What screen readers hear, for other languages, e.g.
+   * What screen readers hear, e.g.
    * `(rating, max, count) => \`${rating} van ${max}, ${count} beoordelingen\``. `rating` and
-   * `count` are formatted (`count` is `null` without reviews). Default: "4.6 out of 5, 1,284
-   * reviews".
+   * `count` are formatted (`count` is `null` without reviews). Default: the grid's
+   * `localeText.ratingLabel` ("4.6 out of 5") or, with reviews, `ratingLabelWithReviews`
+   * ("4.6 out of 5, 1,284 reviews").
    */
   ariaLabel?: (rating: string, max: number, count: string | null, reviews: number | null) => string;
 }
@@ -1276,7 +1337,7 @@ export function ratingColumn<TData = Record<string, unknown>>(
     return c === null || c === undefined ? one.format(r) : `${one.format(r)} (${whole.format(c)})`;
   };
   const renderer = markVanillaRenderer<TData, unknown>(
-    ({ value, data }: CellRendererParams<TData, unknown>) => {
+    ({ value, data, api }: CellRendererParams<TData, unknown>) => {
       const r = toRating(value);
       if (r === null) return '';
       const c = count ? count(data) : null;
@@ -1288,9 +1349,13 @@ export function ratingColumn<TData = Record<string, unknown>>(
         'aria-label',
         ariaLabel
           ? ariaLabel(one.format(r), max, n === null ? null : whole.format(n), n)
-          : `${one.format(r)} out of ${max}${
-              n === null ? '' : `, ${whole.format(n)} ${n === 1 ? 'review' : 'reviews'}`
-            }`,
+          : n === null
+            ? presetText(api, 'ratingLabel', { rating: one.format(r), max })
+            : presetText(api, 'ratingLabelWithReviews', {
+                rating: one.format(r),
+                max,
+                count: whole.format(n),
+              }),
       );
       if (showValue) {
         const v = document.createElement('span');
@@ -1321,7 +1386,11 @@ export function ratingColumn<TData = Record<string, unknown>>(
     dataType: 'number',
     filter: 'number',
     cellRenderer: renderer,
-    valueFormatter: ({ value, data }) => text(value, data),
+    // Paste reads the rating in the column's locale, without the "(1,284)" review count
+    valueFormatter: markPasteNumberParser(
+      ({ value, data }: { value: unknown; data: TData | undefined }) => text(value, data),
+      (pasted) => parsePastedNumber(pasted.replace(/\s*\([^()]*\)\s*$/, ''), locale),
+    ),
     getQuickFilterText: ({ value, data }) => text(value, data),
     width: count ? 170 : 130,
   };

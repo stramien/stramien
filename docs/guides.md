@@ -507,7 +507,11 @@ createGrid(el, {
 - **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell, as before.
 - **Paste:** Ctrl/Cmd+V pastes a block copied from a spreadsheet (or the grid) from the top-left cell of the block, or the focused cell. A single value fills the whole selected block.
   - Only editable cells change. Group rows, read-only cells, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
-  - Values are parsed like the column's editor: numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), checkboxes from `true`/`yes`/`1`/`x`, select columns by option value or label, and a column's `valueParser` when it has one.
+  - Values are read the way the column shows them, so the grid's own copied cells paste back as the same values:
+    - Numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), with the separators of the grid's `locale`. `currencyColumn()`, `percentColumn()`, `numberColumn()` and `ratingColumn()` read their own format in their own `locale`: `1.234 €` from `currencyColumn({ locale: 'de-DE', currency: 'EUR' })` is 1234 in any grid, `50%` in `percentColumn({ scale: 'unit' })` is 0.5 (plain `0.5` stays 0.5), a compact `$1.4M` is 1,400,000, and a rating copied as `4.6 (1,284)` is 4.6.
+    - Dates as `YYYY-MM-DD`, an ISO date-time, or the text the column shows for a date (`31/12/2024` in a column whose `valueFormatter` shows `en-GB` dates). The cell keeps its kind of value: a `Date` stays a `Date`, a timestamp a number, text stays text. Text that is not a date, and days that do not exist (`2024-02-31`), are skipped.
+    - Checkboxes and boolean columns from the column's own labels (`booleanColumn`'s `trueLabel`/`falseLabel`, or the localized `Yes`/`No`) and from `true`/`yes`/`on`/`1`/`x`.
+    - Select columns by option value or label, and a column's `valueParser` when it has one.
   - The whole paste is one undo step, and `cellValueChanged` fires for each cell with `source: 'paste'`.
   - The pasted area stays selected.
 - A drag across cells does not also select or expand the row it ends on; Shift+click extends the cell block instead of selecting a range of rows (use the row checkboxes for that).
@@ -815,7 +819,7 @@ columnDefs: [
 
 **`imageColumn({ width, height, shape, fit, alt, src })`** shows the column's value (or `src(data)`) as a lazily loaded image of a fixed size (48 × 48 by default; give rows room with `rowHeight`), with a neutral placeholder while it loads, for a missing URL and when it fails to load. `shape` is `'rounded'`, `'circle'` (avatars) or `'square'`. Without `alt` the image is decorative, which suits a thumbnail next to the name; pass `alt: (data) => data.name` when the picture says something the row doesn't. Only http(s), relative and `data:image` URLs load. The column isn't sorted, filtered or searched; CSV export keeps the URL.
 
-**`ratingColumn({ max, count, showValue, locale })`** draws the value as stars, partly filled for 4.6, with the number before them and the review count after: **4.6 ★★★★★ (1,284)**. Screen readers hear "4.6 out of 5, 1,284 reviews". It sorts and filters as a number; search, copy and CSV use "4.6 (1,284)", so `rating>=4.5` works in the search box.
+**`ratingColumn({ max, count, showValue, locale })`** draws the value as stars, partly filled for 4.6, with the number before them and the review count after: **4.6 ★★★★★ (1,284)**. Screen readers hear "4.6 out of 5, 1,284 reviews" (`localeText.ratingLabel` and `ratingLabelWithReviews`, or the `ariaLabel` option). It sorts and filters as a number; search, copy and CSV use "4.6 (1,284)", so `rating>=4.5` works in the search box.
 
 In cards (`cardLayout`), an image column becomes the card's picture on the left and an `actionsColumn` its buttons at the bottom (`ColDef.cardRole: 'image' | 'actions' | 'title'` sets this for any column).
 

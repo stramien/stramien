@@ -51,7 +51,13 @@ import { spanOwnerIndex } from '../columns/col-span.js';
 import { ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
-import { parseClipboardTable, parsePastedNumber } from '../editing/clipboard.js';
+import {
+  getPasteNumberParser,
+  normalizeShownText,
+  parseClipboardTable,
+  parsePastedDate,
+  parsePastedNumber,
+} from '../editing/clipboard.js';
 import { fillSeries } from '../editing/fill-series.js';
 import { type CellEditRecord, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import {
@@ -94,7 +100,7 @@ import {
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
-import { getNumberFormat } from '../values/cell-value.js';
+import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
 import { countMatches, type FindActive, type FindCell, findIndexOf, findMatchAt } from './find.js';
 
 function shallowEqual(a: unknown, b: unknown): boolean {
@@ -1705,13 +1711,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private checkedCellChange(
     node: RowNode<TData>,
     col: ResolvedColDef<TData, unknown>,
-    next: { text: string } | { value: unknown },
+    next: { text: string; plain?: boolean } | { value: unknown },
   ): PendingCellChange<TData> | 'skip' | null {
     if (node.isGroupRow || isUtilityColumn(col) || !this.isCellEditable(node, col)) return 'skip';
     const oldValue = getRawCellValue(node, col, this.api);
     let value: unknown;
     if ('text' in next) {
-      const parsed = this.parsePastedValue(node, col, oldValue, next.text);
+      const parsed = this.parsePastedValue(node, col, oldValue, next.text, next.plain);
       if (!parsed.ok) return 'skip';
       value = parsed.value;
     } else {
@@ -1845,7 +1851,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             col,
           });
           // Another column: through text, so it gets that column's type
-          take(this.checkedCellChange(node, col, { text: fillValueText(value) }));
+          take(
+            this.checkedCellChange(node, col, {
+              text: fillValueText(value),
+              plain: typeof value === 'number',
+            }),
+          );
         }
       }
     }
@@ -1905,12 +1916,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return custom === false ? p.value : custom;
   }
 
-  /** Converts pasted text to the column's value type, as its built-in editor would. */
+  /**
+   * Converts pasted text to the column's value type, reading it the way the column shows
+   * values: number presets read their own format (locale, percent scale), date columns their
+   * formatted dates, boolean columns their labels. `plain` marks a number written by the
+   * fill as `String(value)`, which is read as it is rather than in a locale.
+   */
   private parsePastedValue(
     node: RowNode<TData>,
     col: ResolvedColDef<TData, unknown>,
     oldValue: unknown,
     text: string,
+    plain = false,
   ): { ok: true; value: unknown } | { ok: false } {
     if (col.valueParser) {
       return { ok: true, value: this.parseCellValue(node, col, oldValue, text, 'text') };
@@ -1929,14 +1946,32 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const trimmed = text.trim();
     if (type === 'number' || col.dataType === 'number') {
       if (trimmed === '') return { ok: true, value: null };
-      const num = parsePastedNumber(trimmed, this.options.locale);
+      const parse = getPasteNumberParser(col.valueFormatter);
+      const num =
+        plain && isPlainNumberText(trimmed)
+          ? Number(trimmed)
+          : parse
+            ? parse(trimmed, this.options.locale)
+            : parsePastedNumber(trimmed, this.options.locale);
       return num === null ? { ok: false } : { ok: true, value: num };
     }
     if (type === 'checkbox' || col.dataType === 'boolean') {
-      const lower = trimmed.toLowerCase();
-      if (['true', 'yes', '1', 'x', '✓'].includes(lower)) return { ok: true, value: true };
-      if (['false', 'no', '0', ''].includes(lower)) return { ok: true, value: false };
+      const lower = normalizeShownText(trimmed);
+      // The column's own labels first (booleanColumn's trueLabel / falseLabel, localized)
+      const yes = this.formatPastedCandidate(node, col, true);
+      const no = this.formatPastedCandidate(node, col, false);
+      if (yes !== null && no !== null && normalizeShownText(yes) !== normalizeShownText(no)) {
+        if (lower !== '' && lower === normalizeShownText(yes)) return { ok: true, value: true };
+        if (lower !== '' && lower === normalizeShownText(no)) return { ok: true, value: false };
+      }
+      if (['true', 'yes', 'on', '1', 'x', '✓'].includes(lower)) return { ok: true, value: true };
+      if (['false', 'no', 'off', '0', ''].includes(lower)) return { ok: true, value: false };
       return { ok: false };
+    }
+    if (type === 'date' || col.dataType === 'date') {
+      return parsePastedDate(text, oldValue, (value) =>
+        this.formatPastedCandidate(node, col, value),
+      );
     }
     if (type === 'select' && editor.params.values) {
       const options = normalizeEditorOptions(editor.params.values);
@@ -1946,6 +1981,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return match ? { ok: true, value: match.value } : { ok: false };
     }
     return { ok: true, value: this.parseCellValue(node, col, oldValue, text, type) };
+  }
+
+  /** The text a cell would show for `value`, or null when the column's formatter throws. */
+  private formatPastedCandidate(
+    node: RowNode<TData>,
+    col: ResolvedColDef<TData, unknown>,
+    value: unknown,
+  ): string | null {
+    try {
+      return getFormattedCellValue(node, col, value, this.api);
+    } catch {
+      return null;
+    }
   }
 
   /** `filterPanel`: the columns with a section, and the kind of control each gets. */
