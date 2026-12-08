@@ -412,6 +412,15 @@ const CHEVRON_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="
 
 let popoverIdCounter = 0;
 
+/** The controls in a header cell that keep focus (and anchor a popover) across a rebuild. */
+type HeaderControlRole = 'sort' | 'filter' | 'menu';
+
+const HEADER_CONTROL_SELECTORS: Record<HeaderControlRole, string> = {
+  sort: '.st-header-sort-btn',
+  filter: '.st-filter-btn',
+  menu: '.st-menu-btn',
+};
+
 function supportsNativePopover(): boolean {
   return typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
 }
@@ -688,6 +697,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private anchoredTrigger: HTMLElement | null = null;
   private readonly anchorName: string;
   private activePopoverTrigger: HTMLElement | null = null;
+  /**
+   * The header control the open popover was opened from (filter button, column menu
+   * button), so renderHeader can move the popover to the new button; null for other triggers.
+   */
+  private popoverHeaderOrigin: { colId: string; role: HeaderControlRole } | null = null;
   /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */
   private contextMenuEl!: HTMLDivElement;
   /** `cellSelectionSummary` bar, created on first use. */
@@ -2349,6 +2363,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     this.surfaceEl.setAttribute('aria-colcount', String(flatCols.length));
 
+    // The header is built from scratch, which destroys the focused button (a sort from the
+    // keyboard, app code changing the sort or filters): focus goes to the new one afterwards
+    const active = document.activeElement;
+    const focusedControl =
+      active && this.headerRootEl.contains(active) ? this.headerControlOf(active) : null;
+
     this.headerLeftEl.innerHTML = '';
     this.headerCenterInnerEl.innerHTML = '';
     this.headerRightEl.innerHTML = '';
@@ -2368,6 +2388,75 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     this.headerCenterInnerEl.style.width = `${centerWidth}px`;
+
+    if (focusedControl) this.restoreHeaderFocus(focusedControl.colId, focusedControl.role);
+    this.reanchorHeaderPopover();
+  }
+
+  /** The column and role of a header control (or of a header cell itself: role 'sort'). */
+  private headerControlOf(el: Element): { colId: string; role: HeaderControlRole } | null {
+    const cell = el.closest<HTMLElement>('.st-header-cell');
+    const colId = cell?.dataset.stColId;
+    if (!cell || colId === undefined) return null;
+    for (const role of Object.keys(HEADER_CONTROL_SELECTORS) as HeaderControlRole[]) {
+      const control = el.closest(HEADER_CONTROL_SELECTORS[role]);
+      if (control && cell.contains(control)) return { colId, role };
+    }
+    return { colId, role: 'sort' };
+  }
+
+  /** This grid's header cell for a column, if the column is displayed. */
+  private headerCellFor(colId: string): HTMLElement | null {
+    return this.headerRootEl.querySelector<HTMLElement>(
+      `.st-header-cell[data-st-col-id="${escapeAttr(colId)}"]`,
+    );
+  }
+
+  /**
+   * Focuses the sort, filter or column menu button of a column's header cell, for when the
+   * header was built again under the control that had focus (sort, filter Apply/Clear, column
+   * menu items). Falls back to the sort button and then the cell when that control is gone.
+   * The cell becomes the grid's tab stop and keyboard navigation carries on from it.
+   * Returns false when the column is no longer displayed.
+   */
+  private restoreHeaderFocus(colId: string, role: HeaderControlRole): boolean {
+    const cell = this.headerCellFor(colId);
+    if (!cell) return false;
+    const target =
+      cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS[role]) ??
+      cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.sort) ??
+      cell.querySelector<HTMLElement>('button, input') ??
+      cell;
+    this.keyboardNav.setPosition({ rowIndex: -1, colIndex: Number(cell.dataset.stColIndex) });
+    this.setOwnTabStop(cell);
+    target.focus({ preventScroll: true });
+    return true;
+  }
+
+  /**
+   * After a header rebuild, a popover opened from a header button would lose its anchor (and
+   * jump to the viewport's corner): it moves to the new button for the same column and role,
+   * or closes when that column is gone.
+   */
+  private reanchorHeaderPopover(): void {
+    const origin = this.popoverHeaderOrigin;
+    const trigger = this.activePopoverTrigger;
+    if (!origin || !trigger || trigger.isConnected || !this.isPopoverOpen()) return;
+    const next = this.headerCellFor(origin.colId)?.querySelector<HTMLElement>(
+      HEADER_CONTROL_SELECTORS[origin.role],
+    );
+    if (!next) {
+      this.closePopover();
+      return;
+    }
+    this.activePopoverTrigger = next;
+    if (supportsNativePopover() && supportsAnchorPositioning()) {
+      trigger.style.removeProperty('anchor-name');
+      next.style.setProperty('anchor-name', this.anchorName);
+      this.anchoredTrigger = next;
+    } else {
+      this.positionPopoverFallback(next);
+    }
   }
 
   private createHeaderCell(
@@ -7593,11 +7682,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Only move the tab stop once there is a target, so the grid always keeps one
     if (!target) return;
     if (pos.rowIndex >= 0) this.lastFocusedColIndex = pos.colIndex;
-    // Only this grid's own tab stop: a nested grid (or detail panel content) keeps its own
-    for (const prev of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
-      if (this.ownsCell(prev)) prev.tabIndex = -1;
-    }
-    target.tabIndex = 0;
+    this.setOwnTabStop(target);
     const focusableChild =
       target.querySelector<HTMLElement>('.st-header-sort-btn') ??
       target.querySelector<HTMLElement>('button, input');
@@ -7608,12 +7693,32 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
   }
 
+  /** Makes `target` the grid's one tab stop; a nested grid (or detail panel content) keeps its own. */
+  private setOwnTabStop(target: HTMLElement): void {
+    for (const prev of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
+      if (this.ownsCell(prev)) prev.tabIndex = -1;
+    }
+    target.tabIndex = 0;
+  }
+
   /* ================= Popovers (Filter & Column Menu) ================= */
+
+  /** Whether the shared popover is showing (light dismiss closes it without closePopover). */
+  private isPopoverOpen(): boolean {
+    if (!supportsNativePopover()) return this.popoverEl.dataset.stPopoverOpen === 'true';
+    try {
+      return this.popoverEl.matches(':popover-open');
+    } catch {
+      return false;
+    }
+  }
 
   private openPopover(trigger: HTMLElement, content: HTMLElement): void {
     this.popoverEl.innerHTML = '';
     this.popoverEl.appendChild(content);
     this.activePopoverTrigger = trigger;
+    const origin = this.headerRootEl.contains(trigger) ? this.headerControlOf(trigger) : null;
+    this.popoverHeaderOrigin = origin && origin.role !== 'sort' ? origin : null;
 
     if (supportsNativePopover()) {
       this.popoverEl.classList.remove('st-anchored');
@@ -7680,6 +7785,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.popoverEl.dataset.stPopoverOpen = 'false';
     }
     this.activePopoverTrigger = null;
+    this.popoverHeaderOrigin = null;
   }
 
   // ---------------------------------------------------------------- Group bar
@@ -8080,12 +8186,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.closePopover();
         // Most items render the header again, which replaces the button the menu opened from:
         // focus goes to the new one, so a keyboard user carries on where they were
-        if (!trigger.isConnected) {
-          const cell = this.headerRootEl.querySelector<HTMLElement>(
-            `.st-header-cell[data-st-col-id="${escapeAttr(col.colId)}"]`,
-          );
-          (cell?.querySelector<HTMLElement>('.st-menu-btn') ?? cell)?.focus();
-        }
+        if (!trigger.isConnected) this.restoreHeaderFocus(col.colId, 'menu');
       });
       wrap.appendChild(btn);
     };
@@ -8556,9 +8657,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     clearBtn.type = 'button';
     clearBtn.className = 'st-btn';
     clearBtn.textContent = this.t('clearFilter');
+    // Apply and Clear render the header again, which replaces the filter button: focus goes
+    // to the new one (after the popover closed), so a keyboard user keeps their place
     clearBtn.addEventListener('click', () => {
       this.callbacks.onColumnFilterChange(col.colId, null);
       this.closePopover();
+      this.restoreHeaderFocus(col.colId, 'filter');
     });
 
     const applyBtn = document.createElement('button');
@@ -8573,6 +8677,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       e.preventDefault();
       this.callbacks.onColumnFilterChange(col.colId, buildModel());
       this.closePopover();
+      this.restoreHeaderFocus(col.colId, 'filter');
     });
 
     this.openPopover(trigger, form);
