@@ -141,7 +141,7 @@ const editorParams = (value: unknown, editorName?: string) => {
       eGridCell: document.createElement('div'),
       setValue,
       stopEditing,
-    } as unknown as CellEditorComponentParams<unknown, never>,
+    } as unknown as CellEditorComponentParams,
     setValue,
   };
 };

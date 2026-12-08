@@ -3,6 +3,7 @@ import type {
   CellRendererParams,
   ColumnDefItem,
   GridApi,
+  LocaleTextChangedEvent,
 } from '@stramien/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -172,7 +173,7 @@ describe('@stramien/vue adapter', () => {
             },
             onModelUpdated: () => calls.push('model'),
             onThemeChanged: (e: { theme: string }) => calls.push(`theme ${e.theme}`),
-            onLocaleTextChanged: (e: { localeText?: { columns?: string } }) =>
+            onLocaleTextChanged: (e: LocaleTextChangedEvent<Row>) =>
               calls.push(`locale ${e.localeText?.columns}`),
           });
       },
