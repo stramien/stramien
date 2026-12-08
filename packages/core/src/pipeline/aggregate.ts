@@ -1,5 +1,5 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
-import { getRawCellValue, isPlainNumberText } from '../values/cell-value.js';
+import { getAverageInput, getRawCellValue, isPlainNumberText } from '../values/cell-value.js';
 
 /**
  * The one set of aggregation rules behind group rows, pivot cells, the pinned summary row,
@@ -72,21 +72,9 @@ export function roundAggregate(value: number): number {
 }
 
 /**
- * How a built-in `valueFormatter` wants averages: `'exact'` when it fixes its own decimals
- * (`numberColumn`, `percentColumn`, `currencyColumn`), `'rounded'` when it shows numbers as
- * typed (inferred id columns). Keyed by the formatter function, so it survives `...spread`.
- */
-const averageInputs = new WeakMap<object, 'exact' | 'rounded'>();
-
-/** Marks a built-in formatter for {@link averageForFormatter}. Returns the formatter. @internal */
-export function markAverageInput<F extends object>(formatter: F, input: 'exact' | 'rounded'): F {
-  averageInputs.set(formatter, input);
-  return formatter;
-}
-
-/**
  * The average that the summary row, the selected-cells summary and column insights pass to a
- * column's display format, so `numberColumn({ decimals: 4 })` shows `0.0012`, not `0.0000`:
+ * column's display format (group rows follow the same rule in `getFormattedCellValue`), so
+ * `numberColumn({ decimals: 4 })` shows `0.0012`, not `0.0000`:
  * - no `valueFormatter`, or one that shows numbers as typed (inferred id columns): rounded to
  *   two decimals ({@link roundAggregate});
  * - a preset that fixes its own decimals (`numberColumn`, `percentColumn`, `currencyColumn`):
@@ -101,7 +89,7 @@ export function averageForFormatter<TData>(
 ): number {
   const formatter = col.valueFormatter;
   if (!formatter) return roundAggregate(avg);
-  const input = averageInputs.get(formatter);
+  const input = getAverageInput(formatter);
   if (input === 'exact') return avg;
   return input === 'rounded' || roundCustom ? roundAggregate(avg) : avg;
 }

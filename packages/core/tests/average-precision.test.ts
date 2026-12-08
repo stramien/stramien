@@ -120,4 +120,23 @@ describe('averages of inferred id columns', () => {
     expect(pinned?.textContent?.trim()).toBe('2.33');
     api.destroy();
   });
+
+  it('round to two decimals in group rows', () => {
+    const [idCol] = inferColumnDefs(ids) as ColDef<Row>[];
+    const data = ids.map((r) => ({ ...r, small: 0, share: 0, price: 0 }));
+    const api = setup({
+      columnDefs: [
+        { field: 'g' as never, rowGroup: true },
+        { field: 'small' },
+        { ...idCol!, aggFunc: 'avg' },
+      ],
+      rowData: data.map((r) => ({ ...r, g: 'x' })) as never[],
+    });
+    const group = api.getDisplayedRows().find((n) => n.isGroupRow)!;
+    const cell = document.querySelector<HTMLElement>(
+      `.st-row[data-st-row-id="${group.id}"] .st-cell[data-st-col-id="id"]`,
+    );
+    expect(cell?.textContent?.trim()).toBe('2.33');
+    api.destroy();
+  });
 });

@@ -1,5 +1,5 @@
 import type { CellRendererParams, ColDef, ColumnDefItem } from '../api/types.js';
-import { markAverageInput } from '../pipeline/aggregate.js';
+import { markAverageInput } from '../values/cell-value.js';
 import {
   booleanColumn,
   markVanillaRenderer,

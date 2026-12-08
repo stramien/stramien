@@ -182,6 +182,25 @@ export function getGridLocale<TData>(api: GridApi<TData> | undefined): string | 
 }
 
 /** Options of {@link getFormattedCellValue}. */
+/**
+ * How a built-in `valueFormatter` wants averages: `'exact'` when it fixes its own decimals
+ * (`numberColumn`, `percentColumn`, `currencyColumn`), `'rounded'` to two decimals when it
+ * shows numbers as typed (inferred id columns). Keyed by the formatter function, so it
+ * survives `...spread`. See `averageForFormatter` in aggregate.ts.
+ */
+const averageInputs = new WeakMap<object, 'exact' | 'rounded'>();
+
+/** Marks a built-in formatter with how it wants averages (see above). Returns the formatter. */
+export function markAverageInput<F extends object>(formatter: F, input: 'exact' | 'rounded'): F {
+  averageInputs.set(formatter, input);
+  return formatter;
+}
+
+/** How a formatter was marked by {@link markAverageInput}, if at all. */
+export function getAverageInput(formatter: unknown): 'exact' | 'rounded' | undefined {
+  return typeof formatter === 'function' ? averageInputs.get(formatter) : undefined;
+}
+
 export interface FormatCellValueOptions {
   /**
    * `false` gives `String(value)` where the implicit number format would apply, for text that
@@ -199,7 +218,8 @@ export interface FormatCellValueOptions {
  * - In a `dataType: 'number'` column, numbers show in the grid's `locale` with at most two
  *   decimals and thousands separators from five digits on: `12,345`, `3.14`, `2024`
  *   (`12.345` and `3,14` in `'de-DE'`).
- * - In other columns, a group row's `avg` shows at most two decimals.
+ * - In other columns, a group row's `avg` shows at most two decimals, as it does with the
+ *   plain formatter `inferColumnDefs` gives id columns.
  *
  * `{ implicitFormat: false }` skips the implicit format and gives `String(value)`.
  */
@@ -211,8 +231,17 @@ export function getFormattedCellValue<TData>(
   options?: FormatCellValueOptions,
 ): string {
   if (colDef.valueFormatter) {
+    // A formatter that shows numbers as typed gets a group row's average with two decimals
+    const value =
+      node.isGroupRow &&
+      colDef.aggFunc === 'avg' &&
+      typeof rawValue === 'number' &&
+      options?.implicitFormat !== false &&
+      averageInputs.get(colDef.valueFormatter) === 'rounded'
+        ? Math.round(rawValue * 100) / 100 || 0
+        : rawValue;
     return colDef.valueFormatter({
-      value: rawValue,
+      value,
       data: node.data,
       node,
       colDef,

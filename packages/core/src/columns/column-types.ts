@@ -6,8 +6,7 @@ import type {
   ColumnTypeDef,
   VanillaCellRendererFn,
 } from '../api/types.js';
-import { markAverageInput } from '../pipeline/aggregate.js';
-import { getGridLocale, getNumberFormat } from '../values/cell-value.js';
+import { getGridLocale, getNumberFormat, markAverageInput } from '../values/cell-value.js';
 import { toBooleanValue } from '../values/value-semantics.js';
 
 /**
