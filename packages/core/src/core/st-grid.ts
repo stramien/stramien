@@ -18,8 +18,6 @@ import type {
   FillHandleOptions,
   FillOperationParams,
   FilterModel,
-  FindChangedEvent,
-  FindMatch,
   GlobalSearchConfig,
   GridApi,
   GridDensity,
@@ -97,7 +95,6 @@ import {
 } from '../pipeline/filter-engine.js';
 import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
-import { normalizeForSearch } from '../pipeline/search-query.js';
 import type { TreeBuildConfig } from '../pipeline/tree-model.js';
 import {
   ALL_ROWS_CHANGED,
@@ -116,7 +113,7 @@ import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
-import { countMatches, type FindActive, type FindCell, findIndexOf, findMatchAt } from './find.js';
+import { FindController, type FindHost } from './find-controller.js';
 import {
   optionValidationEnabled,
   validateColumnDefs,
@@ -430,9 +427,6 @@ interface CellSnapshot<TData> {
  */
 export const MAX_DIFFED_CHANGES = 20_000;
 
-/** The find matches of a row without any, shared by every such row. */
-const NO_FIND_CELLS: readonly FindCell[] = Object.freeze([]);
-
 function normalizeVirtualization(
   input?: boolean | VirtualizationConfig,
 ): Required<VirtualizationConfig> {
@@ -676,7 +670,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.rowModel.quickFilterCache.clear();
     this.rowModel.invalidateDistinctValues(ids);
     // The cells read the clock: cached find counts are stale
-    this.findCacheKey = '';
+    this.find.invalidateCache();
     this.renderer.refreshCells(undefined, ids);
   }
 
@@ -800,20 +794,20 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
       getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
-      beforeRender: () => this.syncFindIfStale(),
+      beforeRender: () => this.find.syncIfStale(),
       getFillHandleDirection: () => {
         const cfg = this.fillHandleConfig();
         return cfg ? (cfg.direction ?? 'xy') : null;
       },
       onFillRange: (source, target, alt) => this.applyFill(source, target, alt),
-      getFindSearchValue: () => this.findQuery,
+      getFindSearchValue: () => this.find.getQuery(),
       getFindBarConfig: () => {
         const cfg = this.options.find;
         return cfg ? (typeof cfg === 'object' ? cfg : {}) : null;
       },
-      onFindInput: (text) => this.setFindQuery(text),
-      onFindNext: () => this.stepFind(1),
-      onFindPrevious: () => this.stepFind(-1),
+      onFindInput: (text) => this.find.setQuery(text),
+      onFindNext: () => this.find.step(1),
+      onFindPrevious: () => this.find.step(-1),
       hasColSpanColumns: () =>
         this.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
       isRowNumberCellSelection: () => {
@@ -1044,7 +1038,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
 
     this.recomputeAndRender();
-    if (options.findSearchValue) this.setFindQuery(options.findSearchValue);
+    if (options.findSearchValue) this.find.setQuery(options.findSearchValue);
 
     if (options.plugins && options.plugins.length > 0) {
       this.syncOptionPlugins(options.plugins);
@@ -1301,259 +1295,37 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Find
 
-  private findQuery = '';
-  private findCells: FindCell[] = [];
-  private findTotal = 0;
-  private findActive: FindActive | null = null;
-  /** Total and active match the last findChanged reported. */
-  private findReported = '';
-  /** The rows and the columns the matches were counted over. */
-  private findRowsRef: readonly RowNode<TData>[] | null = null;
-  private findColsKey = '';
-  /**
-   * The matches of each row (no group rows or rows with children), for the query and columns
-   * in `findCacheKey`. A transaction counts only its own rows again (see `findDirtyRows`);
-   * every other recount starts over.
-   */
-  private findRowCache = new Map<string, readonly FindCell[]>();
-  private findCacheKey = '';
-  /** Set by a transaction while it recomputes: the rows find must count again. */
-  private findDirtyRows: ReadonlySet<string> | null = null;
+  private readonly find = new FindController<TData>(this.createFindHost());
 
-  /**
-   * The rows find looks at: every client-side row that passes the filters, over all pages,
-   * with grouping and tree data the rows inside collapsed groups too; server-side, the loaded
-   * rows.
-   */
-  private findRows(): readonly RowNode<TData>[] {
-    if (this.rowModel.getMode() !== 'clientSide') return this.rowModel.getDisplayedNodes();
-    return this.isHierarchyActive()
-      ? this.rowModel.getTreeOrderedNodes()
-      : this.rowModel.getSortedNodes();
+  /** @internal The rows find last counted over (null after destroy). */
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
+  private get findRowsRef(): readonly RowNode<TData>[] | null {
+    return this.find.countedRows;
   }
 
-  /** The collapsed groups (tree data parents) above a row, outermost first. */
-  private collapsedAncestorIds(rowId: string): string[] {
-    if (this.rowModel.getMode() !== 'clientSide' || !this.isHierarchyActive()) return [];
-    const ids: string[] = [];
-    let parentId = this.rowModel.getNodeById(rowId)?.parentId;
-    while (parentId) {
-      const parent = this.rowModel.getNodeById(parentId);
-      if (!parent) break;
-      if (!parent.expanded) ids.push(parent.id);
-      parentId = parent.parentId;
-    }
-    return ids.reverse();
-  }
-
-  private findColumnsKey(): string {
-    return this.columnController
-      .getDisplayedColumnsFlat()
-      .map((c) => c.colId)
-      .join('\u0001');
-  }
-
-  /** Counts again when the rows or columns changed without a recompute. */
-  private syncFindIfStale(): void {
-    if (!this.findQuery.trim()) return;
-    if (this.findRowsRef === this.findRows() && this.findColsKey === this.findColumnsKey()) return;
-    this.refreshFind('data');
-  }
-
-  /** The text a cell shows, as find matches it. */
-  private findCellText(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>): string {
-    if (
-      node.isGroupRow &&
-      this.isHierarchyActive() &&
-      this.isRowGroupingActive() &&
-      col.colId === this.resolveTreeColumnId()
-    ) {
-      return this.groupRowLabel(node);
-    }
-    return getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api);
-  }
-
-  /**
-   * How often find's normalised query occurs in a cell. A number column without a
-   * `valueFormatter` shows `12,345`; when that text has no match, its raw `12345` is tried, so
-   * both spellings find the cell (matches are not added up: highlights index the shown text).
-   */
-  private findCellCount(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>, q: string) {
-    const count = countMatches(this.findCellText(node, col), q);
-    if (count > 0 || col.dataType !== 'number' || col.valueFormatter) return count;
-    const raw = getRawCellValue(node, col, this.api);
-    return typeof raw === 'number' ? countMatches(String(raw), q) : 0;
-  }
-
-  /**
-   * Finds the matches again: every cell of the displayed columns over all pages and inside
-   * collapsed groups, in display order. With `dirty` (a transaction), rows outside it keep the
-   * matches counted before, as long as the query and the columns are the same.
-   */
-  private computeFind(dirty: ReadonlySet<string> | null = null): void {
-    const q = normalizeForSearch(this.findQuery.trim());
-    this.findCells = [];
-    this.findTotal = 0;
-    if (!q) {
-      this.findRowCache.clear();
-      return;
-    }
-    const nodes = this.findRows();
-    this.findRowsRef = nodes;
-    this.findColsKey = this.findColumnsKey();
-    const cacheKey = `${q}\u0002${this.findColsKey}`;
-    if (dirty && cacheKey === this.findCacheKey) {
-      for (const id of dirty) this.findRowCache.delete(id);
-    } else {
-      this.findRowCache.clear();
-      this.findCacheKey = cacheKey;
-    }
-    const flat = this.columnController.getDisplayedColumnsFlat();
-    const cols = flat
-      .map((col, index) => ({ col, index }))
-      .filter(({ col }) => !isUtilityColumn(col));
-    const covered = this.spanCoverage();
-    const countRow = (node: RowNode<TData>): readonly FindCell[] => {
-      let cells: FindCell[] | null = null;
-      for (const { col, index } of cols) {
-        // A covered cell (colSpan) is not shown
-        if (covered(node, index)) continue;
-        const count = this.findCellCount(node, col, q);
-        if (count === 0) continue;
-        if (!cells) cells = [];
-        cells.push({ rowId: node.id, colId: col.colId, count });
-      }
-      return cells ?? NO_FIND_CELLS;
-    };
-    for (const node of nodes) {
-      let cells: readonly FindCell[] | undefined;
-      if (node.isGroupRow || node.hasChildren) {
-        // Group rows show aggregates and keys of rows below them: always counted again
-        this.findRowCache.delete(node.id);
-        cells = countRow(node);
-      } else {
-        cells = this.findRowCache.get(node.id);
-        if (!cells) {
-          cells = countRow(node);
-          this.findRowCache.set(node.id, cells);
-        }
-      }
-      for (const cell of cells) {
-        this.findCells.push(cell);
-        this.findTotal += cell.count;
-      }
-    }
-  }
-
-  /**
-   * After the find text (`'query'`: the first match becomes active) or the rows and columns
-   * changed (`'data'`: the active match stays when it still exists).
-   */
-  private refreshFind(reason: 'query' | 'data'): void {
-    const dirty = reason === 'data' ? this.findDirtyRows : null;
-    this.findDirtyRows = null;
-    if (!this.findQuery.trim() && this.findTotal === 0 && !this.findActive) {
-      this.renderer?.setFindState(null);
-      return;
-    }
-    this.computeFind(dirty);
-    if (reason === 'query') {
-      this.findActive = findMatchAt(this.findCells, 0);
-    } else if (this.findActive && findIndexOf(this.findCells, this.findActive) === -1) {
-      this.findActive = null;
-    }
-    this.pushFindState();
-  }
-
-  private pushFindState(): void {
-    if (!this.renderer) return;
-    const query = this.findQuery.trim();
-    if (!query) {
-      this.renderer.setFindState(null);
-    } else {
-      const counts = new Map<string, number>();
-      for (const cell of this.findCells) counts.set(`${cell.rowId}\u0001${cell.colId}`, cell.count);
-      this.renderer.setFindState({
-        query,
-        counts,
-        active: this.findActive,
-        total: this.findTotal,
-        activeNumber: this.findActive ? findIndexOf(this.findCells, this.findActive) + 1 : 0,
-      });
-    }
-    this.emitFindChanged();
-  }
-
-  private setFindQuery(text: string): void {
-    if (text === this.findQuery) return;
-    this.findQuery = text;
-    this.refreshFind('query');
-    this.revealFindMatch();
-  }
-
-  /**
-   * Makes the match at `index` (0-based, wrapping) active, expands the collapsed groups it is
-   * in, and scrolls to it.
-   */
-  private goToFindMatch(index: number): void {
-    if (this.findTotal === 0) return;
-    const wrapped = ((index % this.findTotal) + this.findTotal) % this.findTotal;
-    this.findActive = findMatchAt(this.findCells, wrapped);
-    if (this.findActive) {
-      // Outermost first, as a user would open them
-      for (const id of this.collapsedAncestorIds(this.findActive.rowId)) {
-        this.api.setTreeNodeExpanded(id, true);
-      }
-    }
-    this.pushFindState();
-    this.revealFindMatch();
-  }
-
-  private stepFind(delta: 1 | -1): void {
-    if (this.findTotal === 0) return;
-    const active = this.findActive;
-    const current = active ? findIndexOf(this.findCells, active) : -1;
-    // An active match inside a collapsed group (made active by typing) is shown first
-    if (active && current !== -1 && this.collapsedAncestorIds(active.rowId).length > 0) {
-      this.goToFindMatch(current);
-      return;
-    }
-    this.goToFindMatch(current === -1 ? (delta > 0 ? 0 : this.findTotal - 1) : current + delta);
-  }
-
-  private revealFindMatch(): void {
-    const active = this.findActive;
-    if (!active || !this.renderer) return;
-    if (this.api.ensureRowVisible(active.rowId)) {
-      this.renderer.scrollCellIntoView(active.rowId, active.colId);
-    }
-  }
-
-  private buildFindMatch(): FindMatch<TData> | undefined {
-    const active = this.findActive;
-    if (!active) return undefined;
-    const node = this.rowModel.getNodeById(active.rowId);
-    if (!node) return undefined;
+  private createFindHost(): FindHost<TData> {
     return {
-      node,
-      colId: active.colId,
-      numInMatch: active.occurrence + 1,
-      matchNumber: findIndexOf(this.findCells, active) + 1,
+      getApi: () => this.api,
+      getView: () => this.renderer,
+      getRows: () => {
+        if (this.rowModel.getMode() !== 'clientSide') return this.rowModel.getDisplayedNodes();
+        return this.isHierarchyActive()
+          ? this.rowModel.getTreeOrderedNodes()
+          : this.rowModel.getSortedNodes();
+      },
+      getNodeById: (id) => this.rowModel.getNodeById(id),
+      isClientSideHierarchy: () =>
+        this.rowModel.getMode() === 'clientSide' && this.isHierarchyActive(),
+      getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
+      getGroupLabelColumnId: () =>
+        this.isHierarchyActive() && this.isRowGroupingActive() ? this.resolveTreeColumnId() : null,
+      groupRowLabel: (node) => this.groupRowLabel(node),
+      spanCoverage: () => this.spanCoverage(),
+      expandAncestors: (rowIds) => {
+        for (const id of rowIds) this.api.setTreeNodeExpanded(id, true);
+      },
+      emitFindChanged: (payload) => this.emit('findChanged', payload),
     };
-  }
-
-  private emitFindChanged(): void {
-    const match = this.buildFindMatch();
-    const key = `${this.findQuery}\u0002${this.findTotal}\u0002${match ? `${match.node.id}\u0001${match.colId}\u0001${match.matchNumber}` : ''}`;
-    if (key === this.findReported) return;
-    this.findReported = key;
-    const payload: FindChangedEvent<TData> = {
-      api: this.api,
-      findSearchValue: this.findQuery,
-      activeMatch: match,
-      totalMatches: this.findTotal,
-    };
-    this.emit('findChanged', payload);
   }
 
   /** The `pivotMode` option as last passed in; the mode in effect is `options.pivotMode`. */
@@ -3793,8 +3565,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // A digit more or less resizes the row number column: every row renders again
     if (this.syncRowNumberWidth()) reuse = false;
     // Columns or formats may have changed: every cell is counted again
-    this.findDirtyRows = null;
-    this.refreshFind('data');
+    this.find.markAllDirty();
+    this.find.refresh('data');
     let cellChanges: Map<string, CellChangePatch> | undefined;
     if (reuse && aggBefore) {
       cellChanges = new Map();
@@ -3996,7 +3768,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return;
     }
     if (cellChanges && aggBefore) this.addTreeAggregateChanges(cellChanges, aggBefore);
-    this.refreshFind('data');
+    this.find.refresh('data');
     if (this.syncRowNumberWidth()) {
       // A digit more: the column widens, so everything moves
       this.renderer.renderAll();
@@ -4372,13 +4144,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     for (const node of plan.remove) dirty.add(node.id);
     for (const node of updated) dirty.add(node.id);
     for (const node of added) dirty.add(node.id);
-    this.findDirtyRows = dirty;
+    this.find.markDirty(dirty);
     try {
       this.recomputeDataOnly(changes);
     } finally {
       // Not counted (a recompute path without find): these rows' cached counts are stale
-      if (this.findDirtyRows !== null) this.findCacheKey = '';
-      this.findDirtyRows = null;
+      this.find.settleDirty();
     }
 
     return {
@@ -4536,7 +4307,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         // Any option can change how cells read (formats, locale texts): the next transaction
         // counts every find match again
-        this.findCacheKey = '';
+        this.find.invalidateCache();
         // The options before this update (the merge below makes a new object). A key passed
         // as undefined means "back to the default", but only when it was set before: an
         // option that was never set must not undo what the api or the user changed.
@@ -4886,7 +4657,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if ('plugins' in partial) {
           this.syncOptionPlugins(partial.plugins ?? []);
         }
-        if (queueFindValue !== null) this.setFindQuery(queueFindValue);
+        if (queueFindValue !== null) this.find.setQuery(queueFindValue);
       },
 
       getRowNode: (id: string) => this.rowModel.getNodeById(id),
@@ -4982,18 +4753,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.emitFilterChanged();
       },
 
-      findNext: () => this.stepFind(1),
-      findPrevious: () => this.stepFind(-1),
+      findNext: () => this.find.step(1),
+      findPrevious: () => this.find.step(-1),
       findGoTo: (matchNumber: number) => {
-        if (Number.isFinite(matchNumber)) this.goToFindMatch(Math.floor(matchNumber) - 1);
+        if (Number.isFinite(matchNumber)) this.find.goTo(Math.floor(matchNumber) - 1);
       },
-      findClearActive: () => {
-        if (!this.findActive) return;
-        this.findActive = null;
-        this.pushFindState();
-      },
-      findGetTotalMatches: () => this.findTotal,
-      findGetActiveMatch: () => this.buildFindMatch(),
+      findClearActive: () => this.find.clearActive(),
+      findGetTotalMatches: () => this.find.getTotal(),
+      findGetActiveMatch: () => this.find.buildMatch(),
 
       doesRowPassExternalFilter: (node: RowNode<TData>) => {
         const external = this.getExternalFilter();
@@ -5728,7 +5495,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.rowModel.quickFilterCache.clear();
         this.rowModel.invalidateDistinctValues();
         // The cells read something the grid does not see: cached find counts are stale
-        this.findCacheKey = '';
+        this.find.invalidateCache();
         this.renderer.refreshCells(
           params?.rowIds ? new Set(params.rowIds.map(String)) : undefined,
           params?.columns ? new Set(params.columns) : undefined,
@@ -5777,11 +5544,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.pinnedBottomRows = [];
         this.options.pinnedTopRowData = undefined;
         this.options.pinnedBottomRowData = undefined;
-        this.findCells = [];
-        this.findTotal = 0;
-        this.findActive = null;
-        this.findRowsRef = null;
-        this.findRowCache.clear();
+        this.find.destroy();
         // The generated pivot columns keep reading the node keys through this holder
         this.pivotBuild?.keys.keyOf.clear();
         this.pivotBuild = null;
