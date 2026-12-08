@@ -7,6 +7,7 @@ import {
   DestroyRef,
   type ElementRef,
   effect,
+  Injector,
   inject,
   signal,
   viewChild,
@@ -75,6 +76,8 @@ import { ShowcasePanelComponent } from './showcase-panel.component';
 import { SHOWCASES, tabFromHash } from './showcases';
 
 const STATE_KEY = 'st-grid-demo-state-v7';
+/** The columns the "grouped" dataset groups the rows by, outermost first. */
+const DATASET_GROUP_BY = ['department', 'team'];
 
 const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
   ...createBuiltInColumnTypes<Employee>(),
@@ -187,6 +190,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
         <div class="controls demo-controls">
           <select [value]="datasetMode()" (change)="onDatasetChange($event)" aria-label="Dataset mode">
             <option value="standard">Data: 500 rows (Paginated)</option>
+            <option value="grouped">Data: 500 rows grouped (Department → Team)</option>
             <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
             <option value="virtual10k">Data: 10,000 rows (Virtualized)</option>
             <option value="virtual50k">Data: 50,000 rows (Virtualized)</option>
@@ -527,6 +531,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
 })
 export class AppComponent {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   // Playground tabs: the URL hash picks the tab; the employees' live updates pause elsewhere
   readonly tabs = [
@@ -594,7 +599,7 @@ export class AppComponent {
     data,
     node,
   }: GetContextMenuItemsParams<Employee>): ContextMenuItemDef<Employee>[] =>
-    // Group rows (tree data) only carry their group key and totals
+    // Group rows (tree data, grouped mode) only carry their group key and totals
     node.isGroupRow
       ? defaultItems
       : [
@@ -1015,6 +1020,8 @@ export class AppComponent {
 
   onGridReady(api: GridApi<Employee>): void {
     this.gridApi = api;
+    // The grid is new after a visit to another tab: group it again
+    if (this.datasetMode() === 'grouped') api.setRowGroupColumns(DATASET_GROUP_BY);
   }
 
   toggleWrapText(): void {
@@ -1029,7 +1036,14 @@ export class AppComponent {
     this.infiniteLoading = false;
     this.infiniteDone = false;
     this.firstBatchLoading.set(false);
-    if (mode === 'standard') {
+    // Row grouping (also reachable from the Department / Team column menus) only in "grouped".
+    // Set after the next render, when the grid has the new rows and options, so it never
+    // groups the rows being replaced
+    afterNextRender(
+      () => this.gridApi?.setRowGroupColumns(mode === 'grouped' ? DATASET_GROUP_BY : []),
+      { injector: this.injector },
+    );
+    if (mode === 'standard' || mode === 'grouped') {
       this.employees.set(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));
     } else if (mode === 'orgTree') {
       this.employees.set(generateOrgTreeEmployees());
@@ -1041,7 +1055,8 @@ export class AppComponent {
       // Starts empty: the grid reports that the end is in view, which loads the first batch
       this.employees.set([]);
     }
-    this.gridApi?.setColumnWidth('name', mode === 'orgTree' ? 256 : 172);
+    const isTree = mode === 'orgTree' || mode === 'grouped';
+    this.gridApi?.setColumnWidth('name', isTree ? 256 : 172);
   }
 
   async loadNextBatch(): Promise<void> {

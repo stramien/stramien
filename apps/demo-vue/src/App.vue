@@ -191,7 +191,7 @@ const getContextMenuItems = ({
   data,
   node,
 }: GetContextMenuItemsParams<Employee>): ContextMenuItemDef<Employee>[] =>
-  // Group rows (tree data) only carry their group key and totals
+  // Group rows (tree data, grouped mode) only carry their group key and totals
   node.isGroupRow
     ? defaultItems
     : [
@@ -581,6 +581,18 @@ async function loadNextBatch(): Promise<void> {
   }
 }
 
+/** The columns the "grouped" dataset groups the rows by, outermost first. */
+const DATASET_GROUP_BY = ['department', 'team'];
+
+// Row grouping (also reachable from the Department / Team column menus) only in "grouped".
+// Set after the grid has the new rows and options (flush: 'post'), so it never groups the
+// rows being replaced
+watch(
+  datasetMode,
+  (mode) => gridApi?.setRowGroupColumns(mode === 'grouped' ? DATASET_GROUP_BY : []),
+  { flush: 'post' },
+);
+
 function onDatasetChange(e: Event): void {
   const mode = (e.target as HTMLSelectElement).value as DatasetMode;
   stopLiveUpdates();
@@ -589,7 +601,7 @@ function onDatasetChange(e: Event): void {
   infiniteLoading = false;
   infiniteDone = false;
   firstBatchLoading.value = false;
-  if (mode === 'standard') {
+  if (mode === 'standard' || mode === 'grouped') {
     employees.value = SAMPLE_EMPLOYEES.map((emp) => ({ ...emp }));
   } else if (mode === 'orgTree') {
     employees.value = generateOrgTreeEmployees();
@@ -601,7 +613,8 @@ function onDatasetChange(e: Event): void {
     // Starts empty: the grid reports that the end is in view, which loads the first batch
     employees.value = [];
   }
-  gridApi?.setColumnWidth('name', mode === 'orgTree' ? 256 : 172);
+  const isTree = mode === 'orgTree' || mode === 'grouped';
+  gridApi?.setColumnWidth('name', isTree ? 256 : 172);
 }
 
 function expandAllTree(): void {
@@ -619,6 +632,8 @@ function onThemeChange(e: Event): void {
 
 function onGridReady(e: { api: GridApi<Employee> }): void {
   gridApi = e.api;
+  // The grid is new after a visit to another tab: group it again
+  if (datasetMode.value === 'grouped') gridApi.setRowGroupColumns(DATASET_GROUP_BY);
 }
 
 function onSelectionChanged(e: SelectionChangedEvent<Employee>): void {
@@ -732,6 +747,7 @@ onBeforeUnmount(() => {
       <div class="controls demo-controls">
         <select :value="datasetMode" aria-label="Dataset mode" @change="onDatasetChange">
           <option value="standard">Data: 500 rows (Paginated)</option>
+          <option value="grouped">Data: 500 rows grouped (Department → Team)</option>
           <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
           <option value="virtual10k">Data: 10,000 rows (Virtualized)</option>
           <option value="virtual50k">Data: 50,000 rows (Virtualized)</option>

@@ -98,6 +98,8 @@ const EXCEL_EXPORT_CONFIG = { fileName: 'st-grid-employees', sheetName: 'Employe
 const PINNED_SUMMARY_CONFIG = { label: 'Summary', labelColId: 'name' };
 const PAGE_SIZE_SELECTOR = [10, 25, 50, 100];
 const EMPLOYEES_PLUGINS = [gridCharts<Employee>()];
+/** The columns the "grouped" dataset groups the rows by, outermost first. */
+const DATASET_GROUP_BY = ['department', 'team'];
 
 /** The built-in badge, so the pill takes its colours from the theme (light and dark). */
 function StatusBadge({ value }: CellRendererParams<Employee, Employee['status']>) {
@@ -298,6 +300,16 @@ export function App() {
     return () => clearInterval(timer);
   }, [liveUpdates]);
 
+  // Row grouping (also reachable from the Department / Team column menus) only in "grouped".
+  // Set after the grid has the new rows and options (its effect runs before this one), so it
+  // never groups the rows being replaced; the first render keeps the saved grouping.
+  const groupingModeRef = useRef(datasetMode);
+  useEffect(() => {
+    if (groupingModeRef.current === datasetMode) return;
+    groupingModeRef.current = datasetMode;
+    gridApiRef.current?.setRowGroupColumns(datasetMode === 'grouped' ? DATASET_GROUP_BY : []);
+  }, [datasetMode]);
+
   const handleDatasetChange = (mode: DatasetMode) => {
     setLiveUpdates(false);
     setDatasetMode(mode);
@@ -308,7 +320,7 @@ export function App() {
       generation: infiniteRef.current.generation + 1,
     });
     setFirstBatchLoading(false);
-    if (mode === 'standard') {
+    if (mode === 'standard' || mode === 'grouped') {
       setEmployees(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));
     } else if (mode === 'orgTree') {
       setEmployees(generateOrgTreeEmployees());
@@ -320,7 +332,8 @@ export function App() {
       // Starts empty: the grid reports that the end is in view, which loads the first batch
       setEmployees([]);
     }
-    gridApiRef.current?.setColumnWidth('name', mode === 'orgTree' ? 256 : 172);
+    const isTree = mode === 'orgTree' || mode === 'grouped';
+    gridApiRef.current?.setColumnWidth('name', isTree ? 256 : 172);
   };
 
   const duplicateRow = useCallback((data: Employee) => {
@@ -355,7 +368,7 @@ export function App() {
     data,
     node,
   }: GetContextMenuItemsParams<Employee>): ContextMenuItemDef<Employee>[] =>
-    // Group rows (tree data) only carry their group key and totals
+    // Group rows (tree data, grouped mode) only carry their group key and totals
     node.isGroupRow
       ? defaultItems
       : [
@@ -789,6 +802,7 @@ export function App() {
                 onChange={(e) => handleDatasetChange(e.target.value as DatasetMode)}
               >
                 <option value="standard">Data: 500 rows (Paginated)</option>
+                <option value="grouped">Data: 500 rows grouped (Department → Team)</option>
                 <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
                 <option value="virtual10k">Data: 10,000 rows (Virtualized)</option>
                 <option value="virtual50k">Data: 50,000 rows (Virtualized)</option>
@@ -876,6 +890,8 @@ export function App() {
               density={density}
               onGridReady={({ api }) => {
                 gridApiRef.current = api;
+                // The grid is new after a visit to another tab: group it again
+                if (datasetMode === 'grouped') api.setRowGroupColumns(DATASET_GROUP_BY);
               }}
               onSelectionChanged={({ selectedRows }) => setSelectedCount(selectedRows.length)}
               onStateChanged={({ state }) => saveGridState(STATE_KEY, state)}
