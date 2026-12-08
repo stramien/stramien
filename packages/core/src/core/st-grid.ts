@@ -2293,7 +2293,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       if (!min || key < min.key) min = { key, raw };
       if (!max || key > max.key) max = { key, raw };
     }
-    const filtered = Object.keys(this.filterModel).length > 0 || this.quickFilterText.trim() !== '';
+    const filtered = this.hasActiveFilter();
     const out: ColumnInsights = {
       rowCount: nodes.length,
       emptyCount: empty,
@@ -2337,8 +2337,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const blocked =
       this.rowModel.getMode() !== 'clientSide' ||
       this.sortModel.length > 0 ||
-      Object.keys(this.filterModel).length > 0 ||
-      this.quickFilterText.trim() !== '' ||
+      this.hasActiveFilter() ||
       Boolean(this.options.pagination) ||
       Boolean(this.options.treeData) ||
       this.isRowGroupingActive();
@@ -2584,6 +2583,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
+   * The selected rows to copy, in the order on screen (the tree order with grouping or tree
+   * data, collapsed rows included), leaving out rows a filter hides. Server-side rows keep the
+   * selection order, with the selected rows of other pages.
+   */
+  private getSelectedNodesInDisplayOrder(): RowNode<TData>[] {
+    const selected = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
+    if (selected.length === 0 || this.rowModel.getMode() === 'serverSide') return selected;
+    const ordered =
+      this.options.treeData || this.isRowGroupingActive()
+        ? this.rowModel.getTreeOrderedNodes()
+        : this.rowModel.getSortedNodes();
+    const wanted = new Set(selected);
+    return ordered.filter((n) => wanted.has(n));
+  }
+
+  /**
    * Copies cells as tab-separated text. Ctrl/Cmd+C copies the selected block of cells, else
    * the selected rows, else the focused cell. From the context menu: the block or the
    * selected rows only when the clicked cell is part of them, else just that cell.
@@ -2593,7 +2608,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     colIndex: number,
     { fromMenu = false, withHeaders = false } = {},
   ): void {
-    const selectedNodes = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
+    const selectedNodes = this.getSelectedNodesInDisplayOrder();
     const range = this.getCellRangeBounds();
     const displayedCols = this.columnController.getDisplayedColumnsFlat();
     const clickedNode = this.rowModel.getDisplayedNodes()[rowIndex];

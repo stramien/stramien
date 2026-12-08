@@ -504,7 +504,7 @@ createGrid(el, {
 ```
 
 - **Select:** drag across cells, Shift+click to extend from the first cell, or Shift+arrow keys. A plain click or arrow key starts over; Escape clears. Sorting, filtering, changing page or changing columns clears the block too.
-- **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell, as before.
+- **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell. Selected rows are copied in the order on screen (with grouping or tree data, in the tree's order, rows in collapsed groups included); selected rows that a filter or the search hides are left out. With server-side rows, the selected rows of other pages are copied too, in the order they were selected.
 - **Paste:** Ctrl/Cmd+V pastes a block copied from a spreadsheet (or the grid) from the top-left cell of the block, or the focused cell. A single value fills the whole selected block.
   - Only editable cells change. Group rows, read-only cells, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
   - Values are parsed like the column's editor: numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), checkboxes from `true`/`yes`/`1`/`x`, select columns by option value or label, and a column's `valueParser` when it has one.
@@ -735,7 +735,7 @@ onRowDragEnd: ({ data, fromIndex, toIndex }) => saveOrder(data.id, toIndex),
 
 Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
 
-- **`rowDragManaged: true`**: the grid moves the row itself. Dragging is then off (the grip says why) while the rows are sorted, filtered, searched, grouped, paged or server-side, as the order on screen isn't the rows' own order then.
+- **`rowDragManaged: true`**: the grid moves the row itself. Dragging is then off (the grip says why) while the rows are sorted, filtered (by a column filter or the external filter), searched, grouped, paged or server-side, as the order on screen isn't the rows' own order then.
 - **Without it**: the grid only reports the drop in `onRowDragEnd` (`rowDragEnd` in Vue and Angular); you reorder `rowData` and the grid shows it.
 
 Either way, store the new order from `onRowDragEnd`: a new `rowData` (a prop update, `setRowData`) replaces the order the grid holds.
