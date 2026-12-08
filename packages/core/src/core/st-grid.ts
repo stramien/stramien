@@ -1712,6 +1712,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const treeColDef = treeColId ? this.columnController.getColumn(treeColId) : undefined;
     let getPath: TreeBuildConfig<TData>['getPath'];
     let fillGroupData: TreeBuildConfig<TData>['fillGroupData'];
+    let groupSort: TreeBuildConfig<TData>['groupSort'];
     if (this.isTreeDataActive()) {
       const getDataPath = this.options.getDataPath!;
       getPath = (node) => getDataPath(node.data);
@@ -1755,11 +1756,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             : totalKey;
         }
       };
+      // The column that shows the group keys sorts each level by its grouped column
+      if (treeColId === PIVOT_GROUP_COL_ID || treeColId === AUTO_GROUP_COL_ID) {
+        groupSort = {
+          colId: treeColId,
+          columnForLevel: (level) => (totalKey === null ? groupCols[level] : undefined),
+        };
+      }
     }
     const pivotActive = this.columnController.isPivotActive();
     return {
       getPath,
       fillGroupData,
+      groupSort,
       treeColDef: pivotActive ? undefined : treeColDef,
       hideLeafRows: pivotActive,
       resolveColumns: pivotActive ? (rows) => this.resolvePivotColumns(rows) : undefined,

@@ -31,6 +31,16 @@ export interface TreeBuildConfig<TData> {
    * columns to aggregate and sort by (pivot mode generates columns from those rows).
    */
   resolveColumns?: (realFilteredNodes: RowNode<TData>[]) => ResolvedColDef<TData, unknown>[];
+  /**
+   * A column that shows the group keys (row grouping's automatic group column, pivot mode's
+   * group column): a sort on `colId` orders the siblings of each level by that level's grouped
+   * column, as a sort on the grouped column does (its `dataType`, `comparator` and blanks
+   * last). Levels without a grouped column (the data rows) keep their order.
+   */
+  groupSort?: {
+    colId: string;
+    columnForLevel: (level: number) => ResolvedColDef<TData, unknown> | undefined;
+  };
   expandAllMode: 'all' | 'none' | null;
   expandedOverrides: ReadonlyMap<string, boolean>;
   filterCollapsedIds: ReadonlySet<string>;
@@ -327,12 +337,43 @@ export function buildTreeResult<TData>(
     if (res.keep) keptRoots.push(root);
   }
 
+  // A sort on the group key column sorts each level by its grouped column instead
+  const groupSort = config.groupSort;
+  const sortsByGroupKeys =
+    groupSort !== undefined &&
+    sortModel.some((s) => s.colId === groupSort.colId) &&
+    columns.some((c) => c.colId === groupSort.colId && c.sortable);
+  const levelSorts = new Map<
+    number,
+    { model: SortModelItem[]; columns: ResolvedColDef<TData, unknown>[] }
+  >();
+  const sortForLevel = (level: number) => {
+    if (!groupSort || !sortsByGroupKeys) return { model: sortModel, columns };
+    let levelSort = levelSorts.get(level);
+    if (levelSort) return levelSort;
+    const col = groupSort.columnForLevel(level);
+    const model: SortModelItem[] = [];
+    for (const item of sortModel) {
+      if (item.colId === groupSort.colId) {
+        if (col) model.push({ ...item, colId: col.colId });
+      } else if (!(col && !col.sortable && item.colId === col.colId)) {
+        // (A sort on a grouped column that is not sortable stays ignored)
+        model.push(item);
+      }
+    }
+    // The grouped column sorts its level here even when it is not sortable itself
+    levelSort = { model, columns: col ? [{ ...col, sortable: true }, ...columns] : columns };
+    levelSorts.set(level, levelSort);
+    return levelSort;
+  };
+
   // Sort siblings recursively within each parent while preserving hierarchy
   const sortEntries = (entries: InternalTreeEntry<TData>[]): InternalTreeEntry<TData>[] => {
     if (sortModel.length === 0) return entries;
 
     let ordered = entries;
     if (entries.length > 1) {
+      const levelSort = sortForLevel(entries[0]!.level);
       const entryByNode = new Map<RowNode<TData>, InternalTreeEntry<TData>>();
       const siblingNodes: RowNode<TData>[] = [];
       for (const e of entries) {
@@ -341,7 +382,7 @@ export function buildTreeResult<TData>(
           siblingNodes.push(e.node);
         }
       }
-      const sortedNodes = sortRowNodes(siblingNodes, sortModel, columns, api);
+      const sortedNodes = sortRowNodes(siblingNodes, levelSort.model, levelSort.columns, api);
       ordered = sortedNodes.map((n) => entryByNode.get(n)!);
     }
 

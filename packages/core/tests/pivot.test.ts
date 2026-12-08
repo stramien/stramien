@@ -155,6 +155,23 @@ describe('pivot mode', () => {
     expect(shown(api)).toEqual(['Region', 'Q2', 'Q3']);
   });
 
+  it('sorts number group keys by the grouped column, with (Blank) last', () => {
+    const { api } = setup({}, [
+      { field: 'year', dataType: 'number', rowGroup: true },
+      { field: 'quarter', pivot: true },
+      { field: 'amount', aggFunc: 'sum' },
+    ]);
+    api.setRowData([
+      ...SALES.map((s) => ({ ...s })),
+      { id: 6, region: 'Asia', country: 'JP', quarter: 'Q1', year: 999, amount: 1, units: 1 },
+    ]);
+    const keys = () => api.getDisplayedRows().map((n) => n.treeGroupKey);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'asc' }]);
+    expect(keys()).toEqual(['999', '2024', '2025', '(Blank)']);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'desc' }]);
+    expect(keys()).toEqual(['2025', '2024', '999', '(Blank)']);
+  });
+
   it('follows filters and data updates', () => {
     const { api } = setup();
     api.setColumnFilter('quarter', { filterType: 'set', values: ['Q1', 'Q2'] });

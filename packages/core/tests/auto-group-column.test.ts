@@ -253,6 +253,145 @@ describe('automatic group column (C140)', () => {
   });
 });
 
+describe('sorting the automatic group column', () => {
+  interface Row {
+    id: string;
+    n: number | null;
+    s: string | null;
+    x: number;
+  }
+
+  function grid(columnDefs: ColDef<Row>[], rows: Partial<Row>[], expandAll = false) {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    return createGrid<Row>(el, {
+      rowData: rows.map((r, i) => ({ id: String(i), n: null, s: null, x: 1, ...r })),
+      columnDefs,
+      getRowId: ({ data }) => data.id,
+      groupDefaultExpanded: expandAll ? -1 : 0,
+    });
+  }
+
+  const groupKeys = (api: {
+    getDisplayedRows(): { isGroupRow?: boolean; treeGroupKey?: string }[];
+  }) =>
+    api
+      .getDisplayedRows()
+      .filter((n) => n.isGroupRow)
+      .map((n) => n.treeGroupKey);
+
+  it('orders number keys as numbers, with (Blank) last in both directions', () => {
+    const values = [-5, 10, 2, -20, 1.5, null, 100, 2.25, 2.3];
+    const api = grid(
+      [
+        { field: 'n', dataType: 'number', rowGroup: true },
+        { field: 'x', aggFunc: 'sum' },
+      ],
+      values.map((n) => ({ n })),
+    );
+    api.setSortModel([{ colId: 'n', sort: 'asc' }]);
+    const byColumnAsc = groupKeys(api);
+    api.setSortModel([{ colId: 'n', sort: 'desc' }]);
+    const byColumnDesc = groupKeys(api);
+
+    api.setSortModel([{ colId: AUTO, sort: 'asc' }]);
+    expect(groupKeys(api)).toEqual([
+      '-20',
+      '-5',
+      '1.5',
+      '2',
+      '2.25',
+      '2.3',
+      '10',
+      '100',
+      '(Blank)',
+    ]);
+    expect(groupKeys(api)).toEqual(byColumnAsc);
+    api.setSortModel([{ colId: AUTO, sort: 'desc' }]);
+    expect(groupKeys(api)).toEqual([
+      '100',
+      '10',
+      '2.3',
+      '2.25',
+      '2',
+      '1.5',
+      '-5',
+      '-20',
+      '(Blank)',
+    ]);
+    expect(groupKeys(api)).toEqual(byColumnDesc);
+    expect(api.getSortModel()).toEqual([{ colId: AUTO, sort: 'desc' }]);
+    // A click on its header sorts the same way
+    api.setSortModel([]);
+    document
+      .querySelector<HTMLElement>(`.st-header-cell[data-st-col-id="${AUTO}"] .st-header-sort-btn`)!
+      .click();
+    expect(api.getSortModel()).toEqual([{ colId: AUTO, sort: 'asc' }]);
+    expect(groupKeys(api)).toEqual(byColumnAsc);
+  });
+
+  it('keeps (Blank) last for text keys and sorts every level by its own grouped column', () => {
+    const api = grid(
+      [
+        { field: 's', rowGroup: true },
+        { field: 'n', dataType: 'number', rowGroup: true },
+        { field: 'x' },
+      ],
+      [
+        { s: 'b', n: 10 },
+        { s: 'b', n: -3 },
+        { s: 'b', n: null },
+        { s: 'b', n: 2 },
+        { s: null, n: 1 },
+        { s: 'A', n: 1 },
+        { s: 'a10', n: 1 },
+        { s: 'a2', n: 1 },
+      ],
+      true,
+    );
+    const roots = () =>
+      api
+        .getDisplayedRows()
+        .filter((n) => n.isGroupRow && n.treeLevel === 0)
+        .map((n) => n.treeGroupKey);
+    api.setSortModel([{ colId: AUTO, sort: 'asc' }]);
+    expect(roots()).toEqual(['A', 'a2', 'a10', 'b', '(Blank)']);
+    const bChildren = () =>
+      api
+        .getDisplayedRows()
+        .filter((n) => n.isGroupRow && n.treeLevel === 1 && n.treePath?.[0] === 'b')
+        .map((n) => n.treeGroupKey);
+    expect(bChildren()).toEqual(['-3', '2', '10', '(Blank)']);
+    api.setSortModel([{ colId: AUTO, sort: 'desc' }]);
+    expect(roots()).toEqual(['b', 'a10', 'a2', 'A', '(Blank)']);
+    expect(bChildren()).toEqual(['10', '2', '-3', '(Blank)']);
+  });
+
+  it("uses the grouped column's own comparator", () => {
+    const order = ['low', 'mid', 'high'];
+    const api = grid(
+      [
+        {
+          field: 's',
+          rowGroup: true,
+          sortable: false,
+          comparator: (a, b) => order.indexOf(String(a)) - order.indexOf(String(b)),
+        },
+        { field: 'x' },
+      ],
+      [{ s: 'mid' }, { s: 'high' }, { s: 'low' }],
+    );
+    api.setSortModel([{ colId: AUTO, sort: 'asc' }]);
+    expect(groupKeys(api)).toEqual(['low', 'mid', 'high']);
+    api.setSortModel([{ colId: AUTO, sort: 'desc' }]);
+    expect(groupKeys(api)).toEqual(['high', 'mid', 'low']);
+    // The grouped column itself stays unsortable
+    api.setSortModel([{ colId: 's', sort: 'asc' }]);
+    expect(groupKeys(api)).toEqual(['mid', 'high', 'low']);
+  });
+});
+
 describe('group bar add-menu text (U26)', () => {
   it('says what the chosen field does, in every locale', () => {
     expect(DEFAULT_LOCALE_TEXT.groupBarAddRows).toBe('Group rows by…');

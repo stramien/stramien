@@ -94,8 +94,8 @@ export { isPivotColId };
 
 /**
  * A column the grid adds for the row keys: pivot mode's group column, or the automatic group
- * column of row grouping. Group rows show their key path (in copies, exports and sorting too);
- * data rows leave it blank.
+ * column of row grouping. Group rows show their key path (in copies and exports too) and sort
+ * by their level's grouped column; data rows leave it blank.
  */
 export function buildGroupColumn<TData>(
   colId: string,
@@ -126,11 +126,6 @@ export function buildGroupColumn<TData>(
       node?.isGroupRow
         ? (node.treePath ?? []).map((key, level) => keyLabel(key, level)).join(' › ')
         : '',
-    comparator: (a, b) =>
-      String(a ?? '').localeCompare(String(b ?? ''), undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      }),
   };
 }
 
