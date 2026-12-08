@@ -69,6 +69,7 @@ import { RowAnimator } from './row-animator.js';
 import { RowDragController } from './row-drag.js';
 import { CHEVRON_ICON, FILTER_ICON, MENU_ICON, svgIcon } from './svg-icon.js';
 import { ToolbarView } from './toolbar-view.js';
+import { TreeRowDecorator } from './tree-rows.js';
 import {
   computeScrollStretch,
   contentToScrollOffset,
@@ -650,6 +651,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private statusStripEl!: HTMLDivElement;
   /** Cursor datasource: the "could not load more" bar. */
   private loadMoreErrorEl: HTMLDivElement | null = null;
+  /** Tree rows: their classes and aria, the tree cell's toggle, and the header's expand-all. */
+  private treeRows!: TreeRowDecorator<TData>;
   /** `cardLayout` / `layout`: cards, the gallery, the card sort bar and the layout toggle. */
   private card!: CardLayout<TData>;
   /** `find`: the toolbar find box and the match highlights. */
@@ -688,6 +691,22 @@ export class DomRenderer<TData = Record<string, unknown>> {
       isDestroyed: () => this.destroyed,
       anchorName: this.anchorName,
       setNavPosition: (pos) => this.keyboardNav.setPosition(pos),
+    });
+    this.treeRows = new TreeRowDecorator<TData>(this.ctx, {
+      isTreeDataEnabled: () => this.callbacks.isTreeDataEnabled(),
+      isPivotMode: () => this.callbacks.isPivotMode(),
+      getTreeColumnId: () => this.callbacks.getTreeColumnId(),
+      getTreeIndentPx: () => this.callbacks.getTreeIndentPx(),
+      getTreeShowChildCount: () => this.callbacks.getTreeShowChildCount(),
+      getGroupKeyLabel: (node) => this.callbacks.getGroupKeyLabel(node),
+      getTreeToggleLabel: () => this.callbacks.getTreeToggleLabel(),
+      getTreeExpandAllState: () => this.callbacks.getTreeExpandAllState(),
+      onExpandAllTreeNodes: () => this.callbacks.onExpandAllTreeNodes(),
+      onCollapseAllTreeNodes: () => this.callbacks.onCollapseAllTreeNodes(),
+      onToggleTreeNodeExpanded: (rowId) => this.callbacks.onToggleTreeNodeExpanded(rowId),
+      getAllColumns: () => this.callbacks.getAllColumns(),
+      getApi: () => this.callbacks.getApi(),
+      headerRootEl: this.headerRootEl,
     });
     this.card = new CardLayout<TData>(this.ctx, {
       getViewLayout: () => this.callbacks.getViewLayout(),
@@ -1496,7 +1515,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.syncGridRole();
     this.renderToolbar();
     this.updateHeaderCheckboxState();
-    this.syncTreeExpandAllHeader();
+    this.treeRows.syncExpandAllHeader();
     this.renderFloatingFilters();
     this.renderPinnedRows();
 
@@ -2723,7 +2742,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       col.colId === this.callbacks.getTreeColumnId()
     ) {
       cell.classList.add('st-header-has-expand-all');
-      const expandAllBtn = this.createTreeExpandAllButton();
+      const expandAllBtn = this.treeRows.createExpandAllButton();
       content.appendChild(expandAllBtn);
     }
 
@@ -3560,7 +3579,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         }
         this.syncRowNumberCell(entry);
         this.applyRowSpans(entry);
-        this.syncTreeRowState(entry);
+        this.syncUserRowClasses(entry);
+        this.treeRows.syncRowState(entry);
 
         // Patch only specifically changed cells on this reused row
         const rowPatched =
@@ -3786,7 +3806,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     entry.rightEl = createZoneRow(zones.right, rightOffset);
     this.applyRowSpans(entry);
     this.linkZoneRowsForAria(linkedRows);
-    this.syncTreeRowAriaAndClasses(entry);
+    this.syncUserRowClasses(entry);
+    this.treeRows.syncRowAriaAndClasses(entry);
     return entry;
   }
 
@@ -3839,175 +3860,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** Evaluates `getRowClass` / `rowClassRules` again for the rendered rows. */
   refreshRowClasses(): void {
     for (const entry of this.rowPool.values()) this.syncUserRowClasses(entry);
-  }
-
-  private syncTreeRowAriaAndClasses(entry: PooledRowEntry<TData>): void {
-    this.syncUserRowClasses(entry);
-    const isTree = this.callbacks.isTreeDataEnabled();
-    const node = entry.node;
-    // A pivot table's innermost groups are its data rows: they look like ordinary rows, and
-    // only the subtotal rows above them stand out
-    const pivotGroup = isTree && this.callbacks.isPivotMode() && Boolean(node.isGroupRow);
-    for (const rowEl of entry.linkedRows) {
-      rowEl.classList.toggle('st-row-tree-parent', isTree && Boolean(node.hasChildren));
-      rowEl.classList.toggle('st-row-tree-group', isTree && Boolean(node.isGroupRow));
-      rowEl.classList.toggle('st-row-pivot-subtotal', pivotGroup && Boolean(node.hasChildren));
-      rowEl.classList.toggle('st-row-pivot-leaf', pivotGroup && !node.hasChildren);
-      if (rowEl.getAttribute('role') === 'row') {
-        if (isTree) {
-          rowEl.setAttribute('aria-level', String((node.treeLevel ?? 0) + 1));
-          if (node.hasChildren) {
-            rowEl.setAttribute('aria-expanded', node.expanded ? 'true' : 'false');
-          } else {
-            rowEl.removeAttribute('aria-expanded');
-          }
-        } else {
-          rowEl.removeAttribute('aria-level');
-          rowEl.removeAttribute('aria-expanded');
-        }
-      }
-    }
-  }
-
-  private syncTreeRowState(entry: PooledRowEntry<TData>): void {
-    this.syncTreeRowAriaAndClasses(entry);
-    const isTree = this.callbacks.isTreeDataEnabled();
-    const treeColId = this.callbacks.getTreeColumnId();
-    if (!isTree || !treeColId) return;
-    const cellEl = entry.cellElsByColId.get(treeColId);
-    if (!cellEl) return;
-    const wrap = cellEl.querySelector<HTMLDivElement>(':scope > .st-tree-cell-wrap');
-    if (!wrap) return;
-    const node = entry.node;
-    const level = node.treeLevel ?? 0;
-    const indentPx = this.callbacks.getTreeIndentPx();
-    wrap.style.setProperty('--st-tree-level', String(level));
-    wrap.style.setProperty('--st-tree-indent', `${indentPx}px`);
-    wrap.classList.toggle('st-tree-has-guides', level > 0);
-
-    const existingBtn = wrap.querySelector<HTMLButtonElement>(':scope > .st-tree-toggle-btn');
-    const existingSpacer = wrap.querySelector<HTMLSpanElement>(':scope > .st-tree-leaf-spacer');
-    const label = this.treeToggleName(node);
-
-    if (node.hasChildren) {
-      if (existingSpacer) existingSpacer.remove();
-      if (existingBtn) {
-        existingBtn.setAttribute('aria-expanded', node.expanded ? 'true' : 'false');
-        existingBtn.setAttribute('aria-label', label);
-      } else {
-        wrap.prepend(this.createTreeToggleButton(entry.rowId, Boolean(node.expanded), label));
-      }
-    } else {
-      if (existingBtn) existingBtn.remove();
-      if (!existingSpacer) {
-        const spacer = document.createElement('span');
-        spacer.className = 'st-tree-leaf-spacer';
-        spacer.setAttribute('aria-hidden', 'true');
-        wrap.prepend(spacer);
-      }
-    }
-
-    const showCount = this.callbacks.getTreeShowChildCount();
-    const existingCount = wrap.querySelector<HTMLSpanElement>(':scope > .st-tree-count');
-    if (node.hasChildren && showCount) {
-      const countText = String(node.descendantCount ?? node.childCount ?? 0);
-      if (existingCount) {
-        existingCount.textContent = countText;
-      } else {
-        const countEl = document.createElement('span');
-        countEl.className = 'st-tree-count';
-        countEl.setAttribute('aria-hidden', 'true');
-        countEl.textContent = countText;
-        wrap.appendChild(countEl);
-      }
-    } else if (existingCount) {
-      existingCount.remove();
-    }
-  }
-
-  /**
-   * Accessible name of a tree row's toggle: `Toggle <displayed tree cell text>` (the path
-   * segment for group rows), or the `treeToggleLabel` option's result.
-   */
-  private treeToggleName(node: RowNode<TData>): string {
-    const api = this.callbacks.getApi();
-    const treeColId = this.callbacks.getTreeColumnId();
-    const col = treeColId
-      ? this.callbacks.getAllColumns().find((c) => c.colId === treeColId)
-      : undefined;
-    let label = '';
-    if (!node.isGroupRow && col) {
-      label = getFormattedCellValue(node, col, getRawCellValue(node, col, api), api);
-    }
-    if (!label) label = this.callbacks.getGroupKeyLabel(node) || node.id;
-    const custom = this.callbacks.getTreeToggleLabel();
-    if (custom) {
-      return custom({ node, data: node.data, label, expanded: Boolean(node.expanded), api });
-    }
-    return this.t('treeToggle', { label });
-  }
-
-  /**
-   * The expand/collapse-all chevron in the tree column's header: expands all while any node
-   * is collapsed, otherwise collapses all.
-   */
-  private createTreeExpandAllButton(): HTMLButtonElement {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'st-tree-expand-all-btn';
-    // Not a tab stop: the tree column's menu has Expand all / Collapse all for the keyboard
-    btn.tabIndex = -1;
-    btn.replaceChildren(svgIcon(CHEVRON_ICON));
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (this.callbacks.getTreeExpandAllState().allExpanded) {
-        this.callbacks.onCollapseAllTreeNodes();
-      } else {
-        this.callbacks.onExpandAllTreeNodes();
-      }
-    });
-    btn.addEventListener('dblclick', (e) => e.stopPropagation());
-    this.syncTreeExpandAllButton(btn);
-    return btn;
-  }
-
-  private syncTreeExpandAllButton(btn: HTMLButtonElement): void {
-    const { expandable, allExpanded } = this.callbacks.getTreeExpandAllState();
-    const label = this.t(allExpanded ? 'collapseAll' : 'expandAll');
-    btn.setAttribute('aria-expanded', allExpanded ? 'true' : 'false');
-    btn.setAttribute('aria-label', label);
-    btn.title = label;
-    // Keeps its space so the header text stays in line with the rows' text
-    btn.classList.toggle('st-tree-expand-all-empty', !expandable);
-  }
-
-  /** Updates the header expand/collapse-all chevron in place (it keeps focus). */
-  private syncTreeExpandAllHeader(): void {
-    for (const btn of this.rootEl.querySelectorAll<HTMLButtonElement>('.st-tree-expand-all-btn')) {
-      this.syncTreeExpandAllButton(btn);
-    }
-  }
-
-  private createTreeToggleButton(
-    rowId: string,
-    expanded: boolean,
-    label: string,
-  ): HTMLButtonElement {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'st-tree-toggle-btn';
-    btn.tabIndex = -1;
-    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    btn.setAttribute('aria-label', label);
-    btn.replaceChildren(svgIcon(CHEVRON_ICON));
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onToggleTreeNodeExpanded(rowId);
-    });
-    btn.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-    });
-    return btn;
   }
 
   /**
@@ -4842,7 +4694,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (entry.linkedRows[0] !== rowEl) this.linkZoneRowsForAria(entry.linkedRows);
     entry.centerColStart = start;
     entry.centerColEnd = end;
-    if (desiredIds.has(this.callbacks.getTreeColumnId() ?? '')) this.syncTreeRowState(entry);
+    if (desiredIds.has(this.callbacks.getTreeColumnId() ?? '')) {
+      this.syncUserRowClasses(entry);
+      this.treeRows.syncRowState(entry);
+    }
   }
 
   private isColumnRendered(colId: string): boolean {
@@ -5070,8 +4925,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
         if (level > 0) wrap.classList.add('st-tree-has-guides');
 
         if (node.hasChildren) {
-          const label = this.treeToggleName(node);
-          wrap.appendChild(this.createTreeToggleButton(node.id, Boolean(node.expanded), label));
+          const label = this.treeRows.toggleName(node);
+          wrap.appendChild(
+            this.treeRows.createToggleButton(node.id, Boolean(node.expanded), label),
+          );
         } else {
           const spacer = document.createElement('span');
           spacer.className = 'st-tree-leaf-spacer';
