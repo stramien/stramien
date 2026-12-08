@@ -723,7 +723,9 @@ export interface CellEditorComponentParams<TData = Record<string, unknown>, TVal
   /**
    * Ends editing. Commits the value given to `setValue` (nothing is written when it was
    * never called), or discards it with `cancel: true`. Returns `false` when the validator
-   * rejected the value; the editor then stays open and shows the message.
+   * rejected the value; the editor then stays open and shows the message. Called while the
+   * editor is still being built, it ends the edit right after the editor has mounted and
+   * returns `true`.
    */
   stopEditing: (cancel?: boolean) => boolean;
 }

@@ -66,12 +66,14 @@ const columnDefs: ColumnDefItem<Employee>[] = [
 
 Edited values keep their type: number editors commit numbers, checkboxes booleans, and `select` options given as numbers, booleans or `{ value, label }` commit those values. `onCellValueChanged`, `validator`, `valueSetter` and undo/redo apply to every editor.
 
+An emptied number editor commits `null`. Text the browser cannot read as a number (`-`, `1e`, or `12,5` in browsers that expect a decimal point) is not saved: the editor stays open and says so (`editorInvalidNumber` in `localeText`). A `select` editor commits as soon as an option is picked with the mouse or by touch. From the keyboard, arrow keys and typing only move through the options; `Enter`, `Tab` or leaving the cell commits.
+
 ### Custom cell editors
 
 Register an editor by name in the `cellEditors` option (or give it directly as `cellEditor: { component: MyEditor }`). It receives `CellEditorComponentParams`: `value`, `data`, `node`, `colDef`, `api`, `editorParams` (the resolved `cellEditorParams`), `editorName`, `eGridCell`, plus:
 
 - `setValue(value)`: the value to commit, kept as is (no `valueParser`);
-- `stopEditing(cancel?)`: commits (returns `false` if the validator rejected the value) or cancels.
+- `stopEditing(cancel?)`: commits (returns `false` if the validator rejected the value) or cancels. Called while the editor is still being built, it ends the edit right after the editor has mounted.
 
 The grid keeps the keyboard: `Enter` commits, `Escape` cancels, `Tab` commits and moves to the next editable cell, and focus leaving the cell commits. An editor that needs one of those keys itself (e.g. `Enter` to add a tag) calls `event.stopPropagation()` on it. The first focusable element of the editor gets focus when it opens.
 

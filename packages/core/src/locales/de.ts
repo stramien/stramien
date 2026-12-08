@@ -50,6 +50,7 @@ export const de: CompleteLocaleText = {
   treeToggle: '{label} auf- oder zuklappen',
   editCell: '{column} bearbeiten',
   editNotSaved: 'Änderung nicht gespeichert: {error}',
+  editorInvalidNumber: 'Geben Sie eine gültige Zahl ein',
 
   // Pagination
   pageSize: 'Seitengröße:',

@@ -57,6 +57,7 @@ export const fr: CompleteLocaleText = {
   treeToggle: 'Développer ou réduire {label}',
   editCell: 'Modifier {column}',
   editNotSaved: `Modification non enregistrée${NBSP}: {error}`,
+  editorInvalidNumber: 'Saisissez un nombre valide',
 
   // Pagination
   pageSize: `Taille de page${NBSP}:`,

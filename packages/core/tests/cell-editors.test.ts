@@ -154,6 +154,7 @@ describe('per-row cell editors', () => {
     const select = cell('network.mode').querySelector<HTMLSelectElement>('select')!;
     expect([...select.options].map((o) => o.textContent)).toEqual(['Low', 'High']);
     expect(select.selectedIndex).toBe(1);
+    select.dispatchEvent(new Event('pointerdown'));
     select.selectedIndex = 0;
     select.dispatchEvent(new Event('change'));
     expect(dataOf(api, 'network.mode').desired).toBe(1);

@@ -46,6 +46,7 @@ export const nl: CompleteLocaleText = {
   treeToggle: '{label} in- of uitklappen',
   editCell: '{column} bewerken',
   editNotSaved: 'Wijziging niet opgeslagen: {error}',
+  editorInvalidNumber: 'Voer een geldig getal in',
 
   // Pagination
   pageSize: 'Paginagrootte:',

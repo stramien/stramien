@@ -46,6 +46,7 @@ export const es: CompleteLocaleText = {
   treeToggle: 'Expandir o contraer {label}',
   editCell: 'Editar {column}',
   editNotSaved: 'Cambio no guardado: {error}',
+  editorInvalidNumber: 'Introduzca un número válido',
 
   // Pagination
   pageSize: 'Tamaño de página:',

@@ -98,6 +98,8 @@ export const DEFAULT_LOCALE_TEXT = {
   editCell: 'Edit {column}',
   /** Placeholders: `{error}`. */
   editNotSaved: 'Edit not saved: {error}',
+  /** Shown in the number editor when the browser cannot read its text as a number. */
+  editorInvalidNumber: 'Enter a valid number',
 
   // Pagination
   pageSize: 'Page size:',

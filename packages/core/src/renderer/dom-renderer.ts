@@ -5982,6 +5982,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     let destroyEditor: () => void = () => {};
     /** The single built-in control, for its blur and change handling. */
     let control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null = null;
+    /** Text that the number editor cannot read as a number (its value is then ''). */
+    let hasBadInput: () => boolean = () => false;
+    /** Set once the session can commit or cancel; until then a custom editor's stopEditing waits. */
+    let ready = false;
 
     if (editor.kind === 'custom') {
       const wrapper = document.createElement('div');
@@ -6007,6 +6011,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
           pending = value;
         },
         stopEditing: (cancelEdit = false) => {
+          // Called while the editor is still being built (it found it cannot edit, say):
+          // end the session once it exists
+          if (!ready) {
+            queueMicrotask(() => {
+              if (cancelEdit) cancel();
+              else commit();
+            });
+            return true;
+          }
           if (cancelEdit) {
             cancel();
             return true;
@@ -6219,6 +6232,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
         readValue = () => input.value;
         // Unchanged input: nothing to write (avoids e.g. '' replacing null)
         isChanged = () => input.value !== initialText;
+        // A number input reports '' for text it cannot parse ('-', '1e', '12,5' in Firefox);
+        // that is not the user emptying the field, so it must not commit null
+        if (input.type === 'number') hasBadInput = () => input.validity.badInput;
         textEditorType = editorType;
         control = input;
         root = input;
@@ -6292,7 +6308,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         colId,
         value: readValue(),
         textEditorType,
-        changed: isChanged(),
+        // Unreadable number text cannot be carried over; resume with the cell value instead
+        changed: isChanged() && !hasBadInput(),
         focused: cellEl.contains(document.activeElement) && document.activeElement !== cellEl,
       };
       finished = true;
@@ -6306,6 +6323,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     const commit = (moveNext?: 1 | -1, fromBlur = false): boolean => {
       if (finished) return true;
+      if (hasBadInput()) {
+        showError(this.t('editorInvalidNumber'));
+        focusEditor(true);
+        return false;
+      }
       if (isChanged()) {
         committing = true;
         let res: ReturnType<RendererCallbacks<TData>['onCommitCellEdit']>;
@@ -6365,10 +6387,28 @@ export class DomRenderer<TData = Record<string, unknown>> {
         { signal: listeners.signal },
       );
       if (control instanceof HTMLSelectElement) {
-        control.addEventListener('change', () => commit(), { signal: listeners.signal });
+        // A pick from the opened list commits at once. Arrow keys and type-ahead on a closed
+        // select also fire 'change' (Windows, Linux, Firefox), so a keyboard user browsing
+        // the options commits with Enter, Tab or by leaving the cell instead.
+        let pointerPick = false;
+        control.addEventListener(
+          'pointerdown',
+          () => {
+            pointerPick = true;
+          },
+          { signal: listeners.signal },
+        );
+        control.addEventListener(
+          'change',
+          () => {
+            if (pointerPick) commit();
+          },
+          { signal: listeners.signal },
+        );
       }
     }
 
+    ready = true;
     this.editingCell = { rowId, colId, cancel, commit: () => commit(), suspend };
     if (resume && !resume.focused) return true;
     focusEditor(Boolean(resume));
