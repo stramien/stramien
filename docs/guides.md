@@ -519,7 +519,7 @@ createGrid(el, {
 });
 ```
 
-- **Select:** drag across cells, Shift+click to extend from the first cell, or Shift+arrow keys. A plain click or arrow key starts over; Escape clears. Sorting, filtering, changing page or changing columns clears the block too.
+- **Select:** drag across cells, Shift+click to extend from the first cell, or Shift+arrow keys. A plain click or arrow key starts over; Escape clears. Sorting, filtering, changing page or changing columns clears the block too, and so does switching `cellSelection` off with `updateOptions` (with a `cellSelectionChanged` event whose `range` is `null`).
 - **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell. Selected rows are copied in the order on screen (with grouping or tree data, in the tree's order, rows in collapsed groups included); selected rows that a filter or the search hides are left out. With server-side rows, the selected rows of other pages are copied too, in the order they were selected.
 - **Paste:** Ctrl/Cmd+V pastes a block copied from a spreadsheet (or the grid) from the top-left cell of the block, or the focused cell. A single value fills the whole selected block.
   - Pasted columns go to data columns only: the selection checkbox and row-number columns are passed over, just as copy leaves them out, so a block copied with the checkbox column in the range pastes back into the same columns.

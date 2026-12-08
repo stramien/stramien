@@ -108,6 +108,15 @@ const RENDER_SAMPLES: Record<string, { value: unknown; context?: Partial<GridOpt
   pivotPanelShow: { value: 'always' },
   filterPanel: { value: true },
   layoutToggle: { value: ['table', 'gallery'] },
+  // The drag grips are disabled while a sort decides the order, so they must re-render
+  rowDragManaged: {
+    value: true,
+    context: {
+      columnDefs: [{ field: 'a', rowDrag: true }, { field: 'b' }],
+      initialSortModel: [{ colId: 'b', sort: 'desc' }],
+    },
+  },
+  loadingSkeleton: { value: false, context: { loading: true, rowData: [] } },
 };
 
 /** Whether an element matching `selector` shows (it has no hidden ancestor). */
@@ -133,6 +142,11 @@ describe('OPTION_EFFECT', () => {
 
   it('classifies treeToggleLabel as a render option (the toggle names are built while rendering)', () => {
     expect(OPTION_EFFECT?.treeToggleLabel).toBe('render');
+  });
+
+  it('classifies rowDragManaged and loadingSkeleton as render options (read while rendering)', () => {
+    expect(OPTION_EFFECT?.rowDragManaged).toBe('render');
+    expect(OPTION_EFFECT?.loadingSkeleton).toBe('render');
   });
 
   it('has a test sample for every render option', () => {

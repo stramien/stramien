@@ -267,3 +267,56 @@ describe('cell selection', () => {
     expect(cell(2, 1).classList.contains('st-cell-range')).toBe(false);
   });
 });
+
+describe('cellSelection switched at runtime (updateOptions)', () => {
+  const block = { startRowIndex: 0, endRowIndex: 1, startColId: 'name', endColId: 'qty' };
+
+  for (const off of [false, undefined]) {
+    for (const cellSelectionSummary of [undefined, false]) {
+      it(`cellSelection: ${off} (summary ${cellSelectionSummary ?? 'on'}) clears the block, its drawing, and reports it once`, () => {
+        const { el, api, ranges, cell } = setup({ cellSelectionSummary });
+        api.setCellRange(block);
+        expect(cell(0, 0).classList.contains('st-cell-range')).toBe(true);
+        const before = ranges.length;
+        api.updateOptions({ cellSelection: off });
+        expect(api.getCellRange()).toBeNull();
+        expect(ranges.length).toBe(before + 1);
+        expect(ranges.at(-1)!.range).toBeNull();
+        expect(el.querySelector('.st-cell-range')).toBeNull();
+        expect(el.querySelector('.st-has-cell-range')).toBeNull();
+        expect(el.querySelector('[aria-multiselectable]')).toBeNull();
+        // Switched back on, the old block does not come back
+        api.updateOptions({ cellSelection: true });
+        expect(api.getCellRange()).toBeNull();
+        expect(el.querySelector('.st-cell-range')).toBeNull();
+        expect(el.querySelector('[aria-multiselectable="true"]')).not.toBeNull();
+        expect(ranges.length).toBe(before + 1);
+      });
+    }
+  }
+
+  it('switching it off without a block reports nothing', () => {
+    const { api, ranges } = setup();
+    api.updateOptions({ cellSelection: false });
+    expect(ranges).toEqual([]);
+  });
+
+  it('a new config object with the same flag keeps the block', () => {
+    const { api, ranges } = setup({ cellSelection: { paste: true } });
+    api.setCellRange(block);
+    const before = ranges.length;
+    api.updateOptions({ cellSelection: { paste: true } });
+    expect(api.getCellRange()).not.toBeNull();
+    expect(ranges.length).toBe(before);
+  });
+
+  it('adding a fill handle to the config shows it on the selected block', () => {
+    const { el, api } = setup();
+    api.setCellRange(block);
+    expect(el.querySelector('.st-fill-handle-cell')).toBeNull();
+    api.updateOptions({ cellSelection: { handle: { mode: 'fill' } } });
+    expect(el.querySelector('.st-fill-handle-cell')).not.toBeNull();
+    api.updateOptions({ cellSelection: true });
+    expect(el.querySelector('.st-fill-handle-cell')).toBeNull();
+  });
+});

@@ -246,6 +246,10 @@ export const OPTION_EFFECT = {
   pivotPanelShow: 'render',
   filterPanel: 'render',
   layoutToggle: 'render',
+  // Read while rendering: the drag grips are disabled while the order is not the rows' own,
+  // and the skeleton rows show while loading
+  rowDragManaged: 'render',
+  loadingSkeleton: 'render',
 
   theme: 'appearance',
   density: 'appearance',
@@ -257,7 +261,8 @@ export const OPTION_EFFECT = {
   maxHeight: 'appearance',
   stickyHeader: 'appearance',
 
-  // getRowClass and rowClassRules refresh the row classes in place; plugins are synced
+  // getRowClass and rowClassRules refresh the row classes in place; plugins are synced;
+  // cellSelection re-renders when it is switched on or off (not for a new equal config)
   getRowClass: 'lazy',
   rowClassRules: 'lazy',
   plugins: 'lazy',
@@ -269,14 +274,12 @@ export const OPTION_EFFECT = {
   cellSelection: 'lazy',
   cellSelectionSummary: 'lazy',
   columnMenuInsights: 'lazy',
-  rowDragManaged: 'lazy',
   truncatedTextTooltip: 'lazy',
   copyHtml: 'lazy',
   clipboardSanitizeFormulas: 'lazy',
   contextMenu: 'lazy',
   getContextMenuItems: 'lazy',
   enableCellChangeFlash: 'lazy',
-  loadingSkeleton: 'lazy',
   animateRows: 'lazy',
   componentMountAdapter: 'lazy',
   rowsNearEndThreshold: 'lazy',
@@ -4476,6 +4479,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const currentPivotMode = this.options.pivotMode;
         if ('pivotMode' in partial) this.pivotModeOption = partial.pivotMode;
         const prevSummaryStrip = this.isCellRangeSummaryEnabled();
+        const prevCellSelectionOn = Boolean(prev.cellSelection);
+        const prevCellRange = this.getCellRange();
 
         const prevSnapshot =
           this.rowModel.getMode() === 'clientSide' &&
@@ -4486,6 +4491,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
         this.options = { ...this.options, ...partial };
         if (keepPivotMode) this.options.pivotMode = currentPivotMode;
+        // cellSelection switched off drops the selected block, so switching it back on does
+        // not bring an old block back
+        const cellSelectionOn = Boolean(this.options.cellSelection);
+        const cellRangeCleared = !cellSelectionOn && this.cellRange !== null;
+        if (cellRangeCleared) this.cellRange = null;
         if ('getRowClass' in partial || 'rowClassRules' in partial) {
           this.renderer.refreshRowClasses();
         }
@@ -4712,11 +4722,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.pruneEditHistory();
         }
 
-        // The status strip below the rows comes and goes with cellSelection(Summary); compared
-        // as a flag, so a fresh cellSelection config object does not re-render everything
+        // The status strip below the rows and aria-multiselectable come and go with
+        // cellSelection(Summary); compared as flags, so a fresh cellSelection config object
+        // does not re-render everything
         const renderOnlyChanged =
           RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual)) ||
-          this.isCellRangeSummaryEnabled() !== prevSummaryStrip;
+          this.isCellRangeSummaryEnabled() !== prevSummaryStrip ||
+          cellSelectionOn !== prevCellSelectionOn;
         const localeChanged = changed('localeText', shallowEqual);
         // The toolbar and pagination are built once; rebuild them with the new text. The
         // filter panel, its toolbar button and the layout buttons follow their options on
@@ -4763,8 +4775,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           }
         }
 
+        // The drawn block and its fill handle follow the new cellSelection config
+        if (changed('cellSelection')) this.renderer.syncCellRange();
         if (this.theme !== prevTheme) this.emitThemeChanged(this.theme);
         if (localeChanged) this.emitLocaleTextChanged();
+        if (cellRangeCleared && prevCellRange) {
+          this.emit('cellSelectionChanged', { api: this.api, range: null });
+        }
         if ('plugins' in partial) {
           this.syncOptionPlugins(partial.plugins ?? []);
         }
