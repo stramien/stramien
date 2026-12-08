@@ -1,5 +1,5 @@
-import type { HeaderControlRole } from './dom-renderer.js';
 import { supportsAnchorPositioning, supportsNativePopover } from './dom-utils.js';
+import type { HeaderControlRole } from './header-controls.js';
 import type { RendererContext } from './renderer-context.js';
 
 /**

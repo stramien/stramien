@@ -30,7 +30,6 @@ import type {
   RowNode,
   RowSelectionConfig,
   ScrollAlign,
-  SortDirection,
   SortModelItem,
   TextFilterCondition,
   TextFilterModel,
@@ -143,6 +142,7 @@ import {
   parseNumberFilterText,
 } from '../pipeline/filter-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
+import { ColumnMenus } from './column-menus.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import {
   capEditorValues,
@@ -154,7 +154,7 @@ import {
 import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
 import { GroupBarView } from './group-bar-view.js';
-import { enabledMenuItems, wireMenuKeys } from './menu-keys.js';
+import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
 import { PaginationView } from './pagination-view.js';
 import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
@@ -466,20 +466,6 @@ const EXPORT_STATUS_MS = 4000;
 
 let popoverIdCounter = 0;
 
-/**
- * The controls in a header cell that keep focus across a rebuild; filter and menu also
- * anchor a popover. 'cell' is the header cell itself.
- */
-export type HeaderControlRole = 'sort' | 'filter' | 'menu' | 'expandAll' | 'checkbox' | 'cell';
-
-const HEADER_CONTROL_SELECTORS: Record<Exclude<HeaderControlRole, 'cell'>, string> = {
-  sort: '.st-header-sort-btn',
-  filter: '.st-filter-btn',
-  menu: '.st-menu-btn',
-  expandAll: '.st-tree-expand-all-btn',
-  checkbox: '.st-checkbox',
-};
-
 interface SuspendedEdit {
   rowId: string;
   colId: string;
@@ -615,6 +601,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private groupBarEl!: HTMLDivElement;
   private groupBarView!: GroupBarView<TData>;
+  /** The column chooser and the column menus; they open in the shared popover. */
+  private columnMenus!: ColumnMenus<TData>;
   private searchBoxEl: HTMLDivElement | null = null;
   private searchInputEl: HTMLInputElement | null = null;
   private searchClearBtn: HTMLButtonElement | null = null;
@@ -906,6 +894,43 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onSetPivotMode: (pivotMode) => this.callbacks.onSetPivotMode(pivotMode),
       onSetColumnAggFunc: (colId, aggFunc) => this.callbacks.onSetColumnAggFunc(colId, aggFunc),
       getAllColumns: () => this.callbacks.getAllColumns(),
+    });
+    this.columnMenus = new ColumnMenus<TData>(this.ctx, {
+      popoverHost: this.popoverHost,
+      headerCellFor: (colId) => this.headerCellFor(colId),
+      openFilterPopover: (col, trigger, returnTo) => this.openFilterPopover(col, trigger, returnTo),
+      groupBarView: this.groupBarView,
+      onResetState: () => this.callbacks.onResetState(),
+      isPivotMode: () => this.callbacks.isPivotMode(),
+      isColumnGroupHidden: (colId) => this.callbacks.isColumnGroupHidden(colId),
+      onSetColumnVisible: (colId, visible) => this.callbacks.onSetColumnVisible(colId, visible),
+      getAllColumns: () => this.callbacks.getAllColumns(),
+      getColumnInsights: (colId) => this.callbacks.getColumnInsights(colId),
+      getSortModel: () => this.callbacks.getSortModel(),
+      onSetSortModel: (model) => this.callbacks.onSetSortModel(model),
+      getFilterModel: () => this.callbacks.getFilterModel(),
+      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
+      getFilteredRowCount: () => this.callbacks.getFilteredRowCount(),
+      getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
+      getTreeColumnId: () => this.callbacks.getTreeColumnId(),
+      getTreeExpandAllState: () => this.callbacks.getTreeExpandAllState(),
+      onExpandAllTreeNodes: () => this.callbacks.onExpandAllTreeNodes(),
+      onCollapseAllTreeNodes: () => this.callbacks.onCollapseAllTreeNodes(),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      previewColumnMove: (colId, toIndex, pinned) =>
+        this.callbacks.previewColumnMove(colId, toIndex, pinned),
+      onMoveColumn: (colId, toIndex, pinned) => this.callbacks.onMoveColumn(colId, toIndex, pinned),
+      isPinningCollapsed: () => this.callbacks.isPinningCollapsed(),
+      onPinColumn: (colId, pinned) => this.callbacks.onPinColumn(colId, pinned),
+      onAutoSizeColumn: (colId) => this.callbacks.onAutoSizeColumn(colId),
+      onSizeColumnsToFit: () => this.callbacks.onSizeColumnsToFit(),
+      getGroupBar: () => this.callbacks.getGroupBar(),
+      canRowGroup: () => this.callbacks.canRowGroup(),
+      getRowGroupColumnIds: () => this.callbacks.getRowGroupColumnIds(),
+      onSetRowGroupColumns: (colIds) => this.callbacks.onSetRowGroupColumns(colIds),
+      getPivotColumnIds: () => this.callbacks.getPivotColumnIds(),
+      onSetPivotColumns: (colIds) => this.callbacks.onSetPivotColumns(colIds),
+      onSetPivotMode: (pivotMode) => this.callbacks.onSetPivotMode(pivotMode),
     });
     this.attachCellRangeListeners();
   }
@@ -2607,7 +2632,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       chooserBtn.setAttribute('aria-haspopup', 'dialog');
       chooserBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.openColumnChooserPopover(chooserBtn);
+        this.columnMenus.openChooser(chooserBtn);
       });
 
       const exportBtn = document.createElement('button');
@@ -3115,7 +3140,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     menuBtn.replaceChildren(svgIcon(MENU_ICON));
     menuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.openColumnMenuPopover(col, menuBtn);
+      this.columnMenus.openColumnMenu(menuBtn, col);
     });
     // A row-drag grip column has nothing to name in a column menu
     if (!col.noHeaderMenu) actions.appendChild(menuBtn);
@@ -8078,7 +8103,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const col = this.callbacks.getDisplayedColumnsFlat().find((c) => c.colId === colId);
       if (menuBtn && col) {
         // Anchored to the menu button; focus comes back to where the keys were pressed
-        this.openColumnMenuPopover(col, menuBtn, target === cell ? 'cell' : undefined);
+        this.columnMenus.openColumnMenu(menuBtn, col, target === cell ? 'cell' : undefined);
       }
       return true;
     }
@@ -8427,456 +8452,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (this.ownsCell(el) && !this.headerRootEl.contains(el)) return true;
     }
     return false;
-  }
-
-  private openColumnChooserPopover(trigger: HTMLElement): void {
-    const wrap = document.createElement('div');
-    wrap.className = 'st-popover-stack';
-
-    const title = document.createElement('div');
-    title.className = 'st-popover-title';
-    title.textContent = this.t('columns');
-    wrap.appendChild(title);
-
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'st-btn st-btn-primary';
-    resetBtn.textContent = this.t('resetLayout');
-    resetBtn.addEventListener('click', () => {
-      this.callbacks.onResetState();
-      this.popoverHost.close(true);
-    });
-
-    const actions = document.createElement('div');
-    actions.className = 'st-popover-actions';
-
-    // Pivot mode shows only the generated columns, whatever the source columns' hide state:
-    // a checkbox here would change nothing on screen, yet hide the column after pivot mode
-    if (this.callbacks.isPivotMode()) {
-      const note = document.createElement('p');
-      note.className = 'st-popover-note';
-      note.textContent = this.t('columnChooserPivotNote');
-      // Focus on the note: screen readers read it, and a second Enter on the toolbar button
-      // does not land on Reset layout
-      note.tabIndex = -1;
-      actions.append(resetBtn);
-      wrap.append(note, actions);
-      this.popoverHost.open(trigger, wrap, { role: 'dialog', label: this.t('columns') });
-      this.popoverHost.focusInside(note);
-      return;
-    }
-
-    const searchInput = document.createElement('input');
-    searchInput.type = 'search';
-    searchInput.className = 'st-popover-input';
-    searchInput.placeholder = this.t('findColumn');
-
-    const listEl = document.createElement('div');
-    listEl.className = 'st-set-list';
-
-    const renderList = (query: string) => {
-      listEl.replaceChildren();
-      const q = query.trim().toLowerCase();
-      const dataCols = this.callbacks
-        .getAllColumns()
-        .filter((c) => !isUtilityColumn(c) && !c.pivotRole);
-      for (const col of dataCols) {
-        if (q && !col.headerName.toLowerCase().includes(q)) continue;
-        const lbl = document.createElement('label');
-        lbl.className = 'st-set-option';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        // A column hidden by row grouping cannot be shown from here; ungroup it instead
-        const groupHidden = this.callbacks.isColumnGroupHidden(col.colId);
-        cb.checked = !col.hide && !groupHidden;
-        cb.disabled = groupHidden;
-        if (groupHidden) lbl.title = this.t('groupHiddenHint');
-        cb.addEventListener('change', () => {
-          this.callbacks.onSetColumnVisible(col.colId, cb.checked);
-        });
-        const txt = document.createElement('span');
-        txt.textContent = col.headerName;
-        lbl.append(cb, txt);
-        listEl.appendChild(lbl);
-      }
-    };
-
-    searchInput.addEventListener('input', () => renderList(searchInput.value));
-    renderList('');
-
-    const showAllBtn = document.createElement('button');
-    showAllBtn.type = 'button';
-    showAllBtn.className = 'st-btn';
-    showAllBtn.textContent = this.t('showAllColumns');
-    showAllBtn.addEventListener('click', () => {
-      for (const col of this.callbacks.getAllColumns()) {
-        if (!isUtilityColumn(col) && col.hide) {
-          this.callbacks.onSetColumnVisible(col.colId, true);
-        }
-      }
-      renderList(searchInput.value);
-    });
-
-    actions.append(showAllBtn, resetBtn);
-    wrap.append(searchInput, listEl, actions);
-
-    this.popoverHost.open(trigger, wrap, { role: 'dialog', label: this.t('columns') });
-    this.popoverHost.focusInside(searchInput);
-  }
-
-  /**
-   * The column menu, anchored to `trigger` (the column's menu button). With `returnTo: 'cell'`
-   * (opened with Alt+ArrowDown on the header cell) focus returns to the cell when it closes,
-   * also from the filter its Filter… item opens.
-   */
-  private openColumnMenuPopover(
-    col: ResolvedColDef<TData, unknown>,
-    trigger: HTMLElement,
-    returnTo?: HeaderControlRole,
-  ): void {
-    const wrap = document.createElement('div');
-    wrap.className = 'st-menu-list';
-
-    // The menu is named "Column actions for <column>"; a menu holds only items, groups and
-    // separators, so the visual titles stay out of the accessibility tree
-    const title = document.createElement('div');
-    title.className = 'st-popover-title';
-    title.setAttribute('aria-hidden', 'true');
-    title.textContent = col.headerName;
-    wrap.appendChild(title);
-
-    const insights = this.callbacks.getColumnInsights(col.colId);
-    if (insights && insights.rowCount > 0) {
-      wrap.appendChild(this.createColumnInsights(insights));
-    }
-
-    /**
-     * `pressed` makes it a menuitemradio, `disabledReason` disables it (shown as a note unless
-     * empty). With `opensPopover` the item hands the shared popover over to the one it opens.
-     */
-    const addItem = (
-      label: string,
-      onClick: () => void,
-      pressed?: boolean,
-      disabledReason?: string,
-      opensPopover = false,
-    ) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'st-menu-item';
-      const text = document.createElement('span');
-      text.className = 'st-menu-item-label';
-      text.textContent = label;
-      btn.appendChild(text);
-      // Arrow keys move between the items (wireMenuKeys); Tab leaves the menu
-      btn.tabIndex = -1;
-      if (pressed !== undefined) {
-        btn.setAttribute('role', 'menuitemradio');
-        btn.setAttribute('aria-checked', pressed ? 'true' : 'false');
-      } else {
-        btn.setAttribute('role', 'menuitem');
-      }
-      // A reason shows as a second line in the item (a tooltip never shows on touch, nor on
-      // a disabled button in most browsers) and is part of its name; an empty one only disables
-      if (disabledReason !== undefined) {
-        btn.disabled = true;
-        if (disabledReason) {
-          const note = document.createElement('span');
-          note.className = 'st-menu-item-note';
-          note.textContent = disabledReason;
-          btn.appendChild(note);
-        }
-      }
-      btn.addEventListener('click', () => {
-        if (opensPopover) {
-          this.popoverHost.close();
-          onClick();
-          return;
-        }
-        onClick();
-        // Focus goes back to the menu button; most items render the header again, which
-        // replaces it, so to the new one: a keyboard user carries on where they were
-        this.popoverHost.close(true);
-      });
-      wrap.appendChild(btn);
-    };
-
-    const addDivider = () => {
-      const div = document.createElement('div');
-      div.className = 'st-menu-divider';
-      div.setAttribute('role', 'separator');
-      wrap.appendChild(div);
-    };
-
-    // Sorting and filtering, as the header's own buttons do: the menu is a complete fallback
-    // (on desktop those buttons show on hover), and the one way to drop a single column from
-    // a multi-sort without cycling it
-    if (col.sortable) {
-      const sortModel = this.callbacks.getSortModel();
-      const current = sortModel.find((s) => s.colId === col.colId);
-      const announceSort = (sort: SortDirection | null) =>
-        this.announce(
-          sort
-            ? this.t('sortedBy', {
-                column: col.headerName,
-                direction: this.t(sort === 'asc' ? 'sortAscending' : 'sortDescending'),
-                count: this.callbacks.getFilteredRowCount(),
-              })
-            : this.t('sortCleared', { column: col.headerName }),
-        );
-      // A sorted column changes direction in place (a multi-sort keeps its order); an
-      // unsorted one becomes the only sort, as a click on its header does
-      const sortBy = (sort: SortDirection) => {
-        if (current?.sort === sort) return;
-        this.callbacks.onSetSortModel(
-          current
-            ? sortModel.map((s) => (s.colId === col.colId ? { ...s, sort } : s))
-            : [{ colId: col.colId, sort }],
-        );
-        announceSort(sort);
-      };
-      addItem(this.t('menuSortAscending'), () => sortBy('asc'), current?.sort === 'asc');
-      addItem(this.t('menuSortDescending'), () => sortBy('desc'), current?.sort === 'desc');
-      addItem(
-        this.t('menuClearSort'),
-        () => {
-          this.callbacks.onSetSortModel(sortModel.filter((s) => s.colId !== col.colId));
-          announceSort(null);
-        },
-        undefined,
-        current ? undefined : '',
-      );
-    }
-    if (resolveColumnFilterType(col)) {
-      // The filter opens from the column's funnel when it shows, so Escape, Apply and Clear
-      // return focus there, as when it opens from the funnel itself
-      const openFilter = () => {
-        const funnel = this.headerCellFor(col.colId)?.querySelector<HTMLElement>(
-          HEADER_CONTROL_SELECTORS.filter,
-        );
-        // A narrow header on a touch screen folds the funnel away: the menu button stands in
-        const shown = funnel && getComputedStyle(funnel).display !== 'none';
-        this.openFilterPopover(col, shown ? funnel : trigger, returnTo);
-      };
-      addItem(this.t('menuFilter'), openFilter, undefined, undefined, true);
-      if (this.callbacks.getFilterModel()[col.colId]) {
-        addItem(this.t('menuClearFilter'), () =>
-          this.callbacks.onColumnFilterChange(col.colId, null),
-        );
-      }
-    }
-    // The header's expand/collapse-all chevron is not a tab stop: its keyboard way in
-    if (
-      this.callbacks.getTreeExpandAllControl()?.header &&
-      col.colId === this.callbacks.getTreeColumnId()
-    ) {
-      const { expandable, allExpanded } = this.callbacks.getTreeExpandAllState();
-      if (expandable) {
-        addItem(this.t(allExpanded ? 'collapseAll' : 'expandAll'), () => {
-          if (allExpanded) this.callbacks.onCollapseAllTreeNodes();
-          else this.callbacks.onExpandAllTreeNodes();
-        });
-      }
-    }
-    if (wrap.querySelector('.st-menu-item')) addDivider();
-
-    // Moving from the keyboard: one place left or right, within the column's own zone
-    if (col.movable && !isUtilityColumn(col)) {
-      const flat = this.callbacks.getDisplayedColumnsFlat();
-      const idx = flat.findIndex((c) => c.colId === col.colId);
-      const current = flat.map((c) => c.colId);
-      const changes = (toIndex: number) => {
-        const preview = this.callbacks.previewColumnMove(col.colId, toIndex, undefined);
-        return preview?.order.some((id, i) => id !== current[i]) ?? false;
-      };
-      const move = (toIndex: number) => {
-        this.callbacks.onMoveColumn(col.colId, toIndex, undefined);
-        const order = this.callbacks.getDisplayedColumnsFlat();
-        this.announce(
-          this.t('columnMovedTo', {
-            column: col.headerName,
-            position: order.findIndex((c) => c.colId === col.colId) + 1,
-            count: order.length,
-          }),
-        );
-      };
-      const canLeft = idx > 0 && changes(idx - 1);
-      const canRight = idx >= 0 && changes(idx + 1);
-      addItem(this.t('moveColumnLeft'), () => move(idx - 1), undefined, canLeft ? undefined : '');
-      addItem(this.t('moveColumnRight'), () => move(idx + 1), undefined, canRight ? undefined : '');
-      addDivider();
-    }
-
-    // Generated pivot columns come and go with the pivot: they cannot be pinned or hidden
-    const generated = col.pivotRole !== undefined;
-    if (!generated) {
-      // Pinning has no visible effect while the grid is too narrow to show pinned zones
-      const pinBlocked = this.callbacks.isPinningCollapsed() ? this.t('pinTooNarrow') : undefined;
-      addItem(
-        this.t('pinLeft'),
-        () => this.callbacks.onPinColumn(col.colId, 'left'),
-        col.pinned === 'left',
-        pinBlocked,
-      );
-      addItem(
-        this.t('pinRight'),
-        () => this.callbacks.onPinColumn(col.colId, 'right'),
-        col.pinned === 'right',
-        pinBlocked,
-      );
-      addItem(
-        this.t('noPin'),
-        () => this.callbacks.onPinColumn(col.colId, null),
-        col.pinned === null,
-        pinBlocked,
-      );
-
-      addDivider();
-    }
-
-    addItem(this.t('autoSizeColumn'), () => this.callbacks.onAutoSizeColumn(col.colId));
-    addItem(this.t('fitAllColumns'), () => this.callbacks.onSizeColumnsToFit());
-
-    if (!generated) {
-      addDivider();
-      addItem(this.t('hideColumn'), () => this.callbacks.onSetColumnVisible(col.colId, false));
-    }
-
-    // While the group bar shows, it changes the other columns: a menu keeps to its own column
-    const groupBar = this.groupBarView.el.hidden ? null : this.callbacks.getGroupBar();
-
-    // Row grouping: "Group by" this column, and "Ungroup" for every grouped column that allows
-    // it (grouped columns are usually hidden, so their own menus are out of reach)
-    if (this.callbacks.canRowGroup()) {
-      const groupIds = this.callbacks.getRowGroupColumnIds();
-      const allCols = this.callbacks.getAllColumns();
-      const ungroupable = groupIds
-        .map((id) => allCols.find((c) => c.colId === id))
-        .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c?.enableRowGroup))
-        .filter((c) => !groupBar?.rows || c.colId === col.colId);
-      const canGroupThis = col.enableRowGroup && !isUtilityColumn(col) && !col.rowGroup;
-      if (canGroupThis || ungroupable.length > 0) {
-        addDivider();
-        if (canGroupThis) {
-          addItem(this.t('groupBy', { column: col.headerName }), () =>
-            this.callbacks.onSetRowGroupColumns([...groupIds, col.colId]),
-          );
-        }
-        for (const grouped of ungroupable) {
-          addItem(this.t('ungroup', { column: grouped.headerName }), () =>
-            this.callbacks.onSetRowGroupColumns(groupIds.filter((id) => id !== grouped.colId)),
-          );
-        }
-      }
-    }
-
-    // Pivoting: "Pivot by" this column (which turns pivot mode on). While pivoted the source
-    // columns are hidden, so every menu lists "Pivot by" each column that can still be added,
-    // "Stop pivoting by" every pivot column and "Leave pivot mode"
-    if (this.callbacks.canRowGroup()) {
-      const pivotMode = this.callbacks.isPivotMode();
-      const pivotIds = this.callbacks.getPivotColumnIds();
-      const allCols = this.callbacks.getAllColumns();
-      const canPivot = (c: ResolvedColDef<TData, unknown>) =>
-        Boolean(c.enablePivot) &&
-        c.pivotRole === undefined &&
-        !isUtilityColumn(c) &&
-        !(pivotMode && pivotIds.includes(c.colId));
-      const barPivot = Boolean(groupBar?.pivot);
-      const addable =
-        pivotMode && !barPivot ? allCols.filter(canPivot) : canPivot(col) ? [col] : [];
-      const pivoted =
-        pivotMode && !barPivot
-          ? pivotIds
-              .map((id) => allCols.find((c) => c.colId === id))
-              .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c))
-          : [];
-      const offerLeave = pivotMode && !barPivot;
-      if (addable.length > 0 || offerLeave) {
-        addDivider();
-        for (const target of addable) {
-          addItem(this.t('pivotBy', { column: target.headerName }), () => {
-            this.callbacks.onSetPivotColumns([
-              ...pivotIds.filter((id) => id !== target.colId),
-              target.colId,
-            ]);
-            this.callbacks.onSetPivotMode(true);
-          });
-        }
-        for (const pivotCol of pivoted) {
-          addItem(this.t('stopPivotBy', { column: pivotCol.headerName }), () =>
-            this.callbacks.onSetPivotColumns(pivotIds.filter((id) => id !== pivotCol.colId)),
-          );
-        }
-        if (offerLeave) {
-          addItem(this.t('leavePivotMode'), () => this.callbacks.onSetPivotMode(false));
-        }
-      }
-    }
-
-    // Pivot mode shows only generated columns: showing a source column would change nothing
-    // on screen, yet show it after pivot mode
-    const hiddenCols = this.callbacks.isPivotMode()
-      ? []
-      : this.callbacks.getAllColumns().filter((c) => c.hide && !isUtilityColumn(c) && !c.pivotRole);
-    if (hiddenCols.length > 0) {
-      addDivider();
-      const showTitle = document.createElement('div');
-      showTitle.className = 'st-popover-title';
-      showTitle.setAttribute('aria-hidden', 'true');
-      showTitle.style.marginTop = '4px';
-      showTitle.textContent = this.t('showHiddenColumns');
-      wrap.appendChild(showTitle);
-      for (const hidden of hiddenCols) {
-        addItem(this.t('showColumn', { column: hidden.headerName }), () =>
-          this.callbacks.onSetColumnVisible(hidden.colId, true),
-        );
-      }
-    }
-
-    wireMenuKeys(wrap, () => this.popoverHost.close(true));
-    this.popoverHost.open(
-      trigger,
-      wrap,
-      { role: 'menu', label: this.t('columnActions', { column: columnAccessibleName(col) }) },
-      returnTo,
-    );
-    this.popoverHost.focusInside(enabledMenuItems(wrap)[0]);
-  }
-
-  /** The column summary at the top of the column menu (`columnMenuInsights`). */
-  private createColumnInsights(insights: ColumnInsights): HTMLElement {
-    const box = document.createElement('div');
-    box.className = 'st-column-insights';
-    box.setAttribute('role', 'group');
-    box.setAttribute('aria-label', this.t('insightsLabel'));
-    const line = (parts: string[]) => {
-      const p = document.createElement('div');
-      p.className = 'st-column-insights-line';
-      p.textContent = parts.join(' · ');
-      box.appendChild(p);
-    };
-    const counts = [
-      this.t('insightsValues', { count: insights.rowCount - insights.emptyCount }),
-      this.t('insightsDistinct', { count: insights.distinctCount }),
-    ];
-    if (insights.emptyCount > 0) {
-      counts.push(this.t('insightsEmpty', { count: insights.emptyCount }));
-    }
-    line(counts);
-    if (insights.min !== undefined && insights.max !== undefined) {
-      const range = [`${this.t('insightsMin')} ${insights.min}`];
-      if (insights.avg !== undefined) range.push(`${this.t('insightsAvg')} ${insights.avg}`);
-      range.push(`${this.t('insightsMax')} ${insights.max}`);
-      line(range);
-    }
-    if (insights.filtered) {
-      const note = document.createElement('div');
-      note.className = 'st-column-insights-note';
-      note.textContent = this.t('insightsFiltered');
-      box.appendChild(note);
-    }
-    return box;
   }
 
   /**
