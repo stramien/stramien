@@ -58,6 +58,10 @@ export const nl: CompleteLocaleText = {
     '{rating} van {max}, {count} beoordelingen',
   ),
   editorInvalidNumber: 'Voer een geldig getal in',
+  cellEditorMoreValues: plural(
+    'nog {count} waarde niet getoond',
+    'nog {count} waarden niet getoond',
+  ),
   largeTextEditorHint:
     'Enter om op te slaan · Shift+Enter voor een nieuwe regel · Esc om te annuleren',
   largeTextEditorCounter: '{count} / {max}',

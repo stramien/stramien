@@ -113,6 +113,11 @@ export const DEFAULT_LOCALE_TEXT = {
   ),
   /** Shown in the number editor when the browser cannot read its text as a number. */
   editorInvalidNumber: 'Enter a valid number',
+  /**
+   * Last, disabled option of a `select` editor without `values` when the column has more than
+   * 500 distinct values (only the first 500 are listed). Placeholders: `{count}`.
+   */
+  cellEditorMoreValues: plural('{count} more value not listed', '{count} more values not listed'),
   /** Keyboard hint in the footer of the `largeText` editor. */
   largeTextEditorHint: 'Enter to save · Shift+Enter for new line · Esc to cancel',
   /** Character counter of the `largeText` editor with `maxLength`. Placeholders: `{count}`, `{max}`. */

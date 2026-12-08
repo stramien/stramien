@@ -58,6 +58,7 @@ export const es: CompleteLocaleText = {
     '{rating} de {max}, {count} reseñas',
   ),
   editorInvalidNumber: 'Introduzca un número válido',
+  cellEditorMoreValues: plural('{count} valor más sin mostrar', '{count} valores más sin mostrar'),
   largeTextEditorHint: 'Intro para guardar · Mayús+Intro para nueva línea · Esc para cancelar',
   largeTextEditorCounter: '{count} / {max}',
 

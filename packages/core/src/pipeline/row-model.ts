@@ -25,6 +25,9 @@ import {
   type TreeBuildConfig,
 } from './tree-model.js';
 
+/** Cache key suffix of a column's distinct values without the blank values of tree parents. */
+const TREE_DISTINCT_SUFFIX = '\u0001tree';
+
 /**
  * A transaction resolved against the current rows (see `RowModel.planTransaction`): the
  * nodes it removes and updates, and the rows it adds with their ids.
@@ -75,8 +78,15 @@ export class RowModel<TData = Record<string, unknown>> {
    * re-orderings. The first load still yields "0".."n-1", matching the row positions.
    */
   private autoIds = new WeakMap<object, string>();
-  /** Distinct values per column (set filters, select editors); reset whenever data changes. */
-  private distinctCache = new Map<string, string[]>();
+  /**
+   * Distinct values per column (set filters, select editors), with the column definition they
+   * were read with. They stay while the rows only sort, filter or expand; new data, a column
+   * definition swapped in under the same id and `invalidateDistinctValues` drop them.
+   */
+  private distinctCache = new Map<
+    string,
+    { colDef: ResolvedColDef<TData, unknown>; values: readonly string[] }
+  >();
   private nextAutoId = 0;
   /** Whether the duplicate `getRowId` warning was logged (once per grid). */
   private duplicateIdWarned = false;
@@ -476,8 +486,12 @@ export class RowModel<TData = Record<string, unknown>> {
     api: GridApi<TData>,
     treeConfig?: TreeBuildConfig<TData> | null,
   ): void {
-    // Recompute runs after every data change, including in-place cell edits
-    this.distinctCache.clear();
+    // Tree data leaves out the blank values of parents, which the tree built here decides (a
+    // filter can prune a parent's children): those lists are read again. Other columns keep
+    // theirs, as sorting, filtering and expanding change no cell values.
+    for (const key of this.distinctCache.keys()) {
+      if (key.endsWith(TREE_DISTINCT_SUFFIX)) this.distinctCache.delete(key);
+    }
     this.builtTree = null;
     if (this.mode === 'serverSide') {
       this.displayedNodes.forEach((node, idx) => {
@@ -667,13 +681,13 @@ export class RowModel<TData = Record<string, unknown>> {
     colDef: ResolvedColDef<TData, unknown>,
     api: GridApi<TData>,
     skipBlankParents = false,
-  ): string[] {
+  ): readonly string[] {
     if (this.mode === 'serverSide' && this.serverDistinctValues[colDef.colId]) {
-      return [...this.serverDistinctValues[colDef.colId]!];
+      return this.serverDistinctValues[colDef.colId]!;
     }
-    const cacheKey = skipBlankParents ? `${colDef.colId}\u0001tree` : colDef.colId;
+    const cacheKey = skipBlankParents ? `${colDef.colId}${TREE_DISTINCT_SUFFIX}` : colDef.colId;
     const cached = this.distinctCache.get(cacheKey);
-    if (cached) return [...cached];
+    if (cached && cached.colDef === colDef) return cached.values;
     const values = new Set<string>();
     for (const node of this.allNodes) {
       const raw = getRawCellValue(node, colDef, api);
@@ -686,7 +700,22 @@ export class RowModel<TData = Record<string, unknown>> {
     }
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
     const sorted = [...values].sort((a, b) => collator.compare(a, b));
-    this.distinctCache.set(cacheKey, sorted);
-    return [...sorted];
+    this.distinctCache.set(cacheKey, { colDef, values: sorted });
+    return sorted;
+  }
+
+  /**
+   * Drops the cached distinct values of `colIds`, or of every column: for cells changed in
+   * place, or getters and formatters that read something else than the row.
+   */
+  invalidateDistinctValues(colIds?: Iterable<string>): void {
+    if (!colIds) {
+      this.distinctCache.clear();
+      return;
+    }
+    for (const colId of colIds) {
+      this.distinctCache.delete(colId);
+      this.distinctCache.delete(`${colId}${TREE_DISTINCT_SUFFIX}`);
+    }
   }
 }

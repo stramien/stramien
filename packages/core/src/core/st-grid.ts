@@ -610,6 +610,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const all = new Set<string>();
     for (const ids of this.refreshColumns.values()) for (const id of ids) all.add(id);
     this.rowModel.quickFilterCache.clear();
+    this.rowModel.invalidateDistinctValues(all);
     this.renderer.refreshCells(undefined, all);
   };
 
@@ -805,13 +806,16 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const col = this.columnController.getColumn(colId);
         if (!col) return [];
         const fv = col.filterValues;
-        if (Array.isArray(fv)) return [...fv];
+        if (Array.isArray(fv)) return fv;
+        // The row model's cached list, not a copy: only the app's own function gets one
         const values = this.rowModel.getDistinctValues(
           col,
           this.api,
           Boolean(this.options.treeData),
         );
-        return typeof fv === 'function' ? fv({ values, colDef: col, api: this.api }) : values;
+        return typeof fv === 'function'
+          ? fv({ values: [...values], colDef: col, api: this.api })
+          : values;
       },
       getMountAdapter: () => this.options.componentMountAdapter,
       getLoading: () => this.loading,
@@ -1994,6 +1998,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // valueSetter ran, as it may write anywhere)
     if (applied.some((c) => c.colDef.valueSetter)) this.rowModel.quickFilterCache.clear();
     else this.rowModel.quickFilterCache.invalidate(applied.map((c) => c.node));
+    // Any column's getter or formatter can read the changed fields: list every column afresh
+    this.rowModel.invalidateDistinctValues();
     this.recomputeDataOnly(changes);
 
     if (source !== 'undo' && source !== 'redo' && (this.options.undoRedoCellEditing ?? true)) {
@@ -3743,6 +3749,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           if (this.destroyed || document.visibilityState === 'hidden') return;
           // A ticking formatter (a countdown, "5 minutes ago") changes the searched text too
           this.rowModel.quickFilterCache.clear();
+          this.rowModel.invalidateDistinctValues(ids);
           // The cells read the clock: cached find counts are stale
           this.findCacheKey = '';
           this.renderer.refreshCells(undefined, ids);
@@ -4450,6 +4457,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           )
         ) {
           this.rowModel.quickFilterCache.clear();
+          this.rowModel.invalidateDistinctValues();
         }
         // Any option can change how cells read (formats, locale texts): the next transaction
         // counts every find match again
@@ -5628,6 +5636,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (this.destroyed) return;
         // The app changed rows (or what its getters read) in place: search them afresh
         this.rowModel.quickFilterCache.clear();
+        this.rowModel.invalidateDistinctValues();
         // The cells read something the grid does not see: cached find counts are stale
         this.findCacheKey = '';
         this.renderer.refreshCells(

@@ -62,6 +62,10 @@ export const de: CompleteLocaleText = {
     '{rating} von {max}, {count} Bewertungen',
   ),
   editorInvalidNumber: 'Geben Sie eine gültige Zahl ein',
+  cellEditorMoreValues: plural(
+    '{count} weiterer Wert nicht aufgeführt',
+    '{count} weitere Werte nicht aufgeführt',
+  ),
   largeTextEditorHint: 'Enter zum Speichern · Umschalt+Enter für neue Zeile · Esc zum Abbrechen',
   largeTextEditorCounter: '{count} / {max}',
 

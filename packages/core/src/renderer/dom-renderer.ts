@@ -304,7 +304,7 @@ export interface RendererCallbacks<TData> {
   getHeaderCheckboxState: () => HeaderCheckboxState;
   getPaginationState: () => PaginationState;
   getPageSizeSelector: () => number[] | false;
-  getDistinctValues: (colId: string) => string[];
+  getDistinctValues: (colId: string) => readonly string[];
   getMountAdapter: () => ComponentMountAdapter | undefined;
   getLoading: () => boolean;
   getErrorMessage: () => string | null;
@@ -642,6 +642,29 @@ const FLOATING_MORE_VALUE = '\u0001st-more';
  * select's options). The rest are found through the search, or the popover's "More…".
  */
 const SET_FILTER_LIST_CAP = 500;
+
+/**
+ * The first SET_FILTER_LIST_CAP of a column's distinct values, for a select editor without
+ * `values`, and how many were left out. The cell's current value always stays (first when it
+ * is past the cap); when it is not among the values the editor adds it, so one value less is
+ * taken and the list never passes the cap.
+ */
+function capEditorValues(
+  distinct: readonly string[],
+  current: string,
+): { values: string[]; hidden: number } {
+  if (distinct.length <= SET_FILTER_LIST_CAP) return { values: [...distinct], hidden: 0 };
+  const at = distinct.indexOf(current);
+  if (at !== -1 && at < SET_FILTER_LIST_CAP) {
+    return {
+      values: distinct.slice(0, SET_FILTER_LIST_CAP),
+      hidden: distinct.length - SET_FILTER_LIST_CAP,
+    };
+  }
+  const values = distinct.slice(0, SET_FILTER_LIST_CAP - 1);
+  if (at !== -1) values.unshift(current);
+  return { values, hidden: distinct.length - values.length };
+}
 
 /** Pause in typing (ms) after which the set filter's search rebuilds its list. */
 const SET_FILTER_SEARCH_DEBOUNCE_MS = 150;
@@ -6755,13 +6778,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
         const select = document.createElement('select');
         select.className = 'st-cell-editor-select';
         select.setAttribute('aria-label', ariaLabel);
-        const options = editorParams.values
-          ? normalizeEditorOptions(editorParams.values)
-          : this.callbacks
-              .getDistinctValues(col.colId)
-              .filter((v) => v !== BLANK_SET_KEY)
-              .map((v) => ({ value: v as unknown, label: v }));
         const currentStr = rawVal == null ? '' : String(rawVal);
+        // Without `values` the column's own values are offered, at most SET_FILTER_LIST_CAP
+        let hiddenValues = 0;
+        let options: Array<{ value: unknown; label: string }>;
+        if (editorParams.values) {
+          options = normalizeEditorOptions(editorParams.values);
+        } else {
+          const capped = capEditorValues(
+            this.callbacks.getDistinctValues(col.colId).filter((v) => v !== BLANK_SET_KEY),
+            currentStr,
+          );
+          hiddenValues = capped.hidden;
+          options = capped.values.map((v) => ({ value: v, label: v }));
+        }
         let selectedIdx = options.findIndex((o) => Object.is(o.value, rawVal));
         if (selectedIdx === -1) {
           selectedIdx = options.findIndex(
@@ -6780,6 +6810,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
           el.selected = idx === selectedIdx;
           select.appendChild(el);
         });
+        if (hiddenValues > 0) {
+          // Says the list is cut off; it is last and disabled, so it is never chosen and the
+          // option indexes still match `options`
+          const note = document.createElement('option');
+          note.className = 'st-cell-editor-select-more';
+          note.disabled = true;
+          note.value = '';
+          note.textContent = this.t('cellEditorMoreValues', { count: hiddenValues });
+          select.appendChild(note);
+        }
         const initialIdx = selectedIdx;
         if (resume?.changed) {
           const resumeIdx = options.findIndex((o) => Object.is(o.value, resume.value));
@@ -9893,7 +9933,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       moreNote.className = 'st-popover-note st-set-more';
       moreNote.hidden = true;
 
-      let matching: string[] = distinct;
+      let matching: readonly string[] = distinct;
       let matchingQuery = '';
       const syncSelectAll = () => {
         let selected = 0;
