@@ -46,9 +46,9 @@ export interface RowHeightsViewport {
   getBodyScrollTop(): number;
   /** Height of the part of the page (or scroll container) the body can be seen through. */
   getBodyViewportHeight(): number;
-  /** Scrolls the body so its top shows `contentTop` px of rows (see DomRenderer). */
+  /** Scrolls the body so its top shows `contentTop` px of rows (see Viewport). */
   setBodyScrollTop(contentTop: number, scrollTop?: number): void;
-  /** The stretch for a body laid out now (see DomRenderer.currentStretch). */
+  /** The stretch for a body laid out now (see Viewport.currentStretch). */
   currentStretch(virtualized: boolean): ScrollStretch | null;
   /** Whether the rendered body is stretched. */
   isStretched(): boolean;

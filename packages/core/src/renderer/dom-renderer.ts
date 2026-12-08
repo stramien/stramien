@@ -76,13 +76,7 @@ import { RowHeights } from './row-heights.js';
 import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
 import { ToolbarView } from './toolbar-view.js';
 import { TreeRowDecorator } from './tree-rows.js';
-import {
-  computeScrollStretch,
-  contentToScrollOffset,
-  type ScrollStretch,
-  scrollToContentOffset,
-  stretchWindow,
-} from './virtual-height-index.js';
+import { Viewport } from './viewport.js';
 
 export type RenderBodyMode = 'full' | 'scroll' | 'expand' | 'data';
 
@@ -503,16 +497,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private popoverHost!: PopoverHost;
 
   private resizeObserver: ResizeObserver | null = null;
-  /**
-   * Layout reads of page-scroll mode that only change with a resize or a layout option: the
-   * scroll parent (null: the window), its top padding and the sticky header's `top` (null:
-   * not read yet). Null when not read since the last `invalidatePageLayout`.
-   */
-  private pageLayout: {
-    scrollParent: HTMLElement | null;
-    paddingTop: number;
-    headerTop: number | null;
-  } | null = null;
   private mountedHandleMap = new Map<string, MountedComponentHandle>();
   private linkedBodyRows: HTMLElement[][] = [];
   private renderedRowIds: string[] = [];
@@ -527,20 +511,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private rowHeights!: RowHeights<TData>;
   /** `masterDetail`: the detail panels under expanded master rows. */
   private masterDetail!: MasterDetailView<TData>;
-  private renderedVirtualRange: { start: number; end: number; virtualized: boolean } = {
-    start: 0,
-    end: 0,
-    virtualized: false,
-  };
-  /** How the rendered body maps scroll px onto row px: null until stretched (see C83). */
-  private bodyStretch: ScrollStretch | null = null;
-  /**
-   * The content offset the grid last scrolled a stretched body to, and the body's `scrollTop`
-   * after it. One scroll px holds several px of rows: reading the content offset back from
-   * `scrollTop` (rounded by the browser) would land up to that many px off.
-   */
-  private stretchAnchor: { scrollTop: number; contentTop: number } | null = null;
-  private scrollRafId: number | null = null;
+  /** Vertical and page scrolling, the stretch, the sticky inset and the virtual row window. */
+  private viewport!: Viewport<TData>;
   private hScrollLeader: 'body' | 'bar' | null = null;
   private hScrollLeaderTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSyncedBarScrollLeft = 0;
@@ -551,14 +523,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private cachedMaxScrollLeft = 0;
   private scrolledLeftState = false;
   private scrolledRightState = false;
-  private pendingScrollTop: number | null = null;
-  /** Content height without `maxHeight`: the page (or a scrolling ancestor) scrolls the rows. */
-  private pageScroll = false;
-  private pageScrollHandler: (() => void) | null = null;
-  private nearEndRafId: number | null = null;
-  private pageResizeHandler: (() => void) | null = null;
   private headerStackEl!: HTMLDivElement;
-  private lastViewportHeight = 0;
   /** The pagination footer inside `paginationEl`; built right after the shell. */
   private paginationView!: PaginationView;
   private destroyed = false;
@@ -665,21 +630,42 @@ export class DomRenderer<TData = Record<string, unknown>> {
       cardRowHeightPx: () => this.card.rowHeightPx(),
       rowPool: this.rowPool,
       renderedRowIds: () => this.renderedRowIds,
-      renderedVirtualRange: () => this.renderedVirtualRange,
+      renderedVirtualRange: () => this.viewport.renderedRange,
       viewport: {
-        getBodyScrollTop: () => this.getBodyScrollTop(),
-        getBodyViewportHeight: () => this.getBodyViewportHeight(),
-        setBodyScrollTop: (contentTop, scrollTop) => this.setBodyScrollTop(contentTop, scrollTop),
-        currentStretch: (virtualized) => this.currentStretch(virtualized),
-        isStretched: () => this.bodyStretch !== null,
-        setStretch: (stretch) => {
-          this.bodyStretch = stretch;
-        },
+        getBodyScrollTop: () => this.viewport.getBodyScrollTop(),
+        getBodyViewportHeight: () => this.viewport.getBodyViewportHeight(),
+        setBodyScrollTop: (contentTop, scrollTop) =>
+          this.viewport.setBodyScrollTop(contentTop, scrollTop),
+        currentStretch: (virtualized) => this.viewport.currentStretch(virtualized),
+        isStretched: () => this.viewport.isStretched(),
+        setStretch: (stretch) => this.viewport.setStretch(stretch),
         setZoneVirtualPadding: (padTop, padBottom) => this.setZoneVirtualPadding(padTop, padBottom),
-        isPageScroll: () => this.pageScroll,
-        hasPendingScrollTop: () => this.pendingScrollTop !== null,
+        isPageScroll: () => this.viewport.isPageScroll(),
+        hasPendingScrollTop: () => this.viewport.pendingScrollTop !== null,
       },
       detail: () => this.masterDetail,
+    });
+    this.viewport = new Viewport<TData>(this.ctx, {
+      getVirtualizationConfig: () => this.callbacks.getVirtualizationConfig(),
+      onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
+        this.callbacks.onVisibleRowsEnd(lastVisibleRowIndex, rowCount),
+      wantsVisibleRowsEnd: () => this.callbacks.wantsVisibleRowsEnd(),
+      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
+      getLoading: () => this.callbacks.getLoading(),
+      bodyViewportEl: this.bodyViewportEl,
+      headerStackEl: this.headerStackEl,
+      heights: this.rowHeights,
+      rowPool: this.rowPool,
+      galleryColumns: () => (this.card.variant === 'gallery' ? this.card.galleryCols : 1),
+      renderBody: (mode) => this.renderBody(undefined, mode),
+      setZoneVirtualPadding: (padTop, padBottom) => this.setZoneVirtualPadding(padTop, padBottom),
+      syncDetailOffsets: () => this.masterDetail.syncOffsets(),
+      closeContextMenu: () => this.contextMenuView.close(false),
+      getScrollLeft: () => this.bodyCenterEl.scrollLeft,
+      setScrollLeft: (left) => {
+        this.bodyCenterEl.scrollLeft = left;
+        this.syncHorizontalScroll(this.bodyCenterEl.scrollLeft, 'layout');
+      },
     });
     this.card = new CardLayout<TData>(this.ctx, {
       getViewLayout: () => this.callbacks.getViewLayout(),
@@ -693,7 +679,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       surfaceEl: this.surfaceEl,
       bodyViewportEl: this.bodyViewportEl,
       heightIndex: this.rowHeights.index,
-      getBodyScrollTop: () => this.getBodyScrollTop(),
+      getBodyScrollTop: () => this.viewport.getBodyScrollTop(),
       onLayoutSwitched: () => {
         this.rowHeights.refreshRowHeightPx();
         this.renderedZoneColSig = '';
@@ -926,7 +912,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getApi: () => this.callbacks.getApi(),
       bodyViewportEl: this.bodyViewportEl,
       rowPool: this.rowPool,
-      isPageScroll: () => this.pageScroll,
+      isPageScroll: () => this.viewport.isPageScroll(),
       findBodyCell: (rowId, colId) => this.findBodyCell(rowId, colId),
       setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
@@ -945,7 +931,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       headerRightEl: this.headerRightEl,
       bodyViewportEl: this.bodyViewportEl,
       bodyCenterEl: this.bodyCenterEl,
-      setScrollPosition: (position) => this.setScrollPosition(position),
+      setScrollPosition: (position) => this.viewport.setScrollPosition(position),
       closePopovers: () => this.popoverHost.close(),
     });
     this.headerView = new HeaderView<TData>(this.ctx, {
@@ -1035,12 +1021,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
       noteHeaderTabStop: (colId) => this.headerView.noteTabStop(colId),
       ensureRowRendered: (rowIndex) => this.ensureRowRendered(rowIndex),
       scrollColumnIntoView: (colIndex) => this.scrollColumnIntoView(colIndex),
-      revealRowLine: (rowIndex) => this.revealRowLine(rowIndex),
-      isStretched: () => this.bodyStretch !== null,
+      revealRowLine: (rowIndex) => this.viewport.revealRowLine(rowIndex),
+      isStretched: () => this.viewport.isStretched(),
       isCardMode: () => this.card.active,
       isCellSelectionOn: () => this.cellRange.isCellSelectionOn(),
       startEditingCell: (rowId, colId) => this.cellEditor.startEditingCell(rowId, colId),
-      getBodyViewportHeight: () => this.getBodyViewportHeight(),
+      getBodyViewportHeight: () => this.viewport.getBodyViewportHeight(),
       rowHeightPx: () => this.rowHeights.rowHeightPx,
     });
     this.cellRange.attachListeners();
@@ -1207,7 +1193,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
       { passive: true },
     );
-    this.bodyViewportEl.addEventListener('scroll', () => this.handleVerticalScroll(), {
+    this.bodyViewportEl.addEventListener('scroll', () => this.viewport.handleVerticalScroll(), {
       passive: true,
     });
 
@@ -1319,10 +1305,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver((entries) => {
         // A size change can come with a different scroll container layout
-        this.invalidatePageLayout();
+        this.viewport.invalidatePageLayout();
         for (const entry of entries) {
           if (entry.target === this.headerStackEl) {
-            this.syncStickyInset();
+            this.viewport.syncStickyInset();
             // Lets focused cells scroll clear of a sticky header (scroll-margin-top)
             this.rootEl.style.setProperty(
               '--st-header-stack-height',
@@ -1331,12 +1317,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
             continue;
           }
           if (entry.target === this.bodyViewportEl) {
-            // A taller (or shorter) viewport needs a different set of virtual rows
-            const height = Math.floor(entry.contentRect.height);
-            if (height !== this.lastViewportHeight) {
-              this.lastViewportHeight = height;
-              this.rewindowIfNeeded();
-            }
+            this.viewport.handleBodyViewportResize(Math.floor(entry.contentRect.height));
             continue;
           }
           const width = Math.floor(entry.contentRect.width);
@@ -1419,57 +1400,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const top = typeof options.stickyHeader === 'object' ? options.stickyHeader.top : undefined;
     if (sticky && top) this.rootEl.style.setProperty('--st-sticky-top', top);
     else this.rootEl.style.removeProperty('--st-sticky-top');
-    this.syncStickyInset();
-
-    if (pageScroll === this.pageScroll) return;
-    this.pageScroll = pageScroll;
-    if (pageScroll) {
-      // Scroll events do not bubble; a capturing listener on the window sees the page and
-      // any scrolling ancestor
-      this.pageScrollHandler = () => {
-        this.contextMenuView.close(false);
-        this.rewindowIfNeeded();
-        this.scheduleVisibleEndCheck();
-      };
-      this.pageResizeHandler = () => {
-        // A responsive layout may change the scroll container's padding
-        this.syncStickyInset();
-        this.rewindowIfNeeded();
-      };
-      const signal = this.lifetime.signal;
-      window.addEventListener('scroll', this.pageScrollHandler, {
-        capture: true,
-        passive: true,
-        signal,
-      });
-      window.addEventListener('resize', this.pageResizeHandler, { passive: true, signal });
-    } else {
-      this.removePageScrollListeners();
-    }
-  }
-
-  private removePageScrollListeners(): void {
-    if (!this.pageScrollHandler) return;
-    window.removeEventListener('scroll', this.pageScrollHandler, { capture: true });
-    if (this.pageResizeHandler) window.removeEventListener('resize', this.pageResizeHandler);
-    this.pageScrollHandler = null;
-    this.pageResizeHandler = null;
-  }
-
-  /**
-   * Sets `--st-sticky-inset` to the top padding of the scroll container the sticky header
-   * sticks in, which CSS would otherwise add to the header's `top`. The window has none.
-   */
-  private syncStickyInset(): void {
-    // Called on everything that can move the grid or change its scroll container's layout
-    this.invalidatePageLayout();
-    const padding = this.rootEl.hasAttribute('data-st-sticky')
-      ? this.readPageLayout().paddingTop
-      : 0;
-    const value = padding > 0 ? `${padding}px` : '';
-    if (this.rootEl.style.getPropertyValue('--st-sticky-inset') === value) return;
-    if (value) this.rootEl.style.setProperty('--st-sticky-inset', value);
-    else this.rootEl.style.removeProperty('--st-sticky-inset');
+    this.viewport.syncStickyInset();
+    this.viewport.setPageScroll(pageScroll);
   }
 
   /** Built-in text (see `localeText`). */
@@ -1731,115 +1663,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return `${ids(zones.left)}|${ids(zones.center)}|${ids(zones.right)}`;
   }
 
-  /**
-   * Offset of the body's visible top from its first row, in row px (also when the body is
-   * stretched). With page scrolling (content height without `maxHeight`) that is how far the
-   * page has scrolled past the body's top.
-   */
-  private getBodyScrollTop(): number {
-    if (!this.pageScroll) {
-      const scrollTop = this.bodyViewportEl.scrollTop;
-      const stretch = this.bodyStretch;
-      if (!stretch?.stretched) return scrollTop;
-      const anchor = this.stretchAnchor;
-      if (anchor && scrollTop === anchor.scrollTop) return anchor.contentTop;
-      return scrollToContentOffset(scrollTop, stretch);
-    }
-    const view = this.getPageViewport();
-    const rect = this.bodyViewportEl.getBoundingClientRect();
-    return Math.max(0, view.top + this.stickyHeaderHeight() - rect.top);
-  }
-
-  /** Height of the part of the page (or scroll container) the body can be seen through. */
-  private getBodyViewportHeight(): number {
-    if (!this.pageScroll) return this.bodyViewportEl.clientHeight || 480;
-    const view = this.getPageViewport();
-    return Math.max(1, view.height - this.stickyHeaderHeight()) || 480;
-  }
-
-  /** Height the sticky header covers at the top of the page viewport. */
-  private stickyHeaderHeight(): number {
-    if (!this.rootEl.hasAttribute('data-st-sticky')) return 0;
-    const layout = this.readPageLayout();
-    // Read after syncStickyInset, as its `top` subtracts the inset
-    layout.headerTop ??= Number.parseFloat(getComputedStyle(this.headerStackEl).top) || 0;
-    // A sticky `top` counts from the scroll container's content box, below its top padding
-    return Math.max(0, layout.paddingTop + layout.headerTop + this.headerStackEl.offsetHeight);
-  }
-
-  /** The nearest scrolling ancestor (or the window) the grid scrolls with in page mode. */
-  private getScrollParent(): HTMLElement | null {
-    return this.readPageLayout().scrollParent;
-  }
-
-  /**
-   * The page-scroll layout reads (see `pageLayout`), from the cache when it is still about
-   * the grid's current place. Page scrolling reads them several times per frame; walking
-   * the ancestors with getComputedStyle each time would cost a style read per ancestor.
-   */
-  private readPageLayout(): {
-    scrollParent: HTMLElement | null;
-    paddingTop: number;
-    headerTop: number | null;
-  } {
-    const cached = this.pageLayout;
-    if (
-      cached &&
-      (cached.scrollParent ? cached.scrollParent.contains(this.rootEl) : this.rootEl.isConnected)
-    ) {
-      return cached;
-    }
-    const scrollParent = this.findScrollParent();
-    const layout = {
-      scrollParent,
-      paddingTop: scrollParent
-        ? Number.parseFloat(getComputedStyle(scrollParent).paddingTop) || 0
-        : 0,
-      headerTop: null,
-    };
-    // A grid outside the document has no layout to keep
-    this.pageLayout = this.rootEl.isConnected ? layout : null;
-    return layout;
-  }
-
-  /** Forgets the page-scroll layout reads: on resize and layout option changes. */
-  private invalidatePageLayout(): void {
-    this.pageLayout = null;
-  }
-
-  private findScrollParent(): HTMLElement | null {
-    let el = this.rootEl.parentElement;
-    while (el && el !== document.body && el !== document.documentElement) {
-      const { overflowY } = getComputedStyle(el);
-      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return el;
-      el = el.parentElement;
-    }
-    return null;
-  }
-
-  private getPageViewport(): { top: number; height: number } {
-    const parent = this.getScrollParent();
-    if (!parent) {
-      return { top: 0, height: window.innerHeight || document.documentElement.clientHeight };
-    }
-    const rect = parent.getBoundingClientRect();
-    return { top: rect.top + parent.clientTop, height: parent.clientHeight };
-  }
-
   /** `api.getScrollPosition`. */
   getScrollPosition(): { top: number; left: number } {
-    return { top: Math.round(this.getBodyScrollTop()), left: this.bodyCenterEl.scrollLeft };
+    return this.viewport.getScrollPosition();
   }
 
   /** `api.setScrollPosition`. */
   setScrollPosition(position: { top?: number; left?: number }): void {
-    if (position.left !== undefined && Number.isFinite(position.left)) {
-      this.bodyCenterEl.scrollLeft = Math.max(0, position.left);
-      this.syncHorizontalScroll(this.bodyCenterEl.scrollLeft, 'layout');
-    }
-    if (position.top !== undefined && Number.isFinite(position.top)) {
-      this.scrollBodyTo(position.top);
-    }
+    this.viewport.setScrollPosition(position);
   }
 
   /**
@@ -1847,263 +1678,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * False when there is no such row.
    */
   scrollRowIntoView(rowIndex: number, align: ScrollAlign): boolean {
-    if (rowIndex < 0 || rowIndex >= this.callbacks.getDisplayedRows().length) return false;
-    // The index may predate a page change or new data: measure against the current rows
-    if (this.rowHeights.index.getCount() !== this.callbacks.getDisplayedRows().length) {
-      this.rowHeights.rebuildHeightIndex(this.callbacks.getDisplayedRows());
-    }
-    const viewHeight = this.getBodyViewportHeight();
-    const rowTop = this.rowHeights.index.getRowOffset(rowIndex);
-    const rowHeight = this.rowHeights.index.getRowHeight(rowIndex) || this.rowHeights.rowHeightPx;
-    // In page-scroll mode the body's top may still be below the visible area (negative)
-    const current = this.pageScroll ? this.getPageScrollPastBody() : this.getBodyScrollTop();
-    let next: number;
-    if (align === 'start') next = rowTop;
-    else if (align === 'end') next = rowTop + rowHeight - viewHeight;
-    else if (align === 'center') next = rowTop + rowHeight / 2 - viewHeight / 2;
-    else if (rowTop >= current && rowTop + rowHeight <= current + viewHeight) return true;
-    else next = rowTop < current ? rowTop : rowTop + rowHeight - viewHeight;
-    this.scrollBodyTo(next, current);
-    return true;
-  }
-
-  /**
-   * Scrolls the least that brings a displayed row's own line (without its open detail panel)
-   * into view, as the browser's focus scroll would. A line taller than the viewport that is
-   * partly in view stays where it is, so moving focus along it doesn't jump.
-   */
-  private revealRowLine(rowIndex: number): void {
-    const rows = this.callbacks.getDisplayedRows();
-    if (this.rowHeights.index.getCount() !== rows.length) this.rowHeights.rebuildHeightIndex(rows);
-    const viewHeight = this.getBodyViewportHeight();
-    const current = this.getBodyScrollTop();
-    const top = this.rowHeights.index.getRowOffset(rowIndex);
-    let height = this.rowHeights.index.getRowHeight(rowIndex) || this.rowHeights.rowHeightPx;
-    const id = rows[rowIndex]?.id;
-    if (id !== undefined && this.rowPool.get(id)?.expanded) {
-      const detail = this.rowHeights.detailHeight(id);
-      height = Math.max(1, height - detail);
-    }
-    const bottom = top + height;
-    let next: number;
-    if (height > viewHeight) {
-      if (top < current + viewHeight && bottom > current) return;
-      next = top;
-    } else if (top >= current && bottom <= current + viewHeight) {
-      return;
-    } else {
-      next = top < current ? top : bottom - viewHeight;
-    }
-    this.scrollBodyTo(next, current);
-  }
-
-  /** Scrolls so the body shows from `top` px below its first row. */
-  private scrollBodyTo(
-    top: number,
-    current = this.pageScroll ? this.getPageScrollPastBody() : this.getBodyScrollTop(),
-  ): void {
-    if (this.pageScroll) {
-      // The page clamps it; the body may not start at the top of the page
-      this.scrollPageBy(top - current);
-      this.renderBodyAt(Math.max(0, this.getBodyScrollTop()), 'scroll');
-      return;
-    }
-    const max = Math.max(0, this.rowHeights.index.getTotalHeight() - this.getBodyViewportHeight());
-    const next = Math.min(max, Math.max(0, Math.round(top)));
-    this.setBodyScrollTop(next);
-    this.renderBodyAt(next, 'scroll');
-  }
-
-  /**
-   * The stretch for a body laid out now: `virtualized` rows taller than the browser lets an
-   * element be scroll through a capped height (C83). Never with page scrolling: the page's
-   * own scroll position can't be remapped.
-   */
-  private currentStretch(virtualized: boolean): ScrollStretch | null {
-    if (this.pageScroll || !virtualized) return null;
-    const stretch = computeScrollStretch(
-      this.rowHeights.index.getTotalHeight(),
-      this.getBodyViewportHeight(),
-    );
-    return stretch.stretched ? stretch : null;
-  }
-
-  /**
-   * Scrolls the body (not the page) so its top shows `contentTop` px of rows, at scroll
-   * position `scrollTop`: the same number unless the body is stretched.
-   */
-  private setBodyScrollTop(
-    contentTop: number,
-    scrollTop = this.bodyStretch ? contentToScrollOffset(contentTop, this.bodyStretch) : contentTop,
-  ): void {
-    if (this.pageScroll) return;
-    if (!this.bodyStretch) {
-      this.stretchAnchor = null;
-      this.bodyViewportEl.scrollTop = scrollTop;
-      return;
-    }
-    // Most renders keep the position: don't write (and so scroll) for nothing
-    if (Math.abs(this.bodyViewportEl.scrollTop - scrollTop) >= 0.5) {
-      this.bodyViewportEl.scrollTop = scrollTop;
-    }
-    // The position as the browser keeps it (rounded): a scroll the user makes from there,
-    // however small, reads as a new position
-    this.stretchAnchor = { scrollTop: this.bodyViewportEl.scrollTop, contentTop };
-  }
-
-  /** Like `getBodyScrollTop` in page-scroll mode, but negative while the body is below. */
-  private getPageScrollPastBody(): number {
-    const view = this.getPageViewport();
-    const rect = this.bodyViewportEl.getBoundingClientRect();
-    return view.top + this.stickyHeaderHeight() - rect.top;
-  }
-
-  private scrollPageBy(delta: number): void {
-    if (Math.abs(delta) < 1) return;
-    const parent = this.getScrollParent();
-    if (parent) parent.scrollTop += delta;
-    else window.scrollBy(0, delta);
-  }
-
-  private computeVirtualWindow(
-    rows: RowNode<TData>[],
-    scrollTop = this.getBodyScrollTop(),
-    reuseHeightIndex = false,
-  ): {
-    start: number;
-    end: number;
-    virtualized: boolean;
-    rowHeight: number;
-    padTop: number;
-    padBottom: number;
-    clampedScrollTop: number;
-    /** Scroll position for `clampedScrollTop`; padding is in scroll px too (see stretch). */
-    scrollTop: number;
-    stretch: ScrollStretch | null;
-  } {
-    const cfg = this.callbacks.getVirtualizationConfig();
-    const rowHeight = this.rowHeights.rowHeightPx;
-    const totalRows = rows.length;
-    if (!cfg.enabled || totalRows <= cfg.threshold) {
-      if (!reuseHeightIndex) this.rowHeights.rebuildHeightIndex(rows);
-      return {
-        start: 0,
-        end: totalRows,
-        virtualized: false,
-        rowHeight,
-        padTop: 0,
-        padBottom: 0,
-        clampedScrollTop: Math.max(0, scrollTop),
-        scrollTop: Math.max(0, scrollTop),
-        stretch: null,
-      };
-    }
-    if (!reuseHeightIndex || this.rowHeights.index.getCount() !== totalRows) {
-      this.rowHeights.rebuildHeightIndex(rows);
-    }
-    const range = this.rowHeights.index.computeRange(
-      scrollTop,
-      this.getBodyViewportHeight(),
-      cfg.overscan,
-    );
-    const stretch = this.currentStretch(true);
-    if (this.card.variant === 'gallery' && this.card.galleryCols > 1) {
-      // Whole lines of cards: the window starts and ends at a line, and a short last line
-      // still takes a full line's height
-      const n = this.card.galleryCols;
-      const start = Math.floor(range.start / n) * n;
-      const end = Math.min(totalRows, Math.ceil(range.end / n) * n);
-      // A short last line takes a full line: once rendered it does so itself, before that
-      // the padding holds the missing part (so the height stays the same near the end)
-      const missing = end < totalRows ? (n - (totalRows % n)) % n : 0;
-      // Lines stay whole: no trimming of a stretched window
-      const win = stretchWindow(
-        this.rowHeights.index,
-        {
-          start,
-          end,
-          padTop: this.rowHeights.index.getRowOffset(start),
-          padBottom:
-            this.rowHeights.index.getTotalHeight() -
-            this.rowHeights.index.getRowOffset(end) +
-            missing * rowHeight,
-          clampedScrollTop: range.clampedScrollTop,
-        },
-        stretch,
-        false,
-      );
-      return {
-        ...win,
-        virtualized: true,
-        rowHeight,
-        clampedScrollTop: range.clampedScrollTop,
-        stretch,
-      };
-    }
-    const win = stretchWindow(this.rowHeights.index, range, stretch);
-    return {
-      ...win,
-      virtualized: true,
-      rowHeight,
-      clampedScrollTop: range.clampedScrollTop,
-      stretch,
-    };
-  }
-
-  private handleVerticalScroll(): void {
-    this.contextMenuView.close(false);
-    this.rewindowIfNeeded();
-    this.scheduleVisibleEndCheck();
+    return this.viewport.scrollRowIntoView(rowIndex, align);
   }
 
   /** Reports the last visible row once per frame (see `onVisibleRowsEnd`). */
   scheduleVisibleEndCheck(): void {
-    if (this.nearEndRafId !== null || !this.callbacks.wantsVisibleRowsEnd()) return;
-    this.nearEndRafId = requestAnimationFrame(() => {
-      this.nearEndRafId = null;
-      this.reportVisibleRowsEnd();
-    });
-  }
-
-  private reportVisibleRowsEnd(): void {
-    if (this.destroyed || this.callbacks.getLoading()) return;
-    const rowCount = this.callbacks.getDisplayedRows().length;
-    if (rowCount === 0) {
-      this.callbacks.onVisibleRowsEnd(-1, 0);
-      return;
-    }
-    if (this.rowHeights.index.getCount() !== rowCount) return;
-    const top = this.pageScroll ? this.getPageScrollPastBody() : this.getBodyScrollTop();
-    const bottom = top + this.getBodyViewportHeight();
-    // In page-scroll mode the body can still be below the fold
-    if (bottom <= 0) return;
-    const last = this.rowHeights.index.findRowAtOffset(Math.max(0, bottom - 1));
-    this.callbacks.onVisibleRowsEnd(last, rowCount);
-  }
-
-  /** Re-renders the body when the visible row range changed (scroll or viewport resize). */
-  private rewindowIfNeeded(): void {
-    if (!this.renderedVirtualRange.virtualized) return;
-    if (this.scrollRafId !== null) return;
-    this.scrollRafId = requestAnimationFrame(() => {
-      this.scrollRafId = null;
-      const rows = this.callbacks.getDisplayedRows();
-      const next = this.computeVirtualWindow(rows, this.getBodyScrollTop(), true);
-      if (
-        next.start !== this.renderedVirtualRange.start ||
-        next.end !== this.renderedVirtualRange.end ||
-        !next.stretch !== !this.bodyStretch
-      ) {
-        this.renderBody(undefined, 'scroll');
-      } else if (next.stretch) {
-        // Stretched, a scroll px moves the rows further than one px: the same rows move up
-        this.bodyStretch = next.stretch;
-        this.setZoneVirtualPadding(next.padTop, next.padBottom);
-        // A resized viewport maps the same rows to another scroll position
-        this.setBodyScrollTop(next.clampedScrollTop, next.scrollTop);
-        this.masterDetail.syncOffsets();
-      }
-    });
+    this.viewport.scheduleVisibleEndCheck();
   }
 
   private tryPatchBodyInPlace(cellChanges: Map<string, CellChangePatch>): boolean {
@@ -2119,7 +1699,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.callbacks.hasRowHeightCallback()) {
       // New data can mean new `getRowHeight`s: rows outside the window that changed height
       // change the padding around it, which only renderBody sets
-      const firstOffset = () => this.rowHeights.index.getRowOffset(this.renderedVirtualRange.start);
+      const firstOffset = () =>
+        this.rowHeights.index.getRowOffset(this.viewport.renderedRange.start);
       const before = [this.rowHeights.index.getTotalHeight(), firstOffset()];
       this.rowHeights.rebuildHeightIndex(rows);
       if (this.rowHeights.index.getTotalHeight() !== before[0] || firstOffset() !== before[1]) {
@@ -2127,7 +1708,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
 
-    const win = this.computeVirtualWindow(rows, this.getBodyScrollTop(), true);
+    const win = this.viewport.computeVirtualWindow(rows, this.viewport.getBodyScrollTop(), true);
     const visibleSlice = win.virtualized ? rows.slice(win.start, win.end) : rows;
     if (visibleSlice.length !== this.renderedRowIds.length) return false;
     for (let i = 0; i < visibleSlice.length; i++) {
@@ -2391,7 +1972,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.removeSkeletonRows();
     const flipFrom = this.rowAnimator.captureRowPositions(mode);
     // Capture scroll & focused body element before re-rendering so live updates stay seamless
-    let prevScrollTop = this.pendingScrollTop ?? this.getBodyScrollTop();
+    let prevScrollTop = this.viewport.pendingScrollTop ?? this.viewport.getBodyScrollTop();
     // Gallery cards per line changed: the line of the card that was first in view
     const galleryAnchorTop = this.card.takeAnchorScrollTop(this.rowHeights.rowHeightPx);
     if (galleryAnchorTop !== null) prevScrollTop = galleryAnchorTop;
@@ -2445,9 +2026,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.linkedBodyRows = [];
       this.renderedRowIds = [];
       this.renderedZoneColSig = '';
-      this.renderedVirtualRange = { start: 0, end: 0, virtualized: false };
-      this.bodyStretch = null;
-      this.stretchAnchor = null;
+      this.viewport.resetWindow();
       this.rowHeights.clearIndex();
       return suspended;
     };
@@ -2487,7 +2066,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     if (rows.length === 0) {
       const suspended = clearToOverlay();
-      this.scheduleVisibleEndCheck();
+      this.viewport.scheduleVisibleEndCheck();
       this.overlayEl.hidden = false;
       this.overlayEl.replaceChildren();
       const msg = document.createElement('span');
@@ -2516,7 +2095,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (
       mode === 'expand' &&
       prevScrollTop > 0 &&
-      this.pendingScrollTop === null &&
+      this.viewport.pendingScrollTop === null &&
       this.rowHeights.index.getCount() === rows.length
     ) {
       const anchorIndex = this.rowHeights.index.findRowAtOffset(prevScrollTop);
@@ -2537,7 +2116,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
 
-    const win = this.computeVirtualWindow(rows, effectiveScrollTop, true);
+    const win = this.viewport.computeVirtualWindow(rows, effectiveScrollTop, true);
     const visibleRows = win.virtualized ? rows.slice(win.start, win.end) : rows;
     const nextVisibleIdSet = new Set(visibleRows.map((r) => r.id));
 
@@ -2570,17 +2149,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
 
     this.overlayEl.hidden = true;
-    this.bodyStretch = win.stretch;
+    this.viewport.setStretch(win.stretch);
     this.setZoneVirtualPadding(win.padTop, win.padBottom);
 
-    this.renderedVirtualRange = {
+    this.viewport.setRenderedRange({
       start: win.start,
       end: win.end,
       virtualized: win.virtualized,
-    };
+    });
     this.renderedRowIds = visibleRows.map((r) => r.id);
     this.renderedZoneColSig = nextColSig;
-    this.scheduleVisibleEndCheck();
+    this.viewport.scheduleVisibleEndCheck();
 
     const leftOffset = 0;
     const centerOffset = zones.left.length;
@@ -2713,7 +2292,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     const appliedScrollTop = win.virtualized ? win.clampedScrollTop : effectiveScrollTop;
     // With page scrolling the body has no scroll position of its own to restore
-    this.setBodyScrollTop(appliedScrollTop, win.virtualized ? win.scrollTop : appliedScrollTop);
+    this.viewport.setBodyScrollTop(
+      appliedScrollTop,
+      win.virtualized ? win.scrollTop : appliedScrollTop,
+    );
     this.bodyCenterEl.scrollLeft = prevScrollLeft;
 
     this.rowHeights.syncAutoRowHeightsAndDetails(appliedScrollTop);
@@ -3493,36 +3075,27 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * it synchronously. No-op when the row is already rendered.
    */
   private ensureRowRendered(rowIndex: number): void {
-    const range = this.renderedVirtualRange;
+    const viewport = this.viewport;
+    const range = viewport.renderedRange;
     if (!range.virtualized || (rowIndex >= range.start && rowIndex < range.end)) return;
-    const viewportHeight = this.getBodyViewportHeight();
+    const viewportHeight = viewport.getBodyViewportHeight();
     const rowTop = this.rowHeights.index.getRowOffset(rowIndex);
     const rowSlotHeight =
       this.rowHeights.index.getRowHeight(rowIndex) || this.rowHeights.rowHeightPx;
-    const current = this.getBodyScrollTop();
+    const current = viewport.getBodyScrollTop();
     const nextTop =
       rowTop < current ? rowTop : Math.max(0, rowTop + rowSlotHeight - viewportHeight);
-    if (this.pageScroll) {
-      this.scrollPageBy(nextTop - current);
+    if (viewport.isPageScroll()) {
+      viewport.scrollPageBy(nextTop - current);
     } else {
-      this.setBodyScrollTop(nextTop);
+      viewport.setBodyScrollTop(nextTop);
     }
-    this.renderBodyAt(nextTop, 'scroll');
+    viewport.renderBodyAt(nextTop, 'scroll');
   }
 
   /** Scrolls the body back to the first row (not the page in page-scroll mode). */
   resetBodyScroll(): void {
-    this.setBodyScrollTop(0);
-  }
-
-  /** Renders the body for an explicit scroll offset (the DOM may not report it yet). */
-  private renderBodyAt(scrollTop: number, mode: RenderBodyMode = 'scroll'): void {
-    this.pendingScrollTop = scrollTop;
-    try {
-      this.renderBody(undefined, mode);
-    } finally {
-      this.pendingScrollTop = null;
-    }
+    this.viewport.resetBodyScroll();
   }
 
   private populateBodyCellContent(
@@ -3944,8 +3517,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.fillHandle.endDrag();
     // Drop an open editor without committing: removing it would fire blur → commit
     this.cellEditor.suspend();
-    if (this.scrollRafId !== null) cancelAnimationFrame(this.scrollRafId);
-    if (this.nearEndRafId !== null) cancelAnimationFrame(this.nearEndRafId);
+    this.viewport.cancelFrames();
     this.cellRange.cancelRangeSummary();
     if (this.hScrollLeaderTimer !== null) clearTimeout(this.hScrollLeaderTimer);
     this.toolbarView.destroy();
@@ -3960,10 +3532,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.filterPanelHost.destroy();
     this.paginationView.destroy();
     this.resizeObserver?.disconnect();
-    this.removePageScrollListeners();
+    this.viewport.destroy();
     this.destroyMountedComponents();
     this.masterDetail.destroy();
-    this.pageLayout = null;
+    this.viewport.invalidatePageLayout();
     this.host.replaceChildren();
   }
 }
