@@ -166,6 +166,23 @@ describe("paste round trip of the grid's own numbers in a comma-decimal locale",
     expect(after).toMatchObject({ n: 1.234, f: 1234 });
   });
 
+  it('reads a header that looks like a number in the locale, not as written', () => {
+    const { api, copyBlock, paste } = setup({
+      contextMenu: true,
+      rowData: [...rows(), { id: 4, n: 0, m: 0, f: 0, g: 0 }],
+      columnDefs: [
+        { field: 'n', dataType: 'number', headerName: '1.234' },
+        { field: 'm', dataType: 'number' },
+      ],
+    });
+    const text = copyBlock([0, 'n'], [0, 'm'], true);
+    expect(text).toBe('1.234\tM\n1.234\t0');
+    paste(2, 'n', text!);
+    // The header was written as text, not as `String(value)`: 1234 in de-DE
+    expect(api.getRowNode('3')!.data!.n).toBe(1234);
+    expect(api.getRowNode('4')!.data!.n).toBe(1.234);
+  });
+
   it('fills a selected block with a copied single value read JS-style', () => {
     const { data, api, copy, cell } = setup();
     const text = copy(0, 'n');
