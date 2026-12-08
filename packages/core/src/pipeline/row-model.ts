@@ -189,14 +189,17 @@ export class RowModel<TData = Record<string, unknown>> {
   }
 
   /**
-   * Adds the next page of a cursor datasource after the rows loaded so far. Without
-   * `getRowId`, ids continue from the loaded row count.
+   * Adds the next page of a cursor datasource, or the next block of an offset datasource
+   * without pagination, after the rows loaded so far. Without `getRowId`, ids continue from
+   * the loaded row count. `totalRows` is the count the server reports; the total is never less
+   * than the rows loaded (leave it out to count only those).
    */
   appendServerRows(
     rows: TData[],
     getRowId?: (params: { data: TData; index: number }) => string,
     selectedIds?: ReadonlySet<string>,
     distinctValues?: Record<string, string[]>,
+    totalRows = 0,
   ): void {
     if (distinctValues) {
       this.serverDistinctValues = { ...this.serverDistinctValues, ...distinctValues };
@@ -219,7 +222,7 @@ export class RowModel<TData = Record<string, unknown>> {
       this.nodeById.set(id, node);
     });
     this.allNodes = next;
-    this.serverTotalRows = next.length;
+    this.serverTotalRows = Math.max(next.length, totalRows);
     this.distinctCache.clear();
     this.filteredNodes = next;
     this.realFilteredNodes = next;

@@ -25,7 +25,7 @@ Passed as the second argument to `createGrid(container, options)`, as Signal inp
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `rowModelType` | `'clientSide' \| 'serverSide'` | `'clientSide'` | Switches between in-memory pipelines and async server-side fetching. |
-| `serverSideDatasource` | `ServerSideDatasource<TData> \| CursorDatasource<TData> \| null` | `null` | `{ getRows(request): Promise<{ rows, totalRows, distinctValues? }> }` for pages by offset, or `{ getRowsAfter({ cursor, pageSize, … }): Promise<{ rows, nextCursor?, hasMore? }> }` for cursor pagination with infinite scroll ([guide](./guides.md#29-cursor-pagination-infinite-scroll-from-a-server)). Receives an `AbortSignal` for automatic cancellation. |
+| `serverSideDatasource` | `ServerSideDatasource<TData> \| CursorDatasource<TData> \| null` | `null` | `{ getRows(request): Promise<{ rows, totalRows, distinctValues? }> }` for rows by offset (one page at a time with `pagination`, else blocks loaded as the user scrolls, see the [guide](./guides.md#3-server-side--async-data-source)), or `{ getRowsAfter({ cursor, pageSize, … }): Promise<{ rows, nextCursor?, hasMore? }> }` for cursor pagination with infinite scroll ([guide](./guides.md#29-cursor-pagination-infinite-scroll-from-a-server)). Receives an `AbortSignal` for automatic cancellation. |
 
 ### Master–Detail
 
@@ -254,7 +254,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `setColumnDefs(columnDefs)` / `updateOptions(partial)` — Dynamically updates columns or options. Column changes the user (or the API) made — width, order, pinning, visibility — are kept for columns that still exist; `resetState()` clears them. Every option can be changed this way, except `initialState`, `initialSortModel` and `initialFilterModel`, which only apply when the grid is created. An option passed as `undefined` goes back to its default (for example `rowSelection`, `pagination`, `paginationPageSize`, `masterDetail`, `pinnedTopRowData`, `theme`, `density`, `loading`, `rowModelType`, `serverSideDatasource` and `quickFilterText`), so a prop that a framework adapter drops turns the feature off. `rowData`, `columnDefs` and `layout` passed as `undefined` are ignored.
 - `getRowNode(id)` / `getDisplayedRows()` / `getFilteredRowCount()` / `getTotalRowCount()`
 - `getFilteredRows()` / `getAllRows()` — The row nodes that match the filters and the search, over all pages, and all row nodes the grid holds. `getDisplayedRows()` is the current page, with group rows. In the server-side row model the grid holds only the rows it loaded, so both return those, while `getFilteredRowCount()` is the total the server reported.
-- `hasMoreRows()` — Whether the server has matching rows the grid has not loaded: rows on other pages of a server-side datasource, or a next page of a cursor datasource, whose total the grid does not know. Always `false` in the client-side row model.
+- `hasMoreRows()` — Whether the server has matching rows the grid has not loaded: rows on other pages of a paged server-side datasource, a next block of an offset datasource without pagination, or a next page of a cursor datasource, whose total the grid does not know. Always `false` in the client-side row model.
 
 ### Search, Filters & Sorting
 - `setQuickFilter(text)` / `getQuickFilter()`

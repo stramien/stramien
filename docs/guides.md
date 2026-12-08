@@ -225,6 +225,10 @@ const serverDatasource: ServerSideDatasource<Employee> = {
 - While loading, a non-disruptive top progress bar is shown without hiding headers or filters.
 - On error, a retryable error overlay is rendered inside the grid body; call `api.refreshServerSide()` to trigger a manual refresh.
 
+**With `pagination: true`** the grid asks for one page at a time (`startRow = page × paginationPageSize`) and the pager moves between them.
+
+**Without pagination** the grid loads rows as the user scrolls. It asks for blocks of `max(50, paginationPageSize)` rows: first `startRow: 0`, then, when the user scrolls within `rowsNearEndThreshold` rows (default 10) of the last loaded row, the block that starts where the previous one ended (`startRow: 50, endRow: 100`, and so on). New rows are added below the loaded ones. A block that leaves the end in view loads the next one straight away. Loading stops when `totalRows` rows are loaded, or when a block has fewer rows than asked (or none). The total then becomes the number of rows loaded, so the grid never counts rows it cannot reach. A sort, filter or search change aborts the running request and starts over from the first block, at the top. When a later block fails, the loaded rows stay and a bar offers to try again. `api.hasMoreRows()` says whether another block follows.
+
 ### Loading more rows as the user scrolls
 
 For an API that pages with a cursor ("give me the next 50 after this one"), keep the client-side row model and add rows when the user gets near the end. `onRowsNearEnd` fires when the last visible row is within `rowsNearEndThreshold` rows (default 10) of the last row:

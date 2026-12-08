@@ -453,8 +453,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** Cursor datasource: where the next page starts, and its loading state. */
   private cursorNext: string | null = null;
   private cursorHasMore = false;
+  /**
+   * The request for more rows on scroll in flight: a next cursor page, or a next block of an
+   * offset datasource without pagination.
+   */
   private cursorLoadingMore = false;
   private cursorMoreController: AbortController | null = null;
+  /** Offset datasource without pagination: the `startRow` of the next block, and whether one follows. */
+  private offsetNextRow = 0;
+  private offsetHasMore = false;
   private activeAbortController: AbortController | null = null;
   private serverRequestSeq = 0;
   private expandedRowIds = new Set<string>();
@@ -838,11 +845,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
       wantsVisibleRowsEnd: () =>
         !this.destroyed &&
-        (this.isCursorSource() ||
+        (this.loadsMoreOnScroll() ||
           (!this.options.pagination &&
             this.rowModel.getMode() === 'clientSide' &&
             (Boolean(this.options.onRowsNearEnd) || this.eventBus.hasListeners('rowsNearEnd')))),
-      onRetryLoadMore: () => void this.fetchCursorPage(false),
+      onRetryLoadMore: () => this.loadMoreRows(),
       onViewportResize: () => {
         // The width columns can fill: without the pinned zones' borders and a scrollbar
         const width = this.renderer.getColumnFitWidth();
@@ -2772,6 +2779,116 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
   }
 
+  /** Whether the rows come from an offset datasource (`getRows`) without pagination. */
+  private isOffsetScrollSource(): boolean {
+    return (
+      this.rowModel.getMode() === 'serverSide' &&
+      this.serverDatasource !== null &&
+      !('getRowsAfter' in this.serverDatasource) &&
+      !this.rowModel.getPaginationState().enabled
+    );
+  }
+
+  /** Whether scrolling near the end loads more rows from the server. */
+  private loadsMoreOnScroll(): boolean {
+    return this.isCursorSource() || this.isOffsetScrollSource();
+  }
+
+  /** Loads the next cursor page or offset block, when one follows and none is loading. */
+  private loadMoreRows(): void {
+    if (this.isCursorSource()) void this.fetchCursorPage(false);
+    else if (this.isOffsetScrollSource()) void this.fetchOffsetBlock();
+  }
+
+  /**
+   * Offset datasource without pagination: what a block from `startRow`, asked with `requested`
+   * rows, says about the rows after it. A block shorter than asked (or empty) ends the list,
+   * as does reaching `totalRows`. At the end, the total is the rows loaded, so the grid never
+   * counts rows it cannot reach.
+   */
+  private offsetBlockEnd(
+    startRow: number,
+    requested: number,
+    received: number,
+    totalRows: number,
+  ): { nextRow: number; hasMore: boolean; total: number } {
+    // The next block starts where this one ended on the server, not at the loaded row count:
+    // rows dropped as already loaded (same id) must not make the grid ask the same block again
+    const nextRow = startRow + received;
+    const hasMore = received > 0 && received >= requested && nextRow < totalRows;
+    // A total of 0 makes the row model count the rows it holds
+    return { nextRow, hasMore, total: hasMore ? totalRows : 0 };
+  }
+
+  /** The rows an offset datasource without pagination is asked for at once. */
+  private offsetBlockSize(): number {
+    return Math.max(50, this.rowModel.getPaginationState().pageSize);
+  }
+
+  /**
+   * Offset datasource without pagination: loads the block after the rows loaded so far
+   * (`startRow` is where the previous block ended). A failed block keeps the loaded rows and
+   * offers to try again; a block for an older query is dropped.
+   */
+  private async fetchOffsetBlock(): Promise<void> {
+    const ds = this.serverDatasource as ServerSideDatasource<TData> | null;
+    if (this.destroyed || !ds || !this.isOffsetScrollSource()) return;
+    if (this.cursorLoadingMore || !this.offsetHasMore || this.loading) return;
+
+    const controller = new AbortController();
+    this.cursorMoreController = controller;
+    const seq = this.serverRequestSeq;
+    const pageSize = this.offsetBlockSize();
+    const startRow = this.offsetNextRow;
+
+    this.cursorLoadingMore = true;
+    this.renderer.setLoadMoreError(null);
+    this.renderer.setLoadingMore(true);
+
+    const stale = () =>
+      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
+    // Guarded like the first block: rendering and events come after, so an error in an app's
+    // event handler is not shown as a load error with Retry.
+    try {
+      const res = await ds.getRows({
+        startRow,
+        endRow: startRow + pageSize,
+        page: Math.floor(startRow / pageSize),
+        pageSize,
+        sortModel: [...this.sortModel],
+        filterModel: { ...this.filterModel },
+        quickFilterText: this.quickFilterText,
+        signal: controller.signal,
+      });
+      if (stale()) return;
+      const end = this.offsetBlockEnd(startRow, pageSize, res.rows.length, res.totalRows);
+      this.rowModel.appendServerRows(
+        res.rows,
+        this.options.getRowId,
+        this.selectionController.getSelectedIds(),
+        res.distinctValues,
+        end.total,
+      );
+      // Taken in only once the rows are, so a bad response retries the same block
+      this.offsetNextRow = end.nextRow;
+      this.offsetHasMore = end.hasMore;
+    } catch (err) {
+      if (stale()) return;
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+      this.renderer.setLoadMoreError(err instanceof Error ? err.message : this.t('loadError'));
+      return;
+    }
+    this.cursorMoreController = null;
+    this.cursorLoadingMore = false;
+    this.renderer.setLoadingMore(false);
+    this.syncSelectionAndExpansion();
+    this.renderServerRows();
+    // A block shorter than the viewport: check again whether the end is still in view
+    this.renderer.scheduleVisibleEndCheck();
+    this.emitModelUpdated();
+  }
+
   /**
    * Cursor datasource: loads the first page (`reset`, after a sort, filter or search change)
    * or the next one. A failed first page shows the error overlay; a failed later page keeps
@@ -2920,12 +3037,21 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
 
     this.activeAbortController?.abort();
+    // A next block for the old query has nothing to add to the new rows
+    this.cursorMoreController?.abort();
+    this.cursorMoreController = null;
+    if (this.cursorLoadingMore) {
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+    }
+    this.renderer.setLoadMoreError(null);
+    this.offsetHasMore = false;
     const controller = new AbortController();
     this.activeAbortController = controller;
     const seq = ++this.serverRequestSeq;
 
     const pagination = this.rowModel.getPaginationState();
-    const pageSize = pagination.enabled ? pagination.pageSize : Math.max(50, pagination.pageSize);
+    const pageSize = pagination.enabled ? pagination.pageSize : this.offsetBlockSize();
     const startRow = pagination.enabled ? pagination.currentPage * pageSize : 0;
     const endRow = startRow + pageSize;
 
@@ -2950,13 +3076,21 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         signal: controller.signal,
       });
       if (stale()) return;
+      // Without pagination this is the first block of rows loaded on scroll
+      const end = pagination.enabled
+        ? null
+        : this.offsetBlockEnd(0, pageSize, res.rows.length, res.totalRows);
       this.rowModel.setServerPageData(
         res.rows,
-        res.totalRows,
+        end ? Math.max(end.total, res.rows.length) : res.totalRows,
         this.options.getRowId,
         this.selectionController.getSelectedIds(),
         res.distinctValues,
       );
+      if (end) {
+        this.offsetNextRow = end.nextRow;
+        this.offsetHasMore = end.hasMore;
+      }
       // Fresh rows from the server: undo steps for the old ones would write stale values.
       // Cleared only once the rows are taken in, so a bad response keeps the history.
       this.undoRedoStack.clear();
@@ -2970,8 +3104,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     this.loading = false;
     this.errorMessage = null;
+    // New rows loaded on scroll start at the top, not where the previous ones were scrolled to
+    if (!pagination.enabled) this.renderer.resetBodyScroll();
     this.syncSelectionAndExpansion();
     this.renderServerRows();
+    // A first block shorter than the viewport: check whether the end is already in view
+    this.renderer.scheduleVisibleEndCheck();
     this.emitModelUpdated();
   }
 
@@ -3418,8 +3556,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private handleVisibleRowsEnd(lastVisibleRowIndex: number, rowCount: number): void {
     if (this.destroyed) return;
     const threshold = Math.max(0, Math.floor(this.options.rowsNearEndThreshold ?? 10));
-    if (this.isCursorSource()) {
-      if (lastVisibleRowIndex >= rowCount - 1 - threshold) void this.fetchCursorPage(false);
+    if (this.loadsMoreOnScroll()) {
+      if (lastVisibleRowIndex >= rowCount - 1 - threshold) this.loadMoreRows();
       return;
     }
     if (this.options.pagination || this.rowModel.getMode() !== 'clientSide') return;
@@ -3979,6 +4117,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       hasMoreRows: () => {
         if (this.rowModel.getMode() !== 'serverSide') return false;
         if (this.isCursorSource()) return this.cursorHasMore;
+        if (this.isOffsetScrollSource()) return this.offsetHasMore;
         return this.rowModel.getFilteredCount() > this.rowModel.getRealFilteredNodes().length;
       },
 

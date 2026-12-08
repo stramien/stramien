@@ -37,7 +37,7 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | Side bar with the filters tool panel | `filterPanel`: a filter sidebar with counts per value (faceted), min–max and from–to, a drawer on narrow grids. |
 | `cellSelection: { handle: { mode: 'fill' } }`, `setFillValue`, `suppressFillHandle` | The same names, without an Enterprise licence: `direction` and `suppressClearOnFillReduction` too. `setFillValue` also gets the built-in `value`, and returns `false` for it as in AG Grid. Mouse, pen and touch; the grid doesn't scroll by itself while you drag past its edge. |
 | Status bar `agAggregationComponent` | Built in: `cellSelectionSummary` shows Sum / Avg / Min / Max / Count of the selected cells. |
-| Infinite row model with `getRows({ startRow })` | For cursor APIs: `serverSideDatasource: { getRowsAfter({ cursor }) }`. For offsets, `getRows` with pagination. |
+| Infinite row model with `getRows({ startRow })` | For cursor APIs: `serverSideDatasource: { getRowsAfter({ cursor }) }`. For offsets, `getRows`: without `pagination` it loads blocks from `startRow` as the user scrolls. |
 | `getContextMenuItems` | The same idea: `getContextMenuItems({ data, node, colDef, value, defaultItems })` returns `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'` and `{ label, action, disabled, danger, shortcut }` items. No sub-menus. |
 | Row click handlers that open a page | `getRowHref`: real links, with middle-click and Ctrl/Cmd-click opening a new tab. |
 | `asyncTransactionWaitMillis` | The same, for `applyTransactionAsync`. The queue is also held while the page is hidden. |

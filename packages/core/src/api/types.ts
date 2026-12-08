@@ -920,10 +920,17 @@ export interface ResponsivePinningConfig {
 
 export type RowModelType = 'clientSide' | 'serverSide';
 
+/**
+ * Request of `ServerSideDatasource.getRows`: the rows from `startRow` up to (not including)
+ * `endRow`. With `pagination` that is one page; without it, a block of `max(50,
+ * paginationPageSize)` rows, the next one starting where the previous block ended.
+ */
 export interface ServerSideGetRowsRequest {
   startRow: number;
   endRow: number;
+  /** The page (with `pagination`) or block number, from 0. */
   page: number;
+  /** Rows asked for: `endRow - startRow`. */
   pageSize: number;
   sortModel: SortModelItem[];
   filterModel: FilterModel;
@@ -933,6 +940,10 @@ export interface ServerSideGetRowsRequest {
 
 export interface ServerSideGetRowsResult<TData = Record<string, unknown>> {
   rows: TData[];
+  /**
+   * All matching rows on the server. Without `pagination`, loading on scroll stops once this
+   * many rows are loaded, or at a block with fewer rows than asked.
+   */
   totalRows: number;
   distinctValues?: Record<string, string[]>;
 }
@@ -1909,8 +1920,9 @@ export interface GridApi<TData = Record<string, unknown>> {
   getTotalRowCount: () => number;
   /**
    * Whether the server has matching rows that the grid has not loaded: rows on other pages of
-   * a server-side datasource, or a next page of a cursor datasource. Always `false` in the
-   * client-side row model, where the grid holds all rows.
+   * a paged server-side datasource, a next block of an offset datasource without pagination,
+   * or a next page of a cursor datasource. Always `false` in the client-side row model, where
+   * the grid holds all rows.
    */
   hasMoreRows: () => boolean;
 
