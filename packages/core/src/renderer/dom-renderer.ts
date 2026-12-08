@@ -747,8 +747,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /**
    * The header control the open popover was opened from (filter button, column menu
    * button), so renderHeader can move the popover to the new button; null for other triggers.
+   * `returnTo` is where focus goes when it closes: the button itself, or the header cell
+   * when the popover was opened with keys on the cell.
    */
-  private popoverHeaderOrigin: { colId: string; role: 'filter' | 'menu' } | null = null;
+  private popoverHeaderOrigin: {
+    colId: string;
+    role: 'filter' | 'menu';
+    returnTo: HeaderControlRole;
+  } | null = null;
+  /** The column whose header cell is the header row's tab stop (the body keeps its own). */
+  private headerTabStopColId: string | null = null;
   /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */
   private contextMenuEl!: HTMLDivElement;
   /** `cellSelectionSummary` bar, created on first use. */
@@ -834,7 +842,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.surfaceEl.setAttribute('role', 'grid');
     this.surfaceEl.addEventListener('keydown', (e) => this.handleGridKeyDown(e));
     // The active-cell mark follows focus (click, keyboard, script); see syncActiveCell
-    this.surfaceEl.addEventListener('focusin', (e) => this.syncActiveCell(e.target));
+    this.surfaceEl.addEventListener('focusin', (e) => {
+      this.syncActiveCell(e.target);
+      this.followFocusWithTabStop(e.target);
+    });
     this.surfaceEl.addEventListener('focusout', (e) =>
       this.syncActiveCell((e as FocusEvent).relatedTarget),
     );
@@ -2469,6 +2480,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     this.headerCenterInnerEl.style.width = `${centerWidth}px`;
 
+    // The header row keeps one tab stop: on the same column, else (that column is gone) on
+    // the first header cell
+    const stop =
+      (this.headerTabStopColId !== null ? this.headerCellFor(this.headerTabStopColId) : null) ??
+      this.headerRootEl.querySelector<HTMLElement>('.st-header-cell');
+    if (stop) this.setOwnTabStop(stop);
+
     if (focusedControl) this.restoreHeaderFocus(focusedControl.colId, focusedControl.role);
     this.reanchorHeaderPopover();
   }
@@ -2496,8 +2514,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * Focuses a control (sort, filter or column menu button, ...) of a column's header cell,
    * for when the header was built again under the control that had focus (sort, filter
    * Apply/Clear, column menu items, app code). When that control is gone, focus goes where
-   * arrow keys would put it: the sort button, else the first button or input, else the cell.
-   * The cell becomes the grid's tab stop and keyboard navigation carries on from it.
+   * arrow keys would put it: the header cell. The cell becomes the header row's tab stop and
+   * keyboard navigation carries on from it.
    * Returns false when the column is no longer displayed.
    */
   private restoreHeaderFocus(colId: string, role: HeaderControlRole): boolean {
@@ -2505,8 +2523,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (!cell) return false;
     const target =
       (role === 'cell' ? cell : cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS[role])) ??
-      cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.sort) ??
-      cell.querySelector<HTMLElement>('button, input') ??
       cell;
     this.keyboardNav.setPosition({ rowIndex: -1, colIndex: Number(cell.dataset.stColIndex) });
     this.setOwnTabStop(cell);
@@ -2573,6 +2589,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         cb.type = 'checkbox';
         cb.className = 'st-checkbox';
         cb.setAttribute('aria-label', this.t('selectAllRows'));
+        // Space or Enter on the header cell toggles it (see handleHeaderCellKeys)
+        cb.tabIndex = -1;
         const state = this.callbacks.getHeaderCheckboxState();
         cb.checked = state === 'checked';
         cb.indeterminate = state === 'indeterminate';
@@ -2616,6 +2634,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'st-header-sort-btn';
+      // Header buttons are not tab stops: the header cell is (one roving stop for the row).
+      // Enter on the cell sorts, Alt+ArrowDown opens the column menu (handleHeaderCellKeys)
+      btn.tabIndex = -1;
 
       const label = document.createElement('span');
       label.className = 'st-header-label';
@@ -2658,6 +2679,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const filterBtn = document.createElement('button');
       filterBtn.type = 'button';
       filterBtn.className = 'st-header-icon-btn st-filter-btn';
+      filterBtn.tabIndex = -1;
       filterBtn.setAttribute('aria-label', this.t('filterColumn', { column: col.headerName }));
       filterBtn.setAttribute('aria-haspopup', 'dialog');
       filterBtn.innerHTML = FILTER_ICON_SVG;
@@ -2674,6 +2696,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const menuBtn = document.createElement('button');
     menuBtn.type = 'button';
     menuBtn.className = 'st-header-icon-btn st-menu-btn';
+    menuBtn.tabIndex = -1;
     menuBtn.setAttribute('aria-label', this.t('columnActions', { column: col.headerName }));
     menuBtn.setAttribute('aria-haspopup', 'menu');
     menuBtn.innerHTML = MENU_ICON_SVG;
@@ -3785,17 +3808,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
           const cb = targetCell.querySelector<HTMLInputElement>('.st-checkbox');
           cb?.focus({ preventScroll: true });
         } else {
-          targetCell.tabIndex = 0;
+          this.setOwnTabStop(targetCell);
           targetCell.focus({ preventScroll: true });
         }
         restored = true;
       }
     }
-    if (!restored && !this.ownQuery(this.surfaceEl, '[tabindex="0"]')) {
+    if (!restored && !this.hasBodyTabStop()) {
       const firstCell = this.ownCellAt(win.start, 0);
-      if (firstCell) {
-        firstCell.tabIndex = 0;
-      }
+      if (firstCell) this.setOwnTabStop(firstCell);
     }
     this.syncCellRange();
     // Rows may have left, been rebuilt or reused: the mark goes where focus is now
@@ -4215,7 +4236,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         : (moved as HTMLElement);
       if (!onHandle) {
         this.keyboardNav.setPosition({ rowIndex: to, colIndex: Number(moved.dataset.stColIndex) });
-        (moved as HTMLElement).tabIndex = 0;
+        this.setOwnTabStop(moved as HTMLElement);
       }
       focusEl?.focus({ preventScroll: true });
     }
@@ -4967,6 +4988,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'st-tree-expand-all-btn';
+    // Not a tab stop: the tree column's menu has Expand all / Collapse all for the keyboard
+    btn.tabIndex = -1;
     btn.innerHTML = CHEVRON_ICON_SVG;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5698,6 +5721,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         cb.className = 'st-checkbox';
         cb.checked = node.selected;
         cb.setAttribute('aria-label', this.t('selectRow', { index: rowIndex + 1 }));
+        // Not a tab stop (roving tabindex): Space on the cell selects the row
+        cb.tabIndex = -1;
         cb.addEventListener('click', (e) => {
           e.stopPropagation();
           this.callbacks.onToggleRowSelection(entry.node, e.shiftKey);
@@ -5718,6 +5743,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'st-detail-toggle-btn';
+        // Not a tab stop (roving tabindex): Enter or Space on the cell toggles it
+        btn.tabIndex = -1;
         const expanded = this.callbacks.isRowExpanded(node.id);
         btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
         btn.setAttribute(
@@ -7591,6 +7618,73 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return false;
   }
 
+  /**
+   * Keys on a header cell, the header row's tab stop (its buttons are not tab stops): Enter
+   * sorts the column (Shift+Enter adds it to the sort), Space or Enter on the selection
+   * column toggles select-all, and Alt+ArrowDown opens the column menu, which has the sort,
+   * filter and other column actions. Enter and Space on a focused button or checkbox (after
+   * a click put focus there) are left to it. Returns true if handled.
+   */
+  private handleHeaderCellKeys(event: KeyboardEvent): boolean {
+    const target = event.target as HTMLElement | null;
+    const cell = target?.closest<HTMLElement>('.st-header-cell');
+    if (!target || !cell || !this.headerRootEl.contains(cell)) return false;
+    const colId = cell.dataset.stColId;
+    if (colId === undefined) return false;
+
+    if (
+      event.key === 'ArrowDown' &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    ) {
+      // Never a move into the body, also on a column without a menu
+      event.preventDefault();
+      const menuBtn = cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.menu);
+      const col = this.callbacks.getDisplayedColumnsFlat().find((c) => c.colId === colId);
+      if (menuBtn && col) {
+        // Anchored to the menu button; focus comes back to where the keys were pressed
+        this.openColumnMenuPopover(col, menuBtn, target === cell ? 'cell' : undefined);
+      }
+      return true;
+    }
+
+    if (target !== cell || event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (event.key !== 'Enter' && event.key !== ' ') return false;
+    if (cell.querySelector(HEADER_CONTROL_SELECTORS.checkbox)) {
+      if (event.shiftKey) return false;
+      event.preventDefault();
+      this.callbacks.onToggleHeaderCheckbox();
+      return true;
+    }
+    if (event.key === 'Enter' && cell.querySelector(HEADER_CONTROL_SELECTORS.sort)) {
+      event.preventDefault();
+      // The header is built again; focus comes back to this cell (renderHeader)
+      this.callbacks.onToggleSort(colId, event.shiftKey);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Enter or Space on a master row's detail-toggle cell opens or closes its detail panel
+   * (the toggle button is not a tab stop). Returns true if handled.
+   */
+  private handleDetailToggleKeys(event: KeyboardEvent): boolean {
+    if (event.key !== 'Enter' && event.key !== ' ') return false;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+    const cell = event.target instanceof HTMLElement ? event.target : null;
+    if (!cell?.classList.contains('st-cell') || !cell.querySelector('.st-detail-toggle-btn')) {
+      return false;
+    }
+    const rowId = cell.closest<HTMLElement>('.st-row')?.dataset.stRowId;
+    if (rowId === undefined) return false;
+    event.preventDefault();
+    this.callbacks.onToggleRowExpanded(rowId);
+    return true;
+  }
+
   private isInLink(event: Event): boolean {
     return event.target instanceof Element && event.target.closest('a[href]') !== null;
   }
@@ -7647,11 +7741,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
         }
       }
     }
+    if (this.handleHeaderCellKeys(event)) return;
     if (this.handleGalleryKeys(event)) return;
     if (this.handleRowDragKeys(event)) return;
     if (this.handleRowLinkKeys(event)) return;
     if (this.handleActionCellKeys(event)) return;
     if (this.handleCheckboxCellKeys(event)) return;
+    if (this.handleDetailToggleKeys(event)) return;
     const pagination = this.callbacks.getPaginationState();
     this.keyboardNav.handleKeyDown(event, {
       getRowCount: () => this.callbacks.getDisplayedRows().length,
@@ -7816,24 +7912,45 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     if (pos.rowIndex >= 0) this.lastFocusedColIndex = pos.colIndex;
     this.setOwnTabStop(target);
-    const focusableChild =
-      target.querySelector<HTMLElement>('.st-header-sort-btn') ??
-      target.querySelector<HTMLElement>('button, input');
-    if (pos.rowIndex === -1 && focusableChild) {
-      // Never a native scroll: it would scroll the header's center zone alone
-      focusableChild.focus({ preventScroll: true });
-    } else {
-      // Body cells keep the native scroll, which reveals the row vertically (and on the page)
-      target.focus({ preventScroll: pos.rowIndex < 0 || preventScroll });
+    // The cell itself, also in the header (its buttons are not tab stops). Header cells never
+    // scroll natively: that would scroll the header's center zone alone. Body cells keep the
+    // native scroll, which reveals the row vertically (and on the page)
+    target.focus({ preventScroll: pos.rowIndex < 0 || preventScroll });
+  }
+
+  /**
+   * Makes `target` the tab stop of its part of the grid: the header row and the body each
+   * keep one (roving tabindex), so Tab goes header, body, then on out of the grid. A nested
+   * grid (or detail panel content) keeps its own.
+   */
+  private setOwnTabStop(target: HTMLElement): void {
+    const inHeader = this.headerRootEl.contains(target);
+    for (const prev of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
+      if (prev === target || !this.ownsCell(prev)) continue;
+      if (this.headerRootEl.contains(prev) === inHeader) prev.tabIndex = -1;
+    }
+    target.tabIndex = 0;
+    if (inHeader && target.dataset.stColId !== undefined) {
+      this.headerTabStopColId = target.dataset.stColId;
     }
   }
 
-  /** Makes `target` the grid's one tab stop; a nested grid (or detail panel content) keeps its own. */
-  private setOwnTabStop(target: HTMLElement): void {
-    for (const prev of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
-      if (this.ownsCell(prev)) prev.tabIndex = -1;
+  /**
+   * The cell that gets focus (a click, or a control in it) becomes the tab stop of its part,
+   * so Tab back into the header or the body returns to where focus was.
+   */
+  private followFocusWithTabStop(focused: EventTarget | null): void {
+    if (!(focused instanceof Element)) return;
+    const cell = focused.closest<HTMLElement>('[data-st-row-index][data-st-col-index]');
+    if (cell && cell.tabIndex !== 0 && this.ownsCell(cell)) this.setOwnTabStop(cell);
+  }
+
+  /** Whether one of this grid's body (not header) elements is the body's tab stop. */
+  private hasBodyTabStop(): boolean {
+    for (const el of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
+      if (this.ownsCell(el) && !this.headerRootEl.contains(el)) return true;
     }
-    target.tabIndex = 0;
+    return false;
   }
 
   /* ================= Popovers (Filter & Column Menu) ================= */
@@ -7852,12 +7969,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * Shows `content` in the shared popover, next to `trigger`. With `a11y` the popover gets a
    * role (`menu` for the column menu, `dialog` for the filter and the column chooser) and an
    * accessible name; without it any earlier role is dropped. The caller moves focus into the
-   * popover; Escape closes it and returns focus to the trigger (see closePopover).
+   * popover; Escape closes it and returns focus to the trigger (see closePopover), or with
+   * `returnTo` to that control of the trigger's header cell ('cell': the cell itself, for a
+   * popover opened with keys on the cell).
    */
   private openPopover(
     trigger: HTMLElement,
     content: HTMLElement,
     a11y?: { role: 'menu' | 'dialog'; label: string },
+    returnTo?: HeaderControlRole,
   ): void {
     this.popoverEl.innerHTML = '';
     this.popoverEl.appendChild(content);
@@ -7872,7 +7992,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const origin = this.headerRootEl.contains(trigger) ? this.headerControlOf(trigger) : null;
     this.popoverHeaderOrigin =
       origin && (origin.role === 'filter' || origin.role === 'menu')
-        ? { colId: origin.colId, role: origin.role }
+        ? { colId: origin.colId, role: origin.role, returnTo: returnTo ?? origin.role }
         : null;
 
     if (supportsNativePopover()) {
@@ -7949,7 +8069,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.activePopoverTrigger = null;
     this.popoverHeaderOrigin = null;
     if (!returnFocus) return;
-    if (origin && this.restoreHeaderFocus(origin.colId, origin.role)) return;
+    if (origin && this.restoreHeaderFocus(origin.colId, origin.returnTo)) return;
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   }
 
@@ -8344,7 +8464,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.focusPopover(searchInput);
   }
 
-  private openColumnMenuPopover(col: ResolvedColDef<TData, unknown>, trigger: HTMLElement): void {
+  /**
+   * The column menu, anchored to `trigger` (the column's menu button). With `returnTo: 'cell'`
+   * (opened with Alt+ArrowDown on the header cell) focus returns to the cell when it closes,
+   * also from the filter its Filter… item opens.
+   */
+  private openColumnMenuPopover(
+    col: ResolvedColDef<TData, unknown>,
+    trigger: HTMLElement,
+    returnTo?: HeaderControlRole,
+  ): void {
     const wrap = document.createElement('div');
     wrap.className = 'st-menu-list';
 
@@ -8465,13 +8594,26 @@ export class DomRenderer<TData = Record<string, unknown>> {
         const funnel = this.headerCellFor(col.colId)?.querySelector<HTMLElement>(
           HEADER_CONTROL_SELECTORS.filter,
         );
-        this.openFilterPopover(col, funnel ?? trigger);
+        this.openFilterPopover(col, funnel ?? trigger, returnTo);
       };
       addItem(this.t('menuFilter'), openFilter, undefined, undefined, true);
       if (this.callbacks.getFilterModel()[col.colId]) {
         addItem(this.t('menuClearFilter'), () =>
           this.callbacks.onColumnFilterChange(col.colId, null),
         );
+      }
+    }
+    // The header's expand/collapse-all chevron is not a tab stop: its keyboard way in
+    if (
+      this.callbacks.getTreeExpandAllControl()?.header &&
+      col.colId === this.callbacks.getTreeColumnId()
+    ) {
+      const { expandable, allExpanded } = this.callbacks.getTreeExpandAllState();
+      if (expandable) {
+        addItem(this.t(allExpanded ? 'collapseAll' : 'expandAll'), () => {
+          if (allExpanded) this.callbacks.onCollapseAllTreeNodes();
+          else this.callbacks.onExpandAllTreeNodes();
+        });
       }
     }
     if (wrap.querySelector('.st-menu-item')) addDivider();
@@ -8631,10 +8773,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
 
     wireMenuKeys(wrap, () => this.closePopover(true));
-    this.openPopover(trigger, wrap, {
-      role: 'menu',
-      label: this.t('columnActions', { column: col.headerName }),
-    });
+    this.openPopover(
+      trigger,
+      wrap,
+      { role: 'menu', label: this.t('columnActions', { column: col.headerName }) },
+      returnTo,
+    );
     this.focusPopover(enabledMenuItems(wrap)[0]);
   }
 
@@ -8815,7 +8959,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return { el, read };
   }
 
-  private openFilterPopover(col: ResolvedColDef<TData, unknown>, trigger: HTMLElement): void {
+  private openFilterPopover(
+    col: ResolvedColDef<TData, unknown>,
+    trigger: HTMLElement,
+    returnTo?: HeaderControlRole,
+  ): void {
     const filterType = resolveColumnFilterType(col);
     if (!filterType) return;
 
@@ -8964,7 +9112,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     clearBtn.addEventListener('click', () => {
       this.callbacks.onColumnFilterChange(col.colId, null);
       this.closePopover();
-      this.restoreHeaderFocus(col.colId, 'filter');
+      this.restoreHeaderFocus(col.colId, returnTo ?? 'filter');
     });
 
     const applyBtn = document.createElement('button');
@@ -8979,10 +9127,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       e.preventDefault();
       this.callbacks.onColumnFilterChange(col.colId, buildModel());
       this.closePopover();
-      this.restoreHeaderFocus(col.colId, 'filter');
+      this.restoreHeaderFocus(col.colId, returnTo ?? 'filter');
     });
 
-    this.openPopover(trigger, form, { role: 'dialog', label: title.textContent ?? '' });
+    this.openPopover(trigger, form, { role: 'dialog', label: title.textContent ?? '' }, returnTo);
     // The first condition's value box (a set filter's search), so typing filters at once;
     // its operator while the value box is hidden (blank, not blank)
     const firstBox = form.querySelector<HTMLElement>('.st-filter-condition') ?? form;

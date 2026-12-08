@@ -68,6 +68,13 @@ function setup(outerOptions: Record<string, unknown> = {}, innerOptions = {}) {
   };
 }
 
+/** A grid has one tab stop in its header row and one in its body. */
+function expectHeaderAndBodyStop(stops: Element[]) {
+  expect(stops).toHaveLength(2);
+  expect(stops[0].classList.contains('st-header-cell')).toBe(true);
+  expect(stops[1].classList.contains('st-cell')).toBe(true);
+}
+
 const key = (target: Element, k: string, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...init }));
 const mouse = (type: string, target: Element) =>
@@ -91,13 +98,13 @@ describe('a grid nested in a detail panel', () => {
     expect(active.textContent).toContain('in1');
   });
 
-  it('leaves the nested grid one tab stop and the outer grid its own', () => {
+  it('leaves the nested grid its own header and body tab stops and the outer grid its own', () => {
     const { innerRoot, innerCell, outerTabStops } = setup();
     const start = innerCell(0, 0);
     start.focus();
     key(start, 'ArrowDown');
-    expect(innerRoot().querySelectorAll('[tabindex="0"]')).toHaveLength(1);
-    expect(outerTabStops()).toHaveLength(1);
+    expectHeaderAndBodyStop([...innerRoot().querySelectorAll('[tabindex="0"]')]);
+    expectHeaderAndBodyStop(outerTabStops());
   });
 
   it('keeps one outer tab stop after a full outer rebuild with the panel open', () => {
@@ -105,8 +112,8 @@ describe('a grid nested in a detail panel', () => {
     // New columns: the outer rows are rebuilt from scratch, the panel is mounted again
     outer.setColumnDefs([{ field: 'name', width: 210 }]);
     expect(innerRoot()).toBeTruthy();
-    expect(innerRoot().querySelectorAll('[tabindex="0"]')).toHaveLength(1);
-    expect(outerTabStops()).toHaveLength(1);
+    expectHeaderAndBodyStop([...innerRoot().querySelectorAll('[tabindex="0"]')]);
+    expectHeaderAndBodyStop(outerTabStops());
   });
 
   it('does not select outer cells on a mouse drag in the nested grid', () => {

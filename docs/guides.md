@@ -261,7 +261,7 @@ Sorting and filtering stay client-side, over the rows loaded so far. When the AP
 
 ## 4. Master–Detail Rows
 
-Enable `masterDetail: true` to add a pinned-left expand chevron column and full-width collapsible detail panels.
+Enable `masterDetail: true` to add a pinned-left expand chevron column and full-width collapsible detail panels. The chevron is not a Tab stop: with the keyboard, Enter or Space on its cell opens and closes the panel.
 
 ### Angular (`<ng-template stDetail>`)
 
@@ -449,7 +449,7 @@ Make sure no ancestor between the grid and the scrolling element has `overflow: 
 
 ## 9. Tree Data Details
 
-- `treeExpandAllControl: 'header'` adds an expand/collapse-all chevron in front of the tree column's header text, styled like the row chevrons. While any node is collapsed a click expands all levels; otherwise it collapses all. Its name and tooltip follow the action (**Expand all** / **Collapse all**) and `aria-expanded` is `true` when everything is expanded. Clicking it does not sort. Use `'toolbar'` for **Expand all** / **Collapse all** toolbar buttons instead, or `'both'`.
+- `treeExpandAllControl: 'header'` adds an expand/collapse-all chevron in front of the tree column's header text, styled like the row chevrons. While any node is collapsed a click expands all levels; otherwise it collapses all. Its name and tooltip follow the action (**Expand all** / **Collapse all**) and `aria-expanded` is `true` when everything is expanded. Clicking it does not sort. The chevron is not a Tab stop; with the keyboard, the tree column's menu (Alt+↓ on its header cell) has the same **Expand all** / **Collapse all** item. Use `'toolbar'` for **Expand all** / **Collapse all** toolbar buttons instead, or `'both'`.
 - To remember the expanded nodes (e.g. when the user comes back to the page), listen to `treeExpansionChanged`, which fires for single toggles and for expand/collapse all, and store its `expandedIds`.
 - The expand/collapse button of a tree row is named `Toggle <displayed value of the tree cell>` (the path segment for group rows). `treeToggleLabel: ({ node, data, label, expanded, api }) => string` changes it.
 - Set filters skip empty values of parent rows in tree data: parents stay visible while a descendant matches, so a blank choice for them would filter nothing.
@@ -852,7 +852,9 @@ Dropping a column among pinned columns pins it on that side; dropping a pinned c
 
 The column menu also has **Sort Ascending**, **Sort Descending** and **Clear Sort** (on a multi-sort it changes or removes only this column), **Filter…**, which opens the column's filter, and **Clear Filter** while one is active, so everything the header's own buttons do can be done from the menu.
 
-Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column's menu button and tell screen readers the new position. Enter on the menu button opens the menu with focus on its first item; arrow keys, Home and End move through it, and Escape or Tab closes it and returns focus to the button. The filter popover works the same way: it opens with focus in its first value box, and Escape returns focus to the filter button. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
+Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column and tell screen readers the new position.
+
+The header row is one stop in the Tab order and the body is another; the buttons in header cells are not Tab stops. Arrow keys move between header cells (↓ goes on into the body). Enter on a header cell sorts the column (Shift+Enter adds it to the sort), Space or Enter on the selection column's header toggles select-all, and Alt+↓ opens the column menu with focus on its first item. Arrow keys, Home and End move through the menu, and Escape or Tab closes it and returns focus to the header cell. When a click on the menu button opened it, focus returns to that button instead. The filter popover works the same way: it opens with focus in its first value box (from the funnel, or from **Filter…** in the column menu), and Escape, Apply and Clear return focus to where it was opened from. In the body, row checkboxes, detail chevrons and action buttons are not Tab stops either: Space on a cell selects its row, and Tab into the body (or the header) returns to the cell that last had focus there. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
 
 ## 34. Excel Export
 

@@ -78,10 +78,8 @@ function setup(options: Partial<GridOptions<Row>> = {}) {
   };
 }
 
-const sortBtn = (el: HTMLElement, colId: string) =>
-  el.querySelector<HTMLButtonElement>(
-    `.st-header-cell[data-st-col-id="${colId}"] .st-header-sort-btn`,
-  )!;
+const headerCell = (el: HTMLElement, colId: string) =>
+  el.querySelector<HTMLElement>(`.st-header-cell[data-st-col-id="${colId}"]`)!;
 
 const press = (key: string) =>
   document.activeElement!.dispatchEvent(
@@ -152,11 +150,11 @@ describe('a focused column scrolls fully into view', () => {
   it('arrowing along the header focuses without native scroll and scrolls the body to the column', () => {
     const { el, body, header, floating } = setup();
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
-    sortBtn(el, 'c3').focus();
+    headerCell(el, 'c3').focus();
     focus.mockClear();
     // c4 spans 400..500, past the 400px center viewport: it must end flush with the right edge
     press('ArrowRight');
-    expect(document.activeElement).toBe(sortBtn(el, 'c4'));
+    expect(document.activeElement).toBe(headerCell(el, 'c4'));
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
     expect(body.scrollLeft).toBe(100);
     expect(header.scrollLeft).toBe(100);
@@ -164,13 +162,13 @@ describe('a focused column scrolls fully into view', () => {
 
     // c3 is fully in view: nothing moves
     press('ArrowLeft');
-    expect(document.activeElement).toBe(sortBtn(el, 'c3'));
+    expect(document.activeElement).toBe(headerCell(el, 'c3'));
     expect(body.scrollLeft).toBe(100);
     // Back to c0: its left edge lines up with the center zone's left edge
     press('ArrowLeft');
     press('ArrowLeft');
     press('ArrowLeft');
-    expect(document.activeElement).toBe(sortBtn(el, 'c0'));
+    expect(document.activeElement).toBe(headerCell(el, 'c0'));
     expect(body.scrollLeft).toBe(0);
     expect(header.scrollLeft).toBe(0);
   });
@@ -192,9 +190,9 @@ describe('a focused column scrolls fully into view', () => {
     const { el, body } = setup();
     body.scrollLeft = 250;
     body.dispatchEvent(new Event('scroll'));
-    sortBtn(el, 'c0').focus();
+    headerCell(el, 'c0').focus();
     press('ArrowLeft');
-    expect(document.activeElement).toBe(sortBtn(el, 'id'));
+    expect(document.activeElement).toBe(headerCell(el, 'id'));
     expect(body.scrollLeft).toBe(250);
   });
 });

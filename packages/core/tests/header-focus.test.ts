@@ -86,12 +86,13 @@ describe('focus stays on the header control', () => {
     expect(headerCell(el, 'name').getAttribute('aria-sort')).toBe('ascending');
     expect(before.isConnected).toBe(false);
     expect(document.activeElement).toBe(sortBtn(el, 'name'));
-    // The header cell is the tab stop, and arrow keys carry on from this column
+    // The header cell is the tab stop, and arrow keys carry on from this column (to the
+    // next header cell: its buttons are not tab stops)
     expect(headerCell(el, 'name').tabIndex).toBe(0);
     document.activeElement!.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
     );
-    expect(document.activeElement).toBe(sortBtn(el, 'n'));
+    expect(document.activeElement).toBe(headerCell(el, 'n'));
   });
 
   it('after a shift+click multi-sort', () => {
