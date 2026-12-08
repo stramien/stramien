@@ -86,6 +86,12 @@
     /* --st-font-family is unset by default: the grid uses the host page's font */
     --st-font-size: 13.5px;
     --st-header-font-size: 12.5px;
+    /*
+     * Toolbar, popover, menu, filter panel and pager text. It follows --st-font-size, so the
+     * density presets and a themed cell size move it too; set it to size the chrome on its own.
+     * In-cell renderers (badges, bars, ratings, action buttons) size in em from the cell text.
+     */
+    --st-ui-font-size: calc(var(--st-font-size) - 0.5px);
     --st-row-height: 40px;
     --st-header-height: 42px;
     --st-floating-filter-height: 36px;
@@ -335,7 +341,7 @@
     background-color: var(--st-surface);
     border-bottom: 1px solid var(--st-border-color);
     flex-shrink: 0;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   .st-group-bar[hidden] {
@@ -524,7 +530,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     transition:
       border-color 120ms ease,
       box-shadow 120ms ease;
@@ -593,7 +599,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
   }
 
   .st-find-input::placeholder {
@@ -610,7 +616,7 @@
   .st-find-count {
     padding: 0 6px;
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -673,7 +679,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     color: var(--st-text-secondary);
     margin-left: auto;
   }
@@ -695,7 +701,7 @@
     background-color: var(--st-control-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     font-weight: 500;
     cursor: pointer;
   }
@@ -1161,7 +1167,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
   }
 
   .st-floating-input:focus-visible {
@@ -1182,7 +1188,7 @@
     border-radius: 11px;
     background-color: var(--st-accent-subtle);
     color: var(--st-accent);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-weight: 500;
   }
 
@@ -1472,7 +1478,7 @@
   }
 
   .st-detail-default-label {
-    font-size: 11px;
+    font-size: calc(var(--st-ui-font-size) - 2px);
     font-weight: 600;
     text-transform: var(--st-detail-label-text-transform);
     letter-spacing: var(--st-detail-label-letter-spacing);
@@ -1480,7 +1486,7 @@
   }
 
   .st-detail-default-value {
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     color: var(--st-text-primary);
   }
 
@@ -1751,7 +1757,7 @@
     border-radius: 6px;
     background-color: var(--st-danger);
     color: var(--st-on-danger);
-    font-size: 11.5px;
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
     font-weight: 500;
     white-space: nowrap;
     box-shadow: 0 4px 12px var(--st-shadow-color);
@@ -1983,7 +1989,7 @@
     color: var(--st-text-primary);
     box-shadow: 0 10px 28px var(--st-shadow-color);
     font-family: var(--st-font-family, inherit);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     z-index: 1000;
   }
 
@@ -2012,7 +2018,7 @@
   }
 
   .st-popover-title {
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-weight: 600;
     color: var(--st-text-secondary);
     margin: 0 0 8px 0;
@@ -2073,7 +2079,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   .st-popover-actions {
@@ -2092,7 +2098,7 @@
     background-color: var(--st-control-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     font-weight: 500;
     cursor: pointer;
   }
@@ -2130,7 +2136,7 @@
     background: transparent;
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     text-align: left;
     cursor: pointer;
   }
@@ -2174,7 +2180,7 @@
   .st-menu-shortcut {
     margin-inline-start: 24px;
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
   }
 
   /* Cursor datasource: a later page failed to load */
@@ -2193,7 +2199,7 @@
     background-color: var(--st-surface-elevated);
     box-shadow: 0 4px 14px var(--st-shadow-color);
     color: var(--st-text-primary);
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   /* The surface and the filter panel side by side */
@@ -2220,7 +2226,7 @@
     border-inline-end: 1px solid var(--st-border-color);
     background-color: var(--st-surface);
     color: var(--st-text-primary);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
   }
 
   .st-filter-panel[hidden] {
@@ -2248,7 +2254,7 @@
   .st-filter-panel-title {
     flex: 1 1 auto;
     margin: 0;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     font-weight: 700;
   }
 
@@ -2259,7 +2265,7 @@
     background: none;
     color: var(--st-accent);
     font: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     cursor: pointer;
   }
 
@@ -2299,7 +2305,7 @@
   .st-filter-section-title {
     padding: 0 0 6px;
     color: var(--st-text-secondary);
-    font-size: 11.5px;
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
     font-weight: 700;
     letter-spacing: 0.03em;
     text-transform: uppercase;
@@ -2334,7 +2340,7 @@
 
   .st-filter-value-count {
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
   }
 
@@ -2375,7 +2381,7 @@
     align-items: center;
     gap: 6px;
     color: var(--st-text-secondary);
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   /* Narrow grids: the panel slides over the rows */
@@ -2445,7 +2451,7 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--st-border-color);
     background-color: var(--st-surface);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
   }
 
   .st-card-sort-label {
@@ -2510,7 +2516,7 @@
     grid-column: main;
     grid-row: 1;
     height: 26px;
-    font-size: 15px;
+    font-size: calc(var(--st-font-size) + 1.5px);
     font-weight: 600;
   }
 
@@ -2555,7 +2561,7 @@
     flex: 0 0 min(38%, 112px);
     overflow: hidden;
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 400;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -2639,7 +2645,7 @@
 
   .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-cell.st-card-title {
     height: 24px;
-    font-size: 14.5px;
+    font-size: calc(var(--st-font-size) + 1px);
   }
 
   .st-grid.st-card-layout.st-card-gallery
@@ -2752,7 +2758,7 @@
     background-color: var(--st-surface-elevated);
     box-shadow: 0 8px 22px var(--st-shadow-color);
     color: var(--st-text-primary);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     font-weight: 600;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -2830,7 +2836,7 @@
     background-color: var(--st-surface-elevated);
     box-shadow: 0 4px 14px var(--st-shadow-color);
     color: var(--st-text-primary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
@@ -2858,7 +2864,7 @@
     border-radius: 6px;
     background-color: color-mix(in srgb, var(--st-text-secondary) 9%, transparent);
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
   }
 
@@ -2867,7 +2873,7 @@
   }
 
   .st-column-insights-note {
-    font-size: 11px;
+    font-size: calc(var(--st-ui-font-size) - 2px);
   }
 
   .st-menu-divider {
@@ -2889,7 +2895,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     cursor: pointer;
     padding: 2px 4px;
     border-radius: 4px;
@@ -2909,7 +2915,7 @@
     padding: 7px 12px;
     background-color: var(--st-surface);
     border-top: 1px solid var(--st-border-color);
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     font-variant-numeric: tabular-nums;
     color: var(--st-text-secondary);
     flex-shrink: 0;
@@ -2929,7 +2935,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   .st-page-btn {
@@ -2944,7 +2950,7 @@
     background-color: var(--st-control-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     cursor: pointer;
   }
 
@@ -3024,7 +3030,7 @@
   }
 
   .st-grid.st-narrow .st-group-bar-label {
-    font-size: 11px;
+    font-size: calc(var(--st-ui-font-size) - 2px);
     white-space: nowrap;
   }
 
@@ -3126,7 +3132,7 @@
       .st-page-size-select option {
         padding: 5px 8px;
         border-radius: 5px;
-        font-size: 12.5px;
+        font-size: calc(var(--st-ui-font-size) - 0.5px);
         color: var(--st-text-primary);
         cursor: pointer;
       }
@@ -3209,7 +3215,7 @@
 
   .st-bar-value {
     flex: 0 0 auto;
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--st-text-primary);
@@ -3259,7 +3265,7 @@
     position: relative;
     display: inline-block;
     color: color-mix(in srgb, var(--st-text-secondary) 35%, transparent);
-    font-size: 14px;
+    font-size: 1.04em;
     letter-spacing: 1px;
     line-height: 1;
   }
@@ -3276,7 +3282,7 @@
 
   .st-rating-count {
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: 0.89em;
   }
 
   /* ColDef.cellTone: colored value text, or a shaped dot before the value */
@@ -3346,7 +3352,7 @@
     max-inline-size: 100%;
     padding: 2px 9px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     line-height: 1.35;
     white-space: nowrap;
@@ -3415,7 +3421,7 @@
   }
 
   .st-bool-text {
-    font-size: 12.5px;
+    font-size: 0.93em;
     font-weight: 600;
   }
 
@@ -3454,7 +3460,7 @@
   }
 
   .st-sparkline-value {
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--st-text-primary);
@@ -3479,7 +3485,7 @@
     background-color: transparent;
     color: var(--st-text-secondary);
     font-family: inherit;
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
@@ -3621,7 +3627,6 @@
   .st-grid[data-st-density="compact"] .st-action-btn {
     height: 22px;
     padding: 0 6px;
-    font-size: 11.5px;
   }
 
   .st-grid[data-st-density="compact"] .st-action-btn-icon-only {
@@ -3783,7 +3788,7 @@
     background-color: var(--st-surface);
     border: 1px solid var(--st-border-color);
     color: var(--st-text-secondary);
-    font-size: 11px;
+    font-size: 0.81em;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -3791,21 +3796,18 @@
 
   .st-grid[data-st-density="compact"] .st-pagination {
     padding: 5px 10px;
-    font-size: 12px;
   }
 
   .st-grid[data-st-density="compact"] .st-page-btn,
   .st-grid[data-st-density="compact"] .st-page-size-select {
     height: 24px;
     min-width: 24px;
-    font-size: 12px;
   }
 
   .st-grid[data-st-density="compact"] .st-tree-count {
     height: 16px;
     min-inline-size: 18px;
     padding: 0 5px;
-    font-size: 10.5px;
   }
 
   /* ================= Layout: heightMode, maxHeight, stickyHeader ================= */
