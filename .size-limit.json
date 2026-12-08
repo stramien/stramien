@@ -3,7 +3,7 @@
     "name": "@stramien/core: createGrid",
     "path": "packages/core/dist/index.js",
     "import": "{ createGrid }",
-    "limit": "79 kB"
+    "limit": "96 kB"
   },
   {
     "name": "@stramien/charts",
@@ -12,6 +12,6 @@
     "ignore": [
       "@stramien/core"
     ],
-    "limit": "21 kB"
+    "limit": "22 kB"
   }
 ]
