@@ -274,6 +274,45 @@
     --st-floating-filter-height: 40px;
     --st-cell-padding-x: 14px;
   }
+
+  /*
+   * Print with the light palette (C121). Browsers leave out background colours when printing, so
+   * dark-theme text would come out light on white paper. Layered !important outranks
+   * [data-st-theme="dark"], the OS-dark fallback and tokens an app sets outside the layers; the
+   * values still come from the -light tokens, so a theme styles its printout through those.
+   */
+  @media print {
+    .st-grid,
+    .st-grid[data-st-theme] {
+      color-scheme: only light;
+      /* biome-ignore-start lint/complexity/noImportantStyles: the printout is always light */
+      --st-bg: var(--st-bg-light) !important;
+      --st-surface: var(--st-surface-light) !important;
+      --st-surface-elevated: var(--st-surface-elevated-light) !important;
+      --st-row-odd: var(--st-row-odd-light) !important;
+      --st-row-even: var(--st-row-even-light) !important;
+      --st-row-hover: var(--st-row-hover-light) !important;
+      --st-row-selected: var(--st-row-selected-light) !important;
+      --st-row-selected-hover: var(--st-row-selected-hover-light) !important;
+      --st-border-color: var(--st-border-light) !important;
+      --st-border-strong: var(--st-border-strong-light) !important;
+      --st-text-primary: var(--st-text-primary-light) !important;
+      --st-text-secondary: var(--st-text-secondary-light) !important;
+      --st-accent: var(--st-accent-light) !important;
+      --st-accent-subtle: var(--st-accent-subtle-light) !important;
+      --st-shadow-color: var(--st-shadow-light) !important;
+      --st-success: var(--st-success-light) !important;
+      --st-info: var(--st-info-light) !important;
+      --st-warning: var(--st-warning-light) !important;
+      --st-danger: var(--st-danger-light) !important;
+      --st-purple: var(--st-purple-light) !important;
+      --st-on-accent: var(--st-on-accent-light) !important;
+      --st-on-danger: var(--st-on-danger-light) !important;
+      --st-rating-color: var(--st-rating-color-light) !important;
+      --st-scrollbar-thumb: var(--st-scrollbar-thumb-light) !important;
+      /* biome-ignore-end lint/complexity/noImportantStyles: the printout is always light */
+    }
+  }
 }
 
 @layer stramien.base {
@@ -514,7 +553,7 @@
 
   .st-search-icon {
     position: absolute;
-    left: 10px;
+    inset-inline-start: 10px;
     width: 15px;
     height: 15px;
     color: var(--st-text-secondary);
@@ -524,7 +563,8 @@
   .st-search-input {
     width: 100%;
     height: 32px;
-    padding: 4px 30px 4px 32px;
+    padding-block: 4px;
+    padding-inline: 32px 30px;
     border: 1px solid var(--st-border-strong);
     border-radius: 7px;
     background-color: var(--st-bg);
@@ -555,7 +595,7 @@
 
   .st-search-clear {
     position: absolute;
-    right: 6px;
+    inset-inline-end: 6px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -681,7 +721,7 @@
     flex-wrap: wrap;
     font-size: calc(var(--st-ui-font-size) - 0.5px);
     color: var(--st-text-secondary);
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .st-result-count {
@@ -729,8 +769,7 @@
   .st-loading-bar {
     position: absolute;
     top: 0;
-    left: 0;
-    right: 0;
+    inset-inline: 0;
     height: 3px;
     overflow: hidden;
     background-color: var(--st-accent-subtle);
@@ -797,7 +836,7 @@
     flex-shrink: 0;
     height: 32px;
     padding: 0 var(--st-cell-padding-x);
-    border-right: 1px solid var(--st-border-color);
+    border-inline-end: 1px solid var(--st-border-color);
     font-size: var(--st-header-group-font-size);
     font-weight: 700;
     letter-spacing: var(--st-header-group-letter-spacing);
@@ -822,7 +861,7 @@
   }
 
   .st-header-group-cell:last-child {
-    border-right: none;
+    border-inline-end: none;
   }
 
   .st-header-group-cell.st-header-group-empty {
@@ -930,7 +969,7 @@
     align-items: center;
     flex-shrink: 0;
     height: var(--st-header-height);
-    border-right: 1px solid var(--st-border-color);
+    border-inline-end: 1px solid var(--st-border-color);
     font-size: var(--st-header-font-size);
     font-weight: 600;
     color: var(--st-text-secondary);
@@ -939,7 +978,7 @@
   }
 
   .st-header-cell:last-child {
-    border-right: none;
+    border-inline-end: none;
   }
 
   .st-header-cell:focus-visible {
@@ -972,7 +1011,7 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
 
@@ -1074,13 +1113,13 @@
      indicator stays in view (C139, U5) */
   .st-header-actions {
     position: absolute;
-    right: 4px;
+    inset-inline-end: 4px;
     top: 50%;
     transform: translateY(-50%);
     display: flex;
     align-items: center;
     gap: 1px;
-    padding-left: 6px;
+    padding-inline-start: 6px;
     background: linear-gradient(to right, transparent, var(--st-surface) 22%);
     opacity: 0;
     pointer-events: none;
@@ -1095,7 +1134,7 @@
     transform: none;
     flex: none;
     margin-inline-end: 4px;
-    padding-left: 0;
+    padding-inline-start: 0;
     background: none;
     opacity: 1;
     pointer-events: auto;
@@ -1166,11 +1205,11 @@
     flex-shrink: 0;
     height: var(--st-floating-filter-height);
     padding: 4px 6px;
-    border-right: 1px solid var(--st-border-color);
+    border-inline-end: 1px solid var(--st-border-color);
   }
 
   .st-floating-cell:last-child {
-    border-right: none;
+    border-inline-end: none;
   }
 
   .st-floating-input,
@@ -1200,7 +1239,8 @@
     gap: 2px;
     max-width: 100%;
     height: 22px;
-    padding: 0 2px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 2px;
     border-radius: 11px;
     background-color: var(--st-accent-subtle);
     color: var(--st-accent);
@@ -1471,8 +1511,7 @@
 
   .st-detail-row {
     position: absolute;
-    left: 0;
-    right: 0;
+    inset-inline: 0;
     z-index: 3;
     background-color: var(--st-surface);
     border-bottom: 1px solid var(--st-border-strong);
@@ -1565,7 +1604,7 @@
     flex-shrink: 0;
     height: 100%;
     padding: 0 var(--st-cell-padding-x);
-    border-right: 1px solid transparent;
+    border-inline-end: 1px solid transparent;
     min-inline-size: 0;
     overflow: hidden;
   }
@@ -1767,7 +1806,7 @@
 
   .st-cell-editor-error {
     position: absolute;
-    left: 4px;
+    inset-inline-start: 4px;
     top: calc(100% + 2px);
     padding: 4px 8px;
     border-radius: 6px;
@@ -2155,7 +2194,7 @@
     color: var(--st-text-primary);
     font-family: inherit;
     font-size: var(--st-ui-font-size);
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
 
@@ -2210,7 +2249,8 @@
     align-items: center;
     gap: 10px;
     max-width: calc(100% - 28px);
-    padding: 6px 6px 6px 14px;
+    padding-block: 6px;
+    padding-inline: 14px 6px;
     transform: translateX(-50%);
     border: 1px solid color-mix(in srgb, var(--st-danger) 45%, var(--st-border-strong));
     border-radius: 999px;
@@ -2409,7 +2449,8 @@
 
   .st-filter-panel.st-filter-panel-drawer {
     position: absolute;
-    inset: 0 auto 0 0;
+    inset-block: 0;
+    inset-inline: 0 auto;
     z-index: 20;
     width: min(320px, 88%);
     box-shadow: 0 12px 32px var(--st-shadow-color);
@@ -2694,7 +2735,7 @@
     .st-cell[data-st-col-id="__st_selection__"] {
     position: absolute;
     top: 8px;
-    left: 8px;
+    inset-inline-start: 8px;
     z-index: 1;
     height: auto;
     padding: 4px;
@@ -2842,7 +2883,7 @@
   /* cellSelectionSummary: totals of the selected cells, bottom right of the body */
   .st-range-summary {
     position: absolute;
-    right: 14px;
+    inset-inline-end: 14px;
     z-index: 6;
     display: flex;
     flex-wrap: wrap;
@@ -2992,7 +3033,7 @@
       transform: none;
       flex: none;
       margin-inline-end: 4px;
-      padding-left: 0;
+      padding-inline-start: 0;
       background: none;
       opacity: 1;
       pointer-events: auto;
@@ -3015,7 +3056,7 @@
 
   .st-grid.st-narrow .st-toolbar-meta {
     width: 100%;
-    margin-left: 0;
+    margin-inline-start: 0;
     justify-content: space-between;
   }
 
@@ -3265,7 +3306,7 @@
     font-variant-numeric: tabular-nums;
     color: var(--st-text-primary);
     min-width: 34px;
-    text-align: right;
+    text-align: end;
   }
 
   /* imageColumn: thumbnails with a neutral placeholder */
@@ -3318,7 +3359,8 @@
   .st-rating-stars::after {
     content: attr(data-stars);
     position: absolute;
-    inset: 0 auto 0 0;
+    inset-block: 0;
+    inset-inline: 0 auto;
     width: var(--st-rating-fill);
     overflow: hidden;
     color: var(--st-rating-color);
@@ -3924,6 +3966,62 @@
   .st-grid[data-st-sticky] .st-cell {
     scroll-margin-top: calc(var(--st-sticky-top, 0px) + var(--st-header-stack-height, 0px));
     scroll-margin-bottom: 16px;
+  }
+
+  /*
+   * Printing (C121) shows the rows the grid has rendered: those in view plus a few above and
+   * below, not all rows (export to CSV or Excel for the full data). They flow onto the page
+   * instead of being clipped to the scroll box, and the interactive chrome is left out. The
+   * palette switches to light in the theme layer.
+   */
+  @media print {
+    .st-grid .st-toolbar,
+    .st-grid .st-pagination,
+    .st-grid .st-hscroll,
+    .st-grid .st-header-actions,
+    .st-grid .st-resize-handle,
+    .st-grid .st-loading-bar {
+      display: none;
+    }
+
+    .st-grid,
+    .st-grid[data-st-page-scroll] {
+      height: auto;
+      min-height: 0;
+      overflow: visible;
+    }
+
+    .st-grid .st-body-viewport {
+      flex: none;
+      overflow: visible;
+    }
+
+    /* The rows above and below the rendered ones are inline padding; the printout starts at the
+       first rendered row */
+    .st-body-left,
+    .st-body-center-inner,
+    .st-body-right {
+      /* biome-ignore lint/complexity/noImportantStyles: beats the inline virtual-scroll padding */
+      padding-block: 0 !important;
+    }
+
+    /* No scrollbar, so no gutter to line the header and pinned rows up with */
+    .st-grid
+      :is(
+        .st-body-viewport,
+        .st-header-root,
+        .st-floating-root,
+        .st-header-groups-root,
+        .st-pinned-top-root,
+        .st-pinned-bottom-root
+      ) {
+      scrollbar-gutter: auto;
+    }
+
+    /* The header prints once above the rows, not at its sticky offset from the page scroll */
+    .st-grid[data-st-sticky] .st-header-stack {
+      position: static;
+    }
   }
 
   /* Touch screens (C114, U2, U6). Text entry uses 16px, below which iOS Safari zooms the page on

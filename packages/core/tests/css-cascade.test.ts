@@ -104,6 +104,11 @@ describe('overridable !important rules (C112)', () => {
       decl: 'height: 100% !important',
     },
     { selector: '.st-grid.st-row-dragging-active', decl: 'cursor: grabbing !important' },
+    // Print drops the inline virtual-scroll padding (C121)
+    {
+      selector: '.st-body-left, .st-body-center-inner, .st-body-right',
+      decl: 'padding-block: 0 !important',
+    },
   ];
   const isStructural = (d: { selector: string; decl: string }) =>
     structural.some((s) => d.selector.startsWith(s.selector) && d.decl === s.decl);

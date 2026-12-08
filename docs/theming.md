@@ -16,6 +16,29 @@ All built-in styles live inside two CSS cascade layers:
 
 Because unlayered author CSS always takes precedence over `@layer` rules, any custom classes or overrides in your app CSS work cleanly without `!important`.
 
+### Overriding the grid's few `!important` rules
+
+A handful of grid rules use `!important`, to beat the inline sizes and positions the grid sets itself (card pictures, the invalid editor's border, the print palette). For `!important` the layer order is reversed: an `!important` inside a layer beats an `!important` outside any layer. Where such a value is meant to be themed it reads a token, so set the token instead:
+
+- `--st-card-image-size` (default `76px`): the picture of a list card (`cardLayout`, `layout: 'list'`).
+- `--st-danger`: the border of an editor with an invalid value.
+- The `-light` tokens: the print palette (see [Printing](#printing)).
+
+For anything else, put your overrides in a layer of your own that comes before Stramien's. Declare the order before the grid's stylesheet is imported, because a layer's place is fixed where it first appears:
+
+```css
+/* app.css, imported before @stramien/core/styles.css */
+@layer my-overrides, stramien;
+
+@layer my-overrides {
+  .st-grid.st-row-dragging-active {
+    cursor: move !important;
+  }
+}
+```
+
+Normal declarations in `my-overrides` lose to Stramien's (an earlier layer is weaker), so use this layer only for the `!important` ones.
+
 ---
 
 ## Light, Dark & Compact Modes
@@ -23,7 +46,7 @@ Because unlayered author CSS always takes precedence over `@layer` rules, any cu
 Set `theme` and `density` via options/props/inputs or imperatively via `api.setTheme(...)` and `api.setDensity(...)`:
 
 - **`theme`**: `'auto'` (default — follows OS `prefers-color-scheme`), `'light'`, `'dark'`, or `'inherit'` (follows the `color-scheme` of the page, see below)
-- **`density`**: `'default'` (`40px` rows) or `'compact'` (`30px` rows, tighter padding)
+- **`density`**: `'default'` (`40px` rows), `'compact'` (`30px` rows, smaller text, tighter padding) or `'comfortable'` (`44px` rows, larger text, more padding)
 
 ```html
 <!-- Angular -->
@@ -107,7 +130,9 @@ Three things outside the core grid need more than the policy above:
 
 ## CSS Custom Properties
 
-Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your brand palette. Light/dark pairs resolve automatically via CSS `light-dark()` with a `@media (prefers-color-scheme: dark)` fallback.
+Override any `--st-*` token on `.st-grid` or a descendant selector such as `.my-wrapper .st-grid` to match your brand palette. The grid declares every token on `.st-grid` itself, so a value set on `:root`, `body` or the wrapper element does not reach it. Light/dark pairs resolve automatically via CSS `light-dark()` with a `@media (prefers-color-scheme: dark)` fallback.
+
+Colours come in pairs. `--st-accent-light` and `--st-accent-dark` hold the two values, and the grid resolves them into `--st-accent`, which is the token the components read. Set the pair to change a colour for each theme, or the resolved token for one colour in both. Two resolved tokens have a different name than their pair: `--st-border-light` / `--st-border-dark` resolve into `--st-border-color`, and `--st-shadow-light` / `--st-shadow-dark` into `--st-shadow-color`.
 
 ### Color Tokens
 
@@ -135,8 +160,11 @@ Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your bra
 | `--st-danger-light` / `--st-danger-dark` | `#991b1b` | `#fdb4b4` | Danger badges, invalid editors, the "down" flash, danger actions |
 | `--st-purple-light` / `--st-purple-dark` | `#6d28d9` | `#ddc0fe` | Purple badges |
 | `--st-rating-color-light` / `--st-rating-color-dark` | `#b45309` | `#f59e0b` | Filled rating stars |
+| `--st-shadow-light` / `--st-shadow-dark` | `rgba(15, 23, 42, 0.1)` | `rgba(0, 0, 0, 0.45)` | Popover, menu and drawer shadows and the pinned column edge, through `--st-shadow-color` |
+| `--st-scrollbar-thumb-light` / `--st-scrollbar-thumb-dark` | `#64748b` | `#7c8ea6` | Scrollbar thumb of the body and the horizontal scrollbar |
+| `--st-scrollbar-track` | `transparent` | `transparent` | Scrollbar track (one value for both themes) |
 
-Each pair resolves to the token without the suffix (`--st-accent`, `--st-on-accent`, `--st-danger` and so on). With the defaults, badge text reaches at least 4.5:1 on every row state, including a selected row under the mouse, and so does text on solid fills in both themes. In dark mode the accent and danger fills are light, so the text on them is dark. If you change `--st-accent` or `--st-danger`, check the text on it and set `--st-on-accent` or `--st-on-danger` to match.
+Each pair resolves to the token without the suffix (`--st-accent`, `--st-on-accent`, `--st-danger` and so on), except `--st-border-color` and `--st-shadow-color` as described above. With the defaults, badge text reaches at least 4.5:1 on every row state, including a selected row under the mouse, and so does text on solid fills in both themes. In dark mode the accent and danger fills are light, so the text on them is dark. If you change `--st-accent` or `--st-danger`, check the text on it and set `--st-on-accent` or `--st-on-danger` to match.
 
 Checkboxes (the selection column, editable checkbox cells, the filter panel and the set lists in popovers) are drawn by the theme rather than the browser: an unchecked box is a transparent square with a `--st-text-secondary` edge, a checked or indeterminate box is filled with `--st-accent` and its check or dash is drawn in `--st-on-accent`.
 
@@ -145,14 +173,16 @@ Checkboxes (the selection column, editable checkbox cells, the filter panel and 
 | `--st-control-bg` | `var(--st-surface-elevated)` | Fill of toolbar buttons, group chips, page buttons and popover buttons. It follows the elevated surface, so in dark mode buttons sit raised above the toolbar while inputs stay on `--st-bg`. |
 | `--st-find-active` / `--st-find-active-text` | unset (`#ea580c` / `#0f172a`) | The active find match |
 | `--st-find-match` / `--st-find-match-text` | unset (`#fde68a` / `#0f172a`) | Other find matches |
+| `--st-range-bg` / `--st-range-border` | unset (`--st-accent-subtle` / `--st-accent`) | Selected cell range fill and outline, and the fill handle |
 
 ### Typography & Sizing Tokens
 
 | Token | Default | Description |
 | --- | --- | --- |
 | `--st-font-family` | unset (inherits the page font) | Grid font. Set it to use a different font than the host page. |
-| `--st-font-size` | `13.5px` | Cell text size |
+| `--st-font-size` | `13.5px` | Cell text size (`12.5px` in compact, `14px` in comfortable density) |
 | `--st-header-font-size` | `12.5px` | Header text size |
+| `--st-ui-font-size` | `calc(var(--st-font-size) - 0.5px)` | Toolbar, popover, menu, filter panel and pager text. It follows `--st-font-size`, so density and a themed cell size move it too; set it to size that text on its own. In-cell renderers (badges, bars, ratings, action buttons) size in `em` from the cell text. |
 | `--st-row-height` | `40px` | Default row height (`30px` in compact, `44px` in comfortable density). Virtual scrolling reads the effective value, so overriding it in a theme is safe. |
 | `--st-header-height` | `42px` | Leaf header row height |
 | `--st-floating-filter-height` | `36px` | Floating filter row height |
@@ -164,6 +194,9 @@ Checkboxes (the selection column, editable checkbox cells, the filter panel and 
 | `--st-header-group-letter-spacing` | `0.04em` | Column group header letter spacing |
 | `--st-detail-label-text-transform` | `uppercase` | Labels of the default detail panel |
 | `--st-detail-label-letter-spacing` | `0.03em` | Letter spacing of those labels |
+| `--st-card-image-size` | unset (`76px`) | Picture size in a list card (`cardLayout`, `layout: 'list'`) |
+
+The grid sets a few `--st-*` properties inline on its own elements, from options or measurements, so a stylesheet cannot change them: `--st-tree-indent` (from `treeIndentPx`), `--st-gallery-image-height` (from `galleryLayout.imageHeight`), and `--st-tree-level`, `--st-gallery-cols`, `--st-card-height`, `--st-card-lines`, `--st-rating-fill`, `--st-sticky-top`, `--st-sticky-inset` and `--st-header-stack-height`. Change the option instead.
 
 ### Row backgrounds from data
 
@@ -202,6 +235,20 @@ Because `@stramien/core/styles.css` lives inside `@layer stramien.base, stramien
 ```
 
 See the four live playgrounds (`Nordic Teal`, `Blueprint`, `Trading Desk`, and `Midnight Plum` in the Theme switcher) for complete light and dark custom theme examples—including custom row heights scoped with `:not([data-st-density="compact"])`, vertical cell hairlines, and monospace numeric columns.
+
+## Printing
+
+Printing a page with a grid prints the rows the grid has rendered: the rows in view plus a few above and below, not every row of a long or paginated grid. Use CSV or Excel export (`exportDataAsCsv`, `exportDataAsExcel`, or the toolbar's export buttons) for the full data. In print:
+
+- the toolbar, pagination, horizontal scrollbar, header filter and menu buttons, resize handles and loading bar are left out;
+- the grid and its body grow to their rows instead of clipping them to the scroll box, starting at the first rendered row;
+- the light palette is used, also with `theme: 'dark'` or a dark app theme, because browsers leave out background colours when printing. The values come from the `-light` tokens (`--st-text-primary-light` and so on), so set those to style the printout.
+
+The grid's container is yours: if it has a fixed height, give it `height: auto` in your own `@media print` block.
+
+## Right-to-left languages
+
+Right-to-left layouts (`dir="rtl"`) are not supported yet. Most spacing uses logical properties (`padding-inline-start`, `inset-inline-end`, `text-align: start`), but horizontal scrolling, pinned columns, column resizing and the drag indicators assume left to right.
 
 ---
 

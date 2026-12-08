@@ -28,6 +28,8 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | --- | --- |
 | `rowData` via `setGridOption('rowData', rows)` | `api.setRowData(rows)`, or the `rowData` prop/input. Only cells whose value changed are updated. |
 | `domLayout: 'autoHeight'` | `heightMode: 'content'`: the page scrolls, with a sticky header. |
+| `domLayout: 'print'` | No print layout. Printing shows the rendered rows (those in view plus a few around them) in the light palette, without the toolbar and pager; use `exportDataAsCsv` or `exportDataAsExcel` for all rows. See [Printing](./theming.md#printing). |
+| `enableRtl` | Not supported: right-to-left layouts (`dir="rtl"`) are not available yet. |
 | `getRowHeight(params)` | `getRowHeight({ data, node, api })`; return `undefined` for `rowHeight`. |
 | `getRowClass`, `rowClassRules` | The same, with `{ data, node, rowIndex, api }`. |
 | `getRowStyle` | `getRowClass` and CSS; for backgrounds set `--st-row-odd` / `--st-row-even` in the class. |
