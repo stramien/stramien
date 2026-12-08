@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ComponentMountAdapter, createGrid } from '../src/index.js';
+import { type ComponentMountAdapter, createGrid, type GridOptions } from '../src/index.js';
 
 // renderer-23 (C16, C88): pinned rows and rows that stay displayed across sort and filter
 // keep their DOM and their mounted framework cells.
@@ -249,4 +249,82 @@ describe('row grouping', () => {
     expect(salaryOf('Eng')).toBe('180');
     api.destroy();
   });
+});
+
+describe('reused rows match a fresh render', () => {
+  interface Item {
+    id: number;
+    name: string;
+    v: number;
+  }
+  const items = (): Item[] =>
+    Array.from({ length: 12 }, (_, i) => ({ id: i, name: `n${(i * 7) % 12}`, v: (i * 5) % 11 }));
+
+  /** The body HTML without generated ids, focus and attribute or class order. */
+  function bodyHtml(el: HTMLElement): string {
+    const body = el.querySelector('.st-body-viewport')!.cloneNode(true) as HTMLElement;
+    for (const n of body.querySelectorAll('*')) {
+      n.removeAttribute('tabindex');
+      n.classList.remove('st-cell-active');
+      const attrs = [...n.attributes].map((a) => {
+        const v =
+          a.name === 'class'
+            ? a.value.split(' ').filter(Boolean).sort().join(' ')
+            : a.value.replace(/st-anchor-\d+-c\d+/g, 'A');
+        return [a.name, v] as const;
+      });
+      for (const [k] of attrs) n.removeAttribute(k);
+      for (const [k, v] of attrs.sort((x, y) => x[0].localeCompare(y[0]))) n.setAttribute(k, v);
+    }
+    return body.innerHTML;
+  }
+
+  const cases: Record<string, Partial<GridOptions<Item>>> = {
+    'row numbers and checkboxes': {
+      rowNumbers: true,
+      rowSelection: { mode: 'multiple', checkboxes: true },
+    },
+    'managed row drag': {
+      rowDragManaged: true,
+      columnDefs: [{ field: 'id', rowDrag: true }, { field: 'name' }, { field: 'v' }],
+    },
+    'tree data': {
+      treeData: true,
+      groupDefaultExpanded: -1,
+      getDataPath: (d) => (d.id < 3 ? [String(d.id)] : [String(d.id % 3), String(d.id)]),
+    },
+    'an open detail panel': { masterDetail: true },
+  };
+
+  for (const [name, options] of Object.entries(cases)) {
+    it(`sort and quick filter: ${name}`, () => {
+      const base: GridOptions<Item> = {
+        rowData: items(),
+        getRowId: (p) => String(p.data.id),
+        columnDefs: [{ field: 'id' }, { field: 'name' }, { field: 'v', aggFunc: 'sum' }],
+        ...options,
+      };
+      const sortModel = [{ colId: 'v', sort: 'desc' as const }];
+      const a = host();
+      const apiA = createGrid<Item>(a, base);
+      if (base.masterDetail) apiA.toggleRowExpanded('5');
+      const detailBefore = a.querySelector('.st-detail-row');
+      apiA.setSortModel(sortModel);
+      apiA.setQuickFilter('n1');
+      const b = host();
+      const apiB = createGrid<Item>(b, {
+        ...base,
+        initialState: { sortModel, quickFilterText: 'n1' },
+      });
+      if (base.masterDetail) {
+        apiB.toggleRowExpanded('5');
+        // The open panel of a row that stayed is the same element
+        expect(detailBefore).not.toBeNull();
+        expect(a.querySelector('.st-detail-row')).toBe(detailBefore);
+      }
+      expect(bodyHtml(a)).toBe(bodyHtml(b));
+      apiA.destroy();
+      apiB.destroy();
+    });
+  }
 });
