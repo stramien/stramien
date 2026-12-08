@@ -62,7 +62,13 @@ import {
 } from '../export/csv-exporter.js';
 import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import { aggregate, isCountedCell, isNumericCell, roundAggregate } from '../pipeline/aggregate.js';
+import {
+  aggregate,
+  averageForFormatter,
+  isCountedCell,
+  isNumericCell,
+  roundAggregate,
+} from '../pipeline/aggregate.js';
 import {
   BLANK_SET_KEY,
   filterRowNodes,
@@ -1300,12 +1306,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         });
       } else if (col.aggFunc === 'count') {
         formattedCells[col.colId] = String(aggValue ?? 0);
-      } else if (col.aggFunc === 'avg' && typeof aggValue === 'number' && !col.valueFormatter) {
-        // Without a formatter, show averages with at most two decimals instead of 0.333333…
+      } else if (col.aggFunc === 'avg' && typeof aggValue === 'number') {
+        // At most two decimals (0.33, not 0.333333…), unless the formatter fixes its own
         formattedCells[col.colId] = getFormattedCellValue(
           dummyNode,
           col,
-          roundAggregate(aggValue),
+          averageForFormatter(col, aggValue),
           this.api,
         );
       } else {
@@ -1562,8 +1568,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       }
       return plain(value);
     };
-    // A formatter gets the average rounded to two decimals, not 133.33333333333334
-    const avg = roundAggregate(out.avg);
+    // Two decimals (€133.33, not €133.33333333333334), unless the formatter fixes its own
+    const avg = col ? averageForFormatter(col, out.avg, true) : roundAggregate(out.avg);
     out.formatted = { sum: format(sum), avg: format(avg), min: format(min), max: format(max) };
     return out;
   }
@@ -2136,8 +2142,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       out.max = format(max.raw);
       if (!isDate) {
         const avg = sum / numCount;
-        // A formatter gets the average rounded to two decimals too, as in the range summary
-        out.avg = format(roundAggregate(avg));
+        out.avg = format(averageForFormatter(col, avg));
       }
     }
     return out;

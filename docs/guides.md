@@ -1052,4 +1052,4 @@ A `dataType: 'number'` column without a `valueFormatter` shows its numbers in th
 { field: 'score', ...numberColumn({ locale: 'de-DE', grouping: true }) }, // 2.024
 ```
 
-Like any `valueFormatter`, `numberColumn()` (and `currencyColumn()`, `percentColumn()`) also formats what CSV export and copy produce.
+Like any `valueFormatter`, `numberColumn()` (and `currencyColumn()`, `percentColumn()`) also formats what CSV export and copy produce. Averages in the summary row, the selected-cells summary and column insights reach these presets unrounded, so `numberColumn({ decimals: 4 })` averages to `0.0012`, not `0.0000`; columns without a formatter round averages to two decimals.

@@ -6,6 +6,7 @@ import type {
   ColumnTypeDef,
   VanillaCellRendererFn,
 } from '../api/types.js';
+import { markAverageInput } from '../pipeline/aggregate.js';
 import { getGridLocale, getNumberFormat } from '../values/cell-value.js';
 import { toBooleanValue } from '../values/value-semantics.js';
 
@@ -33,6 +34,17 @@ function toFiniteNumber(value: unknown): number | null {
     return Number.isFinite(n) ? n : null;
   }
   return null;
+}
+
+/**
+ * A number preset whose formatter fixes its own decimals: averages in the summary row, the
+ * selected-cells summary and column insights reach it unrounded (`0.0012` stays `0.0012`).
+ */
+function withExactAverages<TData>(
+  col: Partial<ColDef<TData, number>>,
+): Partial<ColDef<TData, number>> {
+  if (col.valueFormatter) markAverageInput(col.valueFormatter, 'exact');
+  return col;
 }
 
 /**
@@ -146,7 +158,7 @@ export function currencyColumn<TData = Record<string, unknown>>(
     notation: compact ? 'compact' : 'standard',
   });
 
-  return {
+  return withExactAverages<TData>({
     dataType: 'number',
     filter: 'number',
     cellEditor: 'number',
@@ -157,7 +169,7 @@ export function currencyColumn<TData = Record<string, unknown>>(
       return n === null ? '' : formatter.format(n);
     },
     excelNumberFormat: excelCurrencyFormat(formatter, currencySign === 'accounting'),
-  };
+  });
 }
 
 export interface PercentColumnOptions {
@@ -196,7 +208,7 @@ export function percentColumn<TData = Record<string, unknown>>(
     signDisplay,
   });
 
-  return {
+  return withExactAverages<TData>({
     dataType: 'number',
     filter: 'number',
     cellEditor: 'number',
@@ -210,7 +222,7 @@ export function percentColumn<TData = Record<string, unknown>>(
     // Excel's % multiplies by 100: a 0–100 value gets a literal percent sign instead
     excelNumberFormat:
       scale === 'percent' ? `${excelDecimals(formatter)}"%"` : `${excelDecimals(formatter)}%`,
-  };
+  });
 }
 
 export interface NumberColumnOptions {
@@ -251,7 +263,7 @@ export function numberColumn<TData = Record<string, unknown>>(
       ? undefined
       : Math.min(100, Math.max(0, Math.round(options.decimals)));
   const fraction = decimals ? `.${'0'.repeat(decimals)}` : '';
-  return {
+  return withExactAverages<TData>({
     dataType: 'number',
     filter: 'number',
     cellEditor: 'number',
@@ -266,7 +278,7 @@ export function numberColumn<TData = Record<string, unknown>>(
     ...(decimals === undefined
       ? {}
       : { excelNumberFormat: `${grouping === false ? '' : '#,##'}0${fraction}` }),
-  };
+  });
 }
 
 export interface BarColumnThresholds {

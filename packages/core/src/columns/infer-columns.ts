@@ -1,4 +1,5 @@
 import type { CellRendererParams, ColDef, ColumnDefItem } from '../api/types.js';
+import { markAverageInput } from '../pipeline/aggregate.js';
 import {
   booleanColumn,
   markVanillaRenderer,
@@ -36,10 +37,13 @@ function isIdField(field: string): boolean {
 
 /**
  * Identifiers show as typed (`12345`, not `12,345`): any `valueFormatter` opts a number column
- * out of the implicit number format.
+ * out of the implicit number format. Averages reach it rounded to two decimals (`2.33`).
  */
-const plainValue = ({ value }: { value: unknown }): string =>
-  value === null || value === undefined ? '' : String(value);
+const plainValue = markAverageInput(
+  ({ value }: { value: unknown }): string =>
+    value === null || value === undefined ? '' : String(value),
+  'rounded',
+);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (

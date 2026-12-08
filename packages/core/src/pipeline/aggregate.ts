@@ -70,3 +70,38 @@ export function aggregate<TData>(
 export function roundAggregate(value: number): number {
   return Math.round(value * 100) / 100;
 }
+
+/**
+ * How a built-in `valueFormatter` wants averages: `'exact'` when it fixes its own decimals
+ * (`numberColumn`, `percentColumn`, `currencyColumn`), `'rounded'` when it shows numbers as
+ * typed (inferred id columns). Keyed by the formatter function, so it survives `...spread`.
+ */
+const averageInputs = new WeakMap<object, 'exact' | 'rounded'>();
+
+/** Marks a built-in formatter for {@link averageForFormatter}. Returns the formatter. @internal */
+export function markAverageInput<F extends object>(formatter: F, input: 'exact' | 'rounded'): F {
+  averageInputs.set(formatter, input);
+  return formatter;
+}
+
+/**
+ * The average that the summary row, the selected-cells summary and column insights pass to a
+ * column's display format, so `numberColumn({ decimals: 4 })` shows `0.0012`, not `0.0000`:
+ * - no `valueFormatter`, or one that shows numbers as typed (inferred id columns): rounded to
+ *   two decimals ({@link roundAggregate});
+ * - a preset that fixes its own decimals (`numberColumn`, `percentColumn`, `currencyColumn`):
+ *   exact;
+ * - any other `valueFormatter`: exact, or rounded when `roundCustom` (the selected-cells summary
+ *   shows `€133.33`, not `€133.33333333333334`).
+ */
+export function averageForFormatter<TData>(
+  col: ResolvedColDef<TData, unknown>,
+  avg: number,
+  roundCustom = false,
+): number {
+  const formatter = col.valueFormatter;
+  if (!formatter) return roundAggregate(avg);
+  const input = averageInputs.get(formatter);
+  if (input === 'exact') return avg;
+  return input === 'rounded' || roundCustom ? roundAggregate(avg) : avg;
+}

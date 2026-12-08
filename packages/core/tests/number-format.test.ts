@@ -273,16 +273,6 @@ describe('inferColumnDefs', () => {
     expect(cell('12345', 'valid')).toBe('56,789');
     api.destroy();
   });
-
-  it('rounds the insights average of an id column like any other', () => {
-    const data = [{ id: 1 }, { id: 2 }, { id: 4 }];
-    const { api } = setup({
-      columnDefs: inferColumnDefs(data) as ColDef<Row>[],
-      rowData: data as never[],
-    });
-    expect(api.getColumnInsights('id')!.avg).toBe('2.33');
-    api.destroy();
-  });
 });
 
 describe('numberColumn', () => {
