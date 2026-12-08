@@ -3,6 +3,7 @@ import type {
   GridApi,
   PaginationState,
   ResolvedColDef,
+  RowDataTransaction,
   RowModelType,
   RowNode,
   SortModelItem,
@@ -16,6 +17,19 @@ import {
 } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
 import { buildTreeResult, clearTreeMetadata, type TreeBuildConfig } from './tree-model.js';
+
+/**
+ * A transaction resolved against the current rows (see `RowModel.planTransaction`): the
+ * nodes it removes and updates, and the rows it adds with their ids.
+ */
+export interface RowTransactionPlan<TData> {
+  remove: RowNode<TData>[];
+  /** In transaction order; a row updated twice is listed twice (the last data wins). */
+  update: Array<{ node: RowNode<TData>; data: TData }>;
+  /** The new rows; `id` is null without `getRowId` (a new default id is made). */
+  add: Array<{ id: string | null; data: TData }>;
+  addIndex?: number;
+}
 
 export class RowModel<TData = Record<string, unknown>> {
   private mode: RowModelType = 'clientSide';
@@ -50,6 +64,8 @@ export class RowModel<TData = Record<string, unknown>> {
   private nextAutoId = 0;
   /** Whether the duplicate `getRowId` warning was logged (once per grid). */
   private duplicateIdWarned = false;
+  /** Whether two rows of the current data share an id (transactions then rebuild all rows). */
+  private hasDuplicateIds = false;
 
   setMode(mode: RowModelType): void {
     this.mode = mode;
@@ -66,6 +82,7 @@ export class RowModel<TData = Record<string, unknown>> {
   clear(): void {
     this.allNodes = [];
     this.nodeById = new Map();
+    this.hasDuplicateIds = false;
     this.treeNodeById = new Map();
     this.filteredNodes = [];
     this.realFilteredNodes = [];
@@ -91,6 +108,7 @@ export class RowModel<TData = Record<string, unknown>> {
     const prevNodes = this.allNodes;
     const prevObjects = getRowId ? null : new Set<unknown>(prevNodes.map((n) => n.data));
     const nextObjects = getRowId ? null : new Set<unknown>(rowData);
+    let duplicates = false;
 
     rowData.forEach((data, index) => {
       const id = getRowId
@@ -104,13 +122,130 @@ export class RowModel<TData = Record<string, unknown>> {
         selected: selectedIds ? selectedIds.has(id) : false,
       };
       nextNodes.push(node);
-      if (getRowId) this.noteDuplicateId(nextMap, id, index);
+      if (getRowId) {
+        if (nextMap.has(id)) duplicates = true;
+        this.noteDuplicateId(nextMap, id, index);
+      }
       nextMap.set(id, node);
     });
 
     this.allNodes = nextNodes;
     this.nodeById = nextMap;
+    this.hasDuplicateIds = duplicates;
     this.distinctCache.clear();
+  }
+
+  /**
+   * Resolves a client-side transaction against the current rows without changing them, so the
+   * caller can read the old values of the rows it updates first. Rows are found by `getRowId`,
+   * or without it by object identity; rows the grid does not have are skipped.
+   *
+   * Returns null when the rows cannot be patched in place with the same result as rebuilding
+   * them with `setRowData`: rows sharing an id, an added id that exists or repeats, rows that
+   * are not objects without `getRowId`, or a remove and an add in one transaction without
+   * `getRowId` (new rows can then take over the ids of removed ones).
+   */
+  planTransaction(
+    tx: RowDataTransaction<TData>,
+    getRowId?: (params: { data: TData; index: number }) => string,
+  ): RowTransactionPlan<TData> | null {
+    if (this.hasDuplicateIds) return null;
+    const removeData = tx.remove ?? [];
+    const updateData = tx.update ?? [];
+    const addData = tx.add ?? [];
+    if (!getRowId) {
+      if (removeData.length > 0 && addData.length > 0) return null;
+      const isObject = (d: TData) => typeof d === 'object' && d !== null;
+      if (!removeData.every(isObject) || !updateData.every(isObject) || !addData.every(isObject)) {
+        return null;
+      }
+    }
+    const find = (data: TData, index: number): RowNode<TData> | undefined => {
+      if (getRowId) return this.nodeById.get(String(getRowId({ data, index })));
+      const id = this.autoIds.get(data as object);
+      const node = id !== undefined ? this.nodeById.get(id) : undefined;
+      return node && node.data === data ? node : undefined;
+    };
+
+    const removed = new Set<RowNode<TData>>();
+    removeData.forEach((data, i) => {
+      const node = find(data, i);
+      if (node) removed.add(node);
+    });
+    const update: RowTransactionPlan<TData>['update'] = [];
+    updateData.forEach((data, i) => {
+      const node = find(data, i);
+      if (node && !removed.has(node)) update.push({ node, data });
+    });
+    const add: RowTransactionPlan<TData>['add'] = [];
+    const addedIds = new Set<string>();
+    for (let i = 0; i < addData.length; i++) {
+      const data = addData[i]!;
+      if (!getRowId) {
+        add.push({ id: null, data });
+        continue;
+      }
+      const id = String(getRowId({ data, index: i }));
+      const existing = this.nodeById.get(id);
+      if (addedIds.has(id) || (existing && !removed.has(existing))) return null;
+      addedIds.add(id);
+      add.push({ id, data });
+    }
+    return { remove: [...removed], update, add, addIndex: tx.addIndex };
+  }
+
+  /**
+   * Applies a plan from `planTransaction` in place: unchanged rows keep their nodes, updated
+   * rows keep their node with the new data, removed rows leave, and new nodes go in at
+   * `addIndex` (the end by default). Returns the new nodes. Call `recompute` afterwards.
+   */
+  patchRows(plan: RowTransactionPlan<TData>, selectedIds?: ReadonlySet<string>): RowNode<TData>[] {
+    let nodes = this.allNodes;
+    if (plan.remove.length > 0) {
+      const gone = new Set(plan.remove);
+      nodes = nodes.filter((n) => !gone.has(n));
+      for (const node of plan.remove) {
+        if (this.nodeById.get(node.id) === node) this.nodeById.delete(node.id);
+      }
+    }
+    for (const { node, data } of plan.update) node.data = data;
+    const added = plan.add.map(({ id, data }) => {
+      const nodeId = id ?? this.newAutoId(data);
+      const node: RowNode<TData> = {
+        id: nodeId,
+        data,
+        sourceIndex: 0,
+        rowIndex: 0,
+        selected: selectedIds ? selectedIds.has(nodeId) : false,
+      };
+      this.nodeById.set(nodeId, node);
+      return node;
+    });
+    if (added.length > 0) {
+      const at =
+        plan.addIndex !== undefined
+          ? Math.max(0, Math.min(nodes.length, plan.addIndex))
+          : nodes.length;
+      // No spread into call arguments: large batches would overflow the stack
+      nodes = [...nodes.slice(0, at), ...added, ...nodes.slice(at)];
+    }
+    if (nodes !== this.allNodes) {
+      nodes.forEach((n, i) => {
+        n.sourceIndex = i;
+      });
+      for (const node of added) node.rowIndex = node.sourceIndex;
+      this.allNodes = nodes;
+    }
+    this.distinctCache.clear();
+    return added;
+  }
+
+  /** A default id no row has had (see `autoRowId`), remembered for the row object. */
+  private newAutoId(data: TData): string {
+    let id = String(this.nextAutoId++);
+    while (this.nodeById.has(id)) id = String(this.nextAutoId++);
+    if (typeof data === 'object' && data !== null) this.autoIds.set(data as object, id);
+    return id;
   }
 
   /**

@@ -1966,7 +1966,11 @@ export interface GridApi<TData = Record<string, unknown>> {
    * are dropped; steps for rows that came back with the same id and value (copies) stay.
    */
   setRowData: (rowData: TData[]) => void;
-  /** Incrementally adds, updates, or removes rows by `getRowId` with surgical in-place DOM patching. */
+  /**
+   * Incrementally adds, updates, or removes rows by `getRowId` (by object without it) with
+   * surgical in-place DOM patching. Only the rows it names are read, for change flashes and
+   * find matches; filtering, sorting and grouping still run over all rows.
+   */
   applyTransaction: (transaction: RowDataTransaction<TData>) => RowDataTransactionResult<TData>;
   /**
    * Queues a transaction and applies the queue together after `asyncTransactionWaitMillis`,

@@ -142,7 +142,7 @@ const rows = await fetch('/api/employees').then((r) => r.json());
 api.setRowData(rows);
 ```
 
-**Send only what changed.** When you already know the changes, for example from a WebSocket feed, `api.applyTransaction(...)` skips the search for them:
+**Send only what changed.** When you already know the changes, for example from a WebSocket feed, `api.applyTransaction(...)` skips the search for them. It reads only the rows it names: their cells for change flashes, and their cells again for the matches of an open find bar. Filtering, sorting and grouping still run over all rows. Cells in other rows are not compared, so a `valueGetter` that reads other rows (a share of a total, say) is not refreshed by it: call `api.refreshCells()` for those, or pass new data with `setRowData`.
 
 ```ts
 api.applyTransaction({

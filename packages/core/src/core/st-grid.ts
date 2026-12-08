@@ -365,6 +365,9 @@ interface CellSnapshot<TData> {
  */
 export const MAX_DIFFED_CHANGES = 20_000;
 
+/** The find matches of a row without any, shared by every such row. */
+const NO_FIND_CELLS: readonly FindCell[] = Object.freeze([]);
+
 function normalizeVirtualization(
   input?: boolean | VirtualizationConfig,
 ): Required<VirtualizationConfig> {
@@ -1173,6 +1176,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** The rows and the columns the matches were counted over. */
   private findRowsRef: readonly RowNode<TData>[] | null = null;
   private findColsKey = '';
+  /**
+   * The matches of each row (no group rows or rows with children), for the query and columns
+   * in `findCacheKey`. A transaction counts only its own rows again (see `findDirtyRows`);
+   * every other recount starts over.
+   */
+  private findRowCache = new Map<string, readonly FindCell[]>();
+  private findCacheKey = '';
+  /** Set by a transaction while it recomputes: the rows find must count again. */
+  private findDirtyRows: ReadonlySet<string> | null = null;
 
   /**
    * The rows find looks at: every client-side row that passes the filters, over all pages,
@@ -1230,16 +1242,27 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   /**
    * Finds the matches again: every cell of the displayed columns over all pages and inside
-   * collapsed groups, in display order.
+   * collapsed groups, in display order. With `dirty` (a transaction), rows outside it keep the
+   * matches counted before, as long as the query and the columns are the same.
    */
-  private computeFind(): void {
+  private computeFind(dirty: ReadonlySet<string> | null = null): void {
     const q = normalizeForSearch(this.findQuery.trim());
     this.findCells = [];
     this.findTotal = 0;
-    if (!q) return;
+    if (!q) {
+      this.findRowCache.clear();
+      return;
+    }
     const nodes = this.findRows();
     this.findRowsRef = nodes;
     this.findColsKey = this.findColumnsKey();
+    const cacheKey = `${q}\u0002${this.findColsKey}`;
+    if (dirty && cacheKey === this.findCacheKey) {
+      for (const id of dirty) this.findRowCache.delete(id);
+    } else {
+      this.findRowCache.clear();
+      this.findCacheKey = cacheKey;
+    }
     const flat = this.columnController.getDisplayedColumnsFlat();
     const cols = flat
       .map((col, index) => ({ col, index }))
@@ -1248,14 +1271,34 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       ? this.columnController.getDisplayedColumnsByZone()
       : null;
     const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
-    for (const node of nodes) {
+    const countRow = (node: RowNode<TData>): readonly FindCell[] => {
+      let cells: FindCell[] | null = null;
       for (const { col, index } of cols) {
         // A covered cell (colSpan) is not shown
         if (zones && spanOwnerIndex(node, zones, index, this.api) !== index) continue;
         const count = countMatches(this.findCellText(node, col), q);
         if (count === 0) continue;
-        this.findCells.push({ rowId: node.id, colId: col.colId, count });
-        this.findTotal += count;
+        if (!cells) cells = [];
+        cells.push({ rowId: node.id, colId: col.colId, count });
+      }
+      return cells ?? NO_FIND_CELLS;
+    };
+    for (const node of nodes) {
+      let cells: readonly FindCell[] | undefined;
+      if (node.isGroupRow || node.hasChildren) {
+        // Group rows show aggregates and keys of rows below them: always counted again
+        this.findRowCache.delete(node.id);
+        cells = countRow(node);
+      } else {
+        cells = this.findRowCache.get(node.id);
+        if (!cells) {
+          cells = countRow(node);
+          this.findRowCache.set(node.id, cells);
+        }
+      }
+      for (const cell of cells) {
+        this.findCells.push(cell);
+        this.findTotal += cell.count;
       }
     }
   }
@@ -1269,7 +1312,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.renderer?.setFindState(null);
       return;
     }
-    this.computeFind();
+    this.computeFind(reason === 'data' ? this.findDirtyRows : null);
     if (reason === 'query') {
       this.findActive = findMatchAt(this.findCells, 0);
     } else if (this.findActive && findIndexOf(this.findCells, this.findActive) === -1) {
@@ -3457,6 +3500,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // Sorting, filtering or new columns move the cells: drop the selected block
     if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
     this.syncRowNumberWidth();
+    // Columns or formats may have changed: every cell is counted again
+    this.findDirtyRows = null;
     this.refreshFind('data');
     this.renderer.renderAll();
     if (selectionPruned) this.emitSelectionChanged();
@@ -3527,10 +3572,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return pruned;
   }
 
-  private snapshotCellValues(): CellSnapshot<TData> {
+  /** The cell values of `nodes` (every row by default), to diff after a data change. */
+  private snapshotCellValues(
+    nodes: readonly RowNode<TData>[] = this.rowModel.getAllNodes(),
+  ): CellSnapshot<TData> {
     const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
     const rows = new Map<string, { data: TData; values: unknown[] }>();
-    for (const node of this.rowModel.getAllNodes()) {
+    for (const node of nodes) {
       const values = new Array<unknown>(dataCols.length);
       for (let i = 0; i < dataCols.length; i++) {
         values[i] = getRawCellValue(node, dataCols[i]!, this.api);
@@ -3552,10 +3600,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
-   * The cells (and rows) whose values differ from the snapshot. Past `MAX_DIFFED_CHANGES` it
-   * stops and returns only `ALL_ROWS_CHANGED`: the renderer then refreshes every rendered cell.
+   * The cells (and rows) of `nodes` (every row by default) whose values differ from the
+   * snapshot. Past `MAX_DIFFED_CHANGES` it stops and returns only `ALL_ROWS_CHANGED`: the
+   * renderer then refreshes every rendered cell.
    */
-  private computeCellChanges(prevSnapshot: CellSnapshot<TData>): Map<string, CellChangePatch> {
+  private computeCellChanges(
+    prevSnapshot: CellSnapshot<TData>,
+    nodes: readonly RowNode<TData>[] = this.rowModel.getAllNodes(),
+  ): Map<string, CellChangePatch> {
     const changes = new Map<string, CellChangePatch>();
     if (prevSnapshot.rows.size === 0) return changes;
 
@@ -3572,7 +3624,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
 
     let changedCells = 0;
-    for (const node of this.rowModel.getAllNodes()) {
+    for (const node of nodes) {
       const prev = prevSnapshot.rows.get(node.id);
       if (!prev) continue;
       let rowChanged = prev.data !== node.data;
@@ -3956,6 +4008,136 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.emit('paginationChanged', payload);
   }
 
+  /**
+   * `applyTransaction`: patches the row model in place and reads only the rows the
+   * transaction names (their cells for change flashes and find matches), so one changed row
+   * costs about the same in a large data set as in a small one. Filtering, sorting and
+   * grouping still run over all rows.
+   */
+  private applyTransactionNow(tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> {
+    const plan =
+      this.rowModel.getMode() === 'clientSide'
+        ? this.rowModel.planTransaction(tx, this.options.getRowId)
+        : null;
+    if (!plan) return this.applyTransactionFully(tx);
+
+    const updated = [...new Set(plan.update.map((u) => u.node))];
+    const prevSnapshot = this.snapshotCellValues(updated);
+    const added = this.rowModel.patchRows(plan, this.selectionController.getSelectedIds());
+    this.options.rowData = this.rowModel.getAllNodes().map((n) => n.data);
+    const changes = this.computeCellChanges(prevSnapshot, updated);
+
+    // Find counts these rows again and keeps the counts of the others
+    const dirty = new Set<string>();
+    for (const node of plan.remove) dirty.add(node.id);
+    for (const node of updated) dirty.add(node.id);
+    for (const node of added) dirty.add(node.id);
+    this.findDirtyRows = dirty;
+    try {
+      this.recomputeDataOnly(changes);
+    } finally {
+      this.findDirtyRows = null;
+    }
+
+    return {
+      add: added,
+      update: updated.sort((a, b) => a.sourceIndex - b.sourceIndex),
+      remove: plan.remove,
+    };
+  }
+
+  /**
+   * Applies a transaction by rebuilding every row node and diffing every cell, as
+   * `setRowData` does. Used when the rows cannot be patched in place (see
+   * `RowModel.planTransaction`).
+   */
+  private applyTransactionFully(tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> {
+    const prevSnapshot = this.snapshotCellValues();
+    const getRowId = this.options.getRowId;
+    const resolveId = (data: TData, fallbackIdx: number): string | null =>
+      getRowId ? String(getRowId({ data, index: fallbackIdx })) : null;
+
+    const currentNodes = this.rowModel.getAllNodes();
+    let nextRows = currentNodes.map((n) => n.data);
+    const idToIndex = new Map<string, number>();
+    currentNodes.forEach((node, idx) => {
+      idToIndex.set(node.id, idx);
+    });
+
+    const removedNodes: RowNode<TData>[] = [];
+    const updatedIds = new Set<string>();
+    // Without getRowId, updated rows are known by their object
+    const updatedData = new Set<TData>();
+    const addedData = tx.add ?? [];
+
+    // 1. Remove
+    if (tx.remove && tx.remove.length > 0) {
+      const removeIndices = new Set<number>();
+      tx.remove.forEach((item, i) => {
+        const id = resolveId(item, i);
+        const idx = id !== null ? idToIndex.get(id) : nextRows.indexOf(item);
+        if (idx !== undefined && idx >= 0) {
+          removeIndices.add(idx);
+          removedNodes.push(currentNodes[idx]!);
+        }
+      });
+      if (removeIndices.size > 0) {
+        nextRows = nextRows.filter((_, idx) => !removeIndices.has(idx));
+      }
+    }
+
+    // Rebuild index lookup after removals
+    const lookupAfterRemove = new Map<string, number>();
+    if (getRowId) {
+      nextRows.forEach((row, idx) => {
+        lookupAfterRemove.set(String(getRowId({ data: row, index: idx })), idx);
+      });
+    }
+
+    // 2. Update
+    if (tx.update && tx.update.length > 0) {
+      tx.update.forEach((item, i) => {
+        const id = resolveId(item, i);
+        const idx = id !== null ? lookupAfterRemove.get(id) : nextRows.indexOf(item);
+        if (idx !== undefined && idx >= 0) {
+          nextRows[idx] = item;
+          if (id !== null) updatedIds.add(id);
+          else updatedData.add(item);
+        }
+      });
+    }
+
+    // 3. Add
+    if (addedData.length > 0) {
+      const insertIdx =
+        tx.addIndex !== undefined
+          ? Math.max(0, Math.min(nextRows.length, tx.addIndex))
+          : nextRows.length;
+      // Avoid spreading large arrays into call arguments (stack overflow on big batches)
+      nextRows = [...nextRows.slice(0, insertIdx), ...addedData, ...nextRows.slice(insertIdx)];
+    }
+
+    this.options.rowData = nextRows;
+    this.rowModel.setRowData(
+      nextRows,
+      this.options.getRowId,
+      this.selectionController.getSelectedIds(),
+    );
+
+    const changes = this.computeCellChanges(prevSnapshot);
+    this.recomputeDataOnly(changes);
+
+    const addedSet = new Set(addedData);
+    const allAfter = this.rowModel.getAllNodes();
+    return {
+      add: allAfter.filter((n) => addedSet.has(n.data)),
+      update: allAfter.filter(
+        (n) => updatedIds.has(n.id) || (updatedData.has(n.data) && !addedSet.has(n.data)),
+      ),
+      remove: removedNodes,
+    };
+  }
+
   private createApi(): GridApi<TData> {
     return this.guardApi({
       setRowData: (rowData: TData[]) => {
@@ -3987,87 +4169,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       flushAsyncTransactions: () => this.flushAsyncTransactions(),
 
-      applyTransaction: (tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> => {
-        const prevSnapshot = this.snapshotCellValues();
-        const getRowId = this.options.getRowId;
-        const resolveId = (data: TData, fallbackIdx: number): string | null =>
-          getRowId ? String(getRowId({ data, index: fallbackIdx })) : null;
-
-        const currentNodes = this.rowModel.getAllNodes();
-        let nextRows = currentNodes.map((n) => n.data);
-        const idToIndex = new Map<string, number>();
-        currentNodes.forEach((node, idx) => {
-          idToIndex.set(node.id, idx);
-        });
-
-        const removedNodes: RowNode<TData>[] = [];
-        const updatedIds = new Set<string>();
-        const addedData = tx.add ?? [];
-
-        // 1. Remove
-        if (tx.remove && tx.remove.length > 0) {
-          const removeIndices = new Set<number>();
-          tx.remove.forEach((item, i) => {
-            const id = resolveId(item, i);
-            const idx = id !== null ? idToIndex.get(id) : nextRows.indexOf(item);
-            if (idx !== undefined && idx >= 0) {
-              removeIndices.add(idx);
-              removedNodes.push(currentNodes[idx]!);
-            }
-          });
-          if (removeIndices.size > 0) {
-            nextRows = nextRows.filter((_, idx) => !removeIndices.has(idx));
-          }
-        }
-
-        // Rebuild index lookup after removals
-        const lookupAfterRemove = new Map<string, number>();
-        if (getRowId) {
-          nextRows.forEach((row, idx) => {
-            lookupAfterRemove.set(String(getRowId({ data: row, index: idx })), idx);
-          });
-        }
-
-        // 2. Update
-        if (tx.update && tx.update.length > 0) {
-          tx.update.forEach((item, i) => {
-            const id = resolveId(item, i);
-            const idx = id !== null ? lookupAfterRemove.get(id) : nextRows.indexOf(item);
-            if (idx !== undefined && idx >= 0) {
-              nextRows[idx] = item;
-              if (id !== null) updatedIds.add(id);
-            }
-          });
-        }
-
-        // 3. Add
-        if (addedData.length > 0) {
-          const insertIdx =
-            tx.addIndex !== undefined
-              ? Math.max(0, Math.min(nextRows.length, tx.addIndex))
-              : nextRows.length;
-          // Avoid spreading large arrays into call arguments (stack overflow on big batches)
-          nextRows = [...nextRows.slice(0, insertIdx), ...addedData, ...nextRows.slice(insertIdx)];
-        }
-
-        this.options.rowData = nextRows;
-        this.rowModel.setRowData(
-          nextRows,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-        );
-
-        const changes = this.computeCellChanges(prevSnapshot);
-        this.recomputeDataOnly(changes);
-
-        const addedSet = new Set(addedData);
-        const allAfter = this.rowModel.getAllNodes();
-        return {
-          add: allAfter.filter((n) => addedSet.has(n.data)),
-          update: allAfter.filter((n) => updatedIds.has(n.id)),
-          remove: removedNodes,
-        };
-      },
+      applyTransaction: (tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> =>
+        this.applyTransactionNow(tx),
 
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
         validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
@@ -4089,6 +4192,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (optionValidationEnabled()) {
           validateGridOptions(partial, { ...this.options, ...partial }, KNOWN_OPTION_KEYS);
         }
+        // Any option can change how cells read (formats, locale texts): the next transaction
+        // counts every find match again
+        this.findCacheKey = '';
         // The options before this update (the merge below makes a new object). A key passed
         // as undefined means "back to the default", but only when it was set before: an
         // option that was never set must not undo what the api or the user changed.
@@ -5295,6 +5401,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.findTotal = 0;
         this.findActive = null;
         this.findRowsRef = null;
+        this.findRowCache.clear();
         // The generated pivot columns keep reading the node keys through this holder
         this.pivotBuild?.keys.keyOf.clear();
         this.pivotBuild = null;
