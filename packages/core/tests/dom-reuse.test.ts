@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ComponentMountAdapter, createGrid, type GridOptions } from '../src/index.js';
+import { StramienGridCore } from '../src/internal.js';
 
 // renderer-23 (C16, C88): pinned rows and rows that stay displayed across sort and filter
 // keep their DOM and their mounted framework cells.
@@ -249,6 +250,86 @@ describe('row grouping', () => {
     api.setQuickFilter('');
     expect(salaryOf('Eng')).toBe('180');
     api.destroy();
+  });
+
+  describe('a resized automatic group column turns row reuse off', () => {
+    // The public paths found that change what the column is sized for (the grouping, its
+    // header, the first rows) already re-render from scratch, so the guard in
+    // recomputeAndRender is defence in depth: a longer header is set on the live column to
+    // reach it in a sort.
+    const AUTO = '__st_auto_group__';
+    type Internals = {
+      columnController: { getColumn(id: string): { headerName: string; width: number } };
+    };
+
+    function setup() {
+      const el = host();
+      const grid = new StramienGridCore<Emp>(el, {
+        rowData: [
+          { id: '1', name: 'Ann', dept: 'Eng', salary: 100 },
+          { id: '2', name: 'Bob', dept: 'Eng', salary: 80 },
+          { id: '3', name: 'Cid', dept: 'Sales', salary: 60 },
+        ],
+        getRowId: (p) => p.data.id,
+        columnDefs: [
+          { field: 'name', sortable: true },
+          { field: 'dept', rowGroup: true },
+          { field: 'salary', aggFunc: 'sum' },
+        ],
+        groupDefaultExpanded: -1,
+      });
+      const autoCol = (grid as unknown as Internals).columnController.getColumn(AUTO);
+      // A leaf row's elements in every zone (the group column is pinned to its own zone)
+      const leafRows = (id: string) => [
+        ...el.querySelectorAll<HTMLElement>(`.st-body-viewport .st-row[data-st-row-id="${id}"]`),
+      ];
+      const autoWidths = () =>
+        [...el.querySelectorAll<HTMLElement>(`.st-cell[data-st-col-id="${AUTO}"]`)].map(
+          (c) => c.style.width,
+        );
+      const autoHeaderWidth = () =>
+        el.querySelector<HTMLElement>(`.st-header-cell[data-st-col-id="${AUTO}"]`)?.style.width;
+      return { grid, api: grid.api, autoCol, leafRows, autoWidths, autoHeaderWidth };
+    }
+
+    it('a sort that changes the width rebuilds the rows at the new width', () => {
+      const { api, autoCol, leafRows, autoWidths, autoHeaderWidth } = setup();
+      const before = leafRows('1');
+      expect(before.length).toBeGreaterThan(0);
+      const widthBefore = autoCol.width;
+      expect(autoWidths().length).toBeGreaterThan(0);
+
+      autoCol.headerName = 'Department of the company, grouped';
+      api.setSortModel([{ colId: 'name', sort: 'desc' }]);
+
+      expect(autoCol.width).toBeGreaterThan(widthBefore);
+      const after = leafRows('1');
+      expect(after).toHaveLength(before.length);
+      for (const row of after) expect(before).not.toContain(row);
+      // Header and body cells of the column carry the new width
+      const px = `${autoCol.width}px`;
+      expect(autoHeaderWidth()).toBe(px);
+      const widths = autoWidths();
+      expect(widths.length).toBeGreaterThan(0);
+      for (const w of widths) expect(w).toBe(px);
+      api.destroy();
+    });
+
+    it('a plain sort keeps the rows and the width', () => {
+      const { api, autoCol, leafRows, autoWidths } = setup();
+      const before = leafRows('1');
+      expect(before.length).toBeGreaterThan(0);
+      const widthBefore = autoCol.width;
+
+      api.setSortModel([{ colId: 'name', sort: 'desc' }]);
+
+      expect(autoCol.width).toBe(widthBefore);
+      const after = leafRows('1');
+      expect(after).toHaveLength(before.length);
+      for (const [i, row] of after.entries()) expect(row).toBe(before[i]);
+      for (const w of autoWidths()) expect(w).toBe(`${widthBefore}px`);
+      api.destroy();
+    });
   });
 });
 
