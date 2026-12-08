@@ -74,28 +74,48 @@ function normalizeColumnFilter(
     return values ? ({ ...model, values } as unknown as ColumnFilterModel) : null;
   }
   const filterType = model.filterType as 'text' | 'number' | 'date';
-  if (!isValidCondition(filterType, model)) {
+  const first = normalizeCondition(filterType, model);
+  if (!first) {
     issues.push(path);
     return null;
   }
-  const out = { ...model };
-  if (out.condition2 !== undefined && !isValidCondition(filterType, out.condition2)) {
-    issues.push(`${path}.condition2`);
-    delete out.condition2;
-    delete out.join;
+  const out: Record<string, unknown> = { ...model, ...first };
+  if (out.condition2 !== undefined) {
+    const second = normalizeCondition(filterType, out.condition2);
+    if (second) out.condition2 = { ...(out.condition2 as object), ...second };
+    else {
+      issues.push(`${path}.condition2`);
+      delete out.condition2;
+      delete out.join;
+    }
   }
   return out as unknown as ColumnFilterModel;
 }
 
-/** A text, number or date condition whose operator and values have the right types. */
-function isValidCondition(filterType: 'text' | 'number' | 'date', cond: unknown): boolean {
-  if (!isRecord(cond)) return false;
-  if (cond.operator !== undefined && typeof cond.operator !== 'string') return false;
-  const valueType = filterType === 'number' ? 'number' : 'string';
-  // Text values are strings; number and date values may also be null (no value yet)
-  const ok = (v: unknown) =>
-    v === undefined || typeof v === valueType || (filterType !== 'text' && v === null);
-  return ok(cond.value) && ok(cond.valueTo);
+/**
+ * The operator and values of a text, number or date condition when their types are right,
+ * else `null`. Text values are strings; number values numbers (a numeric string, as a URL
+ * gives it, is converted) or `null`; date values strings or `null`.
+ */
+function normalizeCondition(
+  filterType: 'text' | 'number' | 'date',
+  cond: unknown,
+): Record<string, unknown> | null {
+  if (!isRecord(cond)) return null;
+  if (cond.operator !== undefined && typeof cond.operator !== 'string') return null;
+  const out: Record<string, unknown> = {};
+  for (const key of ['value', 'valueTo'] as const) {
+    let v = cond[key];
+    if (v === undefined) continue;
+    if (filterType === 'number' && typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v);
+      if (Number.isFinite(n)) v = n;
+    }
+    const valueType = filterType === 'number' ? 'number' : 'string';
+    if (typeof v !== valueType && !(filterType !== 'text' && v === null)) return null;
+    out[key] = v;
+  }
+  return out;
 }
 
 /**
@@ -201,14 +221,20 @@ export function normalizeState(input: unknown, issues: string[] = []): Partial<G
   return out;
 }
 
-/** {@link normalizeState}, with one console warning that lists what was dropped. */
-export function normalizeStateWithWarning(input: unknown): Partial<GridState> {
+/**
+ * {@link normalizeState}, with a console warning that lists what was dropped. `warned` holds
+ * the warnings given before (one set per grid), so restoring the same bad state again does
+ * not repeat it.
+ */
+export function normalizeStateWithWarning(input: unknown, warned: Set<string>): Partial<GridState> {
   const issues: string[] = [];
   const state = normalizeState(input, issues);
   if (issues.length > 0) {
-    console.warn(
-      `Stramien: ignored invalid parts of the restored grid state: ${issues.join(', ')}.`,
-    );
+    const message = `Stramien: ignored invalid parts of the restored grid state: ${issues.join(', ')}.`;
+    if (!warned.has(message)) {
+      warned.add(message);
+      console.warn(message);
+    }
   }
   return state;
 }

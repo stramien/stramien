@@ -3,7 +3,7 @@ import { ColumnController } from '../src/columns/column-controller.js';
 import { createGrid, type GridApi, type GridOptions, type GridState } from '../src/index.js';
 import { normalizeState } from '../src/state/normalize-state.js';
 
-type Row = { id: number; a: number; b: string; cat: string };
+type Row = { id: number; a: number; b: string; cat: string; d: string };
 
 const makeRows = (count: number): Row[] =>
   Array.from({ length: count }, (_, id) => ({
@@ -11,6 +11,7 @@ const makeRows = (count: number): Row[] =>
     a: id,
     b: `Row ${id}`,
     cat: id < 10 ? 'x' : 'y',
+    d: `2024-01-${String((id % 28) + 1).padStart(2, '0')}`,
   }));
 
 let hosts: HTMLElement[] = [];
@@ -112,6 +113,88 @@ describe('restored state is validated (C2)', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('warns once per grid for the same bad state', () => {
+    const api = grid();
+    api.applyState(raw({ layout: 'nope' }));
+    api.applyState(raw({ layout: 'nope' }));
+    expect(warn).toHaveBeenCalledTimes(1);
+    api.applyState(raw({ quickFilterText: 5 }));
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores everything the grid saves, through JSON, without a warning', () => {
+    const options: Partial<GridOptions<Row>> = {
+      columnDefs: [
+        { field: 'a', filter: 'number', enableRowGroup: true },
+        { field: 'b', filter: 'text' },
+        { field: 'cat', filter: 'set', enableRowGroup: true, enablePivot: true },
+        { field: 'd', filter: 'date' },
+      ],
+      rowData: makeRows(60),
+      pagination: true,
+      paginationPageSize: 5,
+      layoutToggle: true,
+    };
+    const api = grid(options);
+    api.setColumnPinned('b', 'left');
+    api.setColumnVisible('d', false);
+    api.setColumnAggFunc('a', 'sum');
+    api.setSortModel([{ colId: 'a', sort: 'desc' }]);
+    api.setFilterModel({
+      a: { filterType: 'number', operator: 'inRange', value: 2, valueTo: 50 },
+      b: {
+        filterType: 'text',
+        operator: 'contains',
+        value: 'Row',
+        join: 'or',
+        condition2: { operator: 'endsWith', value: '7' },
+      },
+      cat: { filterType: 'set', values: ['x', 'y'] },
+      d: { filterType: 'date', operator: 'after', value: '2024-01-01', valueTo: null },
+    });
+    api.setQuickFilter('Row');
+    api.setLayout('list');
+    api.goToPage(2);
+    const saved = JSON.parse(JSON.stringify(api.getState())) as GridState;
+    expect(saved.pagination?.currentPage).toBe(2);
+
+    const restored = grid({ ...options, initialState: saved });
+    expect(restored.getState()).toEqual(api.getState());
+    const applied = grid(options);
+    applied.applyState(saved);
+    expect(applied.getState()).toEqual(api.getState());
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('restores grouping and pivot columns without a warning', () => {
+    const options: Partial<GridOptions<Row>> = {
+      columnDefs: [
+        { field: 'a', aggFunc: 'sum' },
+        { field: 'b', enableRowGroup: true },
+        { field: 'cat', enableRowGroup: true, enablePivot: true },
+      ],
+    };
+    const api = grid(options);
+    api.setRowGroupColumns(['cat']);
+    api.setPivotColumns(['b']);
+    const saved = JSON.parse(JSON.stringify(api.getState())) as GridState;
+    const restored = grid({ ...options, initialState: saved });
+    expect(restored.getState()).toEqual(api.getState());
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('reads numeric strings of a number filter as numbers', () => {
+    const api = grid({ rowData: makeRows(20) });
+    api.applyState(
+      raw({ filterModel: { a: { filterType: 'number', operator: 'lessThan', value: '3' } } }),
+    );
+    expect(api.getFilterModel()).toEqual({
+      a: { filterType: 'number', operator: 'lessThan', value: 3 },
+    });
+    expect(api.getDisplayedRows().length).toBe(3);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('applyState ignores a bogus layout and pinned side', () => {
     const api = grid({ layoutToggle: true });
     api.applyState(raw({ layout: 'nope', columns: [{ colId: 'a', pinned: 'middle' }] }));
@@ -208,6 +291,28 @@ describe('the restored page is applied after the data and filters (C47)', () => 
     api.applyState({ pagination: { currentPage: 2, pageSize: 10 } });
     expect(saved).toEqual([2]);
     expect(api.getState().pagination?.currentPage).toBe(2);
+  });
+
+  it('keeps an initialState page until rows arrive through updateOptions (adapters)', () => {
+    const api = grid({
+      rowData: [],
+      pagination: true,
+      initialState: { pagination: { currentPage: 4, pageSize: 10 } },
+    });
+    api.updateOptions({ rowData: makeRows(100) });
+    expect(api.getPaginationState().currentPage).toBe(4);
+    expect(api.getDisplayedRows()[0].data.id).toBe(40);
+  });
+
+  it('keeps an initialState page until rows arrive through a transaction', () => {
+    const api = grid({
+      rowData: [],
+      pagination: true,
+      initialState: { pagination: { currentPage: 4, pageSize: 10 } },
+    });
+    api.applyTransaction({ add: makeRows(100) });
+    expect(api.getPaginationState().currentPage).toBe(4);
+    expect(api.getDisplayedRows()[0].data.id).toBe(40);
   });
 
   it('drops a pending page once the user changes the page or the filter', () => {

@@ -481,6 +481,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * before the data loads is not lost; changing the page or the filters drops it.
    */
   private pendingPage: number | undefined;
+  /** Warnings about invalid restored state given so far, so each is given once. */
+  private readonly stateWarnings = new Set<string>();
   /** `ColDef.refreshInterval` timers: interval → column ids, and their timer handles. */
   private refreshColumns = new Map<number, Set<string>>();
   private refreshTimers: ReturnType<typeof setInterval>[] = [];
@@ -521,7 +523,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.pivotModeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
     // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
-    const initialState = normalizeStateWithWarning(options.initialState);
+    const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
     this.sortModel = initialState.sortModel
       ? [...initialState.sortModel]
       : options.initialSortModel
@@ -4386,7 +4388,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       applyState: (restored: Partial<GridState>) => {
         // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
-        const state = normalizeStateWithWarning(restored);
+        const state = normalizeStateWithWarning(restored, this.stateWarnings);
         if (state.layout) this.layout = state.layout;
         if (state.columns) {
           this.columnController.applyColumnState(state.columns);
