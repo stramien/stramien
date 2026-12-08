@@ -285,13 +285,20 @@ Right-to-left layouts (`dir="rtl"`) are not supported yet. Most spacing uses log
 
 ## Keyboard Shortcuts & Accessibility
 
-Stramien implements the WAI-ARIA `grid` pattern (`role="grid"`, `row`, `columnheader`, `gridcell`, `aria-rowcount`, `aria-colcount`, `aria-sort`, `aria-selected`, `aria-expanded`, and roving `tabindex`).
+Stramien implements the WAI-ARIA `grid` pattern (`role="grid"`, or `treegrid` with tree data or row grouping, `row`, `columnheader`, `gridcell`, `aria-rowcount`, `aria-colcount`, `aria-sort`, `aria-selected`, `aria-expanded`), with one roving tab stop for the header row and one for the body; the arrow keys move within them. Row checkboxes, detail toggles and the header's sort, filter, menu, select-all and expand-all controls are not tab stops of their own: the keys in the table below reach them. The inputs of the floating filter row are still ordinary tab stops.
+
+A column header's accessible name is its `headerName` alone (the field or column id when the header is empty); its filter and menu buttons keep their own labels. The floating filter row is a grid row of its own, counted in `aria-rowcount`. Rows carry `aria-selected` only when `rowSelection` is set, and the grid gets `aria-multiselectable="true"` with `rowSelection: 'multiple'` or `cellSelection`. A row drawn across pinned zones is exposed as one row through `aria-owns`, which follows horizontal scrolling.
 
 Every focusable part of the grid (cells, headers, buttons, menu items, inputs, selects and checkboxes) shows the `--st-focus-ring` outline on keyboard focus. In forced colors mode (Windows high contrast) the focus outlines take the system colors, selected rows get a `Highlight` outline because their background is painted away, and checkboxes fall back to the native control. So do the selects that draw their own chevron (the CSS gradients would be painted away too); where the browser shows the branded picker, its text icon stays.
 
 | Shortcut | Action |
 | --- | --- |
-| `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight` | Move cell focus across body rows and header row |
+| `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight` | Move focus across body cells and header cells |
+| `Enter` / `Space` on a header cell | Sort a sortable column (hold `Shift` to add it to the sort) |
+| `Alt + ArrowDown` on a header cell (or one of its buttons) | Open the column menu: sort, filter, move, pin, size, hide and group, as far as the column allows, plus **Expand all** / **Collapse all** on the tree column when `treeExpandAllControl` puts its chevron in the header |
+| `Alt + ArrowLeft` / `Alt + ArrowRight` on a header cell | Make a resizable column 10px narrower / wider (50px with `Shift`), within its `minWidth` and `maxWidth`; screen readers hear the new width |
+| `Space` / `Enter` on the selection column header | Toggle select-all |
+| `Enter` / `Space` on a detail-chevron cell | Open or close the row's detail panel |
 | `Home` / `End` | Jump to first / last column in the current row |
 | `Cmd/Ctrl + Home` / `Cmd/Ctrl + End` | Jump to first cell / last cell of the displayed rows |
 | `PageUp` / `PageDown` | Navigate to previous / next page (when paginated) |
