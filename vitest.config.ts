@@ -65,15 +65,18 @@ export default defineConfig({
       // coverage, raise the numbers to the new values rounded down to a whole percent
       // (see CONTRIBUTING.md, "Coverage"). Do not lower them to make a change pass.
       thresholds: {
-        'packages/core/src/**': { lines: 93, statements: 93, branches: 85, functions: 94 },
-        'packages/charts/src/**': { lines: 93, statements: 93, branches: 82, functions: 93 },
-        'packages/react/src/**': { lines: 98, statements: 98, branches: 86, functions: 100 },
-        'packages/vue/src/**': { lines: 98, statements: 98, branches: 87, functions: 54 },
+        'packages/core/src/**': { lines: 96, statements: 96, branches: 89, functions: 97 },
+        'packages/charts/src/**': { lines: 95, statements: 95, branches: 85, functions: 95 },
+        'packages/react/src/**': { lines: 98, statements: 98, branches: 90, functions: 100 },
+        'packages/vue/src/**': { lines: 98, statements: 98, branches: 88, functions: 55 },
+        // Branches are low because the Angular 22 compiler wraps every signal input, model and
+        // query in a `ngDevMode ? { debugName } : {}` ternary. The tests run in dev mode, so V8
+        // counts each of those else-branches (about a hundred) as uncovered.
         'packages/angular/{src,charts/src}/**': {
-          lines: 87,
-          statements: 87,
-          branches: 81,
-          functions: 57,
+          lines: 88,
+          statements: 88,
+          branches: 39,
+          functions: 62,
         },
       },
     },
