@@ -2,9 +2,7 @@ import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
 import type {
   AggFunc,
   CellEditorType,
-  CellRange,
   CellRangeParams,
-  CellRangeSummary,
   ColumnDefItem,
   ColumnFilterModel,
   ColumnInsights,
@@ -14,8 +12,6 @@ import type {
   CsvExportParams,
   CursorDatasource,
   ExcelExportParams,
-  FillHandleOptions,
-  FillOperationParams,
   FilterModel,
   GlobalSearchConfig,
   GridApi,
@@ -45,7 +41,6 @@ import type {
   TreeExpansionChangeSource,
   VirtualizationConfig,
 } from '../api/types.js';
-import { spanOwnerIndex } from '../columns/col-span.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
 import { PIVOT_GROUP_COL_ID } from '../columns/group-column.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
@@ -72,13 +67,7 @@ import {
 } from '../export/csv-exporter.js';
 import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import {
-  aggregate,
-  averageForFormatter,
-  isCountedCell,
-  isNumericCell,
-  roundAggregate,
-} from '../pipeline/aggregate.js';
+import { aggregate, averageForFormatter, isNumericCell } from '../pipeline/aggregate.js';
 import {
   filterRowNodes,
   getCellSetKey,
@@ -110,9 +99,11 @@ import {
 } from '../selection/selection-controller.js';
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
-import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
+import { isPlainNumberText } from '../values/cell-value.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
 import { EditController, type EditHost, type PendingCellChange } from './edit-controller.js';
+import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
@@ -403,17 +394,6 @@ function changesCellText(key: string, next: unknown, prev: unknown): boolean {
 /** Every option name, for the development-time check of unknown options. */
 const KNOWN_OPTION_KEYS: ReadonlySet<string> = new Set(Object.keys(OPTION_EFFECT));
 
-/** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
-function fillValueText(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (value instanceof Date) {
-    if (!Number.isFinite(value.getTime())) return '';
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
-  }
-  return String(value);
-}
-
 /** Cell values and data objects of all rows, captured before a data update. */
 interface CellSnapshot<TData> {
   /** Column ids, in the order of each row's `values`. */
@@ -533,12 +513,10 @@ type ClosedApiResults<TData> = {
 export class StramienGridCore<TData = Record<string, unknown>> {
   private options: GridOptions<TData>;
   private readonly eventBus = new EventBus<GridEventMap<TData>>();
-  /** Selected block of body cells (`cellSelection`): fixed corner and moving corner. */
   /** Columns picked from the data (no `columnDefs`), with their signature. */
   /** `layout`, or the user's choice from `layoutToggle`. */
   private layout: GridLayout = 'table';
   private inferredColumns: { signature: string; defs: ColumnDefItem<TData>[] } | null = null;
-  private cellRange: { anchor: GridFocusPosition; focus: GridFocusPosition } | null = null;
   /**
    * The text of the grid's last copy (as {@link clipboardTextKey}), whether it starts with a
    * header row, and per copied cell (by body row, then column) whether it was a number written
@@ -554,6 +532,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private readonly undoRedoStack: UndoRedoStack;
   /** The cell value pipeline and the undo/redo steps (constructed with the stack). */
   private readonly edit: EditController<TData>;
+  /** The fill handle's fill (constructed with the cell value pipeline it writes through). */
+  private readonly fill: FillController<TData>;
   private readonly renderer: DomRenderer<TData>;
 
   private sortModel: SortModelItem[] = [];
@@ -651,6 +631,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.pivot.modeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
     this.edit = new EditController<TData>(this.createEditHost());
+    this.fill = new FillController<TData>(this.createFillHost());
     // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
     const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
     this.sortModel = copyPlain(initialState.sortModel ?? options.initialSortModel ?? []);
@@ -765,10 +746,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
       beforeRender: () => this.find.syncIfStale(),
       getFillHandleDirection: () => {
-        const cfg = this.fillHandleConfig();
+        const cfg = this.fill.handleConfig();
         return cfg ? (cfg.direction ?? 'xy') : null;
       },
-      onFillRange: (source, target, alt) => this.applyFill(source, target, alt),
+      onFillRange: (source, target, alt) => this.fill.apply(source, target, alt),
       getFindSearchValue: () => this.find.getQuery(),
       getFindBarConfig: () => {
         const cfg = this.options.find;
@@ -783,9 +764,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const cfg = this.options.rowNumbers;
         return Boolean(cfg) && !(typeof cfg === 'object' && cfg.suppressCellSelectionIntegration);
       },
-      getCellRangeBounds: () => this.getCellRangeBounds(),
-      onSetCellRange: (anchor, focus) => this.setCellRangeInternal(anchor, focus),
-      onClearCellRange: () => this.setCellRangeInternal(null),
+      getCellRangeBounds: () => this.cellRange.getBounds(),
+      onSetCellRange: (anchor, focus) => this.cellRange.set(anchor, focus),
+      onClearCellRange: () => this.cellRange.set(null),
       onPasteCells: (text, focused) => this.handlePaste(text, focused),
       getTreeExpandAllState: () => this.getTreeExpandAllState(),
       onExpandAllTreeNodes: () => this.api.expandAllTreeNodes(),
@@ -927,8 +908,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onSetSortModel: (model) => this.withSource('ui', () => this.api.setSortModel(model)),
       onRowDragEnd: (rowId, fromIndex, toIndex) => this.handleRowDragEnd(rowId, fromIndex, toIndex),
       getCellRangeSummary: () =>
-        this.options.cellSelectionSummary === false ? null : this.computeCellRangeSummary(),
-      isCellRangeSummaryEnabled: () => this.isCellRangeSummaryEnabled(),
+        this.options.cellSelectionSummary === false ? null : this.cellRange.computeSummary(),
+      isCellRangeSummaryEnabled: () => this.cellRange.isSummaryEnabled(),
       getColumnInsights: (colId) =>
         this.options.columnMenuInsights === false ? null : this.computeColumnInsights(colId),
       isTruncatedTextTooltipEnabled: () => this.options.truncatedTextTooltip !== false,
@@ -1227,11 +1208,42 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getGroupLabelColumnId: () =>
         this.isHierarchyActive() && this.isRowGroupingActive() ? this.resolveTreeColumnId() : null,
       groupRowLabel: (node) => this.groupRowLabel(node),
-      spanCoverage: () => this.spanCoverage(),
+      spanCoverage: () => this.cellRange.spanCoverage(),
       expandAncestors: (rowIds) => {
         for (const id of rowIds) this.api.setTreeNodeExpanded(id, true);
       },
       emitFindChanged: (payload) => this.emit('findChanged', payload),
+    };
+  }
+
+  // ---------------------------------------------------------------- Cell range and fill
+
+  private readonly cellRange = new CellRangeController<TData>(this.createCellRangeHost());
+
+  private createCellRangeHost(): CellRangeHost<TData> {
+    return {
+      options: () => this.options,
+      getApi: () => this.api,
+      getView: () => this.renderer,
+      t: this.t,
+      getDisplayedRows: () => this.rowModel.getDisplayedNodes(),
+      getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
+      getColumnsByZone: () => this.columnController.getDisplayedColumnsByZone(),
+      emitCellSelectionChanged: (payload) => this.emit('cellSelectionChanged', payload),
+    };
+  }
+
+  private createFillHost(): FillHost<TData> {
+    return {
+      options: () => this.options,
+      getApi: () => this.api,
+      getView: () => this.renderer,
+      t: this.t,
+      getDisplayedRows: () => this.rowModel.getDisplayedNodes(),
+      getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
+      range: this.cellRange,
+      edits: this.edit,
+      fillSeries,
     };
   }
 
@@ -1688,140 +1700,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     };
   }
 
-  /** The selected block as inclusive display indices, or `null`. */
-  private getCellRangeBounds(): {
-    top: number;
-    bottom: number;
-    left: number;
-    right: number;
-    anchor: GridFocusPosition;
-  } | null {
-    const r = this.cellRange;
-    if (!r || !this.options.cellSelection) return null;
-    return {
-      top: Math.min(r.anchor.rowIndex, r.focus.rowIndex),
-      bottom: Math.max(r.anchor.rowIndex, r.focus.rowIndex),
-      left: Math.min(r.anchor.colIndex, r.focus.colIndex),
-      right: Math.max(r.anchor.colIndex, r.focus.colIndex),
-      anchor: r.anchor,
-    };
-  }
-
-  /** `cellSelection` with `cellSelectionSummary` on: the renderer reserves the status strip. */
-  private isCellRangeSummaryEnabled(): boolean {
-    return Boolean(this.options.cellSelection) && this.options.cellSelectionSummary !== false;
-  }
-
-  /** Totals of the selected block of cells (two or more), for the summary bar and the API. */
-  private computeCellRangeSummary(): CellRangeSummary | null {
-    const b = this.getCellRangeBounds();
-    if (!b || (b.bottom === b.top && b.right === b.left)) return null;
-    const rows = this.rowModel.getDisplayedNodes().slice(b.top, b.bottom + 1);
-    const cols = this.columnController
-      .getDisplayedColumnsFlat()
-      .slice(b.left, b.right + 1)
-      .filter((c) => !isUtilityColumn(c));
-    let count = 0;
-    let numberCount = 0;
-    let sum = 0;
-    let min = Number.POSITIVE_INFINITY;
-    let max = Number.NEGATIVE_INFINITY;
-    const numberCols = new Set<ResolvedColDef<TData, unknown>>();
-    for (const node of rows) {
-      if (node.isGroupRow) continue;
-      for (const col of cols) {
-        const raw = getRawCellValue(node, col, this.api);
-        if (!isCountedCell(raw)) continue;
-        count++;
-        if (!isNumericCell(raw, col)) continue;
-        const n = Number(raw);
-        numberCount++;
-        sum += n;
-        if (n < min) min = n;
-        if (n > max) max = n;
-        numberCols.add(col);
-      }
-    }
-    const out: CellRangeSummary = { count, numberCount, formatted: {} };
-    if (numberCount === 0) return out;
-    out.sum = sum;
-    out.avg = sum / numberCount;
-    out.min = min;
-    out.max = max;
-    // One column, or columns sharing a formatter: format the totals like their cells
-    const formatters = new Set([...numberCols].map((c) => c.valueFormatter));
-    const col = formatters.size === 1 ? [...numberCols][0]! : null;
-    const plain = getNumberFormat(this.options.locale);
-    const dummyNode: RowNode<TData> = {
-      id: '__st_range_summary__',
-      data: {} as TData,
-      sourceIndex: -1,
-      rowIndex: -1,
-      selected: false,
-    };
-    const format = (value: number) => {
-      if (col?.valueFormatter) {
-        try {
-          return getFormattedCellValue(dummyNode, col, value, this.api);
-        } catch {
-          // fall through
-        }
-      }
-      return plain(value);
-    };
-    // Two decimals (€133.33, not €133.33333333333334), unless the formatter fixes its own
-    const avg = col ? averageForFormatter(col, out.avg, true) : roundAggregate(out.avg);
-    out.formatted = { sum: format(sum), avg: format(avg), min: format(min), max: format(max) };
-    return out;
-  }
-
-  private getCellRange(): CellRange | null {
-    const b = this.getCellRangeBounds();
-    if (!b) return null;
-    const flat = this.columnController.getDisplayedColumnsFlat();
-    return {
-      startRowIndex: b.top,
-      endRowIndex: b.bottom,
-      colIds: flat.slice(b.left, b.right + 1).map((c) => c.colId),
-    };
-  }
-
-  /**
-   * Sets the selected block (`focus` defaults to `anchor`) or clears it with `null`.
-   * Returns whether there was a block before.
-   */
-  private setCellRangeInternal(
-    anchor: GridFocusPosition | null,
-    focus: GridFocusPosition = anchor ?? { rowIndex: 0, colIndex: 0 },
-    render = true,
-  ): boolean {
-    const had = this.cellRange !== null;
-    const prev = this.getCellRange();
-    this.cellRange = anchor && this.options.cellSelection ? { anchor, focus } : null;
-    const next = this.getCellRange();
-    if (render) this.renderer.syncCellRange();
-    const same =
-      prev === next ||
-      (prev !== null &&
-        next !== null &&
-        prev.startRowIndex === next.startRowIndex &&
-        prev.endRowIndex === next.endRowIndex &&
-        prev.colIds.join('\u0001') === next.colIds.join('\u0001'));
-    if (!same) {
-      if (next && (next.endRowIndex > next.startRowIndex || next.colIds.length > 1)) {
-        this.renderer.announce(
-          this.t('cellsSelected', {
-            rows: next.endRowIndex - next.startRowIndex + 1,
-            columns: next.colIds.length,
-          }),
-        );
-      }
-      const payload = { api: this.api, range: next };
-      this.emit('cellSelectionChanged', payload);
-    }
-    return had;
-  }
-
   /**
    * Pastes clipboard text into the editable cells from the top-left cell of the selected
    * block (or the focused cell): clipboard columns go to the data columns at or after it,
@@ -1839,7 +1717,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       table = table.map((row) => row.map(stripFormulaGuard));
     }
     const bounds =
-      this.getCellRangeBounds() ??
+      this.cellRange.getBounds() ??
       (focused
         ? {
             top: focused.rowIndex,
@@ -1876,7 +1754,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       }
       width = Math.min(width, widest);
     }
-    const covered = this.spanCoverage();
+    const covered = this.cellRange.spanCoverage();
     // The grid's own copy: numbers it wrote as `String(value)` (`1.234`) are read as written,
     // not in the locale (where `1.234` could be 1234). Text from elsewhere is read by locale.
     const own =
@@ -1915,7 +1793,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const applied = this.edit.applyCellValueChanges(list, 'paste');
     skipped += list.length - applied.length;
     // Select what was pasted, so it can be checked or copied again
-    this.setCellRangeInternal(
+    this.cellRange.set(
       { rowIndex: bounds.top, colIndex: firstCol },
       { rowIndex: lastRow, colIndex: lastCol },
     );
@@ -1924,182 +1802,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ? this.t('pastedCellsSkipped', { count: applied.length, skipped })
         : this.t('pastedCells', { count: applied.length }),
     );
-  }
-
-  /**
-   * Whether a cell is covered by another cell's column span (`colSpan`), so it is not shown:
-   * a test by flat displayed column index. Paste, fill and find all leave covered cells
-   * alone. Build it once per pass; it is always false when no displayed column spans.
-   */
-  private spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean {
-    const cols = this.columnController.getDisplayedColumnsFlat();
-    if (!cols.some((c) => c.colSpan !== undefined)) return () => false;
-    const byZone = this.columnController.getDisplayedColumnsByZone();
-    const zones = [byZone.left, byZone.center, byZone.right];
-    return (node, flatIndex) => spanOwnerIndex(node, zones, flatIndex, this.api) !== flatIndex;
-  }
-
-  /** The fill handle's settings (`cellSelection.handle`), or null when there is none. */
-  private fillHandleConfig(): FillHandleOptions<TData> | null {
-    const cfg = this.options.cellSelection;
-    if (!cfg || typeof cfg !== 'object' || cfg.handle?.mode !== 'fill') return null;
-    return cfg.handle;
-  }
-
-  /**
-   * The fill handle was dropped: `target` is the selection it was dragged to, sharing one
-   * corner with `source`. Bigger: the new cells are filled from the selected ones, per column
-   * (up / down) or per row (sideways). Smaller: the cells left behind are cleared, unless
-   * `suppressClearOnFillReduction`. One undo step.
-   */
-  private applyFill(
-    source: { top: number; bottom: number; left: number; right: number },
-    target: { top: number; bottom: number; left: number; right: number },
-    alt: boolean,
-  ): void {
-    const cfg = this.fillHandleConfig();
-    if (!cfg) return;
-    const rows = this.rowModel.getDisplayedNodes();
-    const cols = this.columnController.getDisplayedColumnsFlat();
-    const list: PendingCellChange<TData>[] = [];
-    let skipped = 0;
-    const take = (change: PendingCellChange<TData> | 'skip' | null) => {
-      if (change === 'skip') skipped++;
-      else if (change) list.push(change);
-    };
-    const fillable = (col: ResolvedColDef<TData, unknown> | undefined) =>
-      Boolean(col && !col.suppressFillHandle && !isUtilityColumn(col));
-    // Cells a span covers are not shown, so they are not filled either
-    const covered = this.spanCoverage();
-
-    const vertical = target.top !== source.top || target.bottom !== source.bottom;
-    const grows = vertical
-      ? target.bottom - target.top > source.bottom - source.top
-      : target.right - target.left > source.right - source.left;
-
-    if (!grows) {
-      // Shrunk: clear the cells between the new and the old edge
-      if (!cfg.suppressClearOnFillReduction) {
-        for (let r = source.top; r <= source.bottom; r++) {
-          for (let c = source.left; c <= source.right; c++) {
-            if (r >= target.top && r <= target.bottom && c >= target.left && c <= target.right) {
-              continue;
-            }
-            const node = rows[r];
-            const col = cols[c];
-            if (!node || !col || !fillable(col) || covered(node, c)) continue;
-            take(this.edit.checkedCellChange(node, col, { text: '' }));
-          }
-        }
-      }
-    } else if (vertical) {
-      const down = target.bottom > source.bottom;
-      const count = down ? target.bottom - source.bottom : source.top - target.top;
-      for (let c = source.left; c <= source.right; c++) {
-        const col = cols[c];
-        if (!col || !fillable(col)) continue;
-        const initial: unknown[] = [];
-        for (let r = source.top; r <= source.bottom; r++) {
-          const node = rows[r];
-          if (node) initial.push(getRawCellValue(node, col, this.api));
-        }
-        if (!down) initial.reverse();
-        const values = fillSeries(initial, count, { alt });
-        for (let i = 0; i < count; i++) {
-          const node = rows[down ? source.bottom + 1 + i : source.top - 1 - i];
-          if (!node) break;
-          if (covered(node, c)) continue;
-          const value = this.customFillValue(cfg, {
-            initial,
-            index: i,
-            value: values[i],
-            direction: down ? 'down' : 'up',
-            node,
-            col,
-          });
-          take(this.edit.checkedCellChange(node, col, { value }));
-        }
-      }
-    } else {
-      const right = target.right > source.right;
-      const count = right ? target.right - source.right : source.left - target.left;
-      for (let r = source.top; r <= source.bottom; r++) {
-        const node = rows[r];
-        if (!node) continue;
-        const initial: unknown[] = [];
-        for (let c = source.left; c <= source.right; c++) {
-          const col = cols[c];
-          if (col && !isUtilityColumn(col)) initial.push(getRawCellValue(node, col, this.api));
-        }
-        if (!right) initial.reverse();
-        const values = fillSeries(initial, count, { alt });
-        for (let i = 0; i < count; i++) {
-          const c = right ? source.right + 1 + i : source.left - 1 - i;
-          const col = cols[c];
-          if (!col) break;
-          if (!fillable(col) || covered(node, c)) continue;
-          const value = this.customFillValue(cfg, {
-            initial,
-            index: i,
-            value: values[i],
-            direction: right ? 'right' : 'left',
-            node,
-            col,
-          });
-          // Another column: through text, so it gets that column's type
-          take(
-            this.edit.checkedCellChange(node, col, {
-              text: fillValueText(value),
-              plain: typeof value === 'number',
-            }),
-          );
-        }
-      }
-    }
-
-    const applied = this.edit.applyCellValueChanges(list, 'fill');
-    skipped += list.length - applied.length;
-    // Select the result; the focus end is where the fill went, so that end is in view
-    const upOrLeft = target.top < source.top || target.left < source.left;
-    this.setCellRangeInternal(
-      upOrLeft
-        ? { rowIndex: target.bottom, colIndex: target.right }
-        : { rowIndex: target.top, colIndex: target.left },
-      upOrLeft
-        ? { rowIndex: target.top, colIndex: target.left }
-        : { rowIndex: target.bottom, colIndex: target.right },
-    );
-    this.renderer.announce(
-      skipped > 0
-        ? this.t('filledCellsSkipped', { count: applied.length, skipped })
-        : this.t('filledCells', { count: applied.length }),
-    );
-  }
-
-  private customFillValue(
-    cfg: FillHandleOptions<TData>,
-    p: {
-      initial: unknown[];
-      index: number;
-      value: unknown;
-      direction: FillOperationParams<TData>['direction'];
-      node: RowNode<TData>;
-      col: ResolvedColDef<TData, unknown>;
-    },
-  ): unknown {
-    if (!cfg.setFillValue) return p.value;
-    const custom = cfg.setFillValue({
-      initialValues: [...p.initial],
-      currentIndex: p.index,
-      currentCellValue: getRawCellValue(p.node, p.col, this.api),
-      direction: p.direction,
-      value: p.value,
-      node: p.node,
-      data: p.node.data,
-      colDef: p.col,
-      api: this.api,
-    });
-    return custom === false ? p.value : custom;
   }
 
   /**
@@ -2686,7 +2388,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     { fromMenu = false, withHeaders = false } = {},
   ): void {
     const selectedNodes = this.getSelectedNodesInDisplayOrder();
-    const range = this.getCellRangeBounds();
+    const range = this.cellRange.getBounds();
     const displayedCols = this.columnController.getDisplayedColumnsFlat();
     const clickedNode = this.rowModel.getDisplayedNodes()[rowIndex];
     const inRange =
@@ -2917,7 +2619,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.syncRefreshTimers();
     const selectionPruned = this.syncSelectionAndExpansion();
     // Sorting, filtering or new columns move the cells: drop the selected block
-    if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
+    if (this.cellRange.hasRange()) this.cellRange.set(null, undefined, false);
     // A digit more or less resizes the row number column: every row renders again
     if (this.syncRowNumberWidth()) reuse = false;
     // Columns or formats may have changed: every cell is counted again
@@ -3117,7 +2819,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       // New pivot keys (data or filter changed them), or a resized automatic group column:
       // the columns and header change
       this.pivot.columnsChanged = false;
-      if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
+      if (this.cellRange.hasRange()) this.cellRange.set(null, undefined, false);
       this.renderer.renderAll();
       if (selectionPruned) this.emitSelectionChanged();
       this.emitModelUpdated();
@@ -3684,9 +3386,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivot.modeOption);
         const currentPivotMode = this.options.pivotMode;
         if ('pivotMode' in partial) this.pivot.modeOption = partial.pivotMode;
-        const prevSummaryStrip = this.isCellRangeSummaryEnabled();
+        const prevSummaryStrip = this.cellRange.isSummaryEnabled();
         const prevCellSelectionOn = Boolean(prev.cellSelection);
-        const prevCellRange = this.getCellRange();
+        const prevCellRange = this.cellRange.getRange();
 
         const prevSnapshot =
           this.rowModel.getMode() === 'clientSide' &&
@@ -3700,8 +3402,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // cellSelection switched off drops the selected block, so switching it back on does
         // not bring an old block back
         const cellSelectionOn = Boolean(this.options.cellSelection);
-        const cellRangeCleared = !cellSelectionOn && this.cellRange !== null;
-        if (cellRangeCleared) this.cellRange = null;
+        const cellRangeCleared = !cellSelectionOn && this.cellRange.drop();
         if ('getRowClass' in partial || 'rowClassRules' in partial) {
           this.renderer.refreshRowClasses();
         }
@@ -3933,7 +3634,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // does not re-render everything
         const renderOnlyChanged =
           RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual)) ||
-          this.isCellRangeSummaryEnabled() !== prevSummaryStrip ||
+          this.cellRange.isSummaryEnabled() !== prevSummaryStrip ||
           cellSelectionOn !== prevCellSelectionOn;
         const localeChanged = changed('localeText', shallowEqual);
         // The toolbar and pagination are built once; rebuild them with the new text. The
@@ -4221,7 +3922,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       goToPage: (pageIndex: number) => {
         this.pendingPage = undefined;
         if (!this.rowModel.setCurrentPage(pageIndex)) return;
-        if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
+        if (this.cellRange.hasRange()) this.cellRange.set(null, undefined, false);
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderPagination();
           void this.serverSide.fetchServerSideRows();
@@ -4433,8 +4134,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         return this.edit.applyEditStep(step, 'redo');
       },
 
-      getCellRange: () => this.getCellRange(),
-      getCellRangeSummary: () => this.computeCellRangeSummary(),
+      getCellRange: () => this.cellRange.getRange(),
+      getCellRangeSummary: () => this.cellRange.computeSummary(),
       getLayout: () => this.layout,
       setLayout: (layout: GridLayout) => {
         if (layout === this.layout) return;
@@ -4445,7 +4146,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       setCellRange: (range: CellRangeParams | null) => {
         if (!range) {
-          this.setCellRangeInternal(null);
+          this.cellRange.set(null);
           return;
         }
         const flat = this.columnController.getDisplayedColumnsFlat();
@@ -4454,7 +4155,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const rowCount = this.rowModel.getDisplayedNodes().length;
         if (startCol === -1 || endCol === -1 || rowCount === 0) return;
         const clampRow = (r: number) => Math.max(0, Math.min(rowCount - 1, r));
-        this.setCellRangeInternal(
+        this.cellRange.set(
           { rowIndex: clampRow(range.startRowIndex), colIndex: startCol },
           { rowIndex: clampRow(range.endRowIndex), colIndex: endCol },
         );
