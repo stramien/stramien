@@ -589,7 +589,12 @@ export interface CellSelectionChangedEvent<TData = Record<string, unknown>> {
 export type BuiltInAggFunc = 'sum' | 'avg' | 'min' | 'max' | 'count';
 
 export interface AggFuncParams<TData = Record<string, unknown>> {
+  /**
+   * The raw cell values of `nodes`, in the same order. Read on first access, so a function
+   * that only uses `nodes` skips the pass over the rows.
+   */
   values: unknown[];
+  /** The data rows to aggregate (a group's descendants, or every row for the summary). */
   nodes: RowNode<TData>[];
   colDef: ResolvedColDef<TData, unknown>;
   api: GridApi<TData>;

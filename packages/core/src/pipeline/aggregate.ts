@@ -39,8 +39,8 @@ export function isCountedCell(raw: unknown): boolean {
 /**
  * The column's `aggFunc` over the cells of `nodes`. Built-in functions follow the module
  * rules: `sum` of nothing is 0, `avg` of nothing is 0 (so formatters never receive null),
- * `min` and `max` of nothing are `null`. A function `aggFunc` gets the raw values and the
- * nodes. Returns `undefined` when the column has no `aggFunc`.
+ * `min` and `max` of nothing are `null`. A function `aggFunc` gets the raw values (read on
+ * first access) and the nodes. Returns `undefined` when the column has no `aggFunc`.
  */
 export function aggregate<TData>(
   col: ResolvedColDef<TData, unknown>,
@@ -48,10 +48,21 @@ export function aggregate<TData>(
   api: GridApi<TData>,
 ): unknown {
   if (!col.aggFunc) return undefined;
-  const values = nodes.map((n) => getRawCellValue(n, col, api));
   if (typeof col.aggFunc === 'function') {
-    return col.aggFunc({ values, nodes, colDef: col, api });
+    // `values` is read on first use, so a function that only needs `nodes` (pivot columns)
+    // does not pay for a pass over every row
+    let values: unknown[] | undefined;
+    return col.aggFunc({
+      get values() {
+        values ??= nodes.map((n) => getRawCellValue(n, col, api));
+        return values;
+      },
+      nodes,
+      colDef: col,
+      api,
+    });
   }
+  const values = nodes.map((n) => getRawCellValue(n, col, api));
   if (col.aggFunc === 'count') return values.filter(isCountedCell).length;
   const nums = toAggregatableNumbers(values, col);
   switch (col.aggFunc) {

@@ -42,6 +42,13 @@ export interface PivotBuild<TData> {
   keys: { keyOf: Map<RowNode<TData>, string> };
 }
 
+/** One group's rows split by key path, and the key map and row count it was made from. */
+interface Buckets<TData> {
+  keyOf: Map<RowNode<TData>, string>;
+  length: number;
+  byPath: Map<string, RowNode<TData>[]>;
+}
+
 interface KeyLevel<TData> {
   key: string;
   label: string;
@@ -83,7 +90,7 @@ export { isPivotColId };
 /**
  * The columns of a pivot table: a group column for the row keys, the total columns, and one
  * column per pivot key and value column. Each carries an `aggFunc` that aggregates only the
- * rows with its key, so the row grouping tree fills the group rows, and `pinnedBottomSummary`
+ * rows with its key (read from the group's rows split by key once, not rescanned per column), so the row grouping tree fills the group rows, and `pinnedBottomSummary`
  * the grand totals, without knowing about pivoting.
  */
 export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBuild<TData> {
@@ -124,6 +131,29 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     }
     return 0;
   });
+
+  // Each group's rows split by key path in one pass, shared by all result columns. The row
+  // grouping tree and the summary row pass one array per group per recompute, so the array
+  // is the cache key; a new key map (a rebuild with the same columns) or a changed length
+  // makes a new split.
+  const bucketCache = new WeakMap<RowNode<TData>[], Buckets<TData>>();
+  const bucketOf = (nodes: RowNode<TData>[], path: string): RowNode<TData>[] => {
+    const keyOf = keys.keyOf;
+    let cached = bucketCache.get(nodes);
+    if (!cached || cached.keyOf !== keyOf || cached.length !== nodes.length) {
+      const byPath = new Map<string, RowNode<TData>[]>();
+      for (const n of nodes) {
+        const p = keyOf.get(n);
+        if (p === undefined) continue;
+        const bucket = byPath.get(p);
+        if (bucket) bucket.push(n);
+        else byPath.set(p, [n]);
+      }
+      cached = { keyOf, length: nodes.length, byPath };
+      bucketCache.set(nodes, cached);
+    }
+    return cached.byPath.get(path) ?? [];
+  };
 
   const aggregate = (valueCol: ResolvedColDef<TData, unknown>, nodes: RowNode<TData>[]) => {
     // A group without rows for a key shows an empty cell, not a zero
@@ -204,11 +234,7 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
               ? text.count
               : text.valueHeader(valueCol),
         headerGroupPath,
-        aggFunc: ({ nodes }) =>
-          aggregate(
-            valueCol,
-            nodes.filter((n) => keys.keyOf.get(n) === path),
-          ),
+        aggFunc: ({ nodes }) => aggregate(valueCol, bucketOf(nodes, path)),
         pivotRole: 'result' as const,
         pivotKeys: labels,
       });

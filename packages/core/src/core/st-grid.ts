@@ -2904,8 +2904,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return pruned;
   }
 
+  /**
+   * The columns whose cells a data change is diffed over. Pivot-generated columns are left
+   * out: data rows hold nothing in them (group rows are rebuilt), and with hundreds of pivot
+   * keys they would make every transaction read every row hundreds of times.
+   */
+  private diffedColumns(): ResolvedColDef<TData, unknown>[] {
+    return this.columnController
+      .getAllColumns()
+      .filter((c) => !isUtilityColumn(c) && c.pivotRole === undefined);
+  }
+
   private snapshotCellValues(): CellSnapshot<TData> {
-    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
+    const dataCols = this.diffedColumns();
     const rows = new Map<string, { data: TData; values: unknown[] }>();
     for (const node of this.rowModel.getAllNodes()) {
       const values = new Array<unknown>(dataCols.length);
@@ -2936,7 +2947,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const changes = new Map<string, CellChangePatch>();
     if (prevSnapshot.rows.size === 0) return changes;
 
-    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
+    const dataCols = this.diffedColumns();
     // The columns are the ones of the snapshot, unless they changed in between
     const sameCols =
       dataCols.length === prevSnapshot.colIds.length &&
