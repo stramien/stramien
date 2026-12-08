@@ -29,54 +29,10 @@ import type {
   VirtualizationConfig,
 } from '../api/types.js';
 import { computeZoneSpans, spanOwnerIndex } from '../columns/col-span.js';
-import { type FindActive, findTextRanges } from '../core/find.js';
 
 export { fillTarget } from './fill-handle-view.js';
 
-/** What find highlights: the text, the cells with matches and the active match. */
-export interface FindRenderState {
-  query: string;
-  /** Matches per cell, by `rowId \u0001 colId`. */
-  counts: Map<string, number>;
-  active: FindActive | null;
-  total: number;
-  /** The active match's number (from 1), or 0. */
-  activeNumber: number;
-}
-
-/**
- * The page's find highlights (`::highlight(st-find)`, `::highlight(st-find-active)`), shared
- * by every grid on it: each grid adds and removes only its own ranges. `null` where the
- * browser has no CSS Custom Highlight API; the match classes on cells still show.
- */
-let sharedFindHighlights: { match: Highlight; active: Highlight } | null | undefined;
-
-/**
- * Parts of a cell that are not its value: find counts matches in the formatted value only,
- * so text in these (card labels, subtitles, child counts, grips) is never highlighted.
- */
-const FIND_SKIP_SELECTOR =
-  '.st-card-label, .st-cell-subtitle, .st-tree-count, .st-row-drag-handle, .st-tree-toggle-btn, .st-fill-handle';
-
-function findHighlights(): { match: Highlight; active: Highlight } | null {
-  if (sharedFindHighlights !== undefined) return sharedFindHighlights;
-  const registry =
-    typeof CSS !== 'undefined' ? (CSS as { highlights?: HighlightRegistry }).highlights : undefined;
-  if (!registry || typeof Highlight === 'undefined') {
-    sharedFindHighlights = null;
-    return null;
-  }
-  const get = (name: string) => {
-    let h = registry.get(name);
-    if (!h) {
-      h = new Highlight();
-      registry.set(name, h);
-    }
-    return h;
-  };
-  sharedFindHighlights = { match: get('st-find'), active: get('st-find-active') };
-  return sharedFindHighlights;
-}
+export type { FindRenderState } from './find-view.js';
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
 import { columnAccessibleName, ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
@@ -100,6 +56,7 @@ import { escapeAttr } from './dom-utils.js';
 import { type CellBounds, FillHandleView } from './fill-handle-view.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
 import { FilterPopover } from './filter-popover.js';
+import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
 import { GroupBarView } from './group-bar-view.js';
 import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
@@ -622,12 +579,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     HTMLDivElement,
     { colSig: string; rows: PinnedRowDom[] }
   >();
-  private findBoxEl: HTMLElement | null = null;
-  private findInputEl: HTMLInputElement | null = null;
-  private findCountEl: HTMLElement | null = null;
-  private findPrevBtn: HTMLButtonElement | null = null;
-  private findNextBtn: HTMLButtonElement | null = null;
-  private findDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private suppressRowClick = false;
   /** Rendered center column range of the body rows. */
   private colWindow: ColumnWindow = { start: 0, end: 0, padLeft: 0, active: false };
@@ -717,6 +668,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private loadMoreErrorEl: HTMLDivElement | null = null;
   /** `cardLayout` / `layout`: cards, the gallery, the card sort bar and the layout toggle. */
   private card!: CardLayout<TData>;
+  /** `find`: the toolbar find box and the match highlights. */
+  private findView: FindView<TData> | null = null;
   /** Column of the last focused body cell (cards skip hidden fields in that direction). */
   private lastFocusedColIndex = 0;
   /** Holds the filter panel and the surface side by side. */
@@ -778,6 +731,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.renderedZoneColSig = '';
       },
       focusGridCell: (pos) => this.focusGridCell(pos),
+    });
+    this.findView = new FindView<TData>(this.ctx, {
+      getFindSearchValue: () => this.callbacks.getFindSearchValue(),
+      onFindInput: (text) => this.callbacks.onFindInput(text),
+      onFindNext: () => this.callbacks.onFindNext(),
+      onFindPrevious: () => this.callbacks.onFindPrevious(),
+      rowPool: this.rowPool,
     });
     this.paginationView = new PaginationView({
       el: this.paginationEl,
@@ -2721,8 +2681,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       );
       this.filterPanelBtn = filtersBtn;
       this.pluginToolbarEl = pluginToolbarEl;
-      const findBox = this.createFindBox();
-      this.toolbarEl.append(box, findBox, meta);
+      const findBox = this.findView?.createFindBox();
+      this.toolbarEl.append(box, ...(findBox ? [findBox] : []), meta);
 
       this.searchBoxEl = box;
       this.searchInputEl = input;
@@ -2741,13 +2701,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.searchBoxEl) {
       this.searchBoxEl.hidden = !showSearch;
     }
-    if (this.findBoxEl) {
-      this.findBoxEl.hidden = !findBar;
-      if (this.findInputEl) {
-        this.findInputEl.placeholder = findBar?.placeholder ?? this.t('findPlaceholder');
-      }
-      this.updateFindBar();
-    }
+    this.findView?.syncFindBox(findBar);
     this.card.renderLayoutToggle(showLayouts ? layouts : null);
     this.syncFilterPanelButton(showFilterToggle);
     if (this.searchInputEl && config) {
@@ -4040,7 +3994,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.syncCellRange();
     // Rows may have left, been rebuilt or reused: the mark goes where focus is now
     this.syncActiveCell(document.activeElement);
-    if (this.findState) this.syncFindHighlights();
+    if (this.findView?.state) this.findView.syncFindHighlights();
     if (flipFrom) this.rowAnimator.animateRowMoves(flipFrom);
 
     return suspended;
@@ -4998,125 +4952,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     entry.hasSpans = any;
   }
 
-  // ---------------------------------------------------------------- Find
-
-  private findState: FindRenderState | null = null;
-  /**
-   * Text ranges this grid added to the shared find highlights, per cell, with the find state
-   * they were made for.
-   */
-  private findRanges = new Map<
-    HTMLElement,
-    { ranges: Range[]; active: Range | null; state: FindRenderState }
-  >();
-
   /** New matches or a new active match (`null`: find is off). Re-highlights the cells. */
   setFindState(state: FindRenderState | null): void {
-    if (!state && !this.findState) return;
-    this.findState = state;
-    this.syncFindHighlights(true);
-    this.updateFindBar();
-  }
-
-  /**
-   * Highlights the matches in this grid's rendered body cells. `full` (the find state
-   * changed) redoes every cell; a body render only adds the cells it created or refilled
-   * and keeps the ranges of the others. Only this grid's own cells are touched: a grid
-   * nested in a detail panel keeps its own find marks.
-   */
-  private syncFindHighlights(full = false): void {
-    const cells = new Set<HTMLElement>();
-    for (const entry of this.rowPool.values()) {
-      for (const cell of entry.cellElsByColId.values()) cells.add(cell);
-    }
-    // Cells that left the body (and every cell when the matches changed)
-    for (const cell of [...this.findRanges.keys()]) {
-      if (full || !cells.has(cell)) this.removeFindRanges(cell);
-    }
-    for (const entry of this.rowPool.values()) {
-      for (const [colId, cell] of entry.cellElsByColId) {
-        this.applyFindToCell(cell, entry.rowId, colId, !full);
-      }
-    }
-  }
-
-  /**
-   * One cell: the match classes (for any cell content, custom renderers included), and the
-   * matched text through the CSS Custom Highlight API where the browser has it.
-   * `keepCurrent`: leave the cell's ranges alone when they were made for this find state
-   * and still point into its content.
-   */
-  private applyFindToCell(
-    cell: HTMLElement,
-    rowId: string,
-    colId: string,
-    keepCurrent = false,
-  ): void {
-    const state = this.findState;
-    const count = state?.counts.get(`${rowId}\u0001${colId}`) ?? 0;
-    const isActive = Boolean(
-      state?.active && state.active.rowId === rowId && state.active.colId === colId,
-    );
-    cell.classList.toggle('st-find-match', count > 0);
-    cell.classList.toggle('st-find-active', count > 0 && isActive);
-    if (keepCurrent && count > 0 && state && this.hasCurrentFindRanges(cell, state)) return;
-    this.removeFindRanges(cell);
-    if (!state || count === 0) return;
-    const highlights = findHighlights();
-    if (!highlights) return;
-    const ranges: Range[] = [];
-    // The value's text only: what the grid counted (labels, subtitles and badges are not)
-    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-      acceptNode: (node) => {
-        if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-        return (node as Element).matches(FIND_SKIP_SELECTOR)
-          ? NodeFilter.FILTER_REJECT
-          : NodeFilter.FILTER_SKIP;
-      },
-    });
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const text = n.textContent ?? '';
-      for (const [start, end] of findTextRanges(text, state.query)) {
-        const range = document.createRange();
-        range.setStart(n, start);
-        range.setEnd(n, end);
-        ranges.push(range);
-      }
-    }
-    const active = isActive ? (ranges[state.active!.occurrence] ?? null) : null;
-    for (const range of ranges) {
-      if (range === active) highlights.active.add(range);
-      else highlights.match.add(range);
-    }
-    this.findRanges.set(cell, { ranges, active, state });
-  }
-
-  /**
-   * Whether the cell's ranges were made for `state` and all still lie in its content (a
-   * refilled cell has new text nodes). A cell with no ranges is looked at again: custom
-   * renderers may draw their text after the first pass.
-   */
-  private hasCurrentFindRanges(cell: HTMLElement, state: FindRenderState): boolean {
-    const own = this.findRanges.get(cell);
-    if (!own || own.state !== state || own.ranges.length === 0) return false;
-    return own.ranges.every(
-      (r) => !r.collapsed && r.startContainer.isConnected && cell.contains(r.startContainer),
-    );
-  }
-
-  private removeFindRanges(cell: HTMLElement): void {
-    const own = this.findRanges.get(cell);
-    if (!own) return;
-    const highlights = findHighlights();
-    for (const range of own.ranges) {
-      highlights?.match.delete(range);
-      highlights?.active.delete(range);
-    }
-    this.findRanges.delete(cell);
-  }
-
-  private clearFindRanges(): void {
-    for (const cell of [...this.findRanges.keys()]) this.removeFindRanges(cell);
+    this.findView?.setFindState(state);
   }
 
   /** Scrolls the unpinned columns so a cell's column is in view (the row is already). */
@@ -5127,109 +4965,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Rendering after the scroll may be asynchronous: highlight the cell once it is there
     const cell = this.findBodyCell(rowId, colId);
     if (cell) {
-      this.applyFindToCell(cell, rowId, colId);
+      this.findView?.applyFindToCell(cell, rowId, colId);
       // The grid may reach below the window: bring the cell on screen, as a browser's find does
       cell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
-  }
-
-  /** The toolbar find box (`find`): text, match count, previous and next. */
-  private createFindBox(): HTMLElement {
-    const box = document.createElement('div');
-    box.className = 'st-find-box';
-    box.setAttribute('role', 'search');
-    box.hidden = true;
-    const input = document.createElement('input');
-    input.type = 'search';
-    input.className = 'st-find-input';
-    input.autocomplete = 'off';
-    input.spellcheck = false;
-    input.setAttribute('aria-label', this.t('findLabel'));
-    const count = document.createElement('span');
-    count.className = 'st-find-count';
-    count.setAttribute('aria-live', 'polite');
-    const button = (cls: string, label: string, icon: string, onClick: () => void) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `st-find-btn ${cls}`;
-      btn.setAttribute('aria-label', label);
-      btn.title = label;
-      btn.textContent = icon;
-      btn.addEventListener('click', onClick);
-      return btn;
-    };
-    const flush = () => {
-      if (this.findDebounceTimer) clearTimeout(this.findDebounceTimer);
-      this.findDebounceTimer = null;
-      if (input.value !== this.callbacks.getFindSearchValue()) {
-        this.callbacks.onFindInput(input.value);
-      }
-    };
-    const prev = button('st-find-prev', this.t('findPrevious'), '‹', () => {
-      flush();
-      this.callbacks.onFindPrevious();
-    });
-    const next = button('st-find-next', this.t('findNext'), '›', () => {
-      flush();
-      this.callbacks.onFindNext();
-    });
-    input.addEventListener('input', () => {
-      if (this.findDebounceTimer) clearTimeout(this.findDebounceTimer);
-      this.findDebounceTimer = setTimeout(flush, 150);
-    });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        flush();
-        if (e.shiftKey) this.callbacks.onFindPrevious();
-        else this.callbacks.onFindNext();
-      } else if (e.key === 'Escape' && input.value) {
-        e.preventDefault();
-        input.value = '';
-        flush();
-      }
-    });
-    // Ctrl/Cmd+F inside the grid goes to the find box instead of the browser's own find
-    this.rootEl.addEventListener('keydown', (e) => {
-      if (box.hidden || e.altKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') {
-        return;
-      }
-      // Not from a grid nested in a detail panel (that grid has its own find box, or none)
-      if (!(e.target instanceof Element) || e.target.closest('.st-grid') !== this.rootEl) return;
-      e.preventDefault();
-      input.focus();
-      input.select();
-    });
-    box.append(input, count, prev, next);
-    this.findBoxEl = box;
-    this.findInputEl = input;
-    this.findCountEl = count;
-    this.findPrevBtn = prev;
-    this.findNextBtn = next;
-    return box;
-  }
-
-  /** The toolbar find box: its count and buttons (and its text, unless being typed in). */
-  private updateFindBar(): void {
-    const input = this.findInputEl;
-    if (!input || !this.findCountEl) return;
-    const state = this.findState;
-    const value = this.callbacks.getFindSearchValue();
-    if (document.activeElement !== input && input.value !== value) input.value = value;
-    const query = input.value.trim();
-    this.findCountEl.textContent = !query
-      ? ''
-      : !state || state.total === 0
-        ? this.t('findNone')
-        : state.activeNumber > 0
-          ? this.t('findCount', {
-              current: state.activeNumber.toLocaleString(),
-              total: state.total.toLocaleString(),
-            })
-          : this.t('findTotal', { total: state.total.toLocaleString() });
-    const none = !state || state.total === 0;
-    if (this.findPrevBtn) this.findPrevBtn.disabled = none;
-    if (this.findNextBtn) this.findNextBtn.disabled = none;
   }
 
   /** Whether another cell of the row spans over the displayed column at `flatIndex`. */
@@ -5529,7 +5268,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     this.syncCellRange();
     this.syncActiveCell(document.activeElement);
-    if (this.findState) this.syncFindHighlights();
+    if (this.findView?.state) this.findView.syncFindHighlights();
   }
 
   /** Makes a pooled row render the cells of the current column window. */
@@ -5673,7 +5412,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     existingHandle?: MountedComponentHandle,
   ): void {
     this.fillBodyCell(cell, node, col, handleKey, existingHandle);
-    if (this.findState) this.applyFindToCell(cell, node.id, col.colId);
+    if (this.findView?.state) this.findView.applyFindToCell(cell, node.id, col.colId);
     this.fillHandle.reattach(cell);
   }
 
@@ -6626,9 +6365,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   destroy(): void {
     this.destroyed = true;
-    this.clearFindRanges();
+    this.findView?.destroy();
     this.fillHandle.endDrag();
-    if (this.findDebounceTimer) clearTimeout(this.findDebounceTimer);
     // Drop an open editor without committing: removing it would fire blur → commit
     this.cellEditor.suspend();
     if (this.scrollRafId !== null) cancelAnimationFrame(this.scrollRafId);
