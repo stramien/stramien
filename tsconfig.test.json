@@ -19,6 +19,7 @@
     "paths": {
       "@stramien/core": ["packages/core/src/index.ts"],
       "@stramien/core/locales": ["packages/core/src/locales.ts"],
+      "@stramien/core/internal": ["packages/core/src/internal.ts"],
       "@stramien/charts": ["packages/charts/src/index.ts"],
       "@stramien/charts/react": ["packages/charts/src/react.tsx"],
       "@stramien/charts/vue": ["packages/charts/src/vue.ts"],
