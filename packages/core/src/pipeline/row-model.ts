@@ -22,7 +22,6 @@ import {
   clearTreeMetadata,
   flattenBuiltTree,
   type TreeBuildConfig,
-  type TreeExpansionConfig,
 } from './tree-model.js';
 
 /**
@@ -520,13 +519,21 @@ export class RowModel<TData = Record<string, unknown>> {
   /**
    * Tree data / row grouping: flattens the tree the last `recompute` built again for new
    * expansion state. Nothing is filtered, grouped, aggregated or sorted; the tree's nodes and
-   * their order stay. Returns false, changing nothing, when there is no such tree or it was
-   * built with a different filter state (`hasFilter`): call `recompute` then.
+   * their order stay. Returns false, changing nothing, when there is no such tree, it was
+   * built with a different filter state (`hasFilter`) or for another tree column: call
+   * `recompute` then.
    */
-  reflattenTree(expansion: TreeExpansionConfig<TData>, hasFilter: boolean): boolean {
+  reflattenTree(config: TreeBuildConfig<TData>, hasFilter: boolean): boolean {
     const tree = this.builtTree;
-    if (this.mode !== 'clientSide' || !tree || tree.hasFilter !== hasFilter) return false;
-    const res = flattenBuiltTree(tree, expansion);
+    if (
+      this.mode !== 'clientSide' ||
+      !tree ||
+      tree.hasFilter !== hasFilter ||
+      tree.treeColId !== config.treeColDef?.colId
+    ) {
+      return false;
+    }
+    const res = flattenBuiltTree(tree, config);
     this.filteredNodes = res.flattenedNodes;
     this.sortedNodes = res.flattenedNodes;
     this.treeExpandedIds = res.expandedIds;

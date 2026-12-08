@@ -206,7 +206,20 @@ describe('expand and collapse re-flatten the cached tree', () => {
   });
 
   it('matches a full recompute in pivot mode', () => {
-    const { api, agg } = setup({ pivotMode: true });
+    const agg = vi.fn((p: AggFuncParams<Sale>) =>
+      (p.values as number[]).reduce((a, b) => a + Number(b), 0),
+    );
+    const { api } = setup({
+      pivotMode: true,
+      columnDefs: [
+        { field: 'region', rowGroup: true },
+        { field: 'country', rowGroup: true },
+        { field: 'id', pivot: true },
+        { field: 'v', aggFunc: agg },
+      ],
+    });
+    // The pivot is in effect: generated columns, and no data rows even when all is expanded
+    expect(api.getPivotResultColumns().length).toBeGreaterThan(0);
     agg.mockClear();
     const na = groupId(api, 'NA');
     api.setTreeNodeExpanded(na, true);
@@ -215,6 +228,15 @@ describe('expand and collapse re-flatten the cached tree', () => {
     expect(after.rows.some((r) => r.parentId === na)).toBe(true);
     fullRecompute(api, agg);
     expect(snapshot(api)).toEqual(after);
+
+    agg.mockClear();
+    api.expandAllTreeNodes();
+    expect(agg).not.toHaveBeenCalled();
+    expect(api.getDisplayedRows().every((n) => n.isGroupRow)).toBe(true);
+    const all = snapshot(api);
+    expect(all.rows.length).toBe(3 + 3 * 2);
+    fullRecompute(api, agg);
+    expect(snapshot(api)).toEqual(all);
   });
 
   it('expands over the fresh tree after a data update, a transaction and a cell edit', () => {
@@ -323,5 +345,60 @@ describe('expand and collapse re-flatten the cached tree', () => {
     expect(api.getDisplayedRows().find((n) => n.id === na)?.expanded).toBe(false);
     api.setTreeNodeExpanded(na, true);
     expect(api.getDisplayedRows().find((n) => n.id === na)?.expanded).toBe(true);
+  });
+
+  it('falls back to a full recompute when the external filter turned on unannounced', () => {
+    let present = false;
+    const external = vi.fn((node: { data: Sale }) => node.data.country !== 'C1');
+    const { api, agg } = setup({
+      quickFilterText: 'EU',
+      isExternalFilterPresent: () => present,
+      doesExternalFilterPass: external,
+    });
+    present = true;
+    const eu = groupId(api, 'EU');
+    api.setTreeNodeExpanded(eu, false);
+    api.setTreeNodeExpanded(eu, true);
+    // The external filter applies: no C1 group under EU
+    const kids = api
+      .getDisplayedRows()
+      .filter((n) => n.parentId === eu)
+      .map((n) => n.treeGroupKey);
+    expect(kids).toEqual(['C4']);
+    const snap = snapshot(api);
+    fullRecompute(api, agg);
+    expect(snapshot(api)).toEqual(snap);
+  });
+
+  it('builds the tree again when another column became the tree column', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    interface Node {
+      id: string;
+      name: string;
+      other: string;
+      path: string[];
+    }
+    const rows: Node[] = [
+      { id: 'b', name: 'Bee', other: 'x', path: ['A', 'B'] },
+      { id: 'c', name: 'Cee', other: 'y', path: ['A', 'C'] },
+    ];
+    const api = createGrid<Node>(el, {
+      rowData: rows,
+      getRowId: ({ data }) => data.id,
+      treeData: true,
+      getDataPath: (d) => d.path,
+      columnDefs: [{ field: 'name' }, { field: 'other' }],
+    });
+    const filler = api.getDisplayedRows()[0]!;
+    expect(filler.isGroupRow).toBe(true);
+    expect((filler.data as Partial<Node>).name).toBe('A');
+    // The first displayed column is the tree column: the filler row's key moves to `other`
+    api.moveColumn('other', 0);
+    api.setTreeNodeExpanded(filler.id, true);
+    const shown = api.getDisplayedRows();
+    expect(shown.map((n) => n.id)).toEqual([filler.id, 'b', 'c']);
+    expect(shown[0]!.data).toEqual({ other: 'A' });
   });
 });

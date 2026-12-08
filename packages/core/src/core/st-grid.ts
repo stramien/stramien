@@ -3709,8 +3709,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * Tree data / row grouping, after the expansion state changed: flattens the tree the last
    * recompute built again, so expanding or collapsing a group does not filter, group,
    * aggregate or sort the rows again. Falls back to `recomputeDataOnly` when there is no
-   * such tree, it was built with another filter state (an external filter switched off
-   * without `onFilterChanged`), or a restored page still waits for its rows.
+   * such tree, it was built with another filter state (an external filter switched on or off
+   * without `onFilterChanged`) or another tree column (a column moved or hidden), or a
+   * restored page still waits for its rows.
    */
   private recomputeExpansion(): void {
     if (this.destroyed) return;
@@ -3718,6 +3719,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (
       !config ||
       this.hasPendingPageToApply() ||
+      (this.getExternalFilter() !== null) !== this.externalFilterOn ||
       !this.rowModel.reflattenTree(config, this.hasActiveFilter())
     ) {
       this.recomputeDataOnly(undefined, 'expand');

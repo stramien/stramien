@@ -68,6 +68,8 @@ export interface BuiltTree<TData> {
   readonly hasFilter: boolean;
   /** Pivot mode: data rows are not walked. */
   readonly hideLeafRows: boolean;
+  /** The tree column's id at build time: filler group rows hold their key in its field. */
+  readonly treeColId: string | undefined;
 }
 
 /** The outputs of a flatten that depend on the expansion. */
@@ -92,6 +94,9 @@ export interface InternalTreeEntry<TData> {
   hasMatchingDescendant: boolean;
   descendantCount: number;
 }
+
+/** Shared by built entries once their lookup map is no longer needed. */
+const NO_CHILDREN_BY_KEY = new Map<string, never>();
 
 function makePathKey(path: string[]): string {
   let key = '';
@@ -295,6 +300,8 @@ export function buildTreeResult<TData>(
   ): { keep: boolean; realDescendants: RowNode<TData>[] } => {
     const keptChildren: InternalTreeEntry<TData>[] = [];
     const realDescendants: RowNode<TData>[] = [];
+    // Only the build looks children up by key; the tree is kept for re-flattens
+    entry.childrenByKey = NO_CHILDREN_BY_KEY;
 
     for (const child of entry.children) {
       const childRes = finalizeEntry(child);
@@ -387,6 +394,7 @@ export function buildTreeResult<TData>(
     roots: orderedRoots,
     hasFilter,
     hideLeafRows: Boolean(config.hideLeafRows),
+    treeColId: config.treeColDef?.colId,
   };
 
   const orderedNodes: RowNode<TData>[] = [];
