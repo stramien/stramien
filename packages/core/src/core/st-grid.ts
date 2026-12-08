@@ -1968,17 +1968,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       if (['false', 'no', 'off', '0', ''].includes(lower)) return { ok: true, value: false };
       return { ok: false };
     }
-    if (type === 'date' || col.dataType === 'date') {
-      return parsePastedDate(text, oldValue, (value) =>
-        this.formatPastedCandidate(node, col, value),
-      );
-    }
     if (type === 'select' && editor.params.values) {
       const options = normalizeEditorOptions(editor.params.values);
       const match =
         options.find((o) => String(o.value) === trimmed) ??
         options.find((o) => o.label.toLowerCase() === trimmed.toLowerCase());
       return match ? { ok: true, value: match.value } : { ok: false };
+    }
+    if (type === 'date' || col.dataType === 'date') {
+      return parsePastedDate(text, oldValue, (value) =>
+        this.formatPastedCandidate(node, col, value),
+      );
     }
     return { ok: true, value: this.parseCellValue(node, col, oldValue, text, type) };
   }

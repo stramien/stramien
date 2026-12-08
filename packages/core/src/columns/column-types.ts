@@ -18,7 +18,12 @@ import {
   type LocaleTextKey,
   type LocaleTextParams,
 } from '../i18n/locale-text.js';
-import { getGridLocale, getNumberFormat, markAverageInput } from '../values/cell-value.js';
+import {
+  getGridLocale,
+  getNumberFormat,
+  isPlainNumberText,
+  markAverageInput,
+} from '../values/cell-value.js';
 import { toBooleanValue } from '../values/value-semantics.js';
 
 /**
@@ -186,8 +191,10 @@ export function currencyColumn<TData = Record<string, unknown>>(
   // Paste reads the amounts this column shows: its locale's separators, and compact amounts
   // ($1.4M) as the amount they show, or skipped when no amount shows as that text
   const parse = (text: string): number | null => {
-    const n = parsePastedNumber(text, locale);
-    if (n === null || !compact) return n;
+    if (!compact) return parsePastedNumber(text, locale);
+    // Abbreviations such as `Mio.` or `mln.` go, with their dot
+    const n = parsePastedNumber(text.replace(/\p{L}+\.?/gu, ' '), locale);
+    if (n === null) return null;
     const shown = normalizeShownText(text);
     for (const digits of [0, 3, 6, 9, 12]) {
       const amount = shiftDecimal(n, digits);
@@ -433,10 +440,19 @@ export function barColumn<TData = Record<string, unknown>>(
     dataType: 'number',
     filter: 'number',
     cellEditor: 'number',
-    valueFormatter: ({ value }) => {
-      const n = toFiniteNumber(value);
-      return n === null ? '' : formatNum(n);
-    },
+    valueFormatter: markPasteNumberParser(
+      ({ value }: { value: number | null | undefined }) => {
+        const n = toFiniteNumber(value);
+        return n === null ? '' : formatNum(n);
+      },
+      // The built-in labels are plain numbers (`1.234`, `85%`), not in the grid's locale
+      (text, gridLocale) => {
+        const plain = text.replace(/[\s%]/g, '');
+        return !valueFormatter && isPlainNumberText(plain)
+          ? Number(plain)
+          : parsePastedNumber(text, gridLocale);
+      },
+    ),
     cellRenderer: renderer,
   };
 }

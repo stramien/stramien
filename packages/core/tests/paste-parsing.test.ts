@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  barColumn,
   booleanColumn,
   type ColDef,
   createGrid,
@@ -121,6 +122,18 @@ describe.each([
   });
   it('numberColumn() follows the grid locale', () => {
     roundTrip(numberColumn<Row>() as Partial<ColDef<Row>>, AMOUNTS);
+  });
+  it('currencyColumn({ compact: true })', () => {
+    roundTrip(
+      currencyColumn<Row>({ locale, currency: 'EUR', compact: true }) as Partial<ColDef<Row>>,
+      [1_400_000, 42_000, 3_200_000_000, 500, -2_500_000],
+    );
+  });
+  it('barColumn with a scale beyond 100', () => {
+    roundTrip(barColumn<Row>({ max: 5000 }) as Partial<ColDef<Row>>, [1.234, 1234.5, 12]);
+  });
+  it('barColumn', () => {
+    roundTrip(barColumn<Row>() as Partial<ColDef<Row>>, [85, 0, 100]);
   });
   it('ratingColumn({ locale })', () => {
     roundTrip(ratingColumn<Row>({ locale }) as Partial<ColDef<Row>>, [4.6, 3, 0.5]);
@@ -292,6 +305,25 @@ describe('paste into date columns', () => {
     expect(values('e')).toEqual(['2024-02-03']);
     paste(0, 0, '\t2024-02-03');
     expect(values('s')).toEqual([null]);
+  });
+  it('a select editor on a date column still only takes its options', () => {
+    const rows: Row[] = [{ id: 'a', d: '2024-01-05' }];
+    const { paste, live } = setup(
+      [
+        {
+          field: 'd',
+          dataType: 'date',
+          cellEditor: 'select',
+          cellEditorParams: { values: ['2024-01-05', '2024-06-30'] },
+        },
+      ],
+      rows,
+    );
+    paste(0, 0, '2024-03-01');
+    expect(rows[0]!.d).toBe('2024-01-05');
+    expect(live()).toBe('Pasted 0 cells, skipped 1');
+    paste(0, 0, '2024-06-30');
+    expect(rows[0]!.d).toBe('2024-06-30');
   });
 });
 
