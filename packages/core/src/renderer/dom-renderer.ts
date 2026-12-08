@@ -639,6 +639,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private lastSyncedBarScrollLeft = 0;
   private lastSyncedBodyScrollLeft = 0;
   private cachedSyncCenterEls: HTMLElement[] = [];
+  /** The scrollLeft the grid last gave each center zone outside the body (to spot echoes). */
+  private zoneSyncedScrollLeft = new WeakMap<HTMLElement, number>();
   private cachedMaxScrollLeft = 0;
   private scrolledLeftState = false;
   private scrolledRightState = false;
@@ -955,6 +957,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.pinnedBottomRootEl.className = 'st-pinned-bottom-root';
     this.pinnedBottomRootEl.hidden = true;
     this.surfaceEl.appendChild(this.pinnedBottomRootEl);
+
+    // The center zones of the header, floating filter, group and pinned rows follow the body's
+    // scrollLeft, but the browser still scrolls one (overflow: hidden) by itself to show a
+    // focused control, e.g. on Tab. Scroll events do not bubble, so they are captured here
+    // (the group and pinned rows are rebuilt, a listener on each zone would go stale).
+    const onZoneScroll = (e: Event) => this.handleZoneScroll(e);
+    for (const root of [this.headerStackEl, this.pinnedBottomRootEl]) {
+      root.addEventListener('scroll', onZoneScroll, {
+        capture: true,
+        passive: true,
+        signal: this.lifetime.signal,
+      });
+    }
 
     // Pagination Footer
     this.paginationEl = document.createElement('div');
@@ -5464,17 +5479,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   scrollCellIntoView(rowId: string, colId: string): void {
     const zones = this.callbacks.getColumnsByZone();
     const index = zones.center.findIndex((c) => c.colId === colId);
-    if (index !== -1) {
-      let left = 0;
-      for (let i = 0; i < index; i++) left += zones.center[i]!.width;
-      const width = zones.center[index]!.width;
-      const view = this.bodyCenterEl.clientWidth;
-      const current = this.bodyCenterEl.scrollLeft;
-      if (left < current) this.setScrollPosition({ left });
-      else if (left + width > current + view) {
-        this.setScrollPosition({ left: Math.max(0, left + width - view) });
-      }
-    }
+    if (index !== -1) this.scrollColumnIntoView(zones.left.length + index);
     // Rendering after the scroll may be asynchronous: highlight the cell once it is there
     const cell = this.findBodyCell(rowId, colId);
     if (cell) {
@@ -6787,21 +6792,31 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
   }
 
-  /** Scrolls a center column outside the column window into view and renders it. */
-  private ensureColumnRendered(colIndex: number): void {
-    if (!this.colWindow.active) return;
+  /**
+   * Scrolls the unpinned columns so the column at the flat displayed `colIndex` is fully in
+   * the center zone, clear of the pinned zones on both sides (a column wider than the zone
+   * shows its start), and renders it if the column window had left it out. The header,
+   * floating filter and group rows follow. No-op for a pinned column, in card layout and
+   * before the grid has a layout.
+   */
+  private scrollColumnIntoView(colIndex: number): void {
+    if (this.cardMode) return;
     const zones = this.callbacks.getColumnsByZone();
     const ci = colIndex - zones.left.length;
     if (ci < 0 || ci >= zones.center.length) return;
-    if (ci >= this.colWindow.start && ci < this.colWindow.end) return;
+    const view = this.bodyCenterEl.clientWidth;
+    if (view <= 0) return;
     let x = 0;
     for (let i = 0; i < ci; i++) x += zones.center[i]!.width;
     const w = zones.center[ci]!.width;
-    const viewport = this.bodyCenterEl.clientWidth;
     const current = this.bodyCenterEl.scrollLeft;
-    const next = x < current ? x : Math.max(0, x + w - viewport);
-    this.bodyCenterEl.scrollLeft = next;
-    this.syncHorizontalScroll(next, 'layout');
+    let next = current;
+    if (x < current || w >= view) next = x;
+    else if (x + w > current + view) next = x + w - view;
+    if (Math.abs(next - current) < 0.5) return;
+    this.setScrollPosition({ left: next });
+    // A programmatic scroll: its scroll event is not the user taking over
+    this.lastSyncedBodyScrollLeft = this.bodyCenterEl.scrollLeft;
   }
 
   /**
@@ -7395,12 +7410,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.hScrollViewportEl.scrollLeft = scrollLeft;
       }
     }
-    this.headerCenterEl.scrollLeft = scrollLeft;
-    this.floatingCenterEl.scrollLeft = scrollLeft;
+    this.setZoneScrollLeft(this.headerCenterEl, scrollLeft);
+    this.setZoneScrollLeft(this.floatingCenterEl, scrollLeft);
     this.updateColumnWindow(scrollLeft);
 
     for (const el of this.cachedSyncCenterEls) {
-      el.scrollLeft = scrollLeft;
+      this.setZoneScrollLeft(el, scrollLeft);
     }
 
     const maxScroll = this.cachedMaxScrollLeft;
@@ -7414,6 +7429,44 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.scrolledRightState = nextRight;
       this.rootEl.classList.toggle('st-scrolled-right', nextRight);
     }
+  }
+
+  /** Scrolls a center zone outside the body, remembering the offset so its echo is ignored. */
+  private setZoneScrollLeft(zone: HTMLElement, left: number): void {
+    this.zoneSyncedScrollLeft.set(zone, left);
+    zone.scrollLeft = left;
+  }
+
+  /**
+   * A center zone outside the body scrolled by itself: the browser showed a focused header
+   * button or filter input in it (Tab, a click). The body follows that zone and every other
+   * zone follows the body, so labels stay over their columns.
+   */
+  private handleZoneScroll(e: Event): void {
+    const zone = e.target;
+    if (
+      !(zone instanceof HTMLElement) ||
+      (zone !== this.headerCenterEl &&
+        zone !== this.floatingCenterEl &&
+        !this.cachedSyncCenterEls.includes(zone))
+    ) {
+      return;
+    }
+    // The user is scrolling the body or the scrollbar: the zones only echo that
+    if (this.hScrollLeader !== null) return;
+    const left = zone.scrollLeft;
+    if (Math.abs(left - this.bodyCenterEl.scrollLeft) < 0.5) return;
+    // The echo of the grid's own sync, which a zone narrower than the body stops short of
+    const synced = this.zoneSyncedScrollLeft.get(zone);
+    if (synced !== undefined) {
+      const expected =
+        zone.clientWidth > 0
+          ? Math.min(synced, Math.max(0, zone.scrollWidth - zone.clientWidth))
+          : synced;
+      if (Math.abs(left - expected) < 0.5) return;
+    }
+    this.setScrollPosition({ left });
+    this.lastSyncedBodyScrollLeft = this.bodyCenterEl.scrollLeft;
   }
 
   private rowsPerViewport(): number {
@@ -7639,7 +7692,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     if (!target && pos.rowIndex >= 0) {
       // Target column is outside the rendered column window (e.g. End)
-      this.ensureColumnRendered(pos.colIndex);
+      this.scrollColumnIntoView(pos.colIndex);
       target = query();
     }
     // colSpan: a covered cell's place belongs to the cell spanning over it; moving right
@@ -7687,15 +7740,23 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     // Only move the tab stop once there is a target, so the grid always keeps one
     if (!target) return;
+    if (!preventScroll) {
+      // The whole column, clear of the pinned zones, with header and body moving together
+      this.scrollColumnIntoView(pos.colIndex);
+      if (!target.isConnected) target = this.ownCellAt(pos.rowIndex, pos.colIndex);
+      if (!target) return;
+    }
     if (pos.rowIndex >= 0) this.lastFocusedColIndex = pos.colIndex;
     this.setOwnTabStop(target);
     const focusableChild =
       target.querySelector<HTMLElement>('.st-header-sort-btn') ??
       target.querySelector<HTMLElement>('button, input');
     if (pos.rowIndex === -1 && focusableChild) {
-      focusableChild.focus({ preventScroll });
+      // Never a native scroll: it would scroll the header's center zone alone
+      focusableChild.focus({ preventScroll: true });
     } else {
-      target.focus({ preventScroll });
+      // Body cells keep the native scroll, which reveals the row vertically (and on the page)
+      target.focus({ preventScroll: pos.rowIndex < 0 || preventScroll });
     }
   }
 
