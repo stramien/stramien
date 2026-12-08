@@ -8,9 +8,9 @@
  * Exits 0 when every copy matches the vanilla demo's copy, and 1 (listing each
  * mismatch) otherwise. Edit the vanilla copy, then copy it over the others.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 /** Source folders of the demo apps; the first one holds the reference copy. */
 export const DEMO_SOURCE_DIRS = [
@@ -72,8 +72,11 @@ export function findDemoCopyMismatches(root) {
   return mismatches;
 }
 
+// Node resolves symlinks in import.meta.url but not in argv[1], so compare real paths.
 const invokedDirectly =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+  process.argv[1] !== undefined &&
+  existsSync(process.argv[1]) &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (invokedDirectly) {
   const root = resolve(process.argv[2] ?? fileURLToPath(new URL('..', import.meta.url)));
