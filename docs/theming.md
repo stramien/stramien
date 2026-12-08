@@ -95,7 +95,7 @@ Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your bra
 | --- | --- | --- | --- |
 | `--st-bg-light` / `--st-bg-dark` | `#ffffff` | `#11161f` | Grid outer background |
 | `--st-surface-light` / `--st-surface-dark` | `#f8fafc` | `#18202c` | Header, toolbar, footer, and detail panel surface |
-| `--st-surface-elevated-light` / `--st-surface-elevated-dark` | `#ffffff` | `#1f2937` | Popovers, inputs, and buttons |
+| `--st-surface-elevated-light` / `--st-surface-elevated-dark` | `#ffffff` | `#1f2937` | Popovers, menus, and (through `--st-control-bg`) buttons and chips |
 | `--st-row-odd-light` / `--st-row-odd-dark` | `#ffffff` | `#11161f` | Odd row background |
 | `--st-row-even-light` / `--st-row-even-dark` | `#fafbfc` | `#141a24` | Even row background |
 | `--st-row-hover-light` / `--st-row-hover-dark` | `#f1f5f9` | `#1e293b` | Row hover highlight |
@@ -107,6 +107,22 @@ Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your bra
 | `--st-text-secondary-light` / `--st-text-secondary-dark` | `#475569` | `#94a3b8` | Muted labels, group headers, icons |
 | `--st-accent-light` / `--st-accent-dark` | `#2563eb` | `#60a5fa` | Focus rings, active sort/filter, checkboxes |
 | `--st-accent-subtle-light` / `--st-accent-subtle-dark` | `rgba(37, 99, 235, 0.12)` | `rgba(96, 165, 250, 0.18)` | Active pill/badge tint |
+| `--st-on-accent-light` / `--st-on-accent-dark` | `#ffffff` | `#0b1220` | Text on a solid accent fill (primary buttons, solid primary action buttons) |
+| `--st-on-danger-light` / `--st-on-danger-dark` | `#ffffff` | `#0b1220` | Text on a solid danger fill (solid danger action buttons, the editor's error tooltip) |
+| `--st-success-light` / `--st-success-dark` | `#166534` | `#4ade80` | Success badges, true booleans, the "up" flash |
+| `--st-info-light` / `--st-info-dark` | `#1e40af` | `#a5cdfd` | Info badges |
+| `--st-warning-light` / `--st-warning-dark` | `#92400e` | `#fbbf24` | Warning badges |
+| `--st-danger-light` / `--st-danger-dark` | `#991b1b` | `#fdb4b4` | Danger badges, invalid editors, the "down" flash, danger actions |
+| `--st-purple-light` / `--st-purple-dark` | `#6d28d9` | `#ddc0fe` | Purple badges |
+| `--st-rating-color-light` / `--st-rating-color-dark` | `#b45309` | `#f59e0b` | Filled rating stars |
+
+Each pair resolves to the token without the suffix (`--st-accent`, `--st-on-accent`, `--st-danger` and so on). With the defaults, badge text reaches at least 4.5:1 on every row state, including a selected row under the mouse, and so does text on solid fills in both themes. In dark mode the accent and danger fills are light, so the text on them is dark. If you change `--st-accent` or `--st-danger`, check the text on it and set `--st-on-accent` or `--st-on-danger` to match.
+
+| Token | Default | Usage |
+| --- | --- | --- |
+| `--st-control-bg` | `var(--st-surface-elevated)` | Fill of toolbar buttons, group chips, page buttons and popover buttons. It follows the elevated surface, so in dark mode buttons sit raised above the toolbar while inputs stay on `--st-bg`. |
+| `--st-find-active` / `--st-find-active-text` | unset (`#ea580c` / `#0f172a`) | The active find match |
+| `--st-find-match` / `--st-find-match-text` | unset (`#fde68a` / `#0f172a`) | Other find matches |
 
 ### Typography & Sizing Tokens
 
