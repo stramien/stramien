@@ -74,15 +74,18 @@ describe('live-update patch path', () => {
     // The column window is on: far fewer cells than columns
     expect(centerCells('r0').length).toBeLessThan(20);
 
+    const cellSelector =
+      '.st-body-center .st-row[data-st-row-id="r3"] .st-cell[data-st-col-id="c1"]';
+    const before = el.querySelector<HTMLElement>(cellSelector);
     const lookups = spyRowLookups();
     // Every value of every row changes, so every data cell of each rendered row is patched
     api.applyTransaction({ update: wideRows(20, 7) });
     expect(lookups.count()).toBe(0);
     vi.restoreAllMocks();
 
-    const cell = el.querySelector<HTMLElement>(
-      '.st-body-center .st-row[data-st-row-id="r3"] .st-cell[data-st-col-id="c1"]',
-    );
+    const cell = el.querySelector<HTMLElement>(cellSelector);
+    // Patched in place: the same cell element, with the new value
+    expect(cell).toBe(before);
     expect(cell?.textContent).toBe(String(3000 + 1 + 7));
   });
 
