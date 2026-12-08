@@ -215,8 +215,6 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           pinned: 'left',
           dataType: 'number',
           filter: 'number',
-          aggFunc: 'count',
-          summaryFormatter: ({ value }) => `${value} rows`,
         },
         {
           field: 'name',

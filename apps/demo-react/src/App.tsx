@@ -390,8 +390,6 @@ export function App() {
             pinned: 'left',
             dataType: 'number',
             filter: 'number',
-            aggFunc: 'count',
-            summaryFormatter: ({ value }) => `${value} rows`,
           },
           {
             field: 'name',
