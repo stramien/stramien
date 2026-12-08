@@ -55,7 +55,8 @@ import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import { escapeAttr } from './dom-utils.js';
 import { ExportControls } from './export-controls.js';
 import { type CellBounds, FillHandleView } from './fill-handle-view.js';
-import { type FacetKind, FilterPanel } from './filter-panel.js';
+import type { FacetKind } from './filter-panel.js';
+import { FilterPanelHost } from './filter-panel-host.js';
 import { FilterPopover } from './filter-popover.js';
 import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
@@ -667,18 +668,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private lastFocusedColIndex = 0;
   /** Holds the filter panel and the surface side by side. */
   private mainEl!: HTMLDivElement;
-  private filterPanel: FilterPanel<TData> | null = null;
-  /** The panel shows (wide grid) or the drawer is open (narrow grid). */
-  private filterPanelOpen: boolean | null = null;
-  /** The `filterPanel` config the panel was last placed with, to follow later changes. */
-  private filterPanelCfg: { position: 'left' | 'right'; open: boolean } | null = null;
-  private filterDrawerOpen = false;
-  /** While the drawer is open: the scrim over the rest of the grid. */
-  private filterScrimEl: HTMLDivElement | null = null;
-  /** While the drawer is open: the grid parts made inert behind it. */
-  private filterInertEls: HTMLElement[] = [];
-  private filterOutsideListening = false;
-  private filterPanelBtn: HTMLButtonElement | null = null;
+  /** `filterPanel`: the filter panel as a sidebar or a drawer, and its toolbar button. */
+  private filterPanelHost!: FilterPanelHost<TData>;
   /** `animateRows`: slides moved rows to their new place after a render. */
   private rowAnimator!: RowAnimator;
   /** Placeholder rows shown while loading (`loadingSkeleton`). */
@@ -730,6 +721,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getExcelExportEnabled: () => this.callbacks.getExcelExportEnabled(),
       onExportCsv: () => this.callbacks.onExportCsv(),
       onExportExcel: () => this.callbacks.onExportExcel(),
+    });
+    this.filterPanelHost = new FilterPanelHost<TData>(this.ctx, {
+      getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
+      getFilterPanelColumns: () => this.callbacks.getFilterPanelColumns(),
+      getFilterModel: () => this.callbacks.getFilterModel(),
+      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
+      onClearAllFilters: () => this.callbacks.onClearAllFilters(),
+      getFacetValues: (colIds) => this.callbacks.getFacetValues(colIds),
+      getFilteredRowCount: () => this.callbacks.getFilteredRowCount(),
+      onViewportResize: (width) => this.callbacks.onViewportResize(width),
+      mainEl: this.mainEl,
+      surfaceEl: this.surfaceEl,
+      liveRegionEl: this.liveRegionEl,
+      renderAll: () => this.renderAll(),
     });
     this.findView = new FindView<TData>(this.ctx, {
       getFindSearchValue: () => this.callbacks.getFindSearchValue(),
@@ -1224,7 +1229,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           if (width > 0) {
             this.rootEl.classList.toggle('st-narrow', width <= NARROW_GRID_WIDTH);
             // Sidebar or drawer, by the grid's width
-            this.syncFilterPanel();
+            this.filterPanelHost.syncFilterPanel();
             if (this.card.sync(width)) {
               // Column widths (fitColumns, flex) still follow the new width
               this.callbacks.onViewportResize(width);
@@ -1372,7 +1377,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.paginationView.reset();
     this.pluginToolbarEl = null;
     this.pluginToolbarButtons.clear();
-    this.filterPanel?.relabel();
+    this.filterPanelHost.relabel();
   }
 
   getRootElement(): HTMLElement {
@@ -1415,7 +1420,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   renderAll(bodyMode: RenderBodyMode = 'full', cellChanges?: Map<string, CellChangePatch>): void {
     this.callbacks.beforeRender();
-    this.syncFilterPanel();
+    this.filterPanelHost.syncFilterPanel();
     this.card.sync();
     this.syncGridRole();
     this.renderToolbar();
@@ -1471,7 +1476,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * and patches changed cells in-place whenever the displayed row order hasn't changed.
    */
   renderDataUpdate(cellChanges?: Map<string, CellChangePatch>, bodyMode?: RenderBodyMode): void {
-    this.syncFilterPanel();
+    this.filterPanelHost.syncFilterPanel();
     this.syncGridRole();
     this.renderToolbar();
     this.updateHeaderCheckboxState();
@@ -2640,10 +2645,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
       const layoutGroup = this.card.createLayoutToggle();
 
-      const filtersBtn = document.createElement('button');
-      filtersBtn.type = 'button';
-      filtersBtn.className = 'st-toolbar-btn st-filter-panel-btn';
-      filtersBtn.addEventListener('click', () => this.toggleFilterPanel());
+      const filtersBtn = this.filterPanelHost.createToggleButton();
 
       const pluginToolbarEl = document.createElement('div');
       pluginToolbarEl.className = 'st-plugin-toolbar-items';
@@ -2660,7 +2662,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
         chooserBtn,
         ...exportEls,
       );
-      this.filterPanelBtn = filtersBtn;
       this.pluginToolbarEl = pluginToolbarEl;
       const findBox = this.findView?.createFindBox();
       this.toolbarEl.append(box, ...(findBox ? [findBox] : []), meta);
@@ -2681,7 +2682,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     this.findView?.syncFindBox(findBar);
     this.card.renderLayoutToggle(showLayouts ? layouts : null);
-    this.syncFilterPanelButton(showFilterToggle);
+    this.filterPanelHost.syncFilterPanelButton(showFilterToggle);
     if (this.searchInputEl && config) {
       this.searchInputEl.placeholder = config.placeholder;
       this.searchInputEl.setAttribute('aria-label', config.ariaLabel);
@@ -3909,163 +3910,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (flipFrom) this.rowAnimator.animateRowMoves(flipFrom);
 
     return suspended;
-  }
-
-  /** Below this grid width (px) the filter panel is a drawer over the grid. */
-  private static readonly FILTER_DRAWER_WIDTH = 760;
-
-  /** `filterPanel`: creates, places and refreshes the panel (or removes it when off). */
-  private syncFilterPanel(): void {
-    const cfg = this.callbacks.getFilterPanelConfig();
-    if (!cfg) {
-      if (this.filterPanel) {
-        this.filterDrawerOpen = false;
-        this.syncFilterDrawerModal(false);
-        this.filterPanel.destroy();
-        this.filterPanel = null;
-        this.filterPanelCfg = null;
-        this.rootEl.classList.remove('st-has-filter-panel', 'st-filter-drawer-mode');
-      }
-      return;
-    }
-    const last = this.filterPanelCfg;
-    // A new `open` in the options (updateOptions) shows or hides the panel again
-    if (this.filterPanel && last && last.open !== cfg.open) this.filterPanelOpen = cfg.open;
-    const moved = last !== null && last.position !== cfg.position;
-    this.filterPanelCfg = cfg;
-    if (!this.filterPanel) {
-      this.filterPanel = new FilterPanel<TData>({
-        getColumns: () => this.callbacks.getFilterPanelColumns(),
-        getFilterModel: () => this.callbacks.getFilterModel(),
-        setColumnFilter: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
-        clearAll: () => this.callbacks.onClearAllFilters(),
-        getFacetValues: (colIds) => this.callbacks.getFacetValues(colIds),
-        getRowCount: () => this.callbacks.getFilteredRowCount(),
-        t: (key, params) => this.t(key, params),
-        onClose: () => this.closeFilterDrawer(true),
-      });
-      this.filterPanelOpen = cfg.open;
-    }
-    const panel = this.filterPanel;
-    const drawer =
-      (this.rootEl.clientWidth || this.host.clientWidth) < DomRenderer.FILTER_DRAWER_WIDTH &&
-      (this.rootEl.clientWidth || this.host.clientWidth) > 0;
-    this.rootEl.classList.add('st-has-filter-panel');
-    this.rootEl.classList.toggle('st-filter-drawer-mode', drawer);
-    panel.setDrawer(drawer);
-    panel.el.classList.toggle('st-filter-panel-right', cfg.position === 'right');
-    // A grid that widens (a phone turned sideways) shows the sidebar and drops the drawer
-    if (!drawer) this.filterDrawerOpen = false;
-    const shown = drawer ? this.filterDrawerOpen : Boolean(this.filterPanelOpen);
-    panel.el.hidden = !shown;
-    if (drawer) {
-      if (panel.el.parentElement !== this.rootEl) this.rootEl.appendChild(panel.el);
-    } else if (panel.el.parentElement !== this.mainEl || moved) {
-      if (cfg.position === 'right') this.mainEl.appendChild(panel.el);
-      else this.mainEl.insertBefore(panel.el, this.surfaceEl);
-    }
-    this.syncFilterDrawerModal(drawer && shown);
-    if (shown) panel.render();
-  }
-
-  /**
-   * The open drawer is modal: a scrim covers the rest of the grid, the grid's other parts are
-   * inert (the live region stays live), and a tap on the scrim or outside the grid closes it.
-   */
-  private syncFilterDrawerModal(open: boolean): void {
-    const panel = this.filterPanel;
-    if (!open || !panel) {
-      this.filterScrimEl?.remove();
-      this.filterScrimEl = null;
-      for (const el of this.filterInertEls) el.removeAttribute('inert');
-      this.filterInertEls = [];
-      return;
-    }
-    if (!this.filterScrimEl) {
-      const scrim = document.createElement('div');
-      scrim.className = 'st-filter-scrim';
-      scrim.setAttribute('aria-hidden', 'true');
-      // No focus move or text selection on press. It closes on click, not on pointerdown: the
-      // scrim gone at pointerdown, a touch tap's click would land on what it covered
-      scrim.addEventListener('pointerdown', (e) => e.preventDefault());
-      scrim.addEventListener('click', () => this.closeFilterDrawer(true));
-      this.filterScrimEl = scrim;
-    }
-    if (panel.el.previousElementSibling !== this.filterScrimEl) {
-      this.rootEl.insertBefore(this.filterScrimEl, panel.el);
-    }
-    for (const child of this.rootEl.children) {
-      if (
-        !(child instanceof HTMLElement) ||
-        child === panel.el ||
-        child === this.filterScrimEl ||
-        child === this.liveRegionEl ||
-        child.hasAttribute('inert')
-      ) {
-        continue;
-      }
-      child.setAttribute('inert', '');
-      this.filterInertEls.push(child);
-    }
-    if (!this.filterOutsideListening) {
-      this.filterOutsideListening = true;
-      document.addEventListener('pointerdown', (e) => this.onFilterDrawerOutsidePointer(e), {
-        capture: true,
-        signal: this.lifetime.signal,
-      });
-    }
-  }
-
-  /** A pointerdown outside the grid closes the open drawer; focus goes where the user tapped. */
-  private onFilterDrawerOutsidePointer(e: Event): void {
-    if (!this.filterScrimEl) return;
-    // Inside the grid there is only the drawer and the scrim (the rest is inert). The path,
-    // not the target: in a shadow root the target is the host
-    if (e.composedPath().includes(this.rootEl)) return;
-    this.closeFilterDrawer(false);
-  }
-
-  /** The toolbar's Filters button: shows or hides the panel (opens the drawer when narrow). */
-  private toggleFilterPanel(): void {
-    if (this.rootEl.classList.contains('st-filter-drawer-mode')) {
-      if (this.filterDrawerOpen) this.closeFilterDrawer(true);
-      else {
-        this.filterDrawerOpen = true;
-        this.syncFilterPanel();
-        this.syncFilterPanelButton(true);
-        this.filterPanel?.focusFirst();
-      }
-      return;
-    }
-    this.filterPanelOpen = !this.filterPanelOpen;
-    this.syncFilterPanel();
-    this.syncFilterPanelButton(true);
-    // The body is narrower or wider now: cards per line, column fit
-    this.callbacks.onViewportResize(this.surfaceEl.clientWidth);
-    this.renderAll();
-  }
-
-  private closeFilterDrawer(restoreFocus: boolean): void {
-    this.filterDrawerOpen = false;
-    this.syncFilterPanel();
-    this.syncFilterPanelButton(true);
-    if (restoreFocus) this.filterPanelBtn?.focus();
-  }
-
-  /** "Filters" with the number of active filters; pressed while the panel shows. */
-  private syncFilterPanelButton(show: boolean): void {
-    const btn = this.filterPanelBtn;
-    if (!btn) return;
-    btn.hidden = !show;
-    if (!show) return;
-    const count = Object.keys(this.callbacks.getFilterModel()).length;
-    btn.textContent =
-      count > 0 ? this.t('filterPanelToggleActive', { count }) : this.t('filterPanelToggle');
-    const drawer = this.rootEl.classList.contains('st-filter-drawer-mode');
-    btn.setAttribute(
-      'aria-expanded',
-      String(drawer ? this.filterDrawerOpen : Boolean(this.filterPanelOpen)),
-    );
   }
 
   private createPooledRow(
@@ -6293,8 +6137,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.contextMenuView.close(false);
     // Every window and document listener, those of gestures and the context menu included
     this.lifetime.abort();
-    this.syncFilterDrawerModal(false);
-    this.filterPanel?.destroy();
+    this.filterPanelHost.destroy();
     this.paginationView.destroy();
     this.resizeObserver?.disconnect();
     this.removePageScrollListeners();
