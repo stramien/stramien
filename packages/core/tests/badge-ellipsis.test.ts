@@ -121,17 +121,28 @@ describe('auto-size of badge columns', () => {
       '.st-body-viewport .st-cell[data-st-col-id="status"]',
     );
     expect(cells.length).toBe(2);
-    for (const c of cells) {
-      // The pill fits the cell now, so the cell itself no longer overflows
-      Object.defineProperty(c, 'scrollWidth', { configurable: true, value: 100 });
-      Object.defineProperty(c, 'clientWidth', { configurable: true, value: 100 });
-    }
-    const text = cells[0]!.querySelector<HTMLElement>('.st-badge-text')!;
-    Object.defineProperty(text, 'scrollWidth', { configurable: true, value: 90 });
-    Object.defineProperty(text, 'clientWidth', { configurable: true, value: 40 });
+    // Auto-size lays each cell out at max-content, where the badge (max-inline-size: 100% of
+    // the cell) is no longer squeezed: the first cell then reports its full text, 150px. At
+    // its column width the pill fits the cell, so the cell reports only 100px.
+    const sizes = [150, 120];
+    cells.forEach((c, i) => {
+      c.getBoundingClientRect = () => {
+        const width = c.style.getPropertyValue('width') === 'max-content' ? sizes[i]! : 100;
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: 20,
+          width,
+          height: 20,
+        } as DOMRect;
+      };
+    });
     api.autoSizeColumn('status');
-    // 100 (cell) + 50 (cut-off text) + 36 (the measurement's usual slack)
-    expect(api.getColumns().find((c) => c.colId === 'status')?.width).toBe(186);
+    // The widest unsqueezed cell, plus the pixel against rounding
+    expect(api.getColumns().find((c) => c.colId === 'status')?.width).toBe(151);
   });
 
   it('shows the full badge text as a tooltip when it is cut off', () => {
