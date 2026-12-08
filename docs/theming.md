@@ -85,6 +85,20 @@ import './app.css';
 
 The guard rolls the grid's own elements (the root and everything with an `st-` class) back to the grid's styles, so the reset no longer reaches them. What you render inside cells keeps the reset. The guard has the specificity of one class, so your own CSS, utility classes and `cellClass` after it still win. If your CSS uses `@tailwind base;` directives, switch to the three imports above: CSS `@import` has to come before other rules, so the guard can't go between the directives.
 
+## Content Security Policy
+
+The grid works under a strict Content Security Policy, with nothing loosened for it:
+
+```http
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self';
+  require-trusted-types-for 'script'
+```
+
+- **`style-src`**: load the stylesheets (`@stramien/core/styles.css`, `@stramien/core/reset-guard.css`, `@stramien/charts/styles.css`) as files, through your bundler or a `<link>`, so `style-src 'self'` covers them. The inline styles the grid sets at runtime (column widths, row positions, pinned offsets) go through the CSSOM (`element.style`), which CSP does not block, so `'unsafe-inline'` is not needed.
+- **`img-src`**: the stylesheets load no images. The select chevron and the checkbox check and dash are drawn with CSS gradients and clip paths, not `data:` URLs, so `img-src` needs neither `data:` nor any other source for the grid. Images you show in cells (image columns, your own renderers) follow your policy as usual.
+- **`script-src`**: the grid uses no `eval`, `new Function` or inline scripts.
+- **Trusted Types**: the grid and the charts build their DOM with `createElement`, `textContent` and `replaceChildren`, never by assigning HTML strings, so they run under `require-trusted-types-for 'script'` without a policy. A string returned by a `cellRenderer` is shown as text, not parsed as HTML.
+
 ## CSS Custom Properties
 
 Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your brand palette. Light/dark pairs resolve automatically via CSS `light-dark()` with a `@media (prefers-color-scheme: dark)` fallback.

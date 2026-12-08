@@ -172,7 +172,7 @@ describe('themed checkboxes (U13)', () => {
     expect(d.get('border')).toBe('1.5px solid var(--st-text-secondary)');
   });
 
-  it('fills checked and indeterminate boxes with the accent and masks a mark into them', () => {
+  it('fills checked and indeterminate boxes with the accent and clips a mark into them', () => {
     const variant = (pseudo: string) =>
       rules.filter(
         (r) => isPlain(r) && r.prelude.includes('.st-checkbox') && r.prelude.includes(pseudo),
@@ -180,10 +180,10 @@ describe('themed checkboxes (U13)', () => {
     const checked = variant(':checked').map((r) => declarations(r.body));
     expect(checked.some((d) => d.get('background-color') === 'var(--st-accent)')).toBe(true);
     const checkedMark = variant(':checked::before').map((r) => declarations(r.body));
-    expect(checkedMark.some((d) => d.get('mask-image')?.startsWith('url('))).toBe(true);
+    expect(checkedMark.some((d) => d.get('clip-path')?.startsWith('polygon('))).toBe(true);
     expect(checkedMark.some((d) => d.get('background-color') === 'var(--st-on-accent)')).toBe(true);
     const dash = variant(':indeterminate::before').map((r) => declarations(r.body));
-    expect(dash.some((d) => d.get('mask-image')?.startsWith('url('))).toBe(true);
+    expect(dash.some((d) => d.get('clip-path')?.startsWith('inset('))).toBe(true);
     // The dash must come after the check, so a checked + indeterminate box shows the dash
     const lastCheck = rules.lastIndexOf(
       rules

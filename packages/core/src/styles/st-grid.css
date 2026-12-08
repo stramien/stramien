@@ -1894,12 +1894,6 @@
     content: "";
     width: 12px;
     height: 12px;
-    -webkit-mask-position: center;
-    mask-position: center;
-    -webkit-mask-size: 100% 100%;
-    mask-size: 100% 100%;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
   }
 
   :is(
@@ -1925,8 +1919,17 @@
     .st-set-option input[type="checkbox"]
   ):checked::before {
     background-color: var(--st-on-accent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    /* The check is clipped out of the square rather than masked with an SVG image, so a
+       strict img-src CSP cannot block it (12px box, 1.8px stroke from (2.5,6.2) via
+       (4.8,8.5) to (9.5,3.5)) */
+    clip-path: polygon(
+      1.86px 6.84px,
+      4.82px 9.79px,
+      10.16px 4.12px,
+      8.84px 2.88px,
+      4.78px 7.21px,
+      3.14px 5.56px
+    );
   }
 
   /* After :checked, so a box that is both shows the dash */
@@ -1936,8 +1939,7 @@
     .st-set-option input[type="checkbox"]
   ):indeterminate::before {
     background-color: var(--st-on-accent);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+    clip-path: inset(5.1px 2.1px round 0.9px);
   }
 
   :is(
@@ -3052,10 +3054,24 @@
   .st-cell-editor-select {
     appearance: none;
     padding-right: 26px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6.25 8 10.25 12 6.25' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    /* A CSS-only chevron: two gradient triangles side by side that meet in a point. Gradients
+       are not images, so a strict img-src CSP cannot block them, and they follow the theme. */
+    background-image:
+      linear-gradient(
+        45deg,
+        transparent calc(50% - 0.5px),
+        var(--st-text-secondary) calc(50% + 0.5px)
+      ),
+      linear-gradient(
+        135deg,
+        var(--st-text-secondary) calc(50% - 0.5px),
+        transparent calc(50% + 0.5px)
+      );
     background-repeat: no-repeat;
-    background-position: right 7px center;
-    background-size: 13px 13px;
+    background-position:
+      right 14px top 55%,
+      right 9px top 55%;
+    background-size: 5px 5px;
     cursor: pointer;
     transition:
       border-color 120ms ease,
@@ -3075,6 +3091,19 @@
     outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 2px var(--st-accent-subtle);
+  }
+
+  /* Forced colors paints gradient backgrounds away, so the selects that draw the chevron fall
+     back to the native control and its arrow. Before the base-select block: the branded
+     picker draws its icon as text, which forced colors keeps. */
+  @media (forced-colors: active) {
+    .st-floating-select,
+    .st-popover-select,
+    .st-page-size-select,
+    .st-cell-editor-select {
+      appearance: auto;
+      background-image: none;
+    }
   }
 
   /* Progressive enhancement: branded top-layer select picker on desktop hover devices
