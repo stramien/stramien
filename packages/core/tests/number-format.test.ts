@@ -8,6 +8,7 @@ import {
   inferColumnDefs,
   numberColumn,
 } from '../src/index.js';
+import { getNumberFormat } from '../src/values/cell-value.js';
 
 /**
  * data-08 (C143): number columns without a valueFormatter display locale-formatted numbers
@@ -104,6 +105,22 @@ describe('implicit number display format', () => {
     api.updateOptions({ locale: 'de-DE' });
     expect(cell('4', 'units')).toBe('12.345');
     api.destroy();
+
+    const grouped = setup({
+      columnDefs: [
+        { field: 'name' },
+        { field: 'region', rowGroup: true },
+        { field: 'units', dataType: 'number', aggFunc: 'sum' },
+      ],
+      pinnedBottomSummary: true,
+    });
+    grouped.api.updateOptions({ locale: 'de-DE' });
+    const groupB = grouped.api
+      .getDisplayedRows()
+      .find((n) => n.isGroupRow && n.treeGroupKey === 'B')!;
+    expect(grouped.cell(groupB.id, 'units')).toBe('12.345');
+    expect(grouped.pinnedCell('units')).toBe('13.057');
+    grouped.api.destroy();
   });
 
   it('never shows a negative zero', () => {
@@ -112,6 +129,15 @@ describe('implicit number display format', () => {
     });
     expect(cell('1', 'units')).toBe('0');
     api.destroy();
+  });
+
+  it('keeps negative numbers in locales with their own digits', () => {
+    for (const locale of ['ar-EG', 'fa-IR', 'bn-BD']) {
+      const format = getNumberFormat(locale);
+      expect(format(-5)).toBe(new Intl.NumberFormat(locale).format(-5));
+      expect(format(-0.001)).toBe(format(0));
+    }
+    expect(getNumberFormat('en-US', { decimals: 2 })(-0.001)).toBe('0.00');
   });
 
   it('a valueFormatter opts the column out', () => {
@@ -247,6 +273,16 @@ describe('inferColumnDefs', () => {
     expect(cell('12345', 'valid')).toBe('56,789');
     api.destroy();
   });
+
+  it('rounds the insights average of an id column like any other', () => {
+    const data = [{ id: 1 }, { id: 2 }, { id: 4 }];
+    const { api } = setup({
+      columnDefs: inferColumnDefs(data) as ColDef<Row>[],
+      rowData: data as never[],
+    });
+    expect(api.getColumnInsights('id')!.avg).toBe('2.33');
+    api.destroy();
+  });
 });
 
 describe('numberColumn', () => {
@@ -261,6 +297,18 @@ describe('numberColumn', () => {
     expect(cell('4', 'units')).toBe('12,345.00');
     expect(cell('1', 'year')).toBe('2.024');
     expect(cell('1', 'pi')).toBe('1');
+    api.destroy();
+  });
+
+  it('clamps decimals that Intl.NumberFormat would reject', () => {
+    const { cell, api } = setup({
+      columnDefs: [
+        { field: 'pi', ...numberColumn<Row>({ decimals: 2.6 }) },
+        { field: 'units', ...numberColumn<Row>({ decimals: -1 }) },
+      ],
+    });
+    expect(cell('1', 'pi')).toBe('1.235');
+    expect(cell('4', 'units')).toBe('12,345');
     api.destroy();
   });
 

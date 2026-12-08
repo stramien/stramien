@@ -165,10 +165,12 @@ export function getNumberFormat(
     const fmt = safeNumberFormat(locale, { ...digits, useGrouping: grouping });
     format = (n) => fmt.format(n);
   }
-  // A small negative number rounds to "-0" (or "-0.00"): show it without the sign
+  // A small negative number rounds to "-0" (or "-0.00"): show it without the sign. Compared
+  // with the format of -0 itself, as locales such as 'ar-EG' have their own digits
+  const negativeZero = format(-0);
   const formatter: NumberFormatFn = (n) => {
     const text = format(n);
-    return n < 0 && !/[1-9]/.test(text) ? format(0) : text;
+    return text === negativeZero ? format(0) : text;
   };
   numberFormats.set(key, formatter);
   return formatter;

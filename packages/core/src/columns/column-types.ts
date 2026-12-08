@@ -215,8 +215,8 @@ export function percentColumn<TData = Record<string, unknown>>(
 
 export interface NumberColumnOptions {
   /**
-   * Exactly this many decimals (`2`: `3.10`). Default: `undefined`, 0 to 2 decimals as needed
-   * (`3`, `3.1`, `3.14`).
+   * Exactly this many decimals (`2`: `3.10`), a whole number from 0 to 100. Default:
+   * `undefined`, 0 to 2 decimals as needed (`3`, `3.1`, `3.14`).
    */
   decimals?: number;
   /**
@@ -244,7 +244,12 @@ export interface NumberColumnOptions {
 export function numberColumn<TData = Record<string, unknown>>(
   options: NumberColumnOptions = {},
 ): Partial<ColDef<TData, number>> {
-  const { decimals, locale, grouping = 'min2', align = 'right' } = options;
+  const { locale, grouping = 'min2', align = 'right' } = options;
+  // Intl.NumberFormat accepts whole numbers from 0 to 100 only
+  const decimals =
+    options.decimals === undefined || !Number.isFinite(options.decimals)
+      ? undefined
+      : Math.min(100, Math.max(0, Math.round(options.decimals)));
   const fraction = decimals ? `.${'0'.repeat(decimals)}` : '';
   return {
     dataType: 'number',

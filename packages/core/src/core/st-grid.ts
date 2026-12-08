@@ -2136,7 +2136,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       out.max = format(max.raw);
       if (!isDate) {
         const avg = sum / numCount;
-        out.avg = format(col.valueFormatter ? avg : roundAggregate(avg));
+        // A formatter gets the average rounded to two decimals too, as in the range summary
+        out.avg = format(roundAggregate(avg));
       }
     }
     return out;
