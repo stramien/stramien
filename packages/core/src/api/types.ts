@@ -2072,15 +2072,19 @@ export interface GridApi<TData = Record<string, unknown>> {
   /**
    * The rows as an Excel workbook (.xlsx): the same rows and columns as `getDataAsCsv`, with
    * numbers, dates and booleans as real Excel values, column group headers as merged cells,
-   * a frozen header and filter buttons.
+   * a frozen header and filter buttons. A sheet holds at most 1,048,576 rows (Excel's limit,
+   * header rows included): rows past it are left out, with a `console.warn`.
    */
   getDataAsExcel: (params?: ExcelExportParams) => Blob;
   /**
    * Downloads the rows as an Excel file (default `export.xlsx`), compressed where the browser
    * has `CompressionStream` (all current browsers), which makes it about ten times smaller
    * than `getDataAsExcel`. The rows are read at once; the download follows a moment later.
+   * The promise resolves once the download has started. When the file can't be built it
+   * rejects with the error, which is also logged with `console.error`. The same 1,048,576-row
+   * limit as `getDataAsExcel` applies.
    */
-  exportDataAsExcel: (params?: ExcelExportParams) => void;
+  exportDataAsExcel: (params?: ExcelExportParams) => Promise<void>;
 
   // Server-Side Data Source
   setServerSideDatasource: (

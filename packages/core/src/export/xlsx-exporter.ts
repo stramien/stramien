@@ -125,6 +125,9 @@ function dataCell<TData>(
 /** Grid widths in pixels as Excel widths in characters (about 7px each at Calibri 11). */
 const toChars = (px: number) => Math.min(100, Math.max(4, (px - 5) / 7));
 
+/** Excel's row limit per sheet, header rows included. Export leaves the rows past it out. */
+export const EXCEL_MAX_ROWS = 1_048_576;
+
 export function buildExcelSheet<TData>(
   rows: RowNode<TData>[],
   allColumns: ResolvedColDef<TData, unknown>[],
@@ -167,7 +170,18 @@ export function buildExcelSheet<TData>(
     headerRows = sheetRows.length;
   }
 
-  for (const node of targetRows) {
+  // Excel opens no sheet past its row limit: the rows beyond it are left out, with a warning
+  const room = EXCEL_MAX_ROWS - headerRows;
+  if (targetRows.length > room) {
+    console.warn(
+      `[stramien] Excel export: ${targetRows.length.toLocaleString('en-US')} rows do not fit ` +
+        `in a sheet of ${EXCEL_MAX_ROWS.toLocaleString('en-US')} rows; only the first ` +
+        `${room.toLocaleString('en-US')} are exported.`,
+    );
+  }
+  const count = Math.min(targetRows.length, room);
+  for (let i = 0; i < count; i++) {
+    const node = targetRows[i]!;
     sheetRows.push(cols.map((col) => dataCell(node, col, api)));
   }
 

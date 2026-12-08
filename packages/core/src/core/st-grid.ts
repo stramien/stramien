@@ -530,7 +530,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onExportExcel: () => {
         const cfg =
           typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
-        this.api.exportDataAsExcel(cfg);
+        // A failure is already logged; nothing waits on the button's promise
+        this.api.exportDataAsExcel(cfg).catch(() => {});
       },
       onResetState: () => this.api.resetState(),
       onRetryServerSide: () => this.api.refreshServerSide(),
@@ -1654,16 +1655,26 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       table.length === 1 &&
       table[0]!.length === 1 &&
       (bounds.bottom > bounds.top || bounds.right > bounds.left);
-    const height = fill ? bounds.bottom - bounds.top + 1 : table.length;
+    // Clipboard lines past the last row have nowhere to go
+    const height = Math.min(
+      fill ? bounds.bottom - bounds.top + 1 : table.length,
+      Math.max(0, rows.length - bounds.top),
+    );
     // Clipboard columns map onto data columns only, the way copy leaves utility columns
     // (selection, row number, ...) out: a copied block pastes back where it came from
     const targets: number[] = [];
     for (let i = bounds.left; i < cols.length && (!fill || i <= bounds.right); i++) {
       if (!isUtilityColumn(cols[i]!)) targets.push(i);
     }
-    const width = fill
-      ? targets.length
-      : Math.min(targets.length, Math.max(...table.map((r) => r.length)));
+    // A loop, not Math.max(...): spreading one argument per line overflows on a huge paste
+    let width = targets.length;
+    if (!fill) {
+      let widest = 0;
+      for (let r = 0; r < height && widest < width; r++) {
+        widest = Math.max(widest, table[r]!.length);
+      }
+      width = Math.min(width, widest);
+    }
     const covered = this.spanCoverage();
 
     const list: PendingCellChange<TData>[] = [];
@@ -4317,18 +4328,29 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       exportDataAsExcel: (params?: ExcelExportParams) => {
-        if (typeof Blob === 'undefined') return;
+        if (typeof Blob === 'undefined') return Promise.resolve();
         const name = params?.fileName ?? 'export.xlsx';
         const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
         // The rows as they are now; the deflating that follows runs in the background
-        buildExcelFileCompressed(
-          this.getExportRows(),
-          this.getExportColumns(),
-          this.api,
-          params,
-        ).then((bytes) => {
-          downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
-        });
+        let building: Promise<Uint8Array>;
+        try {
+          building = buildExcelFileCompressed(
+            this.getExportRows(),
+            this.getExportColumns(),
+            this.api,
+            params,
+          );
+        } catch (err) {
+          building = Promise.reject(err);
+        }
+        return building
+          .then((bytes) => {
+            downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
+          })
+          .catch((err: unknown) => {
+            console.error('[stramien] Excel export failed.', err);
+            throw err;
+          });
       },
 
       setServerSideDatasource: (

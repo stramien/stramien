@@ -865,7 +865,7 @@ Without a pointer, the column menu has **Move Left** and **Move Right**: they mo
 excelExport: { fileName: 'orders', sheetName: 'Orders' },
 ```
 
-Or export from your own button with `api.exportDataAsExcel(params)`. `api.getDataAsExcel(params)` returns the file as a `Blob`, to upload or attach.
+Or export from your own button with `api.exportDataAsExcel(params)`. It returns a promise that resolves once the download has started and rejects (after a `console.error`) when the file can't be built. `api.getDataAsExcel(params)` returns the file as a `Blob`, to upload or attach.
 
 In the file:
 
@@ -874,7 +874,7 @@ In the file:
 - **Layout:** column group headers become merged cells above the column headers, the header rows stay in view while scrolling, the headers get filter buttons, and the columns keep their grid widths. `columnGroups: false`, `freezeHeader: false` and `autoFilter: false` turn these off.
 - **The same rows as CSV:** `onlySelected`, `columnIds`, `includeHiddenColumns` and `skipHeader` work as in `CsvExportParams`. With row grouping, the data rows in group order (no group rows); columns with `suppressCsvExport` (such as `actionsColumn()`) are left out.
 
-The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet.
+The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet. A sheet holds at most 1,048,576 rows, Excel's limit, header rows included: past it the remaining rows are left out and a `console.warn` says how many rows there were.
 
 ## 35. Pivoting
 
