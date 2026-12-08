@@ -1358,7 +1358,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const wrapped = ((index % this.findTotal) + this.findTotal) % this.findTotal;
     this.findActive = findMatchAt(this.findCells, wrapped);
     if (this.findActive) {
-      // Outermost first, as a user would open them; each one counts the matches again
+      // Outermost first, as a user would open them
       for (const id of this.collapsedAncestorIds(this.findActive.rowId)) {
         this.api.setTreeNodeExpanded(id, true);
       }
@@ -3706,6 +3706,34 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
+   * Tree data / row grouping, after the expansion state changed: flattens the tree the last
+   * recompute built again, so expanding or collapsing a group does not filter, group,
+   * aggregate or sort the rows again. Falls back to `recomputeDataOnly` when there is no
+   * such tree, it was built with another filter state (an external filter switched off
+   * without `onFilterChanged`), or a restored page still waits for its rows.
+   */
+  private recomputeExpansion(): void {
+    if (this.destroyed) return;
+    const config = this.buildTreeConfig();
+    if (
+      !config ||
+      this.hasPendingPageToApply() ||
+      !this.rowModel.reflattenTree(config, this.hasActiveFilter())
+    ) {
+      this.recomputeDataOnly(undefined, 'expand');
+      return;
+    }
+    // The rows, columns and every node of the tree are unchanged, so find's matches are too
+    if (this.syncRowNumberWidth()) {
+      // A digit more: the column widens, so everything moves
+      this.renderer.renderAll();
+    } else {
+      this.renderer.renderDataUpdate(undefined, 'expand');
+    }
+    this.emitModelUpdated();
+  }
+
+  /**
    * Tree data / row grouping: aggregated values of the displayed rows with children, by row
    * and column.
    * Group rows are rebuilt with the same ids when their descendants change, so a patch that
@@ -5221,7 +5249,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.treeExpandedOverrides.set(rowId, expanded);
         }
-        this.recomputeDataOnly(undefined, 'expand');
+        this.recomputeExpansion();
         const updated = this.rowModel.getNodeById(rowId) ?? node;
         const label = updated.treeGroupKey ?? updated.id;
         this.renderer.announce(this.t(expanded ? 'nodeExpanded' : 'nodeCollapsed', { label }));
@@ -5242,7 +5270,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.treeExpandAllMode = 'all';
         this.treeExpandedOverrides.clear();
         this.treeFilterCollapsedIds.clear();
-        this.recomputeDataOnly(undefined, 'expand');
+        this.recomputeExpansion();
         this.renderer.announce(this.t('expandedAll'));
         this.emitTreeExpansionChanged('expandAll', true);
       },
@@ -5257,7 +5285,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             this.treeFilterCollapsedIds.add(id);
           }
         }
-        this.recomputeDataOnly(undefined, 'expand');
+        this.recomputeExpansion();
         this.renderer.announce(this.t('collapsedAll'));
         this.emitTreeExpansionChanged('collapseAll', false);
       },

@@ -16,7 +16,14 @@ import {
   setFilterKey,
 } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
-import { buildTreeResult, clearTreeMetadata, type TreeBuildConfig } from './tree-model.js';
+import {
+  type BuiltTree,
+  buildTreeResult,
+  clearTreeMetadata,
+  flattenBuiltTree,
+  type TreeBuildConfig,
+  type TreeExpansionConfig,
+} from './tree-model.js';
 
 /**
  * A transaction resolved against the current rows (see `RowModel.planTransaction`): the
@@ -43,6 +50,11 @@ export class RowModel<TData = Record<string, unknown>> {
   private treeExpandableIds: string[] = [];
   private treeExpandedIds: string[] = [];
   private treeOrderedNodes: RowNode<TData>[] = [];
+  /**
+   * The tree the last recompute built (tree data / row grouping), for `reflattenTree`. Dropped
+   * whenever the rows change, so it never describes other data.
+   */
+  private builtTree: BuiltTree<TData> | null = null;
 
   private serverTotalRows = 0;
   private serverDistinctValues: Record<string, string[]> = {};
@@ -69,6 +81,7 @@ export class RowModel<TData = Record<string, unknown>> {
 
   setMode(mode: RowModelType): void {
     this.mode = mode;
+    this.builtTree = null;
   }
 
   getMode(): RowModelType {
@@ -91,6 +104,7 @@ export class RowModel<TData = Record<string, unknown>> {
     this.treeExpandableIds = [];
     this.treeExpandedIds = [];
     this.treeOrderedNodes = [];
+    this.builtTree = null;
     this.serverTotalRows = 0;
     this.serverDistinctValues = {};
     this.externalFilter = null;
@@ -132,6 +146,7 @@ export class RowModel<TData = Record<string, unknown>> {
     this.allNodes = nextNodes;
     this.nodeById = nextMap;
     this.hasDuplicateIds = duplicates;
+    this.builtTree = null;
     this.distinctCache.clear();
   }
 
@@ -236,6 +251,8 @@ export class RowModel<TData = Record<string, unknown>> {
       for (const node of added) node.rowIndex = node.sourceIndex;
       this.allNodes = nodes;
     }
+    // Updated rows can move to other groups
+    this.builtTree = null;
     this.distinctCache.clear();
     return added;
   }
@@ -331,6 +348,7 @@ export class RowModel<TData = Record<string, unknown>> {
     this.treeExpandableIds = [];
     this.treeExpandedIds = [];
     this.treeOrderedNodes = [];
+    this.builtTree = null;
     this.distinctCache.clear();
     this.filteredNodes = nextNodes;
     this.realFilteredNodes = nextNodes;
@@ -351,6 +369,7 @@ export class RowModel<TData = Record<string, unknown>> {
       n.sourceIndex = i;
     });
     this.allNodes = next;
+    this.builtTree = null;
     return true;
   }
 
@@ -397,6 +416,7 @@ export class RowModel<TData = Record<string, unknown>> {
       this.nodeById.set(id, node);
     });
     this.allNodes = next;
+    this.builtTree = null;
     this.serverTotalRows = Math.max(next.length, totalRows);
     this.distinctCache.clear();
     this.filteredNodes = next;
@@ -447,6 +467,7 @@ export class RowModel<TData = Record<string, unknown>> {
   ): void {
     // Recompute runs after every data change, including in-place cell edits
     this.distinctCache.clear();
+    this.builtTree = null;
     if (this.mode === 'serverSide') {
       this.displayedNodes.forEach((node, idx) => {
         node.rowIndex = idx;
@@ -472,6 +493,7 @@ export class RowModel<TData = Record<string, unknown>> {
       this.treeExpandableIds = res.expandableIds;
       this.treeExpandedIds = res.expandedIds;
       this.treeOrderedNodes = res.orderedNodes;
+      this.builtTree = res.tree;
     } else {
       if (this.treeNodeById.size > 0) {
         clearTreeMetadata(this.allNodes);
@@ -493,6 +515,23 @@ export class RowModel<TData = Record<string, unknown>> {
       this.sortedNodes = sortRowNodes(this.filteredNodes, sortModel, columns, api);
     }
     this.sliceDisplayedRows();
+  }
+
+  /**
+   * Tree data / row grouping: flattens the tree the last `recompute` built again for new
+   * expansion state. Nothing is filtered, grouped, aggregated or sorted; the tree's nodes and
+   * their order stay. Returns false, changing nothing, when there is no such tree or it was
+   * built with a different filter state (`hasFilter`): call `recompute` then.
+   */
+  reflattenTree(expansion: TreeExpansionConfig<TData>, hasFilter: boolean): boolean {
+    const tree = this.builtTree;
+    if (this.mode !== 'clientSide' || !tree || tree.hasFilter !== hasFilter) return false;
+    const res = flattenBuiltTree(tree, expansion);
+    this.filteredNodes = res.flattenedNodes;
+    this.sortedNodes = res.flattenedNodes;
+    this.treeExpandedIds = res.expandedIds;
+    this.sliceDisplayedRows();
+    return true;
   }
 
   private sliceDisplayedRows(): void {

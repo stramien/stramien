@@ -44,9 +44,42 @@ export interface TreeBuildResult<TData> {
   expandedIds: string[];
   /** Every node of the filtered tree in hierarchical display order, collapsed branches included. */
   orderedNodes: RowNode<TData>[];
+  /**
+   * The built tree, to flatten again with `flattenBuiltTree` when only the expansion changes
+   * (no filtering, grouping, aggregating or sorting runs then).
+   */
+  tree: BuiltTree<TData>;
 }
 
-interface InternalTreeEntry<TData> {
+/** The expansion inputs of a tree flatten; all other inputs belong to the built tree. */
+export type TreeExpansionConfig<TData> = Pick<
+  TreeBuildConfig<TData>,
+  'groupDefaultExpanded' | 'expandAllMode' | 'expandedOverrides' | 'filterCollapsedIds'
+>;
+
+/**
+ * A filtered, aggregated and sorted tree from `buildTreeResult`. Only `flattenBuiltTree` reads
+ * it; it holds the nodes of the data it was built from, so it is stale once that data changes.
+ */
+export interface BuiltTree<TData> {
+  /** The kept roots, siblings sorted, with their kept children. */
+  readonly roots: readonly InternalTreeEntry<TData>[];
+  /** Whether a filter was active when the tree was built. */
+  readonly hasFilter: boolean;
+  /** Pivot mode: data rows are not walked. */
+  readonly hideLeafRows: boolean;
+}
+
+/** The outputs of a flatten that depend on the expansion. */
+export interface TreeFlattenResult<TData> {
+  /** Visible flattened rows in display order (respecting expanded/collapsed branches). */
+  flattenedNodes: RowNode<TData>[];
+  /** IDs of currently expanded tree nodes in the filtered tree. */
+  expandedIds: string[];
+}
+
+/** @internal A node of the tree being built. */
+export interface InternalTreeEntry<TData> {
   key: string;
   pathKey: string;
   path: string[];
@@ -350,10 +383,55 @@ export function buildTreeResult<TData>(
   };
 
   const orderedRoots = sortEntries(keptRoots);
+  const tree: BuiltTree<TData> = {
+    roots: orderedRoots,
+    hasFilter,
+    hideLeafRows: Boolean(config.hideLeafRows),
+  };
 
-  const flattenedNodes: RowNode<TData>[] = [];
   const orderedNodes: RowNode<TData>[] = [];
   const expandableIds: string[] = [];
+  const { flattenedNodes, expandedIds } = flattenTree(tree, config, (node, hasChildren) => {
+    nodeById.set(node.id, node);
+    orderedNodes.push(node);
+    if (hasChildren) expandableIds.push(node.id);
+  });
+
+  return {
+    flattenedNodes,
+    realFilteredNodes,
+    nodeById,
+    expandableIds,
+    expandedIds,
+    orderedNodes,
+    tree,
+  };
+}
+
+/**
+ * Flattens a tree built by `buildTreeResult` again for new expansion state: sets each node's
+ * `expanded` and returns the visible rows and the expanded ids. The tree's nodes, their order,
+ * aggregates and the other tree fields stay as built.
+ */
+export function flattenBuiltTree<TData>(
+  tree: BuiltTree<TData>,
+  expansion: TreeExpansionConfig<TData>,
+): TreeFlattenResult<TData> {
+  return flattenTree(tree, expansion, null);
+}
+
+/**
+ * Walks the whole built tree in display order, collapsed branches too (their nodes keep an
+ * `expanded` state of their own). On the first flatten after a build, `onNode` gets every node
+ * and the tree fields are written; later flattens only write `expanded`.
+ */
+function flattenTree<TData>(
+  tree: BuiltTree<TData>,
+  config: TreeExpansionConfig<TData>,
+  onNode: ((node: RowNode<TData>, hasChildren: boolean) => void) | null,
+): TreeFlattenResult<TData> {
+  const { hasFilter, hideLeafRows } = tree;
+  const flattenedNodes: RowNode<TData>[] = [];
   const expandedIds: string[] = [];
 
   const isExpanded = (entry: InternalTreeEntry<TData>, nodeId: string): boolean => {
@@ -370,31 +448,32 @@ export function buildTreeResult<TData>(
     return config.groupDefaultExpanded === -1 || entry.level < config.groupDefaultExpanded;
   };
 
-  const walk = (entries: InternalTreeEntry<TData>[], parentId: string | null, visible: boolean) => {
+  const walk = (
+    entries: readonly InternalTreeEntry<TData>[],
+    parentId: string | null,
+    visible: boolean,
+  ) => {
     for (const entry of entries) {
       const node = entry.node!;
-      if (config.hideLeafRows && !node.isGroupRow) continue;
-      const children = config.hideLeafRows
+      if (hideLeafRows && !node.isGroupRow) continue;
+      const children = hideLeafRows
         ? entry.children.filter((c) => c.node?.isGroupRow)
         : entry.children;
       const hasChildren = children.length > 0;
       const expanded = isExpanded(entry, node.id);
 
-      node.treeLevel = entry.level;
-      node.parentId = parentId;
-      node.treePath = entry.path;
-      node.hasChildren = hasChildren;
-      node.childCount = children.length;
-      node.descendantCount = entry.descendantCount;
-      node.expanded = hasChildren ? expanded : false;
-      node.treeGroupKey = entry.key;
-
-      nodeById.set(node.id, node);
-      orderedNodes.push(node);
-      if (hasChildren) {
-        expandableIds.push(node.id);
-        if (expanded) expandedIds.push(node.id);
+      if (onNode) {
+        node.treeLevel = entry.level;
+        node.parentId = parentId;
+        node.treePath = entry.path;
+        node.hasChildren = hasChildren;
+        node.childCount = children.length;
+        node.descendantCount = entry.descendantCount;
+        node.treeGroupKey = entry.key;
+        onNode(node, hasChildren);
       }
+      node.expanded = hasChildren ? expanded : false;
+      if (hasChildren && expanded) expandedIds.push(node.id);
 
       if (visible) {
         flattenedNodes.push(node);
@@ -406,14 +485,6 @@ export function buildTreeResult<TData>(
     }
   };
 
-  walk(orderedRoots, null, true);
-
-  return {
-    flattenedNodes,
-    realFilteredNodes,
-    nodeById,
-    expandableIds,
-    expandedIds,
-    orderedNodes,
-  };
+  walk(tree.roots, null, true);
+  return { flattenedNodes, expandedIds };
 }
