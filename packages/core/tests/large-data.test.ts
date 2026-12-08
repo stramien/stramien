@@ -51,6 +51,23 @@ describe('large pastes (C45)', () => {
     const live = el.querySelector('.st-sr-only[role="status"]')!.textContent;
     expect(live).toBe('Pasted 2 cells');
   });
+
+  it('a 130k-line paste into a 130k-row grid fills every row', () => {
+    const n = 130_000;
+    const rowData = Array.from({ length: n }, (_, i) => ({ id: `r${i}`, a: '' }));
+    const { el, rows } = grid({}, rowData);
+    const cell = el.querySelector<HTMLElement>(
+      '.st-body-viewport .st-cell[data-st-row-index="0"][data-st-col-index="0"]',
+    )!;
+    cell.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    cell.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+    const text = Array.from({ length: n }, (_, i) => `v${i}`).join('\n');
+    const ev = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'clipboardData', { value: { getData: () => text } });
+    expect(() => cell.dispatchEvent(ev)).not.toThrow();
+    expect(rows[0]!.a).toBe('v0');
+    expect(rows[n - 1]!.a).toBe(`v${n - 1}`);
+  }, 60_000);
 });
 
 describe('fill series over a large source', () => {
@@ -71,6 +88,15 @@ describe('large Excel export (C69)', () => {
     expect(bytes.length).toBeGreaterThan(1_000_000);
     await expect(buildXlsxCompressed(sheetOf(200_000))).resolves.toBeInstanceOf(Uint8Array);
   });
+
+  it('a 150k-row grid exports through the API', async () => {
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
+    const rowData = Array.from({ length: 150_000 }, (_, i) => ({ id: `r${i}`, a: `v${i}` }));
+    const { api } = grid({}, rowData);
+    expect(api.getDataAsExcel().size).toBeGreaterThan(1_000_000);
+    await expect(api.exportDataAsExcel()).resolves.toBeUndefined();
+  }, 60_000);
 
   it('truncates above Excel’s row limit with a warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
