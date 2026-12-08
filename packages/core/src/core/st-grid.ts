@@ -5,7 +5,6 @@ import type {
   CellRange,
   CellRangeParams,
   CellRangeSummary,
-  CellValueChangedEvent,
   ColumnDefItem,
   ColumnFilterModel,
   ColumnInsights,
@@ -61,7 +60,7 @@ import {
   parsePastedNumber,
 } from '../editing/clipboard.js';
 import { fillSeries } from '../editing/fill-series.js';
-import { type CellEditRecord, sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
+import { sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import {
   buildCsvString,
   buildHtmlTable,
@@ -113,6 +112,7 @@ import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { EditController, type EditHost, type PendingCellChange } from './edit-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
@@ -530,18 +530,6 @@ type ClosedApiResults<TData> = {
       : K]: () => ReturnType<GridApi<TData>[K]>;
 };
 
-/** A cell value about to be written. */
-interface PendingCellChange<TData> {
-  node: RowNode<TData>;
-  colDef: ResolvedColDef<TData, unknown>;
-  oldValue: unknown;
-  newValue: unknown;
-  /** The undo record this change replays (undo/redo), to note the value written back. */
-  record?: CellEditRecord;
-  /** Set once applied: the cell value read back after the write. */
-  written?: unknown;
-}
-
 export class StramienGridCore<TData = Record<string, unknown>> {
   private options: GridOptions<TData>;
   private readonly eventBus = new EventBus<GridEventMap<TData>>();
@@ -564,6 +552,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private readonly rowModel = new RowModel<TData>();
   private readonly selectionController = new SelectionController<TData>();
   private readonly undoRedoStack: UndoRedoStack;
+  /** The cell value pipeline and the undo/redo steps (constructed with the stack). */
+  private readonly edit: EditController<TData>;
   private readonly renderer: DomRenderer<TData>;
 
   private sortModel: SortModelItem[] = [];
@@ -660,6 +650,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.options = { ...options };
     this.pivot.modeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
+    this.edit = new EditController<TData>(this.createEditHost());
     // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
     const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
     this.sortModel = copyPlain(initialState.sortModel ?? options.initialSortModel ?? []);
@@ -862,7 +853,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getNoRowsMessage: () => this.options.noRowsMessage ?? this.t('noRows'),
       getNoMatchingRowsMessage: () =>
         this.options.noMatchingRowsMessage ?? this.t('noMatchingRows'),
-      isCellEditable: (node, colDef) => this.isCellEditable(node, colDef),
+      isCellEditable: (node, colDef) => this.edit.isCellEditable(node, colDef),
       onQuickFilterInput: (text) => this.withSource('ui', () => this.api.setQuickFilter(text)),
       onToggleSort: (colId, multiSort) =>
         this.withSource('ui', () => this.api.toggleColumnSort(colId, multiSort)),
@@ -886,7 +877,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onResetState: () => this.api.resetState(),
       onRetryServerSide: () => this.api.refreshServerSide(),
       onCommitCellEdit: (rowId, colId, value, textEditorType) =>
-        this.handleCommitCellEdit(rowId, colId, value, textEditorType),
+        this.edit.handleCommitCellEdit(rowId, colId, value, textEditorType),
       resolveCellEditor: (node, colDef) =>
         resolveCellEditor(node, colDef, {
           api: this.api,
@@ -1244,6 +1235,24 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     };
   }
 
+  // ---------------------------------------------------------------- Cell editing
+
+  private createEditHost(): EditHost<TData> {
+    return {
+      options: () => this.options,
+      getApi: () => this.api,
+      getRowNode: (id) => this.rowModel.getNodeById(id),
+      getColumn: (id) => this.columnController.getColumn(id),
+      undoRedoStack: this.undoRedoStack,
+      rowCaches: () => this.rowModel,
+      markRowChanged: (changes, node) => this.markRowChanged(changes, node),
+      recomputeDataOnly: (changes) => this.recomputeDataOnly(changes),
+      emitCellValueChanged: (payload) => this.emit('cellValueChanged', payload),
+      parsePastedValue: (node, col, oldValue, text, plain) =>
+        this.parsePastedValue(node, col, oldValue, text, plain),
+    };
+  }
+
   // ---------------------------------------------------------------- Server-side rows
 
   private readonly serverSide = new ServerSideLoader<TData>(this.createServerSideHost());
@@ -1585,15 +1594,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     };
   }
 
-  private isCellEditable(node: RowNode<TData>, colDef: ResolvedColDef<TData, unknown>): boolean {
-    if (node.isGroupRow) return false;
-    if (isUtilityColumn(colDef) || !colDef.editable) return false;
-    if (typeof colDef.editable === 'function') {
-      return colDef.editable({ data: node.data, node, colDef, api: this.api });
-    }
-    return true;
-  }
-
   private buildPinnedTopRenderRows(): PinnedRenderRow<TData>[] {
     return this.pinnedTopRows.map((data, idx) => ({
       id: `__st_pinned_top_${idx}`,
@@ -1686,226 +1686,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       id: '__st_auto_summary__',
       formattedCells,
     };
-  }
-
-  /** Parses text typed into a built-in text, number, date or select editor. */
-  private parseCellValue(
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    oldValue: unknown,
-    rawInputValue: string,
-    editorType: CellEditorType,
-  ): unknown {
-    if (colDef.valueParser) {
-      return colDef.valueParser({
-        oldValue,
-        newValue: rawInputValue,
-        data: node.data,
-        node,
-        colDef,
-        api: this.api,
-      });
-    }
-    if (colDef.dataType === 'number' || editorType === 'number') {
-      if (rawInputValue.trim() === '') return null;
-      const num = Number(rawInputValue);
-      return Number.isNaN(num) ? rawInputValue : num;
-    }
-    if (colDef.dataType === 'date' || editorType === 'date') {
-      if (rawInputValue.trim() === '') return null;
-      // Keep Date-typed data as Date objects instead of replacing them with strings
-      if (oldValue instanceof Date) return parseLocalDate(rawInputValue) ?? rawInputValue;
-      return rawInputValue;
-    }
-    return rawInputValue;
-  }
-
-  /**
-   * Commits an edited value. `textEditorType` is set when `value` is text from a built-in
-   * editor that still needs parsing; other values (checkbox booleans, typed select options,
-   * custom editors) are committed as they are.
-   */
-  private handleCommitCellEdit(
-    rowId: string,
-    colId: string,
-    value: unknown,
-    textEditorType?: CellEditorType,
-  ): { ok: true } | { ok: false; error: string } {
-    const node = this.rowModel.getNodeById(rowId);
-    const colDef = this.columnController.getColumn(colId);
-    if (!node || !colDef) return { ok: true };
-
-    const oldValue = getRawCellValue(node, colDef, this.api);
-    const newValue =
-      textEditorType && typeof value === 'string'
-        ? this.parseCellValue(node, colDef, oldValue, value, textEditorType)
-        : value;
-
-    if (colDef.validator) {
-      const error = colDef.validator({
-        value: newValue,
-        oldValue,
-        data: node.data,
-        node,
-        colDef,
-        api: this.api,
-      });
-      if (error) {
-        return { ok: false, error };
-      }
-    }
-
-    if (sameCellValue(oldValue, newValue)) {
-      return { ok: true };
-    }
-
-    this.applyCellValueChange(node, colDef, oldValue, newValue, 'edit');
-    return { ok: true };
-  }
-
-  private applyCellValueChange(
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    oldValue: unknown,
-    newValue: unknown,
-    source: CellValueChangedEvent['source'],
-  ): boolean {
-    return this.applyCellValueChanges([{ node, colDef, oldValue, newValue }], source).length > 0;
-  }
-
-  /**
-   * Writes several cell values, re-renders once, records them as one undo step (not for
-   * `undo`/`redo` themselves) and then fires `cellValueChanged` for each. The undo step comes
-   * before the events, so a throwing handler cannot leave the change un-undoable.
-   * Returns the changes that were applied (a `valueSetter` can refuse one).
-   */
-  private applyCellValueChanges(
-    list: PendingCellChange<TData>[],
-    source: CellValueChangedEvent['source'],
-  ): PendingCellChange<TData>[] {
-    const applied: PendingCellChange<TData>[] = [];
-    const changes = new Map<string, CellChangePatch>();
-    for (const change of list) {
-      const { node, colDef, oldValue, newValue } = change;
-      if (colDef.valueSetter) {
-        const ok = colDef.valueSetter({
-          oldValue,
-          newValue,
-          data: node.data,
-          node,
-          colDef,
-          api: this.api,
-        });
-        if (!ok) continue;
-      } else if (colDef.field) {
-        // A refused field path (one with a __proto__ segment, say) stores nothing
-        if (!setFieldValue(node.data as Record<string, unknown>, colDef.field, newValue)) continue;
-      } else {
-        continue;
-      }
-      // A valueSetter can store something else than it was given: undo and redo compare the
-      // cell with what was really written
-      const written = getRawCellValue(node, colDef, this.api);
-      if (change.record) change.record.written = written;
-      applied.push({ ...change, written });
-
-      const flashEnabled =
-        colDef.enableCellChangeFlash ?? this.options.enableCellChangeFlash ?? false;
-      let flash: CellFlashDirection | undefined;
-      if (flashEnabled) {
-        flash = 'change';
-        if (typeof oldValue === 'number' && typeof newValue === 'number') {
-          flash = newValue > oldValue ? 'up' : 'down';
-        }
-      }
-      changes.set(`${node.id}\u0001${colDef.colId}`, { flash });
-      this.markRowChanged(changes, node);
-    }
-    if (applied.length === 0) return applied;
-
-    // The rows changed in place: their search text must be read again (all rows when a
-    // valueSetter ran, as it may write anywhere)
-    if (applied.some((c) => c.colDef.valueSetter)) this.rowModel.quickFilterCache.clear();
-    else this.rowModel.quickFilterCache.invalidate(applied.map((c) => c.node));
-    // Any column's getter or formatter can read the changed fields: list every column afresh
-    this.rowModel.invalidateDistinctValues();
-    this.recomputeDataOnly(changes);
-
-    if (source !== 'undo' && source !== 'redo' && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue, written }) => ({
-          rowId: node.id,
-          colId: colDef.colId,
-          oldValue,
-          newValue,
-          written,
-        })),
-      );
-    }
-
-    for (const { node, colDef, oldValue, newValue } of applied) {
-      const payload: CellValueChangedEvent<TData, unknown> = {
-        api: this.api,
-        node,
-        data: node.data,
-        colDef,
-        colId: colDef.colId,
-        oldValue,
-        newValue,
-        source,
-      };
-      this.emit('cellValueChanged', payload);
-    }
-    return applied;
-  }
-
-  /**
-   * Undo (old values back) or redo one step of edits. A cell that no longer holds the value
-   * the grid last wrote to it (a transaction or the app changed it since) is skipped, so a step
-   * never overwrites a newer value. Returns whether any cell changed.
-   */
-  private applyEditStep(step: CellEditRecord[], source: 'undo' | 'redo'): boolean {
-    const list: PendingCellChange<TData>[] = [];
-    for (const rec of step) {
-      const cell = this.liveEditCell(rec, source);
-      if (!cell) continue;
-      list.push({
-        ...cell,
-        oldValue: cell.current,
-        newValue: source === 'undo' ? rec.oldValue : rec.newValue,
-        record: rec,
-      });
-    }
-    return this.applyCellValueChanges(list, source).length > 0;
-  }
-
-  /**
-   * The cell of an undo record when its row and column still exist and it still holds the
-   * value the grid last wrote to it (`stack`: whether the record waits on the undo or the redo
-   * stack); otherwise null.
-   */
-  private liveEditCell(
-    rec: CellEditRecord,
-    stack: 'undo' | 'redo',
-  ): { node: RowNode<TData>; colDef: ResolvedColDef<TData, unknown>; current: unknown } | null {
-    const node = this.rowModel.getNodeById(rec.rowId);
-    const colDef = this.columnController.getColumn(rec.colId);
-    if (!node || !colDef) return null;
-    const current = getRawCellValue(node, colDef, this.api);
-    const expected =
-      'written' in rec ? rec.written : stack === 'undo' ? rec.newValue : rec.oldValue;
-    return sameEditValue(current, expected) ? { node, colDef, current } : null;
-  }
-
-  /**
-   * After the rows were replaced: drops the undo records whose row left the data or whose cell
-   * no longer holds the value the grid wrote (the new data has a newer one); only the record of
-   * a cell that applies next is checked (see `UndoRedoStack.prune`). Records for rows
-   * that came back as copies with the same id and value stay, so apps that send copied rows
-   * after each change (immutable or controlled data) keep their history.
-   */
-  private pruneEditHistory(): void {
-    this.undoRedoStack.prune((rec, stack) => this.liveEditCell(rec, stack) !== null);
   }
 
   /** The selected block as inclusive display indices, or `null`. */
@@ -2123,7 +1903,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           skipped++;
           continue;
         }
-        const change = this.checkedCellChange(node, cols[index]!, {
+        const change = this.edit.checkedCellChange(node, cols[index]!, {
           text: cellText,
           plain: fill ? isPlain(0, 0) : isPlain(r, c),
         });
@@ -2132,7 +1912,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       }
     }
 
-    const applied = this.applyCellValueChanges(list, 'paste');
+    const applied = this.edit.applyCellValueChanges(list, 'paste');
     skipped += list.length - applied.length;
     // Select what was pasted, so it can be checked or copied again
     this.setCellRangeInternal(
@@ -2144,42 +1924,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ? this.t('pastedCellsSkipped', { count: applied.length, skipped })
         : this.t('pastedCells', { count: applied.length }),
     );
-  }
-
-  /**
-   * A paste or fill writing one cell: `'skip'` when the cell can't take it (a group row, a
-   * utility column, not editable, unparsable text, refused by the validator), `null` when
-   * the value doesn't change. Text is parsed as the column's editor would; a value is used
-   * as it is.
-   */
-  private checkedCellChange(
-    node: RowNode<TData>,
-    col: ResolvedColDef<TData, unknown>,
-    next: { text: string; plain?: boolean } | { value: unknown },
-  ): PendingCellChange<TData> | 'skip' | null {
-    if (node.isGroupRow || isUtilityColumn(col) || !this.isCellEditable(node, col)) return 'skip';
-    const oldValue = getRawCellValue(node, col, this.api);
-    let value: unknown;
-    if ('text' in next) {
-      const parsed = this.parsePastedValue(node, col, oldValue, next.text, next.plain);
-      if (!parsed.ok) return 'skip';
-      value = parsed.value;
-    } else {
-      value = next.value;
-    }
-    if (col.validator) {
-      const error = col.validator({
-        value,
-        oldValue,
-        data: node.data,
-        node,
-        colDef: col,
-        api: this.api,
-      });
-      if (error) return 'skip';
-    }
-    if (sameCellValue(oldValue, value)) return null;
-    return { node, colDef: col, oldValue, newValue: value };
   }
 
   /**
@@ -2244,7 +1988,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             const node = rows[r];
             const col = cols[c];
             if (!node || !col || !fillable(col) || covered(node, c)) continue;
-            take(this.checkedCellChange(node, col, { text: '' }));
+            take(this.edit.checkedCellChange(node, col, { text: '' }));
           }
         }
       }
@@ -2273,7 +2017,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             node,
             col,
           });
-          take(this.checkedCellChange(node, col, { value }));
+          take(this.edit.checkedCellChange(node, col, { value }));
         }
       }
     } else {
@@ -2304,7 +2048,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           });
           // Another column: through text, so it gets that column's type
           take(
-            this.checkedCellChange(node, col, {
+            this.edit.checkedCellChange(node, col, {
               text: fillValueText(value),
               plain: typeof value === 'number',
             }),
@@ -2313,7 +2057,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       }
     }
 
-    const applied = this.applyCellValueChanges(list, 'fill');
+    const applied = this.edit.applyCellValueChanges(list, 'fill');
     skipped += list.length - applied.length;
     // Select the result; the focus end is where the fill went, so that end is in view
     const upOrLeft = target.top < source.top || target.left < source.left;
@@ -2373,7 +2117,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     plain = false,
   ): { ok: true; value: unknown } | { ok: false } {
     if (col.valueParser) {
-      return { ok: true, value: this.parseCellValue(node, col, oldValue, text, 'text') };
+      return { ok: true, value: this.edit.parseCellValue(node, col, oldValue, text, 'text') };
     }
     const editor = resolveCellEditor(node, col, {
       api: this.api,
@@ -2423,7 +2167,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.formatPastedCandidate(node, col, value),
       );
     }
-    return { ok: true, value: this.parseCellValue(node, col, oldValue, text, type) };
+    return { ok: true, value: this.edit.parseCellValue(node, col, oldValue, text, type) };
   }
 
   /** The text a cell would show for `value`, or null when the column's formatter throws. */
@@ -3859,7 +3603,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.selectionController.getSelectedIds(),
         );
         // Undo steps for rows that left or got newer values would write stale values
-        this.pruneEditHistory();
+        this.edit.pruneEditHistory();
         const changes = this.computeCellChanges(prevSnapshot);
         this.recomputeDataOnly(changes);
       },
@@ -4181,7 +3925,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             this.selectionController.getSelectedIds(),
           );
           // New rows (or new ids): keep only the steps whose cells still hold their value
-          this.pruneEditHistory();
+          this.edit.pruneEditHistory();
         }
 
         // The status strip below the rows and aria-multiselectable come and go with
@@ -4680,13 +4424,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       undoCellEditing: () => {
         const step = this.undoRedoStack.popUndo();
         if (!step) return false;
-        return this.applyEditStep(step, 'undo');
+        return this.edit.applyEditStep(step, 'undo');
       },
 
       redoCellEditing: () => {
         const step = this.undoRedoStack.popRedo();
         if (!step) return false;
-        return this.applyEditStep(step, 'redo');
+        return this.edit.applyEditStep(step, 'redo');
       },
 
       getCellRange: () => this.getCellRange(),
