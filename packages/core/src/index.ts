@@ -206,3 +206,4 @@ export {
   resolveColumnFilterType,
   setFilterKey,
 } from './pipeline/filter-engine.js';
+export type { FormatCellValueOptions } from './values/cell-value.js';

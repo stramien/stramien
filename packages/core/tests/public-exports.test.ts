@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { FormatCellValueOptions } from '../src/index.js';
 import * as root from '../src/index.js';
 
 // The engine's classes and private helpers are not public API: they live on the unstable
@@ -52,6 +53,13 @@ describe('public exports', () => {
 
   it.each(PUBLIC_HELPERS)('the root entry still exports %s', (name) => {
     expect(Object.hasOwn(root, name)).toBe(true);
+  });
+
+  it('the root entry exports the options type of getFormattedCellValue', () => {
+    // A type-only export: `pnpm typecheck:tests` fails when it is missing
+    expectTypeOf<FormatCellValueOptions>().toEqualTypeOf<
+      NonNullable<Parameters<typeof root.getFormattedCellValue>[4]>
+    >();
   });
 
   it('the internal entry exports every engine class and helper', async () => {
