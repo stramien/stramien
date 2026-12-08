@@ -121,11 +121,12 @@ describe('createChart SVG rendering', () => {
     expect(tooltip.hidden).toBe(true);
 
     const firstBar = host.querySelector<SVGElement>('[role="graphics-symbol"]')!;
-    firstBar.dispatchEvent(new FocusEvent('focus'));
+    // Real focus: the chart listens for focusin and focusout, which bubble to it
+    firstBar.focus();
     expect(tooltip.hidden).toBe(false);
     expect(tooltip.textContent).toContain('EMEA');
 
-    firstBar.dispatchEvent(new FocusEvent('blur'));
+    firstBar.blur();
     expect(tooltip.hidden).toBe(true);
 
     const svgText = chart.exportSvg();

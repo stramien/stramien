@@ -9,7 +9,11 @@ import { resolveChartLocale } from './i18n.js';
 import { renderBarChart } from './renderers/bar-chart.js';
 import { renderLineChart } from './renderers/line-chart.js';
 import { renderPieChart } from './renderers/pie-chart.js';
-import type { RendererContext } from './renderers/render-context.js';
+import {
+  hideSliceFocusRing,
+  type RendererContext,
+  showSliceFocusRing,
+} from './renderers/render-context.js';
 import { renderScatterChart } from './renderers/scatter-chart.js';
 import {
   buildExportSvg,
@@ -102,6 +106,10 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
   /** The point in the tab order: by key, and by position for when its key is gone. */
   private rovingKey: string | null = null;
   private rovingIndex = 0;
+  /** The datum of each point on the drawing, by its element; filled by the renderers. */
+  private readonly datumData = new WeakMap<Element, ChartDatum<TData>>();
+  /** What a click on each legend item does, by its button; one listener on the legend runs it. */
+  private readonly legendActions = new WeakMap<Element, (event: MouseEvent) => void>();
 
   constructor(container: HTMLElement, options: ChartOptions<TData> = {}) {
     this.host = container;
@@ -131,10 +139,41 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     this.svgEl.setAttribute('role', 'graphics-document');
     // On the stage and not the svg: Chromium makes an SVG element with a focus listener a tab
     // stop of its own, in front of the points
+    // One listener of each kind for all points, which find the datum of the target: not seven
+    // on each point, made again at every drawing
     this.stageEl.addEventListener('keydown', (e) => this.handleDatumKeydown(e));
     this.stageEl.addEventListener('focusin', (e) => {
-      const datum = this.datumOf(e.target);
-      if (datum) this.setRovingDatum(datum);
+      const el = this.datumOf(e.target);
+      if (!el) return;
+      this.setRovingDatum(el);
+      const datum = this.datumData.get(el);
+      if (datum) this.showTooltip(datum, undefined, undefined, el);
+      if (el.classList.contains('st-chart-slice')) showSliceFocusRing(el);
+    });
+    this.stageEl.addEventListener('focusout', (e) => {
+      const el = this.datumOf(e.target);
+      if (!el) return;
+      this.hideTooltip();
+      hideSliceFocusRing(el);
+    });
+    const hover = (e: PointerEvent) => {
+      const el = this.datumOf(e.target);
+      const datum = el && this.datumData.get(el);
+      if (datum) this.showTooltip(datum, e.clientX, e.clientY, el);
+    };
+    this.stageEl.addEventListener('pointerover', hover);
+    this.stageEl.addEventListener('pointermove', hover);
+    this.stageEl.addEventListener('pointerout', (e) => {
+      const el = this.datumOf(e.target);
+      if (!el) return;
+      // Still on the point (a part of it): the tooltip stays
+      if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
+      this.hideTooltip();
+    });
+    this.stageEl.addEventListener('click', (e) => {
+      const el = this.datumOf(e.target);
+      const datum = el && this.datumData.get(el);
+      if (datum) this.handleActivateDatum(datum, e);
     });
 
     this.emptyEl = document.createElement('div');
@@ -157,6 +196,10 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     this.legendEl = document.createElement('div');
     this.legendEl.className = 'st-chart-legend';
     this.legendEl.hidden = true;
+    this.legendEl.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('.st-chart-legend-item') : null;
+      if (btn && !(btn as HTMLButtonElement).disabled) this.legendActions.get(btn)?.(e);
+    });
 
     // The values as a table, for readers who do not see the drawing (charts of plain data)
     this.dataEl = document.createElement('div');
@@ -454,7 +497,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     this.svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
     this.svgEl.setAttribute('width', String(width));
     this.svgEl.setAttribute('height', String(height));
-    this.svgEl.innerHTML = '';
+    this.svgEl.replaceChildren();
     this.hideTooltip();
 
     this.renderLegend(model);
@@ -505,16 +548,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
       gridlines: this.options.gridlines !== false,
       dataLabels: Boolean(this.options.dataLabels),
       interactive,
-      onHoverDatum: (datum, clientX, clientY, anchorEl) => {
-        if (!datum) {
-          this.hideTooltip();
-          return;
-        }
-        this.showTooltip(datum, clientX, clientY, anchorEl);
-      },
-      onActivateDatum: (datum, event) => {
-        this.handleActivateDatum(datum, event);
-      },
+      datums: this.datumData,
     };
 
     if (model.type === 'column' || model.type === 'bar') {
@@ -570,10 +604,21 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     if (restoreFocus) target.focus({ preventScroll: true });
   }
 
-  /** Arrow keys, Home and End move between the points; Tab leaves the chart. */
+  /**
+   * Enter and Space activate a point, as a click does. Arrow keys, Home and End move between
+   * the points; Tab leaves the chart.
+   */
   private handleDatumKeydown(e: KeyboardEvent): void {
     const current = this.datumOf(e.target);
-    if (!current || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!current) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      const datum = this.datumData.get(current);
+      if (!datum) return;
+      e.preventDefault();
+      this.handleActivateDatum(datum, e);
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const els = this.datumEls();
     const index = els.indexOf(current);
     let next: number;
@@ -608,7 +653,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     label: string,
     locale: ChartLocaleText,
   ): void {
-    this.dataEl.innerHTML = '';
+    this.dataEl.replaceChildren();
     const show = !this.options.api && !model.isEmpty;
     this.dataEl.hidden = !show;
     if (!show) return;
@@ -701,7 +746,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
 
     if (!showLegend || items.length === 0 || model.isEmpty) {
       this.legendEl.hidden = true;
-      this.legendEl.innerHTML = '';
+      this.legendEl.replaceChildren();
       return;
     }
 
@@ -715,7 +760,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
         : undefined;
 
     this.legendEl.hidden = false;
-    this.legendEl.innerHTML = '';
+    this.legendEl.replaceChildren();
 
     for (const item of items) {
       const btn = document.createElement('button');
@@ -765,7 +810,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
       btn.append(swatch, lbl);
 
       if (item.toggleable) {
-        btn.addEventListener('click', () => {
+        this.legendActions.set(btn, () => {
           if (this.hiddenSeries.has(item.id)) this.hiddenSeries.delete(item.id);
           else if (items.length - this.hiddenSeries.size > 1) this.hiddenSeries.add(item.id);
           this.renderNow();
@@ -774,7 +819,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
         btn.disabled =
           !isPie || !this.options.api || (this.options.clickAction ?? 'none') === 'none';
         if (!btn.disabled) {
-          btn.addEventListener('click', (e) => {
+          this.legendActions.set(btn, (e) => {
             if (item.datum) this.handleActivateDatum(item.datum, e);
           });
         }
@@ -792,7 +837,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     anchorEl?: Element,
   ): void {
     const model = this.lastModel;
-    this.tooltipEl.innerHTML = '';
+    this.tooltipEl.replaceChildren();
 
     const head = document.createElement('div');
     head.className = 'st-chart-tooltip-cat';
