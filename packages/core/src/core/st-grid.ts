@@ -611,10 +611,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // Catch up on the ticks skipped while hidden
     const all = new Set<string>();
     for (const ids of this.refreshColumns.values()) for (const id of ids) all.add(id);
-    this.rowModel.quickFilterCache.clear();
-    this.rowModel.invalidateDistinctValues(all);
-    this.renderer.refreshCells(undefined, all);
+    this.refreshTickingColumns(all);
   };
+
+  /**
+   * Re-renders `refreshInterval` columns whose cells read the clock, after dropping every
+   * per-row text cache those cells feed: the quick filter, the set filter values and the
+   * find counts. The interval tick and the catch-up after a hidden page both go through here.
+   */
+  private refreshTickingColumns(ids: ReadonlySet<string>): void {
+    // A ticking formatter (a countdown, "5 minutes ago") changes the searched text too
+    this.rowModel.quickFilterCache.clear();
+    this.rowModel.invalidateDistinctValues(ids);
+    // The cells read the clock: cached find counts are stale
+    this.findCacheKey = '';
+    this.renderer.refreshCells(undefined, ids);
+  }
 
   readonly api: GridApi<TData>;
 
@@ -3774,12 +3786,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.refreshTimers.push(
         setInterval(() => {
           if (this.destroyed || document.visibilityState === 'hidden') return;
-          // A ticking formatter (a countdown, "5 minutes ago") changes the searched text too
-          this.rowModel.quickFilterCache.clear();
-          this.rowModel.invalidateDistinctValues(ids);
-          // The cells read the clock: cached find counts are stale
-          this.findCacheKey = '';
-          this.renderer.refreshCells(undefined, ids);
+          this.refreshTickingColumns(ids);
         }, interval),
       );
     }

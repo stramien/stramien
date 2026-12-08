@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createGrid,
   type GridApi,
@@ -415,6 +415,40 @@ describe('find counts after paths that skip the transaction recount', () => {
     api.refreshCells();
     api.applyTransaction({ update: [{ id: 0, name: 'x', city: 'x', score: 0 }] });
     expect(api.findGetTotalMatches()).toBe(4);
+  });
+
+  it('counts every match again after the catch-up refresh when a hidden page shows', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const setVisibility = (state: 'visible' | 'hidden') => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    try {
+      // Stands in for a clock-reading formatter ("5 minutes ago") that ticks
+      let prefix = 'a';
+      const api = mount<Row>({
+        columnDefs: [
+          {
+            field: 'name',
+            refreshInterval: 1000,
+            valueFormatter: ({ value }) => `${prefix}${value as string}`,
+          },
+        ],
+        rowData: makeRows(5),
+        getRowId: ({ data }) => String(data.id),
+        findSearchValue: 'bname',
+      });
+      setVisibility('hidden');
+      prefix = 'b';
+      // The tick is skipped while hidden; the catch-up refresh runs when the page shows
+      vi.advanceTimersByTime(1000);
+      setVisibility('visible');
+      api.applyTransaction({ update: [{ id: 0, name: 'x', city: 'x', score: 0 }] });
+      expect(api.findGetTotalMatches()).toBe(4);
+    } finally {
+      setVisibility('visible');
+      vi.useRealTimers();
+    }
   });
 
   it('matches setRowData when a transaction re-renders everything (first rows of a grouped grid)', () => {
