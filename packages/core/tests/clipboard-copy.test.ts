@@ -186,3 +186,40 @@ describe('clipboard copy quotes tabs and line breaks (C75)', () => {
     ).toBe(EVIL);
   });
 });
+
+describe('clipboard copy quoting edge cases', () => {
+  it('quotes a cell that starts with a quote, and leaves a quote inside text alone', () => {
+    const { api, data, copy, paste } = setup();
+    api.applyTransaction({ update: [{ ...data[2]!, a: '"x"', note: 'say "hi"' }] });
+    const quoted = copy(2, 'a');
+    expect(quoted).toBe('"""x"""');
+    expect(copy(2, 'note')).toBe('say "hi"');
+    paste(0, 'a', quoted!);
+    expect(api.getDisplayedRows()[0]!.data!.a).toBe('"x"');
+  });
+
+  it('Copy with headers on one cell neutralises and quotes both lines', () => {
+    const { el, cell } = setup({
+      contextMenu: true,
+      columnDefs: [{ field: 'a', headerName: '=Head' }, { field: 'note' }],
+    });
+    let copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (t: string) => {
+          copied = t;
+          return Promise.resolve();
+        },
+      },
+    });
+    cell(0, 'a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')[1]!.click();
+    expect(copied).toBe(`'=Head\n'${EVIL}`);
+    cell(0, 'note').dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+    );
+    el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')[1]!.click();
+    expect(copied).toBe('Note\n"line 1\nline 2"');
+  });
+});
