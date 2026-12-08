@@ -608,7 +608,10 @@ const RESIZE_DRAG_THRESHOLD_PX = 2;
 const KEYBOARD_RESIZE_STEP_PX = 10;
 /** ...and by this much with Shift. */
 const KEYBOARD_RESIZE_LARGE_STEP_PX = 50;
-/** Space between the header buttons and the header cell's right edge (`.st-header-actions`). */
+/**
+ * Space between the header buttons and the header cell's end edge (`.st-header-actions`): the
+ * hidden state's inset and the shown state's end margin.
+ */
 const HEADER_ACTIONS_INSET_PX = 4;
 
 /**
@@ -8290,8 +8293,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * or 0 when nothing could be measured (no layout). Each cell is measured at its intrinsic
    * width: it is given `width: max-content` for the measurement, so the result does not depend
    * on the column's current width. It can be smaller than that width, and measuring again gives
-   * the same result. Header cells add their filter and menu buttons, which are positioned over
-   * the label and so take no room in its layout.
+   * the same result. Header cells add their filter and menu buttons once. Hidden, the buttons
+   * float over the label; shown (hover, focus, an active filter, touch), they join the header's
+   * flex row. The measure takes them out of flow in every state and adds their width without the
+   * fade padding only the hidden state has, plus the inset, so the result does not depend on
+   * where the pointer is or whether a filter is active.
    */
   measureColumnContentWidth(colId: string): number {
     if (this.colWindow.active && !this.isColumnRendered(colId)) {
@@ -8324,18 +8330,35 @@ export class DomRenderer<TData = Record<string, unknown>> {
         value: cell.style.getPropertyValue(prop),
         priority: cell.style.getPropertyPriority(prop),
       })),
+      // Header buttons are taken out of flow for the measure, whatever state the CSS gives them
+      actions: cell.querySelector<HTMLElement>(':scope > .st-header-actions'),
     }));
+    const savedActions = saved.flatMap(({ actions }) =>
+      actions
+        ? [
+            {
+              actions,
+              value: actions.style.getPropertyValue('position'),
+              priority: actions.style.getPropertyPriority('position'),
+            },
+          ]
+        : [],
+    );
     let max = 0;
     try {
-      for (const cell of cells) {
+      for (const { cell, actions } of saved) {
         for (const prop of props) cell.style.setProperty(prop, sizing[prop], 'important');
+        actions?.style.setProperty('position', 'absolute', 'important');
       }
-      for (const cell of cells) {
+      for (const { cell, actions } of saved) {
         let width = cell.getBoundingClientRect().width;
         if (width <= 0) continue;
-        const actions = cell.querySelector<HTMLElement>(':scope > .st-header-actions');
-        const actionsWidth = actions?.getBoundingClientRect().width ?? 0;
-        if (actionsWidth > 0) width += actionsWidth + HEADER_ACTIONS_INSET_PX;
+        if (actions) {
+          // Only the hidden state pads the buttons' start, for its fade over the label
+          const fade = Number.parseFloat(getComputedStyle(actions).paddingInlineStart) || 0;
+          const actionsWidth = actions.getBoundingClientRect().width - fade;
+          if (actionsWidth > 0) width += actionsWidth + HEADER_ACTIONS_INSET_PX;
+        }
         // A pixel to spare against rounding, so the text does not get an ellipsis
         const needed = Math.ceil(width) + 1;
         if (needed > max) max = needed;
@@ -8346,6 +8369,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
           if (value) cell.style.setProperty(prop, value, priority);
           else cell.style.removeProperty(prop);
         }
+      }
+      for (const { actions, value, priority } of savedActions) {
+        if (value) actions.style.setProperty('position', value, priority);
+        else actions.style.removeProperty('position');
       }
     }
     return max;
