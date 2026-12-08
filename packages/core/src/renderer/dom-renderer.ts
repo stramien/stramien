@@ -1915,7 +1915,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const entry = this.rowPool.get(rowId);
       const cellEl =
         entry?.cellElsByColId.get(colId) ??
-        this.bodyViewportEl.querySelector<HTMLDivElement>(
+        this.ownQuery<HTMLDivElement>(
+          this.bodyViewportEl,
           `.st-row[data-st-row-id="${escapeAttr(rowId)}"] .st-cell[data-st-col-id="${escapeAttr(colId)}"]`,
         );
       if (!cellEl) continue;
@@ -3119,7 +3120,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const cell = entry.cellElsByColId.get(colId);
       if (cell) return cell;
     }
-    return this.bodyViewportEl.querySelector<HTMLDivElement>(
+    return this.ownQuery<HTMLDivElement>(
+      this.bodyViewportEl,
       `.st-row[data-st-row-id="${escapeAttr(rowId)}"] .st-cell[data-st-col-id="${escapeAttr(colId)}"]`,
     );
   }
@@ -3229,7 +3231,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const prevScrollLeft = this.bodyCenterEl.scrollLeft;
     let focusedCellKey: { rowId: string; colId: string; isCheckbox: boolean } | null = null;
     const activeEl = document.activeElement;
-    if (activeEl instanceof HTMLElement && this.bodyViewportEl.contains(activeEl)) {
+    if (
+      activeEl instanceof HTMLElement &&
+      this.bodyViewportEl.contains(activeEl) &&
+      this.ownsCell(activeEl)
+    ) {
       const cellEl = activeEl.closest<HTMLElement>('[data-st-col-id]');
       const rowEl = activeEl.closest<HTMLElement>('[data-st-row-id]');
       if (cellEl?.dataset.stColId && rowEl?.dataset.stRowId) {
@@ -3579,7 +3585,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Restore previously focused body cell/checkbox when a full rebuild replaced its DOM node
     const stillFocusedInBody =
       document.activeElement instanceof HTMLElement &&
-      this.bodyViewportEl.contains(document.activeElement);
+      this.bodyViewportEl.contains(document.activeElement) &&
+      this.ownsCell(document.activeElement);
     let restored = stillFocusedInBody;
     if (!restored && focusedCellKey) {
       const targetCell = this.findBodyCell(focusedCellKey.rowId, focusedCellKey.colId);
@@ -3594,10 +3601,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         restored = true;
       }
     }
-    if (!restored && !this.surfaceEl.querySelector('[tabindex="0"]')) {
-      const firstCell = this.surfaceEl.querySelector<HTMLElement>(
-        `[data-st-row-index="${win.start}"][data-st-col-index="0"]`,
-      );
+    if (!restored && !this.ownQuery(this.surfaceEl, '[tabindex="0"]')) {
+      const firstCell = this.ownCellAt(win.start, 0);
       if (firstCell) {
         firstCell.tabIndex = 0;
       }
@@ -5427,6 +5432,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (box.hidden || e.altKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') {
         return;
       }
+      // Not from a grid nested in a detail panel
+      if (!(e.target instanceof Element) || !this.ownsCell(e.target)) return;
       e.preventDefault();
       input.focus();
       input.select();
@@ -6140,14 +6147,57 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   /**
-   * Scrolls a virtualized body so the displayed row at `rowIndex` is rendered, and renders
-   * it synchronously. No-op when the row is already rendered.
+   * Whether `el` belongs to this grid itself. The content of its detail panels is the app's
+   * own, and may be a whole grid of its own (master-detail with a nested grid) whose cells
+   * carry the same data attributes and often the same column ids. Event handlers and DOM
+   * lookups that start from `rootEl` must skip what this returns false for.
    */
-  /** Body cell position of an event target, or `null` outside body cells. */
+  private ownsCell(el: Element): boolean {
+    return el.closest('.st-grid, .st-detail-row') === this.rootEl;
+  }
+
+  /** The first element under `scope` matching `selector` that this grid owns (see ownsCell). */
+  private ownQuery<E extends Element = HTMLElement>(scope: ParentNode, selector: string): E | null {
+    const first = scope.querySelector<E>(selector);
+    if (!first || this.ownsCell(first)) return first;
+    for (const el of scope.querySelectorAll<E>(selector)) {
+      if (this.ownsCell(el)) return el;
+    }
+    return null;
+  }
+
+  /** This grid's own cell at a focus position (row -1 is the header), or `null`. */
+  private ownCellAt(rowIndex: number, colIndex: number): HTMLElement | null {
+    return this.ownQuery(
+      this.surfaceEl,
+      `[data-st-row-index="${rowIndex}"][data-st-col-index="${colIndex}"]`,
+    );
+  }
+
+  /**
+   * The cells of this grid that belong to a column (`data-st-col-id`): its header cells, its
+   * pinned-row cells and its rendered body cells. Never the cells of a grid nested in one of
+   * its detail panels, nor other elements that carry a column id (group bar chips).
+   */
+  private *ownedCells(): Generator<HTMLElement> {
+    for (const zone of [this.headerLeftEl, this.headerCenterInnerEl, this.headerRightEl]) {
+      for (const cell of zone.children) {
+        if (cell instanceof HTMLElement && cell.dataset.stColId !== undefined) yield cell;
+      }
+    }
+    for (const root of [this.pinnedTopRootEl, this.pinnedBottomRootEl]) {
+      for (const cell of root.querySelectorAll<HTMLElement>('.st-cell[data-st-col-id]')) {
+        if (this.ownsCell(cell)) yield cell;
+      }
+    }
+    for (const entry of this.rowPool.values()) yield* entry.cellElsByColId.values();
+  }
+
+  /** Body cell position of an event target, or `null` outside this grid's own body cells. */
   private bodyCellPosition(target: EventTarget | null): GridFocusPosition | null {
     if (!(target instanceof Element)) return null;
     const el = target.closest<HTMLElement>('.st-cell[data-st-row-index][data-st-col-index]');
-    if (!el || !this.bodyViewportEl.contains(el)) return null;
+    if (!el || !this.bodyViewportEl.contains(el) || !this.ownsCell(el)) return null;
     const rowIndex = Number(el.dataset.stRowIndex);
     const colIndex = Number(el.dataset.stColIndex);
     return rowIndex >= 0 && Number.isFinite(colIndex) ? { rowIndex, colIndex } : null;
@@ -6234,7 +6284,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.rootEl.addEventListener('paste', (e) => {
       if (!this.isCellSelectionOn()) return;
       const target = e.target as HTMLElement;
-      if (!this.bodyViewportEl.contains(target)) return;
+      // Not a paste into a detail panel (or a grid nested in one)
+      if (!this.bodyViewportEl.contains(target) || !this.ownsCell(target)) return;
       if (target.closest('input, textarea, select, [contenteditable="true"], .st-cell-editing')) {
         return;
       }
@@ -6315,7 +6366,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const direction = this.isCellSelectionOn() ? this.callbacks.getFillHandleDirection() : null;
     const cell =
       direction && b
-        ? this.bodyViewportEl.querySelector<HTMLElement>(
+        ? this.ownQuery(
+            this.bodyViewportEl,
             `.st-cell[data-st-row-index="${b.bottom}"][data-st-col-index="${b.right}"]:not(.st-cell-span-covered)`,
           )
         : null;
@@ -6639,6 +6691,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.syncHorizontalScroll(next, 'layout');
   }
 
+  /**
+   * Scrolls a virtualized body so the displayed row at `rowIndex` is rendered, and renders
+   * it synchronously. No-op when the row is already rendered.
+   */
   private ensureRowRendered(rowIndex: number): void {
     const range = this.renderedVirtualRange;
     if (!range.virtualized || (rowIndex >= range.start && rowIndex < range.end)) return;
@@ -7080,7 +7136,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       widthByColId.set(col.colId, col.width);
     }
 
-    for (const cell of this.rootEl.querySelectorAll<HTMLElement>('[data-st-col-id]')) {
+    for (const cell of this.ownedCells()) {
       const w = widthByColId.get(cell.dataset.stColId!);
       if (w !== undefined) {
         cell.style.width = `${w}px`;
@@ -7134,10 +7190,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return this.withAllColumnsRendered(() => this.measureColumnContentWidth(colId));
     }
     let max = 0;
-    const cells = this.rootEl.querySelectorAll<HTMLElement>(
-      `[data-st-col-id="${escapeAttr(colId)}"]`,
-    );
-    for (const cell of cells) {
+    for (const cell of this.ownedCells()) {
+      if (cell.dataset.stColId !== colId) continue;
       // A spanning cell's text has the room of several columns; covered cells show nothing
       if (cell.classList.contains('st-cell-spanning')) continue;
       if (cell.classList.contains('st-cell-span-covered')) continue;
@@ -7290,6 +7344,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   private handleGridKeyDown(event: KeyboardEvent): void {
+    // Keys in a detail panel are the app's own; a grid nested there handles its own keys
+    if (!(event.target instanceof Element) || !this.ownsCell(event.target)) return;
     // Shift+F10 opens the context menu (the context menu key sends a `contextmenu` event)
     if (
       event.key === 'F10' &&
@@ -7412,10 +7468,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   private focusGridCell(pos: GridFocusPosition, preventScroll = false): void {
     const from = this.bodyCellPosition(document.activeElement);
-    const query = () =>
-      this.surfaceEl.querySelector<HTMLElement>(
-        `[data-st-row-index="${pos.rowIndex}"][data-st-col-index="${pos.colIndex}"]`,
-      );
+    const query = () => this.ownCellAt(pos.rowIndex, pos.colIndex);
     let target = query();
     if (!target && pos.rowIndex >= 0) {
       // Target row is outside the virtual window (e.g. Ctrl+End): render it first
@@ -7432,10 +7485,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (target && pos.rowIndex >= 0 && target.classList.contains('st-cell-span-covered')) {
       const owner = Number(target.dataset.stSpanOwner);
       const rowIndex = pos.rowIndex;
-      const cellAt = (c: number) =>
-        this.surfaceEl.querySelector<HTMLElement>(
-          `[data-st-row-index="${rowIndex}"][data-st-col-index="${c}"]`,
-        );
+      const cellAt = (c: number) => this.ownCellAt(rowIndex, c);
       let next = owner;
       // Spanned-over cells are skipped only when moving right within the row
       if (from && from.rowIndex === rowIndex && pos.colIndex > from.colIndex) {
@@ -7459,9 +7509,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const count = this.callbacks.getDisplayedColumnsFlat().length;
       let found: HTMLElement | null = null;
       for (let c = pos.colIndex + dir; c >= 0 && c < count; c += dir) {
-        const el = this.surfaceEl.querySelector<HTMLElement>(
-          `[data-st-row-index="${pos.rowIndex}"][data-st-col-index="${c}"]`,
-        );
+        const el = this.ownCellAt(pos.rowIndex, c);
         if (el && !el.classList.contains('st-card-hidden')) {
           found = el;
           pos = { rowIndex: pos.rowIndex, colIndex: c };
@@ -7470,9 +7518,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
       if (!found) {
         pos = { rowIndex: pos.rowIndex, colIndex: this.lastFocusedColIndex };
-        found = this.surfaceEl.querySelector<HTMLElement>(
-          `[data-st-row-index="${pos.rowIndex}"][data-st-col-index="${pos.colIndex}"]`,
-        );
+        found = this.ownCellAt(pos.rowIndex, pos.colIndex);
       }
       target = found;
       this.keyboardNav.setPosition(pos);
@@ -7480,8 +7526,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Only move the tab stop once there is a target, so the grid always keeps one
     if (!target) return;
     if (pos.rowIndex >= 0) this.lastFocusedColIndex = pos.colIndex;
+    // Only this grid's own tab stop: a nested grid (or detail panel content) keeps its own
     for (const prev of this.surfaceEl.querySelectorAll<HTMLElement>('[tabindex="0"]')) {
-      prev.tabIndex = -1;
+      if (this.ownsCell(prev)) prev.tabIndex = -1;
     }
     target.tabIndex = 0;
     const focusableChild =
