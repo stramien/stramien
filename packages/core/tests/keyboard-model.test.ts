@@ -170,6 +170,24 @@ describe('header row', () => {
       { colId: 'n', sort: 'asc' },
     ]);
     expect(active()).toBe(headerCell(el, 'n'));
+    // Screen readers hear the sort
+    expect(el.querySelector('[role="status"]')!.textContent).toMatch(/sorted/i);
+  });
+
+  it('Space on a header cell sorts too and never scrolls the page', () => {
+    const { el, api } = setup();
+    const cell = headerCell(el, 'n');
+    cell.focus();
+    expect(key(cell, ' ').defaultPrevented).toBe(true);
+    expect(api.getSortModel()).toEqual([{ colId: 'n', sort: 'asc' }]);
+    expect(active()).toBe(headerCell(el, 'n'));
+    // A column without a sort button: nothing happens, but the page does not scroll either
+    api.setColumnDefs([{ field: 'name', sortable: false }, { field: 'n' }]);
+    const plain = headerCell(el, 'name');
+    plain.focus();
+    const before = api.getSortModel();
+    expect(key(plain, ' ').defaultPrevented).toBe(true);
+    expect(api.getSortModel()).toEqual(before);
   });
 
   it('Enter on a focused header button is left to the button', () => {

@@ -7620,10 +7620,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /**
    * Keys on a header cell, the header row's tab stop (its buttons are not tab stops): Enter
-   * sorts the column (Shift+Enter adds it to the sort), Space or Enter on the selection
-   * column toggles select-all, and Alt+ArrowDown opens the column menu, which has the sort,
-   * filter and other column actions. Enter and Space on a focused button or checkbox (after
-   * a click put focus there) are left to it. Returns true if handled.
+   * or Space sorts the column (with Shift: adds it to the sort), as the sort button did when
+   * it had focus; Space or Enter on the selection column toggles select-all; Alt+ArrowDown
+   * opens the column menu, which has the sort, filter and other column actions. Space never
+   * scrolls the page from a header cell. Enter and Space on a focused button or checkbox
+   * (after a click put focus there) are left to it. Returns true if handled.
    */
   private handleHeaderCellKeys(event: KeyboardEvent): boolean {
     const target = event.target as HTMLElement | null;
@@ -7658,10 +7659,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.callbacks.onToggleHeaderCheckbox();
       return true;
     }
-    if (event.key === 'Enter' && cell.querySelector(HEADER_CONTROL_SELECTORS.sort)) {
+    if (cell.querySelector(HEADER_CONTROL_SELECTORS.sort)) {
       event.preventDefault();
       // The header is built again; focus comes back to this cell (renderHeader)
       this.callbacks.onToggleSort(colId, event.shiftKey);
+      return true;
+    }
+    if (event.key === ' ') {
+      // Nothing to do on this column; the page stays where it is
+      event.preventDefault();
       return true;
     }
     return false;
