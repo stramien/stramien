@@ -227,15 +227,17 @@ describe('offset server-side datasource without pagination', () => {
     expect(requests.at(-1)!.startRow).toBe(50);
     api.setSortModel([{ colId: 'id', sort: 'asc' }]);
     await settle();
-    expect(requests.at(-1)).toMatchObject({ startRow: 0, sortModel: [{ colId: 'id' }] });
+    // The new query starts over from the first block
+    expect(requests.find((r) => r.sortModel.length)).toMatchObject({ startRow: 0 });
     release();
     await settle();
     expect(ids()[0]).toBe(1000);
     expect(ids().every((id) => id >= 1000)).toBe(true);
     // Loading more works again for the new query
+    const loaded = ids().length;
     await scrollToEnd();
-    expect(requests.at(-1)).toMatchObject({ startRow: 50, sortModel: [{ colId: 'id' }] });
-    expect(ids()).toHaveLength(100);
+    expect(requests.at(-1)).toMatchObject({ startRow: loaded, sortModel: [{ colId: 'id' }] });
+    expect(ids()).toHaveLength(loaded + 50);
   });
 
   it('keeps the rows when a later block fails, and retries', async () => {
@@ -259,5 +261,59 @@ describe('offset server-side datasource without pagination', () => {
     await scrollToEnd();
     await scrollToEnd();
     expect(requests.map((r) => r.startRow)).toEqual([0]);
+  });
+
+  it('keeps the scroll position on a refresh of a list that fits in one block', async () => {
+    const { ds } = server(40);
+    const { el, api } = setup(ds);
+    await settle();
+    const viewport = el.querySelector('.st-body-viewport') as HTMLDivElement;
+    viewport.scrollTop = 600;
+    api.refreshServerSide();
+    await settle();
+    expect(viewport.scrollTop).toBe(600);
+  });
+
+  it('scrolls to the top when a reload replaces blocks loaded on scroll', async () => {
+    const { ds } = server(400);
+    const { el, api, scrollToEnd, ids } = setup(ds);
+    await settle();
+    await scrollToEnd();
+    expect(ids()).toHaveLength(100);
+    const viewport = el.querySelector('.st-body-viewport') as HTMLDivElement;
+    expect(viewport.scrollTop).toBeGreaterThan(0);
+    api.refreshServerSide();
+    await settle();
+    expect(viewport.scrollTop).toBe(0);
+    expect(ids()).toHaveLength(50);
+  });
+
+  it('drops a block in flight when the datasource is swapped', async () => {
+    let release!: () => void;
+    let signal: AbortSignal | undefined;
+    const slow: ServerSideDatasource<Row> = {
+      getRows: async (req) => {
+        if (req.startRow > 0) {
+          signal = req.signal;
+          await new Promise<void>((r) => (release = r));
+        }
+        const rows = Array.from({ length: 50 }, (_, i) => ({ id: req.startRow + i, action: 'x' }));
+        return { rows, totalRows: 500 };
+      },
+    };
+    const { el, api, scrollToEnd, ids } = setup(slow);
+    await settle();
+    void scrollToEnd();
+    await settle();
+    expect(signal).toBeDefined();
+    const { ds: next } = server(10);
+    api.updateOptions({ serverSideDatasource: next });
+    expect(signal!.aborted).toBe(true);
+    expect(el.querySelector('.st-load-more-error')).toBeNull();
+    await settle();
+    release();
+    await settle();
+    expect(ids()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(api.hasMoreRows()).toBe(false);
   });
 });

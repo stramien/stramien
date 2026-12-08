@@ -3054,6 +3054,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const pageSize = pagination.enabled ? pagination.pageSize : this.offsetBlockSize();
     const startRow = pagination.enabled ? pagination.currentPage * pageSize : 0;
     const endRow = startRow + pageSize;
+    // Rows loaded on scroll past the first block: their scroll position means nothing for the
+    // new first block. A list that fits in one block keeps its place (a refresh, say).
+    const loadedOnScroll = !pagination.enabled && this.rowModel.getAllNodes().length > pageSize;
 
     this.loading = true;
     this.errorMessage = null;
@@ -3104,8 +3107,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     this.loading = false;
     this.errorMessage = null;
-    // New rows loaded on scroll start at the top, not where the previous ones were scrolled to
-    if (!pagination.enabled) this.renderer.resetBodyScroll();
+    // New rows start at the top, not where blocks loaded on scroll were scrolled to
+    if (loadedOnScroll) this.renderer.resetBodyScroll();
     this.syncSelectionAndExpansion();
     this.renderServerRows();
     // A first block shorter than the viewport: check whether the end is already in view
