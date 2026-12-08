@@ -90,6 +90,7 @@ import {
   resolveColumnFilterType,
 } from '../pipeline/filter-engine.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
+import { CardLayout } from './card-layout.js';
 import { CellEditorController, type SuspendedEdit } from './cell-editor.js';
 import { CellRangeView } from './cell-range-view.js';
 import { CheckboxCells } from './checkbox-cells.js';
@@ -401,8 +402,6 @@ export interface RendererCallbacks<TData> {
   getPluginToolbarItems: () => GridPluginToolbarItem[];
 }
 
-/** Space between gallery cards (px), across and down. */
-const GALLERY_GAP = 14;
 /** How long the toolbar shows the confirmation of an export. */
 const EXPORT_STATUS_MS = 4000;
 
@@ -716,18 +715,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private statusStripEl!: HTMLDivElement;
   /** Cursor datasource: the "could not load more" bar. */
   private loadMoreErrorEl: HTMLDivElement | null = null;
-  /** `cardLayout`: rows show as cards (the grid is narrower than the breakpoint). */
-  private cardMode = false;
-  /** `cardLayout` / `layout`: one card per line, or a gallery of several. */
-  private cardVariant: 'list' | 'gallery' | null = null;
-  /** Cards per line in the gallery. */
-  private galleryCols = 1;
-  /** Gallery: the first card in view before the cards per line changed. */
-  private galleryAnchorRow: number | null = null;
+  /** `cardLayout` / `layout`: cards, the gallery, the card sort bar and the layout toggle. */
+  private card!: CardLayout<TData>;
   /** Column of the last focused body cell (cards skip hidden fields in that direction). */
   private lastFocusedColIndex = 0;
-  private cardSortBarEl: HTMLDivElement | null = null;
-  private layoutToggleEl: HTMLDivElement | null = null;
   /** Holds the filter panel and the surface side by side. */
   private mainEl!: HTMLDivElement;
   private filterPanel: FilterPanel<TData> | null = null;
@@ -769,6 +760,25 @@ export class DomRenderer<TData = Record<string, unknown>> {
       anchorName: this.anchorName,
       setNavPosition: (pos) => this.keyboardNav.setPosition(pos),
     });
+    this.card = new CardLayout<TData>(this.ctx, {
+      getViewLayout: () => this.callbacks.getViewLayout(),
+      onCardLayoutChange: (on) => this.callbacks.onCardLayoutChange(on),
+      getSortModel: () => this.callbacks.getSortModel(),
+      onSetSortModel: (model) => this.callbacks.onSetSortModel(model),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
+      getLayout: () => this.callbacks.getLayout(),
+      onSetLayout: (layout) => this.callbacks.onSetLayout(layout),
+      surfaceEl: this.surfaceEl,
+      bodyViewportEl: this.bodyViewportEl,
+      heightIndex: this.heightIndex,
+      getBodyScrollTop: () => this.getBodyScrollTop(),
+      onLayoutSwitched: () => {
+        this.rowHeightPx = this.resolveRowHeightPx();
+        this.renderedZoneColSig = '';
+      },
+      focusGridCell: (pos) => this.focusGridCell(pos),
+    });
     this.paginationView = new PaginationView({
       el: this.paginationEl,
       t: this.ctx.t,
@@ -800,7 +810,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.groupBarView = new GroupBarView<TData>(this.ctx, {
       el: this.groupBarEl,
       popoverHost: this.popoverHost,
-      isCardMode: () => this.cardMode,
+      isCardMode: () => this.card.active,
       getGroupBar: () => this.callbacks.getGroupBar(),
       isPivotMode: () => this.callbacks.isPivotMode(),
       getRowGroupColumnIds: () => this.callbacks.getRowGroupColumnIds(),
@@ -928,7 +938,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyViewportEl: this.bodyViewportEl,
       statusStripEl: this.statusStripEl,
       rowPool: this.rowPool,
-      isCardMode: () => this.cardMode,
+      isCardMode: () => this.card.active,
       bodyCellPosition: (target) => this.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
       syncFillHandle: (bounds) => this.fillHandle.sync(bounds),
@@ -1256,7 +1266,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
             this.rootEl.classList.toggle('st-narrow', width <= NARROW_GRID_WIDTH);
             // Sidebar or drawer, by the grid's width
             this.syncFilterPanel();
-            if (this.syncCardLayout(width)) {
+            if (this.card.sync(width)) {
               // Column widths (fitColumns, flex) still follow the new width
               this.callbacks.onViewportResize(width);
               this.renderAll();
@@ -1447,7 +1457,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   renderAll(bodyMode: RenderBodyMode = 'full', cellChanges?: Map<string, CellChangePatch>): void {
     this.callbacks.beforeRender();
     this.syncFilterPanel();
-    this.syncCardLayout();
+    this.card.sync();
     this.syncGridRole();
     this.renderToolbar();
     this.renderHeaderGroups();
@@ -1900,13 +1910,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * falls back to the option/density value when the token cannot be read.
    */
   private resolveRowHeightPx(): number {
-    if (this.cardMode) {
-      // The CSS height and the height index follow the shown fields (hidden columns too)
-      const h = this.cardHeightPx();
-      this.rootEl.style.setProperty('--st-card-height', `${h}px`);
-      // Gallery: N cards share a line, so each row takes 1/N of a line in the height index
-      return this.cardVariant === 'gallery' ? (h + GALLERY_GAP) / this.galleryCols : h;
-    }
+    if (this.card.active) return this.card.rowHeightPx();
     // Let layout resolve the token (rem, em, calc(), ...) to pixels
     if (!this.rowHeightProbeEl) {
       this.rowHeightProbeEl = document.createElement('div');
@@ -1932,7 +1936,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /** Height of a body row without auto height: `getRowHeight`, else `rowHeight`. */
   private baseRowHeight(node: RowNode<TData>): number {
-    if (this.cardMode) return this.rowHeightPx;
+    if (this.card.active) return this.rowHeightPx;
     return this.callbacks.getRowHeight(node) ?? this.rowHeightPx;
   }
 
@@ -1941,7 +1945,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * Returns whether that changed the element's height.
    */
   private applyRowHeight(rowEl: HTMLElement, node: RowNode<TData>): boolean {
-    const h = this.cardMode ? undefined : this.callbacks.getRowHeight(node);
+    const h = this.card.active ? undefined : this.callbacks.getRowHeight(node);
     const next = h !== undefined ? `${h}px` : '';
     if (rowEl.style.getPropertyValue('--st-row-height') === next) return false;
     if (next) rowEl.style.setProperty('--st-row-height', next);
@@ -1974,7 +1978,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         if (!ids.has(id)) this.measuredDetailHeights.delete(id);
       }
     }
-    const hasAutoHeight = this.callbacks.hasAutoHeightColumns() && !this.cardMode;
+    const hasAutoHeight = this.callbacks.hasAutoHeightColumns() && !this.card.active;
     this.heightIndex.build(rows.length, (i) =>
       this.getEstimatedRowSlotHeight(rows[i]!, hasAutoHeight),
     );
@@ -2256,10 +2260,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       cfg.overscan,
     );
     const stretch = this.currentStretch(true);
-    if (this.cardVariant === 'gallery' && this.galleryCols > 1) {
+    if (this.card.variant === 'gallery' && this.card.galleryCols > 1) {
       // Whole lines of cards: the window starts and ends at a line, and a short last line
       // still takes a full line's height
-      const n = this.galleryCols;
+      const n = this.card.galleryCols;
       const start = Math.floor(range.start / n) * n;
       const end = Math.min(totalRows, Math.ceil(range.end / n) * n);
       // A short last line takes a full line: once rendered it does so itself, before that
@@ -2691,10 +2695,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       collapseAllBtn.textContent = this.t('collapseAll');
       collapseAllBtn.addEventListener('click', () => this.callbacks.onCollapseAllTreeNodes());
 
-      const layoutGroup = document.createElement('div');
-      layoutGroup.className = 'st-layout-toggle';
-      layoutGroup.setAttribute('role', 'group');
-      layoutGroup.setAttribute('aria-label', this.t('layoutToggle'));
+      const layoutGroup = this.card.createLayoutToggle();
 
       const filtersBtn = document.createElement('button');
       filtersBtn.type = 'button';
@@ -2718,7 +2719,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
         excelBtn,
         exportStatus,
       );
-      this.layoutToggleEl = layoutGroup;
       this.filterPanelBtn = filtersBtn;
       this.pluginToolbarEl = pluginToolbarEl;
       const findBox = this.createFindBox();
@@ -2748,7 +2748,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
       this.updateFindBar();
     }
-    this.renderLayoutToggle(showLayouts ? layouts : null);
+    this.card.renderLayoutToggle(showLayouts ? layouts : null);
     this.syncFilterPanelButton(showFilterToggle);
     if (this.searchInputEl && config) {
       this.searchInputEl.placeholder = config.placeholder;
@@ -3664,12 +3664,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const flipFrom = this.rowAnimator.captureRowPositions(mode);
     // Capture scroll & focused body element before re-rendering so live updates stay seamless
     let prevScrollTop = this.pendingScrollTop ?? this.getBodyScrollTop();
-    if (this.galleryAnchorRow !== null) {
-      // Gallery cards per line changed: the line of the card that was first in view
-      prevScrollTop =
-        Math.floor(this.galleryAnchorRow / this.galleryCols) * this.galleryCols * this.rowHeightPx;
-      this.galleryAnchorRow = null;
-    }
+    // Gallery cards per line changed: the line of the card that was first in view
+    const galleryAnchorTop = this.card.takeAnchorScrollTop(this.rowHeightPx);
+    if (galleryAnchorTop !== null) prevScrollTop = galleryAnchorTop;
     const prevScrollLeft = this.bodyCenterEl.scrollLeft;
     let focusedCellKey: { rowId: string; colId: string; isCheckbox: boolean } | null = null;
     const activeEl = document.activeElement;
@@ -4049,202 +4046,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return suspended;
   }
 
-  /**
-   * `cardLayout`: turns cards on below the breakpoint and off above it. Returns true when it
-   * switched (the caller renders everything again).
-   */
-  private syncCardLayout(knownWidth?: number): boolean {
-    const view = this.callbacks.getViewLayout();
-    // Only measure when cards can show
-    if (view.mode === 'table' && view.breakpoint === null && !this.cardMode) return false;
-    const width = knownWidth ?? this.surfaceEl.clientWidth;
-    let variant: 'list' | 'gallery' | null = null;
-    if (!view.hierarchical) {
-      if (view.mode === 'gallery') variant = 'gallery';
-      else if (view.mode === 'list') variant = 'list';
-      else if (view.breakpoint !== null && width > 0 && width < view.breakpoint) variant = 'list';
-    }
-    const next = variant !== null;
-    const cols =
-      variant === 'gallery' && width > 0
-        ? Math.max(1, Math.floor((width - 28 + GALLERY_GAP) / (view.minCardWidth + GALLERY_GAP)))
-        : 1;
-    if (next === this.cardMode && variant === this.cardVariant && cols === this.galleryCols) {
-      if (next) this.renderCardSortBar();
-      return false;
-    }
-    // More or fewer cards per line: keep the first card in view where it was
-    if (
-      variant === 'gallery' &&
-      this.cardVariant === 'gallery' &&
-      this.heightIndex.getCount() > 0
-    ) {
-      this.galleryAnchorRow = this.heightIndex.findRowAtOffset(this.getBodyScrollTop());
-    }
-    this.cardMode = next;
-    this.cardVariant = variant;
-    this.galleryCols = cols;
-    this.rootEl.classList.toggle('st-card-layout', next);
-    this.rootEl.classList.toggle('st-card-gallery', variant === 'gallery');
-    this.rootEl.style.setProperty('--st-gallery-cols', String(cols));
-    this.rootEl.style.setProperty('--st-gallery-image-height', `${view.imageHeight}px`);
-    this.callbacks.onCardLayoutChange(next);
-    // Rows are rebuilt for the other layout (labels, height)
-    this.rowHeightPx = this.resolveRowHeightPx();
-    this.renderedZoneColSig = '';
-    if (next) this.renderCardSortBar();
-    else {
-      this.cardSortBarEl?.remove();
-      this.cardSortBarEl = null;
-    }
-    return true;
-  }
-
-  /**
-   * The parts of a card: its picture (`cardRole: 'image'`), title (`cardRole: 'title'`, else
-   * the first column), up to `fields` more columns, and the buttons (`cardRole: 'actions'`).
-   */
-  private cardParts(): {
-    image: ResolvedColDef<TData, unknown> | null;
-    title: ResolvedColDef<TData, unknown> | null;
-    fields: ResolvedColDef<TData, unknown>[];
-    actions: ResolvedColDef<TData, unknown> | null;
-  } {
-    const view = this.callbacks.getViewLayout();
-    const max = this.cardVariant === 'gallery' ? view.galleryFields : view.fields;
-    const cols = this.callbacks
-      .getDisplayedColumnsFlat()
-      .filter((c) => !isUtilityColumn(c) && !c.cardHidden);
-    const image = cols.find((c) => c.cardRole === 'image') ?? null;
-    const actions = cols.find((c) => c.cardRole === 'actions') ?? null;
-    const rest = cols.filter((c) => c !== image && c !== actions);
-    const title = rest.find((c) => c.cardRole === 'title') ?? rest[0] ?? null;
-    const fields = rest.filter((c) => c !== title).slice(0, max);
-    return { image, title, fields, actions };
-  }
-
-  private cardRole(
-    col: ResolvedColDef<TData, unknown>,
-  ): 'title' | 'field' | 'image' | 'actions' | 'hidden' | 'system' {
-    if (isUtilityColumn(col)) return 'system';
-    const parts = this.cardParts();
-    if (col === parts.image) return 'image';
-    if (col === parts.actions) return 'actions';
-    if (col === parts.title) return 'title';
-    return parts.fields.includes(col) ? 'field' : 'hidden';
-  }
-
-  /** A column shows two lines in a card when it has a subtitle below its value. */
-  private isTwoLineCardCell(col: ResolvedColDef<TData, unknown>): boolean {
-    return Boolean(col.cellSubtitle) && col.cellSubtitlePosition === 'below';
-  }
-
-  /**
-   * Card height, the same for every card (virtual scrolling needs that): padding, the
-   * title, the fields (two lines for a subtitle below), the buttons, and at least the
-   * picture.
-   */
-  private cardHeightPx(): number {
-    const { image, title, fields, actions } = this.cardParts();
-    if (this.cardVariant === 'gallery') {
-      // Picture on top, then the title, the fields (labels hidden) and the buttons
-      let h = (image ? this.callbacks.getViewLayout().imageHeight + 10 : 12) + 12;
-      if (title) h += this.isTwoLineCardCell(title) ? 42 : 24;
-      for (const f of fields) h += this.isTwoLineCardCell(f) ? 38 : 22;
-      if (actions) h += 44;
-      this.rootEl.style.setProperty('--st-card-lines', '1');
-      this.rootEl.classList.toggle('st-card-has-image', image !== null);
-      return h;
-    }
-    let lines = 0;
-    let h = 20;
-    if (title) {
-      h += this.isTwoLineCardCell(title) ? 44 : 26;
-      lines++;
-    }
-    for (const f of fields) {
-      h += this.isTwoLineCardCell(f) ? 40 : 24;
-      lines++;
-    }
-    if (actions) {
-      h += 40;
-      lines++;
-    }
-    this.rootEl.style.setProperty('--st-card-lines', String(Math.max(1, lines)));
-    this.rootEl.classList.toggle('st-card-has-image', image !== null);
-    return image ? Math.max(h, 20 + 76) : h;
-  }
-
-  /**
-   * `cardLayout`: "Sort by" (the header is hidden) above the cards. Built once and updated
-   * in place on every render, so the select or direction button a keyboard user is on
-   * keeps focus when the sort it changed renders the grid again.
-   */
-  private renderCardSortBar(): void {
-    let bar = this.cardSortBarEl;
-    if (!bar) {
-      bar = document.createElement('div');
-      bar.className = 'st-card-sortbar';
-      const label = document.createElement('label');
-      label.className = 'st-card-sort-label';
-      const select = document.createElement('select');
-      select.className = 'st-popover-select st-card-sort-select';
-      const id = `${this.anchorName.replace(/^--/, '')}-card-sort`;
-      select.id = id;
-      label.htmlFor = id;
-      const dir = document.createElement('button');
-      dir.type = 'button';
-      dir.className = 'st-btn st-card-sort-dir';
-      // Both read the sort at event time: the controls outlive the render that drew them
-      select.addEventListener('change', () => {
-        const colId = select.value;
-        const current = this.callbacks.getSortModel()[0];
-        this.callbacks.onSetSortModel(colId ? [{ colId, sort: current?.sort ?? 'asc' }] : []);
-      });
-      dir.addEventListener('click', () => {
-        const current = this.callbacks.getSortModel()[0];
-        if (!current) return;
-        this.callbacks.onSetSortModel([
-          { colId: current.colId, sort: current.sort === 'desc' ? 'asc' : 'desc' },
-        ]);
-      });
-      bar.append(label, select, dir);
-      this.surfaceEl.insertBefore(bar, this.bodyViewportEl);
-      this.cardSortBarEl = bar;
-    }
-    const label = bar.querySelector<HTMLLabelElement>('.st-card-sort-label')!;
-    const select = bar.querySelector<HTMLSelectElement>('.st-card-sort-select')!;
-    const dir = bar.querySelector<HTMLButtonElement>('.st-card-sort-dir')!;
-    const labelText = this.t('cardSortBy');
-    if (label.textContent !== labelText) label.textContent = labelText;
-    // The options change only with the sortable columns, their headers or the locale
-    const choices: Array<[string, string]> = [['', this.t('cardSortNone')]];
-    for (const col of this.callbacks.getDisplayedColumnsFlat()) {
-      if (isUtilityColumn(col) || col.sortable === false) continue;
-      choices.push([col.colId, col.headerName]);
-    }
-    const sig = JSON.stringify(choices);
-    if (select.dataset.stSig !== sig) {
-      select.dataset.stSig = sig;
-      select.replaceChildren(
-        ...choices.map(([value, text]) => {
-          const opt = document.createElement('option');
-          opt.value = value;
-          opt.textContent = text;
-          return opt;
-        }),
-      );
-    }
-    const current = this.callbacks.getSortModel()[0];
-    const value = current && choices.some(([v]) => v === current.colId) ? current.colId : '';
-    if (select.value !== value) select.value = value;
-    const desc = current?.sort === 'desc';
-    const arrow = desc ? '↓' : '↑';
-    if (dir.textContent !== arrow) dir.textContent = arrow;
-    dir.setAttribute('aria-label', this.t(desc ? 'cardSortDescending' : 'cardSortAscending'));
-    dir.disabled = !current;
-  }
-
   /** Below this grid width (px) the filter panel is a drawer over the grid. */
   private static readonly FILTER_DRAWER_WIDTH = 760;
 
@@ -4400,93 +4201,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       'aria-expanded',
       String(drawer ? this.filterDrawerOpen : Boolean(this.filterPanelOpen)),
     );
-  }
-
-  /** `layoutToggle`: one pressed button per layout. */
-  private renderLayoutToggle(layouts: GridLayout[] | null): void {
-    const group = this.layoutToggleEl;
-    if (!group) return;
-    group.hidden = layouts === null;
-    if (!layouts) return;
-    const current = this.callbacks.getLayout();
-    const sig = `${layouts.join(',')}|${current}`;
-    if (group.dataset.stSig === sig) return;
-    group.dataset.stSig = sig;
-    const hadFocus = group.contains(document.activeElement);
-    group.replaceChildren();
-    for (const layout of layouts) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'st-toolbar-btn st-layout-btn';
-      btn.dataset.layout = layout;
-      btn.textContent = this.t(
-        layout === 'gallery' ? 'layoutGallery' : layout === 'list' ? 'layoutList' : 'layoutTable',
-      );
-      btn.setAttribute('aria-pressed', layout === current ? 'true' : 'false');
-      btn.addEventListener('click', () => this.callbacks.onSetLayout(layout));
-      group.appendChild(btn);
-      if (hadFocus && layout === current) queueMicrotask(() => btn.focus());
-    }
-  }
-
-  /**
-   * Gallery: the arrow keys move between cards, Left/Right to the previous or next card and
-   * Up/Down a line of cards, keeping the field. Returns true when handled.
-   */
-  private handleGalleryKeys(event: KeyboardEvent): boolean {
-    if (this.cardVariant !== 'gallery') return false;
-    if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      return this.moveWithinCard(event);
-    }
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
-    const step =
-      event.key === 'ArrowLeft'
-        ? -1
-        : event.key === 'ArrowRight'
-          ? 1
-          : event.key === 'ArrowUp'
-            ? -this.galleryCols
-            : event.key === 'ArrowDown'
-              ? this.galleryCols
-              : 0;
-    if (step === 0) return false;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('input, select, textarea, .st-cell-editing')) return false;
-    const cell = target?.closest<HTMLElement>('.st-cell[data-st-row-index]');
-    if (!cell || !this.bodyViewportEl.contains(cell)) return false;
-    event.preventDefault();
-    const rowIndex = Number(cell.dataset.stRowIndex) + step;
-    const count = this.callbacks.getDisplayedRows().length;
-    if (rowIndex < 0 || rowIndex >= count) return true;
-    const pos = { rowIndex, colIndex: Number(cell.dataset.stColIndex) };
-    this.keyboardNav.setPosition(pos);
-    this.focusGridCell(pos);
-    return true;
-  }
-
-  /**
-   * Gallery: Tab and Shift+Tab go through the fields of a card (to its link and buttons),
-   * and leave the grid after the last one, as in any other part of the page.
-   */
-  private moveWithinCard(event: KeyboardEvent): boolean {
-    const target = event.target as HTMLElement | null;
-    const cell = target?.closest<HTMLElement>('.st-cell[data-st-row-index]');
-    const row = cell?.closest<HTMLElement>('.st-row');
-    if (!cell || !row || !this.bodyViewportEl.contains(row)) return false;
-    // A button inside the card gets Tab too: the next button, else the next field
-    const stops = [...row.querySelectorAll<HTMLElement>('.st-cell')]
-      .filter((c) => !c.classList.contains('st-card-hidden') && c.offsetParent !== null)
-      .flatMap((c) => {
-        const inner = [...c.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)')];
-        return inner.length > 0 ? inner : [c];
-      });
-    const i = stops.indexOf(target!);
-    const at = i >= 0 ? i : stops.indexOf(cell);
-    const next = stops[at + (event.shiftKey ? -1 : 1)];
-    if (!next) return false;
-    event.preventDefault();
-    next.focus();
-    return true;
   }
 
   private createPooledRow(
@@ -4923,7 +4637,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   private syncAutoRowHeightsAndDetails(anchorScrollTop = this.getBodyScrollTop()): void {
     // Cards have a fixed height
-    const hasAutoHeight = this.callbacks.hasAutoHeightColumns() && !this.cardMode;
+    const hasAutoHeight = this.callbacks.hasAutoHeightColumns() && !this.card.active;
     const minHeight = this.rowHeightPx;
 
     if (hasAutoHeight) {
@@ -5140,8 +4854,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const viewportH = this.bodyViewportEl.clientHeight || 0;
     const count = append
       ? 3
-      : this.cardMode
-        ? this.galleryCols * 2
+      : this.card.active
+        ? this.card.galleryCols * 2
         : Math.min(14, Math.max(5, Math.ceil(viewportH / Math.max(1, this.rowHeightPx))));
     const zoneEls: Array<[ResolvedColDef<TData, unknown>[], HTMLElement]> = [
       [zones.left, this.bodyLeftEl],
@@ -5155,7 +4869,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         row.className = 'st-row st-skeleton-row';
         row.setAttribute('aria-hidden', 'true');
         // Cards take their height from the card CSS
-        if (!this.cardMode) row.style.height = `${this.rowHeightPx}px`;
+        if (!this.card.active) row.style.height = `${this.rowHeightPx}px`;
         cols.forEach((col, i) => {
           const cell = document.createElement('div');
           cell.className = 'st-cell';
@@ -5751,7 +5465,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   ): ColumnWindow {
     const all: ColumnWindow = { start: 0, end: cols.length, padLeft: 0, active: false };
     const cfg = this.callbacks.getVirtualizationConfig();
-    if (!cfg.enabled || !cfg.columns || this.columnWindowSuspended > 0 || this.cardMode) return all;
+    if (!cfg.enabled || !cfg.columns || this.columnWindowSuspended > 0 || this.card.active)
+      return all;
     if (cols.length < MIN_COLUMNS_TO_WINDOW || this.callbacks.hasAutoHeightColumns()) return all;
     // A spanning cell may start left of the window: render every column
     if (this.callbacks.hasColSpanColumns()) return all;
@@ -5895,7 +5610,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * before the grid has a layout.
    */
   private scrollColumnIntoView(colIndex: number): void {
-    if (this.cardMode) return;
+    if (this.card.active) return;
     const zones = this.callbacks.getColumnsByZone();
     const ci = colIndex - zones.left.length;
     if (ci < 0 || ci >= zones.center.length) return;
@@ -6030,12 +5745,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
     cell.classList.toggle('st-tree-cell', isTreeCell);
 
     // cardLayout: which cell is the title, which are left out, and a real label per field
-    if (this.cardMode) {
-      const role = this.cardRole(col);
+    if (this.card.active) {
+      const role = this.card.cardRole(col);
       cell.classList.toggle('st-card-title', role === 'title');
       cell.classList.toggle('st-card-image', role === 'image');
       cell.classList.toggle('st-card-actions', role === 'actions');
-      cell.classList.toggle('st-card-two-line', role !== 'system' && this.isTwoLineCardCell(col));
+      cell.classList.toggle(
+        'st-card-two-line',
+        role !== 'system' && this.card.isTwoLineCardCell(col),
+      );
       cell.classList.toggle('st-card-hidden', role === 'hidden');
       if (role === 'field' && !cell.querySelector(':scope > .st-card-label')) {
         const label = document.createElement('span');
@@ -6654,7 +6372,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
     if (this.handleHeaderCellKeys(event)) return;
-    if (this.handleGalleryKeys(event)) return;
+    if (this.card.handleGalleryKeys(event)) return;
     if (this.rowDrag.handleRowDragKeys(event)) return;
     if (this.handleRowLinkKeys(event)) return;
     if (this.handleActionCellKeys(event)) return;
@@ -6792,7 +6510,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // last shown field, focus stays where it is
     if (
       target &&
-      this.cardMode &&
+      this.card.active &&
       pos.rowIndex >= 0 &&
       target.classList.contains('st-card-hidden')
     ) {
