@@ -89,10 +89,10 @@ jsdom does no layout: every `getBoundingClientRect`, `clientHeight` and `offsetW
 
 The lockfile pins the newest React, Vue, Angular and Node, so CI also tests the floors the support claims name:
 
-- **Node:** `verify` runs on Node 20 (the lowest the root `engines` field allows) and Node 24. Lint, `pnpm size` and coverage run on Node 24 only.
+- **Node:** `verify` runs on Node 22 (the lowest the root `engines` field allows, set by the Angular 22 toolchain) and Node 24. Lint, `pnpm size` and coverage run on Node 24 only.
 - **React and Vue:** `min-versions-react-vue` pins react, react-dom and vue to the floor of the peer ranges (the latest React 18 and Vue 3.3) and runs the React, Vue and chart tests. Use only APIs those versions have, in the adapters and in their tests. To reproduce it locally, run `node scripts/version-matrix.mjs apply-floor`, `pnpm install --no-frozen-lockfile`, `node scripts/version-matrix.mjs check-floor` and `pnpm exec vitest run packages/react packages/vue packages/charts`, then undo it with `git checkout package.json pnpm-lock.yaml && pnpm install`.
 - **Angular:** `min-versions-angular` packs core, charts and the adapter and builds a scratch app with strict templates on the lowest Angular major of the `@angular/core` peer range: `pnpm build` and then `node scripts/version-matrix.mjs angular-floor`.
-- **Peer ranges are bounded** (`^18.0.0 || ^19.0.0`, not `>=18.0.0`), so a new framework major is claimed only once CI tests it. `scripts/tests/version-matrix.test.ts` enforces this for the React and Vue peers.
+- **Peer ranges are bounded** (`^18.0.0 || ^19.0.0`, not `>=18.0.0`), so a new framework major is claimed only once CI tests it. `scripts/tests/version-matrix.test.ts` enforces this for the React and Vue peers, and `packages/angular/tests/angular-upgrade-01.test.ts` bounds the Angular peers by the major the adapter is built with.
 
 ## Pull Requests
 

@@ -79,7 +79,7 @@ jobs:
               <h1>Stramien — Live Playgrounds</h1>
               <p>Redirecting to the live playground… or pick your framework directly:</p>
               <ul>
-                <li><a href="./angular/">Angular 19 Playground (Signals + Zoneless)</a></li>
+                <li><a href="./angular/">Angular 22 Playground (Signals + Zoneless)</a></li>
                 <li><a href="./react/">React 19 Playground (Portals)</a></li>
                 <li><a href="./vue/">Vue 3 Playground (Teleport + Scoped Slots)</a></li>
                 <li><a href="./vanilla/">Vanilla TypeScript Playground</a></li>

@@ -59,7 +59,7 @@ The React peer range is `^18.0.0 || ^19.0.0` (also for `@stramien/charts/react`)
 
 ## Quick Start (Monorepo)
 
-Requires **Node.js >= 20** and **pnpm 10+**. CI builds and tests on Node 20 and 24; `pnpm size` and the changesets commands need Node 22 or later.
+Requires **Node.js 22.22.3+, 24.15+ or 26+** (what the Angular 22 CLI and ng-packagr 22 accept) and **pnpm 10+**. CI builds and tests on Node 22 and 24.
 
 ```bash
 pnpm install
