@@ -49,6 +49,9 @@ describe('largeText editor: the text left in the cell', () => {
       await expect.poll(() => document.querySelector('.st-cell-editor-large') !== null).toBe(true);
       const c = cell.getBoundingClientRect();
       const s = shown.getBoundingClientRect();
+      const p = q(document, '.st-cell-editor-large').getBoundingClientRect();
+      if (rowId === '8') expect(p.top).toBeLessThan(c.top);
+      else expect(p.top).toBeGreaterThanOrEqual(c.top - 0.5);
       expect(s.top).toBeGreaterThanOrEqual(c.top - 0.5);
       expect(s.bottom).toBeLessThanOrEqual(c.bottom + 0.5);
       expect(s.right).toBeLessThanOrEqual(c.right + 0.5);
@@ -56,5 +59,33 @@ describe('largeText editor: the text left in the cell', () => {
       api.stopEditing(true);
       await expect.poll(() => document.querySelector('.st-cell-editor-large')).toBeNull();
     }
+  });
+
+  it('wraps in a wrapText column, still clipped to the cell', async () => {
+    const host = document.createElement('div');
+    host.style.width = '600px';
+    host.style.height = '420px';
+    const { api, el } = mountGrid<Row>(
+      {
+        rowData,
+        getRowId: ({ data }) => String(data.id),
+        columnDefs: [
+          { field: 'id', width: 80 },
+          { field: 'note', width: 220, wrapText: true, editable: true, cellEditor: 'largeText' },
+        ],
+      },
+      host,
+    );
+    api.startEditingCell({ rowId: '8', colId: 'note' });
+    const cell = q(el, '.st-cell-editing');
+    const shown = q(cell, '.st-cell-content');
+    await expect.poll(() => document.querySelector('.st-cell-editor-large') !== null).toBe(true);
+    const c = cell.getBoundingClientRect();
+    const s = shown.getBoundingClientRect();
+    expect(getComputedStyle(shown).whiteSpace).toBe('pre-line');
+    expect(getComputedStyle(shown).overflow).toBe('hidden');
+    expect(s.top).toBeGreaterThanOrEqual(c.top - 0.5);
+    expect(s.bottom).toBeLessThanOrEqual(c.bottom + 0.5);
+    expect(s.right).toBeLessThanOrEqual(c.right + 0.5);
   });
 });

@@ -266,6 +266,11 @@ describe('large text editor footer (renderer-16)', () => {
     expect(shown.get('white-space')).toBe('nowrap');
     expect(shown.get('overflow')).toBe('hidden');
     expect(shown.get('text-overflow')).toBe('ellipsis');
+    // A wrapText column wraps it like the value, still clipped to the cell
+    const wrapped = decls('.st-cell.st-cell-wrap.st-cell-editing > .st-cell-content');
+    expect(wrapped.get('white-space')).toBe('pre-line');
+    expect(wrapped.get('max-block-size')).toBe('100%');
+    expect(wrapped.has('overflow')).toBe(false);
   });
 });
 

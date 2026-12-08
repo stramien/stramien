@@ -1794,6 +1794,14 @@
     text-overflow: ellipsis;
   }
 
+  /* In a wrapText column it wraps like the cell's value did, clipped to the cell */
+  .st-cell.st-cell-wrap.st-cell-editing > .st-cell-content {
+    white-space: pre-line;
+    word-break: break-word;
+    line-height: 1.45;
+    max-block-size: 100%;
+  }
+
   .st-cell-editor-input,
   .st-cell-editor-select {
     width: 100%;
