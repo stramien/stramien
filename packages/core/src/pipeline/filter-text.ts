@@ -5,11 +5,13 @@ import type {
   SetFilterModel,
 } from '../api/types.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
+import { formatLocaleNumber, parseLocaleNumber } from '../values/value-semantics.js';
 import { BLANK_SET_KEY, secondFilterCondition } from './filter-engine.js';
 
 const englishText: Translate = createTranslator(() => undefined);
 
-const NUM = String.raw`[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)`;
+// Digits with `.` or `,` separators (grouping or decimal, decided by parseLocaleNumber)
+const NUM = String.raw`[-+]?(?:\d+(?:[.,]\d+)*(?:[.,]\d*)?|[.,]\d+)`;
 const COMPARISON = new RegExp(String.raw`^(<=|>=|!=|<>|≠|≤|≥|<|>|=)?\s*(${NUM})$`);
 const RANGE = new RegExp(String.raw`^(${NUM})\s*(?:\.\.|–|—|-)\s*(${NUM})$`);
 
@@ -36,23 +38,28 @@ const SYMBOL_BY_OPERATOR: Partial<Record<NumberFilterOperator, string>> = {
   greaterThanOrEqual: '>=',
 };
 
-function toNumber(text: string): number {
-  return Number(text.replace(',', '.'));
+function toNumber(text: string, locale: string | undefined): number {
+  return parseLocaleNumber(text, locale) ?? Number.NaN;
 }
 
 /**
  * Parses the text of a floating number filter: `20`, `=20`, `<20`, `<=20`, `>50`, `>=50`,
- * `!=0` (or `<>0`, `≠0`) and ranges `10-20`, `10..20`, `-5 - 5`. A decimal comma is
- * accepted. Returns `null` for empty text (no filter) and `undefined` for text that is not
- * (yet) a valid filter.
+ * `!=0` (or `<>0`, `≠0`) and ranges `10-20`, `10..20`, `-5 - 5`. Numbers are read in
+ * `locale` (the grid's `locale`; `undefined` means the runtime default), see
+ * `parseLocaleNumber`: in `en-US` `1,500` is 1500 and `1,5` is 1.5, in `de-DE` `1.500` is
+ * 1500. Returns `null` for empty text (no filter) and `undefined` for text that is not (yet)
+ * a valid filter.
  */
-export function parseNumberFilterText(text: string): NumberFilterModel | null | undefined {
+export function parseNumberFilterText(
+  text: string,
+  locale?: string,
+): NumberFilterModel | null | undefined {
   const raw = text.trim();
   if (!raw) return null;
   const range = RANGE.exec(raw);
   if (range) {
-    const a = toNumber(range[1]!);
-    const b = toNumber(range[2]!);
+    const a = toNumber(range[1]!, locale);
+    const b = toNumber(range[2]!, locale);
     if (Number.isFinite(a) && Number.isFinite(b)) {
       return {
         filterType: 'number',
@@ -64,7 +71,7 @@ export function parseNumberFilterText(text: string): NumberFilterModel | null | 
   }
   const cmp = COMPARISON.exec(raw.replace(/\s+/g, ' '));
   if (cmp) {
-    const value = toNumber(cmp[2]!);
+    const value = toNumber(cmp[2]!, locale);
     if (Number.isFinite(value)) {
       return { filterType: 'number', operator: OPERATOR_BY_SYMBOL[cmp[1] ?? '']!, value };
     }
@@ -72,15 +79,18 @@ export function parseNumberFilterText(text: string): NumberFilterModel | null | 
   return undefined;
 }
 
-/** The floating filter text for a number filter model (the inverse of the parser). */
-export function formatNumberFilterText(model: NumberFilterModel): string {
+/**
+ * The floating filter text for a number filter model (the inverse of the parser), with the
+ * decimal separator of `locale` and no grouping.
+ */
+export function formatNumberFilterText(model: NumberFilterModel, locale?: string): string {
   if (model.operator === 'inRange') {
     if (model.value == null || model.valueTo == null) return '';
-    return `${model.value}-${model.valueTo}`;
+    return `${formatLocaleNumber(model.value, locale)}-${formatLocaleNumber(model.valueTo, locale)}`;
   }
   const symbol = SYMBOL_BY_OPERATOR[model.operator];
   if (symbol === undefined || model.value == null) return '';
-  return `${symbol}${model.value}`;
+  return `${symbol}${formatLocaleNumber(model.value, locale)}`;
 }
 
 /** A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`. */

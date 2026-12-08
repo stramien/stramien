@@ -46,6 +46,13 @@ export const es: CompleteLocaleText = {
   treeToggle: 'Expandir o contraer {label}',
   editCell: 'Editar {column}',
   editNotSaved: 'Cambio no guardado: {error}',
+  booleanTrue: 'Sí',
+  booleanFalse: 'No',
+  ratingLabel: '{rating} de {max}',
+  ratingLabelWithReviews: plural(
+    '{rating} de {max}, {count} reseña',
+    '{rating} de {max}, {count} reseñas',
+  ),
 
   // Pagination
   pageSize: 'Tamaño de página:',

@@ -24,7 +24,8 @@ export function fillSeries(
     if (n === 1) step = options.alt ? 1 : null;
     else if (!options.alt) step = constantStep(nums);
     if (step === null) return repeat();
-    const decimals = Math.max(...nums.map(decimalPlaces));
+    // Loops, not Math.max(...): a spread overflows on a source of ~120k cells
+    const decimals = nums.reduce((most, v) => Math.max(most, decimalPlaces(v)), 0);
     const last = nums[n - 1]!;
     return Array.from({ length: count }, (_, i) => round(last + step! * (i + 1), decimals));
   }
@@ -71,7 +72,7 @@ function dayNumber(v: unknown): number | null {
 /** The difference between neighbours when it is the same everywhere, else null. */
 function constantStep(values: readonly number[]): number | null {
   const step = values[1]! - values[0]!;
-  const tolerance = 1e-9 * Math.max(1, ...values.map(Math.abs));
+  const tolerance = 1e-9 * values.reduce((most, v) => Math.max(most, Math.abs(v)), 1);
   for (let i = 2; i < values.length; i++) {
     if (Math.abs(values[i]! - values[i - 1]! - step) > tolerance) return null;
   }

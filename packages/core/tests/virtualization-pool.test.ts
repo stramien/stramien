@@ -174,8 +174,9 @@ describe('keyed row pool during virtual scrolling (#2)', () => {
     const mounted = new Map<string, number>();
     const destroyed = new Map<string, number>();
 
+    const CUSTOM = { custom: true };
     const adapter: ComponentMountAdapter = {
-      canMount: (renderer) => renderer === 'CUSTOM',
+      canMount: (renderer) => renderer === CUSTOM,
       mount: (container, _renderer, params) => {
         const id = params.node.id;
         mounted.set(id, (mounted.get(id) ?? 0) + 1);
@@ -189,7 +190,7 @@ describe('keyed row pool during virtual scrolling (#2)', () => {
     };
 
     const api = createGrid(el, {
-      columnDefs: [{ field: 'v', cellRenderer: 'CUSTOM' }],
+      columnDefs: [{ field: 'v', cellRenderer: CUSTOM }],
       rowData: rows,
       getRowId: ({ data }) => String(data.id),
       rowHeight: 40,

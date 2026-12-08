@@ -1,0 +1,347 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createGrid,
+  filterRowNodes,
+  type GridApi,
+  type GridOptions,
+  matchesColumnFilter,
+  type ResolvedColDef,
+  type RowNode,
+  type SetFilterModel,
+} from '../src/index.js';
+import { SelectionController } from '../src/internal.js';
+import { QuickFilterCache } from '../src/pipeline/filter-engine.js';
+
+type Row = { id: number; name: string; city: string };
+
+let hosts: HTMLElement[] = [];
+afterEach(() => {
+  for (const el of hosts) el.remove();
+  hosts = [];
+  vi.restoreAllMocks();
+});
+
+function makeRows(count: number): Row[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: i,
+    name: `name ${i}`,
+    city: `city ${i % 500}`,
+  }));
+}
+
+function makeNodes(count: number): RowNode<Row>[] {
+  return makeRows(count).map((data, i) => ({
+    id: String(i),
+    data,
+    sourceIndex: i,
+    rowIndex: i,
+    selected: false,
+  }));
+}
+
+function setup(options: Partial<GridOptions<Row>> = {}) {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  const api: GridApi<Row> = createGrid<Row>(el, {
+    columnDefs: [{ field: 'name' }, { field: 'city' }],
+    rowData: makeRows(50),
+    getRowId: ({ data }) => String(data.id),
+    ...options,
+  });
+  return { el, api };
+}
+
+const cityCol = {
+  colId: 'city',
+  field: 'city',
+  filter: 'set',
+  searchable: true,
+} as unknown as ResolvedColDef<Row, unknown>;
+const dummyApi = {} as GridApi<Row>;
+
+describe('set filter lookups (C82)', () => {
+  it('does not scan the selected values once per row', () => {
+    const nodes = makeNodes(2000);
+    const values = Array.from({ length: 400 }, (_, i) => `city ${i}`);
+    const model: SetFilterModel = { filterType: 'set', values };
+    const includes = vi.spyOn(values, 'includes');
+
+    const out = filterRowNodes(nodes, [cityCol], { city: model }, '', dummyApi);
+
+    expect(out).toHaveLength(1600);
+    expect(includes).not.toHaveBeenCalled();
+  });
+
+  it('matchesColumnFilter called per row (set-filter lists, charts) uses the lookup too', () => {
+    const nodes = makeNodes(1000);
+    const values = ['city 1', 'city 2'];
+    const model: SetFilterModel = { filterType: 'set', values };
+    const includes = vi.spyOn(values, 'includes');
+
+    const hits = nodes.filter((n) => matchesColumnFilter(n, cityCol, model, dummyApi));
+
+    expect(hits).toHaveLength(4);
+    expect(includes).not.toHaveBeenCalled();
+  });
+
+  it('follows values pushed to or swapped into the same model', () => {
+    const nodes = makeNodes(1000);
+    const model: SetFilterModel = { filterType: 'set', values: ['city 1'] };
+    expect(filterRowNodes(nodes, [cityCol], { city: model }, '', dummyApi)).toHaveLength(2);
+
+    model.values.push('city 2');
+    expect(filterRowNodes(nodes, [cityCol], { city: model }, '', dummyApi)).toHaveLength(4);
+
+    model.values = ['city 3'];
+    const out = filterRowNodes(nodes, [cityCol], { city: model }, '', dummyApi);
+    expect(out.map((n) => n.data.city)).toEqual(['city 3', 'city 3']);
+
+    model.values[0] = 'city 4';
+    expect(
+      filterRowNodes(nodes, [cityCol], { city: model }, '', dummyApi).map((n) => n.data.city),
+    ).toEqual(['city 4', 'city 4']);
+  });
+});
+
+describe('quick-filter haystack cache (C87)', () => {
+  function searchGrid(rows = 2000) {
+    const searchText = vi.fn(({ data }: { data: Row }) => data.name);
+    const ctx = setup({
+      rowData: makeRows(rows),
+      columnDefs: [{ field: 'name', getQuickFilterText: searchText }, { field: 'city' }],
+    });
+    return { ...ctx, searchText };
+  }
+
+  it('builds each row’s search text once across query changes', () => {
+    const { api, searchText } = searchGrid();
+    api.setQuickFilter('name');
+    expect(searchText).toHaveBeenCalledTimes(2000);
+    api.setQuickFilter('name 1');
+    api.setQuickFilter('name 1999');
+    expect(searchText).toHaveBeenCalledTimes(2000);
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['1999']);
+  });
+
+  it('an edit while a search is active re-evaluates the edited row', () => {
+    const { api, el } = setup({
+      columnDefs: [{ field: 'name', editable: true }, { field: 'city' }],
+      rowData: [
+        { id: 1, name: 'alpha', city: 'x' },
+        { id: 2, name: 'beta', city: 'y' },
+      ],
+    });
+    api.setQuickFilter('alpha');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['1']);
+
+    api.startEditingCell({ rowId: '1', colId: 'name' });
+    const input = el.querySelector<HTMLInputElement>(
+      '.st-row[data-st-row-id="1"] [data-st-col-id="name"] input',
+    )!;
+    input.value = 'gamma';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(api.getRowNode('1')!.data.name).toBe('gamma');
+    expect(api.getFilteredRows()).toHaveLength(0);
+
+    api.setQuickFilter('gamma');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['1']);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(api.getFilteredRows()).toHaveLength(0);
+  });
+
+  it('refreshCells, a locale change and new column defs rebuild the search text', () => {
+    const { api, searchText } = searchGrid(100);
+    api.setQuickFilter('name');
+    expect(searchText).toHaveBeenCalledTimes(100);
+
+    // The app changed a row in place and asked the grid to repaint it
+    api.getRowNode('5')!.data.name = 'zebra';
+    api.refreshCells();
+    api.setQuickFilter('zebra');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['5']);
+    expect(searchText).toHaveBeenCalledTimes(200);
+
+    api.updateOptions({ locale: 'de-DE' });
+    api.setQuickFilter('zebr');
+    expect(searchText).toHaveBeenCalledTimes(300);
+
+    api.setColumnDefs([{ field: 'name' }, { field: 'city' }]);
+    api.setQuickFilter('city 77');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['77']);
+  });
+
+  it('new row data is searched afresh', () => {
+    const { api } = searchGrid(10);
+    api.setQuickFilter('name 3');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['3']);
+    api.setRowData([{ id: 3, name: 'other', city: 'c' }]);
+    expect(api.getFilteredRows()).toHaveLength(0);
+  });
+
+  it('a transaction update moves a row out of and into the search result', () => {
+    const { api } = searchGrid(10);
+    api.setQuickFilter('name 3');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['3']);
+    api.applyTransaction({ update: [{ id: 3, name: 'renamed', city: 'c' }] });
+    expect(api.getFilteredRows()).toHaveLength(0);
+    api.applyTransaction({ update: [{ id: 4, name: 'name 3b', city: 'c' }] });
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['4']);
+  });
+
+  it('a node that now holds another data object is searched afresh', () => {
+    const nodes = makeNodes(3);
+    const cache = new QuickFilterCache<Row>();
+    const cols = [cityCol];
+    expect(
+      filterRowNodes(nodes, cols, {}, 'city 1', dummyApi, true, null, 'en', cache),
+    ).toHaveLength(1);
+    nodes[1]!.data = { id: 1, name: 'x', city: 'elsewhere' };
+    expect(
+      filterRowNodes(nodes, cols, {}, 'city 1', dummyApi, true, null, 'en', cache),
+    ).toHaveLength(0);
+  });
+
+  it('a new event handler from an adapter re-render keeps the cached text', () => {
+    const { api, searchText } = searchGrid(100);
+    api.setQuickFilter('name');
+    api.updateOptions({ onSelectionChanged: () => {}, quickFilterText: 'name 1' });
+    expect(searchText).toHaveBeenCalledTimes(100);
+    expect(api.getFilteredRowCount()).toBe(19);
+  });
+});
+
+describe('row selection touches only the affected rows (C91)', () => {
+  function controller(mode: 'single' | 'multiple', count = 100_000) {
+    const ctrl = new SelectionController<Row>();
+    ctrl.setConfig({ mode });
+    const nodes = makeNodes(count);
+    ctrl.syncNodes(nodes);
+    const sync = vi.spyOn(ctrl, 'syncNodes');
+    return { ctrl, nodes, sync };
+  }
+
+  it('selecting one row in 100k does not rewrite every row', () => {
+    const { ctrl, nodes, sync } = controller('multiple');
+    expect(ctrl.selectRow(nodes[42]!, nodes)).toBe(true);
+    expect(sync).not.toHaveBeenCalled();
+    expect(nodes[42]!.selected).toBe(true);
+    expect(nodes.filter((n) => n.selected)).toHaveLength(1);
+
+    expect(ctrl.selectRow(nodes[42]!, nodes)).toBe(true);
+    expect(nodes[42]!.selected).toBe(false);
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('single mode clears the previous row’s flag', () => {
+    const { ctrl, nodes, sync } = controller('single', 100);
+    ctrl.selectRow(nodes[1]!, nodes);
+    ctrl.selectRow(nodes[2]!, nodes);
+    expect(nodes[1]!.selected).toBe(false);
+    expect(nodes[2]!.selected).toBe(true);
+    expect([...ctrl.getSelectedIds()]).toEqual(['2']);
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('single mode after a recompute that rebuilt the nodes clears the new node', () => {
+    const { ctrl, nodes } = controller('single', 10);
+    ctrl.selectRow(nodes[1]!, nodes);
+    const rebuilt = makeNodes(10);
+    ctrl.syncNodes(rebuilt);
+    expect(rebuilt[1]!.selected).toBe(true);
+    ctrl.selectRow(rebuilt[2]!, rebuilt);
+    expect(rebuilt[1]!.selected).toBe(false);
+    expect(rebuilt[2]!.selected).toBe(true);
+  });
+
+  it('shift-range and deselect set flags on the affected rows only', () => {
+    const { ctrl, nodes, sync } = controller('multiple');
+    ctrl.selectRow(nodes[10]!, nodes, true);
+    expect(ctrl.selectRangeTo(nodes[14]!, nodes, nodes)).toBe(true);
+    expect(nodes.filter((n) => n.selected).map((n) => n.id)).toEqual([
+      '10',
+      '11',
+      '12',
+      '13',
+      '14',
+    ]);
+    expect(ctrl.deselectNodes([nodes[11]!, nodes[12]!], nodes)).toBe(true);
+    expect(nodes.filter((n) => n.selected).map((n) => n.id)).toEqual(['10', '13', '14']);
+    expect(ctrl.selectAll(nodes.slice(0, 3), nodes)).toBe(true);
+    expect(nodes.filter((n) => n.selected)).toHaveLength(6);
+    expect(sync).not.toHaveBeenCalled();
+    expect(ctrl.getSelectedNodes(nodes).every((n) => n.selected)).toBe(true);
+  });
+
+  it('server-side: a row selected on one page is kept when another page loads', () => {
+    const ctrl = new SelectionController<Row>();
+    ctrl.setConfig({ mode: 'multiple' });
+    ctrl.setRetainMissing(true);
+    const page1 = makeNodes(10);
+    ctrl.syncNodes(page1);
+    ctrl.selectRow(page1[3]!, page1);
+    const page2 = makeNodes(20).slice(10);
+    ctrl.syncNodes(page2);
+    expect(ctrl.getSelectedNodes(page2).map((n) => n.id)).toEqual(['3']);
+  });
+
+  it('through the grid: clicks, header checkbox and api agree with node.selected', () => {
+    const { api } = setup({ rowSelection: 'multiple' });
+    api.selectRow('3');
+    api.selectRow('4');
+    expect(api.getSelectedRows().map((r) => r.id)).toEqual([3, 4]);
+    expect(api.getRowNode('3')!.selected).toBe(true);
+    api.selectRow('3', false);
+    expect(api.getRowNode('3')!.selected).toBe(false);
+    api.selectAll();
+    expect(api.getAllRows().every((n) => n.selected)).toBe(true);
+    api.deselectAll();
+    expect(api.getAllRows().some((n) => n.selected)).toBe(false);
+  });
+
+  it('through the grid: checkbox clicks, shift-click and the header checkbox', () => {
+    const { api, el } = setup({ rowSelection: 'multiple', rowData: makeRows(8) });
+    const rowBox = (id: string) =>
+      el.querySelector<HTMLInputElement>(`.st-row[data-st-row-id="${id}"] .st-checkbox`)!;
+    const selectedIds = () =>
+      api
+        .getAllRows()
+        .filter((n) => n.selected)
+        .map((n) => n.id);
+
+    rowBox('1').click();
+    expect(selectedIds()).toEqual(['1']);
+    rowBox('4').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    expect(selectedIds()).toEqual(['1', '2', '3', '4']);
+    expect(api.getSelectedRows().map((r) => r.id)).toEqual([1, 2, 3, 4]);
+
+    // A click after the rows were rebuilt by a transaction still selects the current node
+    api.applyTransaction({ update: [{ id: 6, name: 'six', city: 'c' }] });
+    rowBox('6').click();
+    expect(api.getRowNode('6')!.selected).toBe(true);
+
+    const header = () => el.querySelector<HTMLInputElement>('.st-header-root .st-checkbox')!;
+    header().dispatchEvent(new Event('change'));
+    expect(selectedIds()).toHaveLength(8);
+    header().dispatchEvent(new Event('change'));
+    expect(selectedIds()).toEqual([]);
+    expect(api.getSelectedRows()).toEqual([]);
+  });
+
+  it('through the grid: a tree filler row cannot be selected by id', () => {
+    const { api } = setup({
+      rowSelection: 'multiple',
+      treeData: true,
+      getDataPath: (d) => ['group', d.name],
+      rowData: makeRows(3),
+    });
+    const filler = api.getDisplayedRows().find((n) => n.isGroupRow);
+    expect(filler).toBeDefined();
+    const changed = vi.fn();
+    api.on('selectionChanged', changed);
+    api.selectRow(filler!.id);
+    expect(filler!.selected).toBe(false);
+    expect(api.getSelectedRows()).toHaveLength(0);
+    expect(changed).not.toHaveBeenCalled();
+  });
+});

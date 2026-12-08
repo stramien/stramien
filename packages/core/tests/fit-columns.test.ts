@@ -79,10 +79,10 @@ describe('fitColumns', () => {
     expect(widths(api)).toEqual([200, 400, 200]);
   });
 
-  it('never goes below minWidth: the grid scrolls instead', () => {
+  it('never goes below the defined widths: the grid scrolls instead', () => {
     surface = 150;
     const api = grid({ defaultColDef: { minWidth: 80 } });
-    expect(widths(api)).toEqual([80, 80, 80]);
+    expect(widths(api)).toEqual([100, 200, 100]);
   });
 
   it('can be switched on and off at runtime', () => {

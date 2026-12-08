@@ -143,6 +143,18 @@ export interface RowNode<TData = Record<string, unknown>> {
    */
   isGroupRow?: boolean;
   /**
+   * Group rows only: the aggregate of every column with an `aggFunc`, by column id, whether
+   * the column reads a `field` or a `valueGetter`. This is the value the group row shows,
+   * sorts by and exports for that column. A column's `valueGetter` is never called for a
+   * group row, so a computed column without an `aggFunc` is empty there.
+   */
+  aggData?: Record<string, unknown>;
+  /**
+   * Group rows only: by column id, the values of the grouped columns down to this row's
+   * level (row grouping) and this row's key in the tree column.
+   */
+  groupData?: Record<string, unknown>;
+  /**
    * Segment label for this tree node (the last entry in `treePath`). For a row grouping group
    * row, the group key: the grouped column's displayed text, or `'(Blank)'` for empty values.
    */
@@ -223,9 +235,12 @@ export interface ContextMenuParams<TData = Record<string, unknown>> {
 
 /** Totals of the selected block of cells (`cellSelectionSummary`, `api.getCellRangeSummary`). */
 export interface CellRangeSummary {
-  /** Cells in the block with a value. */
+  /** Cells in the block with a value (not `null`, `undefined` or `''`). */
   count: number;
-  /** Cells with a number (sum, average, lowest and highest count these). */
+  /**
+   * Cells with a number (sum, average, lowest and highest count these): a finite number, or
+   * text that is one (`'12'`), as for the built-in `aggFunc`s. Blank text is not 0.
+   */
   numberCount: number;
   sum?: number;
   avg?: number;
@@ -253,7 +268,11 @@ export interface ColumnInsights {
   emptyCount: number;
   /** Distinct non-empty values. */
   distinctCount: number;
-  /** For number and date columns: lowest, highest and (numbers) average, formatted. */
+  /**
+   * For number and date columns (at least 90% of the values are numbers or dates; numeric
+   * text such as `'12'` counts as a number, as for the built-in `aggFunc`s): lowest, highest
+   * and (numbers) average, formatted.
+   */
   min?: string;
   max?: string;
   avg?: string;
@@ -396,20 +415,24 @@ export interface MountedComponentHandle {
 
 /**
  * Vanilla DOM cell renderer function returning an HTMLElement, text string, or nothing
- * (if rendering directly into params.eGridCell), OR a framework component/descriptor
- * handled by a registered ComponentMountAdapter.
+ * (if rendering directly into params.eGridCell).
  */
 export type VanillaCellRendererFn<TData = Record<string, unknown>, TValue = unknown> = (
   params: CellRendererParams<TData, TValue>,
 ) => HTMLElement | string | null | undefined;
 
+/**
+ * A cell renderer: a {@link VanillaCellRendererFn}, or a framework component (React
+ * component, Vue component, Angular component class) that a registered
+ * `ComponentMountAdapter` mounts. A renderer name (string) is not a renderer: nothing in
+ * the grid looks names up.
+ */
 export type CellRenderer<TData = Record<string, unknown>, TValue = unknown> =
   | VanillaCellRendererFn<TData, TValue>
   | (object & { readonly __stFrameworkComponent?: unknown })
   | (abstract new (
       ...args: any[]
-    ) => any)
-  | string;
+    ) => any);
 
 export interface DetailCellRendererParams<TData = Record<string, unknown>> {
   data: TData;
@@ -422,13 +445,16 @@ export type VanillaDetailCellRendererFn<TData = Record<string, unknown>> = (
   params: DetailCellRendererParams<TData>,
 ) => HTMLElement | string | null | undefined;
 
+/**
+ * A detail panel renderer: a {@link VanillaDetailCellRendererFn}, or a framework component
+ * that a registered `ComponentMountAdapter` mounts. Strings are not accepted.
+ */
 export type DetailCellRenderer<TData = Record<string, unknown>> =
   | VanillaDetailCellRendererFn<TData>
   | (object & { readonly __stFrameworkComponent?: unknown })
   | (abstract new (
       ...args: any[]
-    ) => any)
-  | string;
+    ) => any);
 
 export interface RowDetailToggledEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
@@ -563,7 +589,12 @@ export interface CellSelectionChangedEvent<TData = Record<string, unknown>> {
 export type BuiltInAggFunc = 'sum' | 'avg' | 'min' | 'max' | 'count';
 
 export interface AggFuncParams<TData = Record<string, unknown>> {
+  /**
+   * The raw cell values of `nodes`, in the same order. Read on first access, so a function
+   * that only uses `nodes` skips the pass over the rows.
+   */
   values: unknown[];
+  /** The data rows to aggregate (a group's descendants, or every row for the summary). */
   nodes: RowNode<TData>[];
   colDef: ResolvedColDef<TData, unknown>;
   api: GridApi<TData>;
@@ -977,12 +1008,25 @@ export interface CursorDatasource<TData = Record<string, unknown>> {
 /** Reusable column preset merged between `defaultColDef` and an individual `ColDef`. */
 export type ColumnTypeDef<TData = Record<string, unknown>> = Partial<ColDef<TData, any>>;
 
-/** Leaf column definition configuring rendering, editing, sizing, sorting, filtering, and aggregation. */
-export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
+/**
+ * Leaf column definition configuring rendering, editing, sizing, sorting, filtering, and aggregation.
+ *
+ * `TValue` is the type of the cell value that callbacks such as `valueFormatter` receive. It
+ * defaults to `any`, so a `ColDef<Row>[]` can hold columns of different value types (and the
+ * `currencyColumn()`-style presets). For typed callback params, give it explicitly
+ * (`ColDef<Row, number>`) or build the column with {@link colDef}, which infers it from the field.
+ */
+export interface ColDef<TData = Record<string, unknown>, TValue = any> {
   /** Unique column ID (defaults to `field`). */
   colId?: string;
-  /** Data property name (supports dot-paths such as `'address.city'`). */
-  field?: Extract<keyof TData, string> | string;
+  /**
+   * Data property name (supports dot-paths such as `'address.city'`). A path with a
+   * `__proto__`, `constructor` or `prototype` segment is never read or written: it reads as
+   * empty and edits to it are dropped, so untrusted data cannot reach `Object.prototype`.
+   * Editors suggest the keys of `TData`; any other string (a dot-path) is accepted too.
+   */
+  // `string & {}` keeps the keys of TData as suggestions (a plain `| string` swallows them)
+  field?: Extract<keyof TData, string> | (string & {});
   /** Header title (auto-formatted from `field` if omitted). */
   headerName?: string;
   /**
@@ -992,6 +1036,12 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   type?: string | string[];
 
   // Data access & formatting
+  /**
+   * Computes the cell's value from the row (`params.data`), instead of reading `field`.
+   * Called for data rows only: on a group row (row grouping, or a tree data path segment
+   * without a row of its own) the column shows its `aggFunc` aggregate
+   * ({@link RowNode.aggData}), or nothing when it has no `aggFunc`.
+   */
   valueGetter?: (params: ValueGetterParams<TData>) => TValue;
   valueFormatter?: (params: ValueFormatterParams<TData, TValue>) => string;
   /**
@@ -1037,7 +1087,12 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   validator?: (params: CellValidatorParams<TData, TValue>) => string | null | undefined;
 
   // Sizing & layout
+  /** Width in px (default 160). With `fitColumns` the column never gets narrower than this. */
   width?: number;
+  /**
+   * Narrowest width in px, for resizing and fitting (at least 36). Defaults to 64, or to
+   * `width` when that is smaller, so `width: 44` stays 44.
+   */
   minWidth?: number;
   maxWidth?: number;
   /**
@@ -1054,12 +1109,24 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
 
   // Sorting & Filtering
   sortable?: boolean;
+  /**
+   * What the column holds; picks the default sort, editor and filter. Without a `comparator`,
+   * sorting reads each value once by this type: `'number'` sorts finite numbers and text that
+   * is a number as written (`'12'`); `'date'` sorts `Date`s, timestamps and parseable text,
+   * with `YYYY-MM-DD` as local midnight; `'boolean'` sorts false before true, reading the text
+   * `'false'`, `'0'`, `'no'`, `'off'` as false as `booleanColumn` shows it. `NaN`, `Infinity`,
+   * placeholders such as `'N/A'` in a number column and unparseable dates sort as blanks.
+   */
   dataType?: 'text' | 'number' | 'date' | 'boolean';
+  /** Custom sort comparator. It receives the raw cell values. */
   comparator?: (a: TValue, b: TValue, nodeA: RowNode<TData>, nodeB: RowNode<TData>) => number;
   /**
    * Keeps blank values at the bottom in both ascending and descending sort even when a custom
-   * `comparator` is provided. Pass `true` to use the grid's default blank check (`null`, `undefined`,
-   * `''`) or a predicate `(value) => boolean` to define what counts as blank for this column.
+   * `comparator` is provided. Pass `true` to use the grid's default blank check (`null`,
+   * `undefined`, `''`, `NaN`, and without a `comparator` also values the `dataType` cannot
+   * read, such as `'N/A'` in a number column) or a predicate `(value) => boolean`, which gets
+   * the raw value, to define what counts as blank for this column. Without a `comparator` the
+   * default check applies unless this is `false`.
    */
   sortBlanksLast?: boolean | ((value: TValue) => boolean);
   filter?: boolean | FilterType | CustomFilterDef<TData>;
@@ -1115,8 +1182,9 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   /**
    * Shows a grip in this column's cells that drags the row to another place (or moves it
    * with Alt+Arrow Up/Down when the grip has focus). Often a narrow column of its own:
-   * `{ colId: 'drag', rowDrag: true, width: 44, headerName: '' }`. See `rowDragManaged`
-   * and `onRowDragEnd`.
+   * `{ colId: 'drag', rowDrag: true, width: 44, headerName: '' }`. Such a grip-only column
+   * (no `field` or `valueGetter`) has no column menu and keeps its width with `fitColumns`.
+   * See `rowDragManaged` and `onRowDragEnd`.
    */
   rowDrag?: boolean;
   /** Leaves this column out of the cards of `cardLayout`. */
@@ -1137,7 +1205,8 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   /**
    * How many columns this cell covers, from here to the right (a number, or per row). The
    * covered cells are not shown. A span stops at the edge of the column's pinned zone. Export,
-   * copy and filters still see every cell.
+   * copy and filters still see every cell; paste, the fill handle and find leave covered cells
+   * alone.
    */
   colSpan?: number | ((params: ColSpanParams<TData, TValue>) => number);
   /** The fill handle leaves this column's cells alone. */
@@ -1201,7 +1270,9 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   // Aggregation (for pinned summary rows, tree data and row grouping)
   /**
    * Built-in (`'sum' | 'avg' | 'min' | 'max' | 'count'`) or custom aggregator for
-   * `pinnedBottomSummary` and for the group rows of tree data and row grouping.
+   * `pinnedBottomSummary` and for the group rows of tree data and row grouping. It
+   * aggregates the column's values from `field` or `valueGetter`; a group row keeps the
+   * result in {@link RowNode.aggData} under the column's id.
    */
   aggFunc?: AggFunc<TData>;
   /** Formats the aggregated value rendered in the pinned bottom summary row. */
@@ -1232,6 +1303,11 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
   isDetailColumn?: boolean;
   /** The row number column of `rowNumbers`. */
   isRowNumberColumn?: boolean;
+  /**
+   * Set by the grid on a row-drag grip column (`rowDrag` with no `field` and no
+   * `valueGetter`): its header has no column menu button and `fitColumns` keeps its width.
+   */
+  noHeaderMenu?: boolean;
   /**
    * Set on the columns pivot mode generates: `'group'` (the row keys), `'result'` (one value
    * column under one pivot key) or `'total'` (a value column over all pivot keys).
@@ -1413,7 +1489,11 @@ export interface GridEventMap<TData = Record<string, unknown>> {
 
 /** Top-level configuration options for `createGrid()`, `<stramien-grid>`, and `<StramienGrid>`. */
 export interface GridOptions<TData = Record<string, unknown>> {
-  rowData: TData[];
+  /**
+   * The rows, for the client-side row model. Defaults to `[]`. The server-side row model
+   * loads rows from `serverSideDatasource` and ignores it.
+   */
+  rowData?: TData[];
   /**
    * The columns. Leave it out (`undefined`, not `[]`) to have the grid pick columns from the
    * data: one per field, typed from the values (see `inferColumnDefs`), updated when new
@@ -1557,6 +1637,25 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * server-side datasource gets the text as typed. Default: `true`.
    */
   searchSyntax?: boolean;
+  /**
+   * BCP 47 locale for numbers, shown and typed. Default: `undefined`, the runtime's default
+   * locale (the browser language).
+   *
+   * - **Shown:** a `dataType: 'number'` column without a `valueFormatter` shows numbers with
+   *   at most two decimals and thousands separators from five digits on (`12,345` and `3.14`
+   *   in `'en-US'`, `12.345` and `3,14` in `'de-DE'`; years such as `2024` stay as they are).
+   *   So do its averages in group rows, the summary row, the selected-cells summary and
+   *   column insights, and `numberColumn()` without its own `locale`. CSV export, copy and
+   *   set-filter values keep the raw number. Any `valueFormatter` replaces this format.
+   * - **Typed:** the floating number filter, number terms in the global search and pasted
+   *   numbers. Its decimal separator is always decimal; the other separator followed by
+   *   exactly three digits is a thousands separator, so `1,500` is 1500 in `'en-US'` and
+   *   `1.500` is 1500 in `'de-DE'` (where `1,5` is 1.5). After a zero integer part it is
+   *   decimal (`0.001` is 0.001 in `'de-DE'`).
+   *
+   * `currencyColumn` and `percentColumn` take their own `locale` for display.
+   */
+  locale?: string;
   columnChooser?: boolean;
   /**
    * Shows what is in a column at the top of its column menu: how many values, distinct and
@@ -1598,8 +1697,10 @@ export interface GridOptions<TData = Record<string, unknown>> {
   /**
    * Select a block of cells by dragging, Shift+click or Shift+arrow keys. Ctrl/Cmd+C copies
    * it as tab-separated text; with `paste` (default on), Ctrl/Cmd+V pastes clipboard text
-   * into the editable cells from its top-left cell, as one undo step. A single copied value
-   * fills the whole block. Defaults to `false`.
+   * into the editable cells from its top-left cell, as one undo step: clipboard columns go to
+   * data columns only (the selection and row-number columns are passed over, as copy leaves
+   * them out), and cells a `colSpan` covers are skipped. A single copied value fills the whole
+   * block. Defaults to `false`.
    */
   cellSelection?: boolean | CellSelectionConfig<TData>;
   /**
@@ -1638,11 +1739,12 @@ export interface GridOptions<TData = Record<string, unknown>> {
   // Appearance & accessibility
   rowHeight?: number;
   /**
-   * The columns always fill the grid's width exactly, in proportion to their `width`: on
-   * first display, when the grid resizes, and when columns are shown, hidden or pinned. A
-   * column the user resizes keeps that width (also in `getState`), and the others fit around
-   * it; `resetState()` lets it fit again. Columns never go below their `minWidth`: when they
-   * do not fit, the grid scrolls sideways.
+   * The columns grow to fill the grid's width, in proportion to their `width`: on first
+   * display, when the grid resizes, and when columns are shown, hidden or pinned. A column
+   * the user resizes keeps that width (also in `getState`), and the others fit around it;
+   * `resetState()` lets it fit again. Columns only grow: none gets narrower than its `width`
+   * (or its `minWidth` when it has no `width`), so when they do not fit the grid scrolls
+   * sideways. Row-drag grip columns keep their width.
    */
   fitColumns?: boolean;
   /**
@@ -1725,6 +1827,16 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * Default: `true`.
    */
   copyHtml?: boolean;
+  /**
+   * Copying cells prefixes text a spreadsheet would run as a formula (starting with `=`, `+`,
+   * `-`, `@`, tab or carriage return) with `'`, by the same rule as
+   * `CsvExportParams.sanitizeFormulas`: numbers such as `-5` are left as they are. Applies to
+   * the text and the HTML table on the clipboard. Pasting into the grid drops that `'` again,
+   * so a copy within the grid round-trips; an apostrophe typed on purpose before one of those
+   * characters is dropped too (`'abc` keeps it). `false` copies and pastes text unchanged.
+   * Default: `true`.
+   */
+  clipboardSanitizeFormulas?: boolean;
   /**
    * Opens the grid's own menu on a right-click on a body cell (and with the context menu key
    * or Shift+F10 on the focused cell): Copy, Copy with headers and Export CSV (client-side
@@ -2007,15 +2119,19 @@ export interface GridApi<TData = Record<string, unknown>> {
   /**
    * The rows as an Excel workbook (.xlsx): the same rows and columns as `getDataAsCsv`, with
    * numbers, dates and booleans as real Excel values, column group headers as merged cells,
-   * a frozen header and filter buttons.
+   * a frozen header and filter buttons. A sheet holds at most 1,048,576 rows (Excel's limit,
+   * header rows included): rows past it are left out, with a `console.warn`.
    */
   getDataAsExcel: (params?: ExcelExportParams) => Blob;
   /**
    * Downloads the rows as an Excel file (default `export.xlsx`), compressed where the browser
    * has `CompressionStream` (all current browsers), which makes it about ten times smaller
    * than `getDataAsExcel`. The rows are read at once; the download follows a moment later.
+   * The promise resolves once the download has started. When the file can't be built it
+   * rejects with the error, which is also logged with `console.error`. The same 1,048,576-row
+   * limit as `getDataAsExcel` applies.
    */
-  exportDataAsExcel: (params?: ExcelExportParams) => void;
+  exportDataAsExcel: (params?: ExcelExportParams) => Promise<void>;
 
   // Server-Side Data Source
   setServerSideDatasource: (
@@ -2093,11 +2209,17 @@ export interface GridApi<TData = Record<string, unknown>> {
   setLoading: (loading: boolean) => void;
   getRootElement: () => HTMLElement;
   getLocaleText: () => LocaleText | undefined;
+  /**
+   * The grid's `locale` option (`undefined`: the runtime locale), the locale that number
+   * columns without a `valueFormatter` and typed numbers use.
+   */
+  getLocale: () => string | undefined;
   /** Registers a plugin imperatively and returns an unregister/destroy callback. */
   registerPlugin: (plugin: GridPlugin<TData>) => () => void;
   /**
    * Renders cells again in place from the current row data, for values that change without
-   * a data update (a relative time, data mutated in place). Does not filter or sort again.
+   * a data update (a relative time, data mutated in place). Does not filter or sort again,
+   * but the next global search reads every row's text afresh.
    */
   refreshCells: (params?: RefreshCellsParams) => void;
   on: <K extends keyof GridEventMap<TData>>(

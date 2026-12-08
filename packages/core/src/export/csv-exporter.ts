@@ -1,6 +1,10 @@
 import type { CsvExportParams, GridApi, ResolvedColDef, RowNode } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
-import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
+import {
+  getFormattedCellValue,
+  getRawCellValue,
+  isPlainNumberText,
+} from '../pipeline/filter-engine.js';
 
 function escapeCsvField(value: string, separator: string): string {
   const needsQuotes =
@@ -21,10 +25,6 @@ const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
  */
 const FORMULA_SYNTAX = /[=+\-(|!@"\t\r\n]/;
 
-function isPlainNumberText(value: string): boolean {
-  return value.trim() !== '' && Number.isFinite(Number(value));
-}
-
 /** `true` for a finite number or a string that parses as one (`-1250`, `' 3.5 '`). */
 function isNumericRaw(raw: unknown): boolean {
   if (typeof raw === 'number') return Number.isFinite(raw);
@@ -44,7 +44,7 @@ function isNumericRaw(raw: unknown): boolean {
  *   other row data into its output. Text starting with `=`, `@`, tab or CR is always
  *   neutralised, whatever the raw value.
  */
-function neutraliseFormula(value: string, raw?: unknown): string {
+export function neutraliseFormula(value: string, raw?: unknown): string {
   if (!FORMULA_TRIGGER.test(value)) return value;
   if (isPlainNumberText(value)) return value;
   if (
@@ -55,6 +55,25 @@ function neutraliseFormula(value: string, raw?: unknown): string {
     return value;
   }
   return `'${value}`;
+}
+
+/**
+ * Undoes {@link neutraliseFormula} on pasted text: drops one leading `'` when the rest starts
+ * with a formula trigger (`=`, `+`, `-`, `@`, tab or CR). Other text, such as `'abc`, is
+ * left as it is.
+ */
+export function stripFormulaGuard(text: string): string {
+  return text[0] === "'" && FORMULA_TRIGGER.test(text.slice(1)) ? text.slice(1) : text;
+}
+
+/**
+ * One tab-separated field, as spreadsheets write it: text containing a tab or line break, or
+ * starting with `"`, goes in double quotes with inner quotes doubled, so it reads back as one
+ * cell (`parseClipboardTable` and spreadsheets unquote it). Other text is written as it is.
+ */
+export function toTsvField(value: string): string {
+  if (!/[\t\r\n]/.test(value) && value[0] !== '"') return value;
+  return `"${value.replace(/"/g, '""')}"`;
 }
 
 /**
@@ -99,7 +118,8 @@ export function buildCsvString<TData>(
     const line = cols
       .map((col) => {
         const raw = getRawCellValue(node, col, api);
-        const formatted = getFormattedCellValue(node, col, raw, api);
+        // Columns without a valueFormatter export the raw number, not the display text
+        const formatted = getFormattedCellValue(node, col, raw, api, { implicitFormat: false });
         return toField(formatted, raw);
       })
       .join(separator);
@@ -109,18 +129,27 @@ export function buildCsvString<TData>(
   return lines.join('\r\n');
 }
 
+/**
+ * Rows as tab-separated text, the way the grid copies them: the visible data columns, one
+ * line per row. A cell containing a tab or line break (or starting with `"`) is quoted, see
+ * {@link toTsvField}. `sanitizeFormulas` (default `true`) prefixes formula-like text with `'`
+ * by the same rule as `CsvExportParams.sanitizeFormulas`.
+ */
 export function buildTsvString<TData>(
   rows: RowNode<TData>[],
   visibleColumns: ResolvedColDef<TData, unknown>[],
   api: GridApi<TData>,
+  params: { sanitizeFormulas?: boolean } = {},
 ): string {
+  const sanitize = params.sanitizeFormulas ?? true;
   const cols = visibleColumns.filter((c) => !isUtilityColumn(c) && !c.hide);
   return rows
     .map((node) =>
       cols
         .map((col) => {
           const raw = getRawCellValue(node, col, api);
-          return getFormattedCellValue(node, col, raw, api).replace(/[\t\r\n]+/g, ' ');
+          const text = getFormattedCellValue(node, col, raw, api, { implicitFormat: false });
+          return toTsvField(sanitize ? neutraliseFormula(text, raw) : text);
         })
         .join('\t'),
     )

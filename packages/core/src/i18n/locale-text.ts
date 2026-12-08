@@ -98,6 +98,17 @@ export const DEFAULT_LOCALE_TEXT = {
   editCell: 'Edit {column}',
   /** Placeholders: `{error}`. */
   editNotSaved: 'Edit not saved: {error}',
+  /** `booleanColumn` label of true, unless the column sets `trueLabel`. */
+  booleanTrue: 'Yes',
+  /** `booleanColumn` label of false, unless the column sets `falseLabel`. */
+  booleanFalse: 'No',
+  /** What screen readers hear for a `ratingColumn` cell. Placeholders: `{rating}`, `{max}`. */
+  ratingLabel: '{rating} out of {max}',
+  /** A `ratingColumn` cell with reviews. Placeholders: `{rating}`, `{max}`, `{count}`. */
+  ratingLabelWithReviews: plural(
+    '{rating} out of {max}, {count} review',
+    '{rating} out of {max}, {count} reviews',
+  ),
 
   // Pagination
   pageSize: 'Page size:',

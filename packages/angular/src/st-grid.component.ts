@@ -186,7 +186,11 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly contextMenu = input<boolean | undefined>(undefined);
   readonly columnMenuInsights = input<boolean | undefined>(undefined);
   readonly copyHtml = input<boolean | undefined>(undefined);
+  /** Prefix formula-like text with `'` on copy (see `GridOptions.clipboardSanitizeFormulas`). */
+  readonly clipboardSanitizeFormulas = input<boolean | undefined>(undefined);
   readonly searchSyntax = input<boolean | undefined>(undefined);
+  /** BCP 47 locale for typed numbers in filters, search and paste (see `GridOptions.locale`). */
+  readonly locale = input<string | undefined>(undefined);
   readonly cellSelectionSummary = input<boolean | undefined>(undefined);
   readonly loadingSkeleton = input<boolean | undefined>(undefined);
   readonly animateRows = input<boolean | undefined>(undefined);
@@ -425,7 +429,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       contextMenu: this.contextMenu(),
       columnMenuInsights: this.columnMenuInsights(),
       copyHtml: this.copyHtml(),
+      clipboardSanitizeFormulas: this.clipboardSanitizeFormulas(),
       searchSyntax: this.searchSyntax(),
+      locale: this.locale(),
       cellSelectionSummary: this.cellSelectionSummary(),
       loadingSkeleton: this.loadingSkeleton(),
       animateRows: this.animateRows(),

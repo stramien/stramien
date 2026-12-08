@@ -103,6 +103,10 @@ Stramien allows two conditions, as AG Grid does by default (`maxNumConditions: 2
 | `api.setGridOption(key, value)` | `api.updateOptions({ key: value })` |
 | `exportDataAsExcel(params)` / `getDataAsExcel(params)` | The same names, without an Enterprise licence. `fileName`, `sheetName`, `onlySelected`, `columnKeys` → `columnIds`, `skipColumnHeaders` → `skipHeader`. No `excelStyles`: set `excelNumberFormat` on a column for its number format. One sheet; no formulas, images or row group outlines. |
 
+## Group rows and `valueGetter`
+
+As in AG Grid, a group row has its aggregates in `node.aggData`, by column id. Its grouped values are in `node.groupData`, keyed by each grouped column's own id (AG Grid keys them by the auto group column). Stramien never calls a `valueGetter` for a group row, so a getter does not need a `params.data ? ... : null` guard: a computed column shows its `aggFunc` aggregate on group rows, or nothing without one.
+
 ## Change detection
 
 Stramien compares a cell's old and new raw value with `Object.is`, and two `Date` objects with the same time as equal. A `valueGetter` that returns a new array or object on every call makes its cells change, and flash, on every update. Return a primitive or a `Date`, and format it for display. See [Live data updates](./guides.md#2-live-data-updates).

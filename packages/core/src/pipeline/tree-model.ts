@@ -1,5 +1,7 @@
 import type { FilterModel, GridApi, ResolvedColDef, RowNode, SortModelItem } from '../api/types.js';
-import { filterRowNodes, getRawCellValue } from './filter-engine.js';
+import { setFieldValue } from '../values/cell-value.js';
+import { aggregate } from './aggregate.js';
+import { filterRowNodes, type QuickFilterCache } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
 
 export interface TreeBuildConfig<TData> {
@@ -8,12 +10,15 @@ export interface TreeBuildConfig<TData> {
   treeColDef?: ResolvedColDef<TData, unknown>;
   /**
    * Fills extra fields of a synthesized group row's data (row grouping: the grouped columns'
-   * values). Runs before the tree column's key and the aggregates are written.
+   * values). `groupData` is the row's {@link RowNode.groupData}: the same values by column id,
+   * so a grouped column without a `field` (a `valueGetter` column) has a value too. Runs
+   * before the tree column's key and the aggregates are written.
    */
   fillGroupData?: (
     data: Record<string, unknown>,
     level: number,
     realDescendants: RowNode<TData>[],
+    groupData: Record<string, unknown>,
   ) => void;
   groupDefaultExpanded: number;
   /**
@@ -70,61 +75,6 @@ function makePathKey(path: string[]): string {
   return key;
 }
 
-function setNestedField(target: Record<string, unknown>, field: string, value: unknown): void {
-  if (!field.includes('.')) {
-    target[field] = value;
-    return;
-  }
-  const parts = field.split('.');
-  let current: Record<string, unknown> = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i]!;
-    if (typeof current[part] !== 'object' || current[part] === null) {
-      current[part] = {};
-    }
-    current = current[part] as Record<string, unknown>;
-  }
-  current[parts[parts.length - 1]!] = value;
-}
-
-function toAggregatableNumbers(values: unknown[]): number[] {
-  const out: number[] = [];
-  for (const v of values) {
-    if (typeof v === 'number') {
-      if (Number.isFinite(v)) out.push(v);
-    } else if (typeof v === 'string' && v.trim() !== '') {
-      const n = Number(v);
-      if (Number.isFinite(n)) out.push(n);
-    }
-  }
-  return out;
-}
-
-export function computeGroupAggregation<TData>(
-  col: ResolvedColDef<TData, unknown>,
-  descendants: RowNode<TData>[],
-  api: GridApi<TData>,
-): unknown {
-  if (!col.aggFunc) return undefined;
-  const values = descendants.map((n) => getRawCellValue(n, col, api));
-  if (typeof col.aggFunc === 'function') {
-    return col.aggFunc({ values, nodes: descendants, colDef: col, api });
-  }
-  const nums = toAggregatableNumbers(values);
-  switch (col.aggFunc) {
-    case 'count':
-      return values.filter((v) => v !== null && v !== undefined && v !== '').length;
-    case 'sum':
-      return nums.reduce((acc, n) => acc + n, 0);
-    case 'avg':
-      return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
-    case 'min':
-      return nums.length > 0 ? nums.reduce((a, b) => Math.min(a, b)) : null;
-    case 'max':
-      return nums.length > 0 ? nums.reduce((a, b) => Math.max(a, b)) : null;
-  }
-}
-
 export function clearTreeMetadata<TData>(nodes: RowNode<TData>[]): void {
   for (const node of nodes) {
     node.treeLevel = undefined;
@@ -154,6 +104,10 @@ export function buildTreeResult<TData>(
   config: TreeBuildConfig<TData>,
   searchSyntax = true,
   externalFilter: ((node: RowNode<TData>) => boolean) | null = null,
+  /** The grid's `locale`, for numbers typed in the global search. */
+  locale?: string,
+  /** The grid's cache of each row's quick-filter text. */
+  quickFilterCache?: QuickFilterCache<TData> | null,
 ): TreeBuildResult<TData> {
   const hasFilter =
     Object.keys(filterModel).length > 0 ||
@@ -168,6 +122,8 @@ export function buildTreeResult<TData>(
         api,
         searchSyntax,
         externalFilter,
+        locale,
+        quickFilterCache,
       )
     : allNodes;
   const matchedIds = hasFilter ? new Set(realFilteredNodes.map((n) => n.id)) : null;
@@ -254,7 +210,8 @@ export function buildTreeResult<TData>(
   }
 
   // Prune branches that do not match the active filter and collect real descendants for rollups
-  const aggColumns = columns.filter((c) => Boolean(c.aggFunc) && Boolean(c.field));
+  // Every aggFunc column, with or without a field: a valueGetter column aggregates too
+  const aggColumns = columns.filter((c) => Boolean(c.aggFunc));
   const nodeById = new Map<string, RowNode<TData>>();
 
   const finalizeEntry = (
@@ -290,17 +247,22 @@ export function buildTreeResult<TData>(
 
     if (entry.node === null) {
       // Synthesize a filler group row for intermediate path segments without a backing row
+      // Its values live by column id (read by getRawCellValue, which never calls a
+      // valueGetter for a group row) and, for columns with a field, in its data as well, for
+      // formatters and renderers that read `data`
       const synthData: Record<string, unknown> = {};
-      config.fillGroupData?.(synthData, entry.level, realDescendants);
-      if (config.treeColDef?.field) {
-        setNestedField(synthData, config.treeColDef.field, entry.key);
+      const groupData: Record<string, unknown> = Object.create(null);
+      const aggData: Record<string, unknown> = Object.create(null);
+      config.fillGroupData?.(synthData, entry.level, realDescendants, groupData);
+      if (config.treeColDef) {
+        groupData[config.treeColDef.colId] = entry.key;
+        if (config.treeColDef.field) setFieldValue(synthData, config.treeColDef.field, entry.key);
       }
       for (const col of aggColumns) {
-        if (!col.field) continue;
-        const aggVal = computeGroupAggregation(col, realDescendants, api);
-        if (aggVal !== undefined) {
-          setNestedField(synthData, col.field, aggVal);
-        }
+        const aggVal = aggregate(col, realDescendants, api);
+        if (aggVal === undefined) continue;
+        aggData[col.colId] = aggVal;
+        if (col.field) setFieldValue(synthData, col.field, aggVal);
       }
       entry.node = {
         id: `__st_tree_group__:${entry.pathKey}`,
@@ -309,6 +271,8 @@ export function buildTreeResult<TData>(
         rowIndex: -1,
         selected: false,
         isGroupRow: true,
+        groupData,
+        aggData,
       };
     } else {
       entry.node.isGroupRow = false;

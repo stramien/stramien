@@ -57,6 +57,13 @@ export const fr: CompleteLocaleText = {
   treeToggle: 'Développer ou réduire {label}',
   editCell: 'Modifier {column}',
   editNotSaved: `Modification non enregistrée${NBSP}: {error}`,
+  booleanTrue: 'Oui',
+  booleanFalse: 'Non',
+  ratingLabel: '{rating} sur {max}',
+  ratingLabelWithReviews: plural(
+    '{rating} sur {max}, {count} avis',
+    '{rating} sur {max}, {count} avis',
+  ),
 
   // Pagination
   pageSize: `Taille de page${NBSP}:`,

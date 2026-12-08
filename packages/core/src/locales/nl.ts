@@ -46,6 +46,13 @@ export const nl: CompleteLocaleText = {
   treeToggle: '{label} in- of uitklappen',
   editCell: '{column} bewerken',
   editNotSaved: 'Wijziging niet opgeslagen: {error}',
+  booleanTrue: 'Ja',
+  booleanFalse: 'Nee',
+  ratingLabel: '{rating} van {max}',
+  ratingLabelWithReviews: plural(
+    '{rating} van {max}, {count} beoordeling',
+    '{rating} van {max}, {count} beoordelingen',
+  ),
 
   // Pagination
   pageSize: 'Paginagrootte:',

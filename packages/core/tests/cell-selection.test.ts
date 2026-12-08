@@ -104,13 +104,14 @@ describe('parseClipboardTable', () => {
 
 describe('parsePastedNumber', () => {
   it('reads formatted numbers', () => {
-    expect(parsePastedNumber('1250')).toBe(1250);
-    expect(parsePastedNumber('$1,250.50')).toBe(1250.5);
-    expect(parsePastedNumber('(1,250)')).toBe(-1250);
-    expect(parsePastedNumber('€ 1.250,75')).toBe(1250.75);
-    expect(parsePastedNumber('3,5')).toBe(3.5);
-    expect(parsePastedNumber('12 %')).toBe(12);
-    expect(parsePastedNumber('abc')).toBeNull();
+    // Separators read in the locale; en-US here so the test does not depend on the machine
+    expect(parsePastedNumber('1250', 'en-US')).toBe(1250);
+    expect(parsePastedNumber('$1,250.50', 'en-US')).toBe(1250.5);
+    expect(parsePastedNumber('(1,250)', 'en-US')).toBe(-1250);
+    expect(parsePastedNumber('€ 1.250,75', 'en-US')).toBe(1250.75);
+    expect(parsePastedNumber('3,5', 'en-US')).toBe(3.5);
+    expect(parsePastedNumber('12 %', 'en-US')).toBe(12);
+    expect(parsePastedNumber('abc', 'en-US')).toBeNull();
   });
 });
 
@@ -190,7 +191,7 @@ describe('cell selection', () => {
   });
 
   it('pastes a block into editable cells, parsing values, as one undo step', () => {
-    const { api, rows, changes, cell, mouse, paste, live } = setup();
+    const { api, rows, changes, cell, mouse, paste, live } = setup({ locale: 'en-US' });
     mouse('mousedown', cell(0, 0));
     mouse('mouseup', cell(0, 0));
     const ev = paste(cell(0, 0), 'Avocado\t$1,200\t-5\tX9\nBlueberry\t7\t25\tY9\n');

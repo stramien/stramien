@@ -1,11 +1,7 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
-import {
-  BLANK_SET_KEY,
-  getFormattedCellValue,
-  getRawCellValue,
-  setFilterKey,
-} from './filter-engine.js';
-import { computeGroupAggregation } from './tree-model.js';
+import { getFormattedCellValue, getRawCellValue } from '../values/cell-value.js';
+import { aggregate as aggregateColumn } from './aggregate.js';
+import { BLANK_SET_KEY, setFilterKey } from './filter-engine.js';
 
 export const PIVOT_GROUP_COL_ID = '__st_pivot_group__';
 const RESULT_PREFIX = '__st_pivot__:';
@@ -44,6 +40,13 @@ export interface PivotBuild<TData> {
    * signature, the grid keeps the old columns and moves the new map into their holder.
    */
   keys: { keyOf: Map<RowNode<TData>, string> };
+}
+
+/** One group's rows split by key path, and the key map and row count it was made from. */
+interface Buckets<TData> {
+  keyOf: Map<RowNode<TData>, string>;
+  length: number;
+  byPath: Map<string, RowNode<TData>[]>;
 }
 
 interface KeyLevel<TData> {
@@ -87,7 +90,7 @@ export { isPivotColId };
 /**
  * The columns of a pivot table: a group column for the row keys, the total columns, and one
  * column per pivot key and value column. Each carries an `aggFunc` that aggregates only the
- * rows with its key, so the row grouping tree fills the group rows, and `pinnedBottomSummary`
+ * rows with its key (read from the group's rows split by key once, not rescanned per column), so the row grouping tree fills the group rows, and `pinnedBottomSummary`
  * the grand totals, without knowing about pivoting.
  */
 export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBuild<TData> {
@@ -107,7 +110,8 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   for (const node of rows) {
     const levels: KeyLevel<TData>[] = pivotColumns.map((col) => {
       const raw = getRawCellValue(node, col, api);
-      const formatted = getFormattedCellValue(node, col, raw, api);
+      // Keys match set-filter keys: the raw number, not its display format
+      const formatted = getFormattedCellValue(node, col, raw, api, { implicitFormat: false });
       const key = setFilterKey(raw, formatted);
       return {
         key,
@@ -128,11 +132,34 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     return 0;
   });
 
+  // Each group's rows split by key path in one pass, shared by all result columns. The row
+  // grouping tree and the summary row pass one array per group per recompute, so the array
+  // is the cache key; a new key map (a rebuild with the same columns) or a changed length
+  // makes a new split.
+  const bucketCache = new WeakMap<RowNode<TData>[], Buckets<TData>>();
+  const bucketOf = (nodes: RowNode<TData>[], path: string): RowNode<TData>[] => {
+    const keyOf = keys.keyOf;
+    let cached = bucketCache.get(nodes);
+    if (!cached || cached.keyOf !== keyOf || cached.length !== nodes.length) {
+      const byPath = new Map<string, RowNode<TData>[]>();
+      for (const n of nodes) {
+        const p = keyOf.get(n);
+        if (p === undefined) continue;
+        const bucket = byPath.get(p);
+        if (bucket) bucket.push(n);
+        else byPath.set(p, [n]);
+      }
+      cached = { keyOf, length: nodes.length, byPath };
+      bucketCache.set(nodes, cached);
+    }
+    return cached.byPath.get(path) ?? [];
+  };
+
   const aggregate = (valueCol: ResolvedColDef<TData, unknown>, nodes: RowNode<TData>[]) => {
     // A group without rows for a key shows an empty cell, not a zero
     if (nodes.length === 0) return undefined;
     if (isCount) return nodes.length;
-    return computeGroupAggregation(valueCol, nodes, api);
+    return aggregateColumn(valueCol, nodes, api);
   };
 
   const single = valueColumns.length === 1;
@@ -207,11 +234,7 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
               ? text.count
               : text.valueHeader(valueCol),
         headerGroupPath,
-        aggFunc: ({ nodes }) =>
-          aggregate(
-            valueCol,
-            nodes.filter((n) => keys.keyOf.get(n) === path),
-          ),
+        aggFunc: ({ nodes }) => aggregate(valueCol, bucketOf(nodes, path)),
         pivotRole: 'result' as const,
         pivotKeys: labels,
       });

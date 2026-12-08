@@ -51,7 +51,13 @@ import { spanOwnerIndex } from '../columns/col-span.js';
 import { ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
-import { parseClipboardTable, parsePastedNumber } from '../editing/clipboard.js';
+import {
+  getPasteNumberParser,
+  normalizeShownText,
+  parseClipboardTable,
+  parsePastedDate,
+  parsePastedNumber,
+} from '../editing/clipboard.js';
 import { fillSeries } from '../editing/fill-series.js';
 import { type CellEditRecord, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import {
@@ -59,9 +65,19 @@ import {
   buildHtmlTable,
   downloadBlob,
   downloadCsvFile,
+  neutraliseFormula,
+  stripFormulaGuard,
+  toTsvField,
 } from '../export/csv-exporter.js';
 import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
+import {
+  aggregate,
+  averageForFormatter,
+  isCountedCell,
+  isNumericCell,
+  roundAggregate,
+} from '../pipeline/aggregate.js';
 import {
   BLANK_SET_KEY,
   filterRowNodes,
@@ -72,6 +88,7 @@ import {
   parseLocalDate,
   resolveColumnFilterType,
   sameCellValue,
+  setFieldValue,
   setFilterKey,
 } from '../pipeline/filter-engine.js';
 import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
@@ -86,6 +103,7 @@ import {
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
+import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
 import { countMatches, type FindActive, type FindCell, findIndexOf, findMatchAt } from './find.js';
 
 function shallowEqual(a: unknown, b: unknown): boolean {
@@ -103,40 +121,6 @@ function shallowEqual(a: unknown, b: unknown): boolean {
     }
   }
   return true;
-}
-
-function setFieldValue(target: Record<string, unknown>, field: string, value: unknown): void {
-  if (!field.includes('.')) {
-    target[field] = value;
-    return;
-  }
-  const parts = field.split('.');
-  let current: Record<string, unknown> = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const key = parts[i]!;
-    if (typeof current[key] !== 'object' || current[key] === null) {
-      current[key] = {};
-    }
-    current = current[key] as Record<string, unknown>;
-  }
-  current[parts[parts.length - 1]!] = value;
-}
-
-/**
- * Numeric values for the built-in aggregations. Blank cells (null, undefined, empty or
- * whitespace-only strings) and non-numeric values are skipped rather than coerced to 0.
- */
-function toAggregatableNumbers(values: unknown[]): number[] {
-  const out: number[] = [];
-  for (const v of values) {
-    if (typeof v === 'number') {
-      if (Number.isFinite(v)) out.push(v);
-    } else if (typeof v === 'string' && v.trim() !== '') {
-      const n = Number(v);
-      if (Number.isFinite(n)) out.push(n);
-    }
-  }
-  return out;
 }
 
 /**
@@ -329,6 +313,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // Catch up on the ticks skipped while hidden
     const all = new Set<string>();
     for (const ids of this.refreshColumns.values()) for (const id of ids) all.add(id);
+    this.rowModel.quickFilterCache.clear();
     this.renderer.refreshCells(undefined, all);
   };
 
@@ -384,6 +369,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     this.rowModel.setMode(options.rowModelType ?? 'clientSide');
     this.rowModel.setSearchSyntax(options.searchSyntax !== false);
+    this.rowModel.setLocale(options.locale);
     this.syncRowGroupEnv();
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
@@ -398,7 +384,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     if (this.rowModel.getMode() === 'clientSide') {
       this.rowModel.setRowData(
-        options.rowData,
+        options.rowData ?? [],
         options.getRowId,
         this.selectionController.getSelectedIds(),
       );
@@ -481,6 +467,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getSortModel: () => this.sortModel,
       getFilterModel: () => this.filterModel,
       getQuickFilterText: () => this.quickFilterText,
+      getLocale: () => this.options.locale,
       getGlobalSearchConfig: () => normalizeGlobalSearch(this.options.globalSearch, this.t),
       getColumnChooserEnabled: () => Boolean(this.options.columnChooser),
       getCsvExportEnabled: () => Boolean(this.options.csvExport),
@@ -547,7 +534,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onExportExcel: () => {
         const cfg =
           typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
-        this.api.exportDataAsExcel(cfg);
+        // A failure is already logged; nothing waits on the button's promise
+        this.api.exportDataAsExcel(cfg).catch(() => {});
       },
       onResetState: () => this.api.resetState(),
       onRetryServerSide: () => this.api.refreshServerSide(),
@@ -892,6 +880,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api);
   }
 
+  /**
+   * How often find's normalised query occurs in a cell. A number column without a
+   * `valueFormatter` shows `12,345`; when that text has no match, its raw `12345` is tried, so
+   * both spellings find the cell (matches are not added up: highlights index the shown text).
+   */
+  private findCellCount(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>, q: string) {
+    const count = countMatches(this.findCellText(node, col), q);
+    if (count > 0 || col.dataType !== 'number' || col.valueFormatter) return count;
+    const raw = getRawCellValue(node, col, this.api);
+    return typeof raw === 'number' ? countMatches(String(raw), q) : 0;
+  }
+
   /** Finds the matches again: every displayed cell over all pages, in display order. */
   private computeFind(): void {
     const q = normalizeForSearch(this.findQuery.trim());
@@ -905,15 +905,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const cols = flat
       .map((col, index) => ({ col, index }))
       .filter(({ col }) => !isUtilityColumn(col));
-    const byZone = cols.some(({ col }) => col.colSpan !== undefined)
-      ? this.columnController.getDisplayedColumnsByZone()
-      : null;
-    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
+    const covered = this.spanCoverage();
     for (const node of nodes) {
       for (const { col, index } of cols) {
         // A covered cell (colSpan) is not shown
-        if (zones && spanOwnerIndex(node, zones, index, this.api) !== index) continue;
-        const count = countMatches(this.findCellText(node, col), q);
+        if (covered(node, index)) continue;
+        const count = this.findCellCount(node, col, q);
         if (count === 0) continue;
         this.findCells.push({ rowId: node.id, colId: col.colId, count });
         this.findTotal += count;
@@ -1185,26 +1182,36 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const path: string[] = totalKey === null ? [] : [totalKey];
         for (const col of groupCols) {
           const raw = getRawCellValue(node, col, this.api);
-          path.push(setFilterKey(raw, getFormattedCellValue(node, col, raw, this.api)));
+          path.push(
+            setFilterKey(
+              raw,
+              getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+            ),
+          );
         }
         path.push(node.id);
         return path;
       };
       // Group rows carry their (and their ancestors') grouped values, so sorting by a grouped
       // column orders the groups and a visible grouped column shows its value
-      fillGroupData = (data, level, descendants) => {
+      fillGroupData = (data, level, descendants, groupData) => {
         const first = descendants[0];
         if (!first) return;
         for (let i = 0; i <= level && i < groupCols.length; i++) {
           const col = groupCols[i]!;
-          if (col.field) setFieldValue(data, col.field, getRawCellValue(first, col, this.api));
+          const raw = getRawCellValue(first, col, this.api);
+          groupData[col.colId] = raw;
+          if (col.field) setFieldValue(data, col.field, raw);
         }
         if (pivot) {
           // The pivot group column's value: this level's key, which it sorts by
           const col = groupCols[level];
           const raw = col ? getRawCellValue(first, col, this.api) : undefined;
           (data as Record<string, unknown>)[PIVOT_GROUP_COL_ID] = col
-            ? setFilterKey(raw, getFormattedCellValue(first, col, raw, this.api))
+            ? setFilterKey(
+                raw,
+                getFormattedCellValue(first, col, raw, this.api, { implicitFormat: false }),
+              )
             : totalKey;
         }
       };
@@ -1297,32 +1304,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     for (const col of cols) {
       if (!col.aggFunc) continue;
-      const values = nodes.map((n) => getRawCellValue(n, col, this.api));
-      let aggValue: unknown;
-
-      if (typeof col.aggFunc === 'function') {
-        aggValue = col.aggFunc({ values, nodes, colDef: col, api: this.api });
-      } else {
-        const nums = toAggregatableNumbers(values);
-        switch (col.aggFunc) {
-          case 'count':
-            aggValue = values.filter((v) => v !== null && v !== undefined && v !== '').length;
-            break;
-          case 'sum':
-            aggValue = nums.reduce((acc, n) => acc + n, 0);
-            break;
-          case 'avg':
-            // 0 for an empty set, as in 0.1.0, so existing formatters never receive null
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
-            break;
-          case 'min':
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => Math.min(a, b)) : null;
-            break;
-          case 'max':
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => Math.max(a, b)) : null;
-            break;
-        }
-      }
+      const aggValue = aggregate(col, nodes, this.api);
 
       if (col.summaryFormatter) {
         formattedCells[col.colId] = col.summaryFormatter({
@@ -1332,9 +1314,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         });
       } else if (col.aggFunc === 'count') {
         formattedCells[col.colId] = String(aggValue ?? 0);
-      } else if (col.aggFunc === 'avg' && typeof aggValue === 'number' && !col.valueFormatter) {
-        // Without a formatter, show averages with at most two decimals instead of 0.333333…
-        formattedCells[col.colId] = String(Math.round(aggValue * 100) / 100);
+      } else if (col.aggFunc === 'avg' && typeof aggValue === 'number') {
+        // At most two decimals (0.33, not 0.333333…), unless the formatter fixes its own
+        formattedCells[col.colId] = getFormattedCellValue(
+          dummyNode,
+          col,
+          averageForFormatter(col, aggValue),
+          this.api,
+        );
       } else {
         formattedCells[col.colId] = getFormattedCellValue(dummyNode, col, aggValue, this.api);
       }
@@ -1457,7 +1444,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         });
         if (!ok) continue;
       } else if (colDef.field) {
-        setFieldValue(node.data as Record<string, unknown>, colDef.field, newValue);
+        // A refused field path (one with a __proto__ segment, say) stores nothing
+        if (!setFieldValue(node.data as Record<string, unknown>, colDef.field, newValue)) continue;
       } else {
         continue;
       }
@@ -1477,6 +1465,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     if (applied.length === 0) return applied;
 
+    // The rows changed in place: their search text must be read again (all rows when a
+    // valueSetter ran, as it may write anywhere)
+    if (applied.some((c) => c.colDef.valueSetter)) this.rowModel.quickFilterCache.clear();
+    else this.rowModel.quickFilterCache.invalidate(applied.map((c) => c.node));
     this.recomputeDataOnly(changes);
 
     for (const { node, colDef, oldValue, newValue } of applied) {
@@ -1550,15 +1542,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       if (node.isGroupRow) continue;
       for (const col of cols) {
         const raw = getRawCellValue(node, col, this.api);
-        if (raw === null || raw === undefined || raw === '') continue;
+        if (!isCountedCell(raw)) continue;
         count++;
-        const n =
-          typeof raw === 'number'
-            ? raw
-            : col.dataType === 'number' && typeof raw === 'string'
-              ? Number(raw)
-              : Number.NaN;
-        if (!Number.isFinite(n)) continue;
+        if (!isNumericCell(raw, col)) continue;
+        const n = Number(raw);
         numberCount++;
         sum += n;
         if (n < min) min = n;
@@ -1575,7 +1562,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // One column, or columns sharing a formatter: format the totals like their cells
     const formatters = new Set([...numberCols].map((c) => c.valueFormatter));
     const col = formatters.size === 1 ? [...numberCols][0]! : null;
-    const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+    const plain = getNumberFormat(this.options.locale);
     const dummyNode: RowNode<TData> = {
       id: '__st_range_summary__',
       data: {} as TData,
@@ -1591,10 +1578,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           // fall through
         }
       }
-      return plain.format(value);
+      return plain(value);
     };
-    // A formatter gets the average rounded to two decimals, not 133.33333333333334
-    const avg = Math.round(out.avg * 100) / 100;
+    // Two decimals (€133.33, not €133.33333333333334), unless the formatter fixes its own
+    const avg = col ? averageForFormatter(col, out.avg, true) : roundAggregate(out.avg);
     out.formatted = { sum: format(sum), avg: format(avg), min: format(min), max: format(max) };
     return out;
   }
@@ -1649,13 +1636,20 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   /**
    * Pastes clipboard text into the editable cells from the top-left cell of the selected
-   * block (or the focused cell). A single value fills the whole block. One undo step.
+   * block (or the focused cell): clipboard columns go to the data columns at or after it,
+   * utility columns passed over, and cells a span covers are skipped. A single value fills
+   * the whole block. One undo step.
    */
   private handlePaste(text: string, focused: GridFocusPosition | null): void {
     const cfg = this.options.cellSelection;
     if (!cfg || (typeof cfg === 'object' && cfg.paste === false)) return;
-    const table = parseClipboardTable(text);
+    let table = parseClipboardTable(text);
     if (table.length === 0) return;
+    // Undo the `'` that copy puts before formula-like text, so a copy within the grid
+    // pastes back unchanged
+    if (this.options.clipboardSanitizeFormulas !== false) {
+      table = table.map((row) => row.map(stripFormulaGuard));
+    }
     const bounds =
       this.getCellRangeBounds() ??
       (focused
@@ -1674,24 +1668,48 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       table.length === 1 &&
       table[0]!.length === 1 &&
       (bounds.bottom > bounds.top || bounds.right > bounds.left);
-    const height = fill ? bounds.bottom - bounds.top + 1 : table.length;
-    const width = fill ? bounds.right - bounds.left + 1 : Math.max(...table.map((r) => r.length));
+    // Clipboard lines past the last row have nowhere to go
+    const height = Math.min(
+      fill ? bounds.bottom - bounds.top + 1 : table.length,
+      Math.max(0, rows.length - bounds.top),
+    );
+    // Clipboard columns map onto data columns only, the way copy leaves utility columns
+    // (selection, row number, ...) out: a copied block pastes back where it came from
+    const targets: number[] = [];
+    for (let i = bounds.left; i < cols.length && (!fill || i <= bounds.right); i++) {
+      if (!isUtilityColumn(cols[i]!)) targets.push(i);
+    }
+    // A loop, not Math.max(...): spreading one argument per line overflows on a huge paste
+    let width = targets.length;
+    if (!fill) {
+      let widest = 0;
+      for (let r = 0; r < height && widest < width; r++) {
+        widest = Math.max(widest, table[r]!.length);
+      }
+      width = Math.min(width, widest);
+    }
+    const covered = this.spanCoverage();
 
     const list: PendingCellChange<TData>[] = [];
     let skipped = 0;
+    const firstCol = targets[0] ?? bounds.left;
     let lastRow = bounds.top;
-    let lastCol = bounds.left;
+    let lastCol = firstCol;
     for (let r = 0; r < height; r++) {
       const node = rows[bounds.top + r];
       if (!node) break;
       for (let c = 0; c < width; c++) {
-        const col = cols[bounds.left + c];
-        if (!col) break;
+        const index = targets[c]!;
         const cellText = fill ? table[0]![0]! : table[r]?.[c];
         if (cellText === undefined) continue;
         lastRow = Math.max(lastRow, bounds.top + r);
-        lastCol = Math.max(lastCol, bounds.left + c);
-        const change = this.checkedCellChange(node, col, { text: cellText });
+        lastCol = Math.max(lastCol, index);
+        // A cell a span covers is not shown, so it is not edited
+        if (covered(node, index)) {
+          skipped++;
+          continue;
+        }
+        const change = this.checkedCellChange(node, cols[index]!, { text: cellText });
         if (change === 'skip') skipped++;
         else if (change) list.push(change);
       }
@@ -1711,7 +1729,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     // Select what was pasted, so it can be checked or copied again
     this.setCellRangeInternal(
-      { rowIndex: bounds.top, colIndex: bounds.left },
+      { rowIndex: bounds.top, colIndex: firstCol },
       { rowIndex: lastRow, colIndex: lastCol },
     );
     this.renderer.announce(
@@ -1730,13 +1748,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private checkedCellChange(
     node: RowNode<TData>,
     col: ResolvedColDef<TData, unknown>,
-    next: { text: string } | { value: unknown },
+    next: { text: string; plain?: boolean } | { value: unknown },
   ): PendingCellChange<TData> | 'skip' | null {
     if (node.isGroupRow || isUtilityColumn(col) || !this.isCellEditable(node, col)) return 'skip';
     const oldValue = getRawCellValue(node, col, this.api);
     let value: unknown;
     if ('text' in next) {
-      const parsed = this.parsePastedValue(node, col, oldValue, next.text);
+      const parsed = this.parsePastedValue(node, col, oldValue, next.text, next.plain);
       if (!parsed.ok) return 'skip';
       value = parsed.value;
     } else {
@@ -1755,6 +1773,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     if (sameCellValue(oldValue, value)) return null;
     return { node, colDef: col, oldValue, newValue: value };
+  }
+
+  /**
+   * Whether a cell is covered by another cell's column span (`colSpan`), so it is not shown:
+   * a test by flat displayed column index. Paste, fill and find all leave covered cells
+   * alone. Build it once per pass; it is always false when no displayed column spans.
+   */
+  private spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean {
+    const cols = this.columnController.getDisplayedColumnsFlat();
+    if (!cols.some((c) => c.colSpan !== undefined)) return () => false;
+    const byZone = this.columnController.getDisplayedColumnsByZone();
+    const zones = [byZone.left, byZone.center, byZone.right];
+    return (node, flatIndex) => spanOwnerIndex(node, zones, flatIndex, this.api) !== flatIndex;
   }
 
   /** The fill handle's settings (`cellSelection.handle`), or null when there is none. */
@@ -1788,12 +1819,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const fillable = (col: ResolvedColDef<TData, unknown> | undefined) =>
       Boolean(col && !col.suppressFillHandle && !isUtilityColumn(col));
     // Cells a span covers are not shown, so they are not filled either
-    const byZone = cols.some((c) => c.colSpan !== undefined)
-      ? this.columnController.getDisplayedColumnsByZone()
-      : null;
-    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
-    const covered = (node: RowNode<TData>, c: number) =>
-      zones !== null && spanOwnerIndex(node, zones, c, this.api) !== c;
+    const covered = this.spanCoverage();
 
     const vertical = target.top !== source.top || target.bottom !== source.bottom;
     const grows = vertical
@@ -1870,7 +1896,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             col,
           });
           // Another column: through text, so it gets that column's type
-          take(this.checkedCellChange(node, col, { text: fillValueText(value) }));
+          take(
+            this.checkedCellChange(node, col, {
+              text: fillValueText(value),
+              plain: typeof value === 'number',
+            }),
+          );
         }
       }
     }
@@ -1930,12 +1961,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return custom === false ? p.value : custom;
   }
 
-  /** Converts pasted text to the column's value type, as its built-in editor would. */
+  /**
+   * Converts pasted text to the column's value type, reading it the way the column shows
+   * values: number presets read their own format (locale, percent scale), date columns their
+   * formatted dates, boolean columns their labels. `plain` marks a number written by the
+   * fill as `String(value)`, which is read as it is rather than in a locale.
+   */
   private parsePastedValue(
     node: RowNode<TData>,
     col: ResolvedColDef<TData, unknown>,
     oldValue: unknown,
     text: string,
+    plain = false,
   ): { ok: true; value: unknown } | { ok: false } {
     if (col.valueParser) {
       return { ok: true, value: this.parseCellValue(node, col, oldValue, text, 'text') };
@@ -1954,13 +1991,26 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const trimmed = text.trim();
     if (type === 'number' || col.dataType === 'number') {
       if (trimmed === '') return { ok: true, value: null };
-      const num = parsePastedNumber(trimmed);
+      const parse = getPasteNumberParser(col.valueFormatter);
+      const num =
+        plain && isPlainNumberText(trimmed)
+          ? Number(trimmed)
+          : parse
+            ? parse(trimmed, this.options.locale)
+            : parsePastedNumber(trimmed, this.options.locale);
       return num === null ? { ok: false } : { ok: true, value: num };
     }
     if (type === 'checkbox' || col.dataType === 'boolean') {
-      const lower = trimmed.toLowerCase();
-      if (['true', 'yes', '1', 'x', '✓'].includes(lower)) return { ok: true, value: true };
-      if (['false', 'no', '0', ''].includes(lower)) return { ok: true, value: false };
+      const lower = normalizeShownText(trimmed);
+      // The column's own labels first (booleanColumn's trueLabel / falseLabel, localized)
+      const yes = this.formatPastedCandidate(node, col, true);
+      const no = this.formatPastedCandidate(node, col, false);
+      if (yes !== null && no !== null && normalizeShownText(yes) !== normalizeShownText(no)) {
+        if (lower !== '' && lower === normalizeShownText(yes)) return { ok: true, value: true };
+        if (lower !== '' && lower === normalizeShownText(no)) return { ok: true, value: false };
+      }
+      if (['true', 'yes', 'on', '1', 'x', '✓'].includes(lower)) return { ok: true, value: true };
+      if (['false', 'no', 'off', '0', ''].includes(lower)) return { ok: true, value: false };
       return { ok: false };
     }
     if (type === 'select' && editor.params.values) {
@@ -1970,7 +2020,25 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         options.find((o) => o.label.toLowerCase() === trimmed.toLowerCase());
       return match ? { ok: true, value: match.value } : { ok: false };
     }
+    if (type === 'date' || col.dataType === 'date') {
+      return parsePastedDate(text, oldValue, (value) =>
+        this.formatPastedCandidate(node, col, value),
+      );
+    }
     return { ok: true, value: this.parseCellValue(node, col, oldValue, text, type) };
+  }
+
+  /** The text a cell would show for `value`, or null when the column's formatter throws. */
+  private formatPastedCandidate(
+    node: RowNode<TData>,
+    col: ResolvedColDef<TData, unknown>,
+    value: unknown,
+  ): string | null {
+    try {
+      return getFormattedCellValue(node, col, value, this.api);
+    } catch {
+      return null;
+    }
   }
 
   /** `filterPanel`: the columns with a section, and the kind of control each gets. */
@@ -2040,6 +2108,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.quickFilterText,
           this.api,
           this.options.searchSyntax !== false,
+          null,
+          this.options.locale,
+          this.rowModel.quickFilterCache,
         )
       : nodes;
     const active = Object.entries(this.filterModel)
@@ -2053,7 +2124,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const counts = new Map<string, Map<string, number>>(cols.map((c) => [c.colId, new Map()]));
     const keyOf = (node: RowNode<TData>, col: ResolvedColDef<TData, unknown>) => {
       const raw = getRawCellValue(node, col, this.api);
-      return setFilterKey(raw, getFormattedCellValue(node, col, raw, this.api));
+      return setFilterKey(
+        raw,
+        getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+      );
     };
     for (const node of searched) {
       let failedCol: string | null = null;
@@ -2111,12 +2185,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         return null;
       }
-      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-      if (col.dataType === 'number' && typeof raw === 'string' && raw.trim() !== '') {
-        const n = Number(raw);
-        return Number.isFinite(n) ? n : null;
-      }
-      return null;
+      return isNumericCell(raw, col) ? Number(raw) : null;
     };
     for (const node of nodes) {
       const raw = getRawCellValue(node, col, this.api);
@@ -2167,7 +2236,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       out.max = format(max.raw);
       if (!isDate) {
         const avg = sum / numCount;
-        out.avg = col.valueFormatter ? format(avg) : String(Math.round(avg * 100) / 100);
+        out.avg = format(averageForFormatter(col, avg));
       }
     }
     return out;
@@ -2410,7 +2479,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /**
    * Copies cells as tab-separated text. Ctrl/Cmd+C copies the selected block of cells, else
    * the selected rows, else the focused cell. From the context menu: the block or the
-   * selected rows only when the clicked cell is part of them, else just that cell.
+   * selected rows only when the clicked cell is part of them, else just that cell. A cell
+   * with a tab or line break is quoted, as spreadsheets do; formula-like text gets a `'`
+   * unless `clipboardSanitizeFormulas` is `false`.
    */
   private handleCopy(
     rowIndex: number,
@@ -2429,7 +2500,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       colIndex <= range.right;
     // The block to copy: formatted cell text by row and column, and its columns
     let block: { rows: RowNode<TData>[]; cols: ResolvedColDef<TData, unknown>[] } | null = null;
-    let single: { col: ResolvedColDef<TData, unknown>; text: string } | null = null;
+    let single: { col: ResolvedColDef<TData, unknown>; text: string; raw?: unknown } | null = null;
     if (range && (range.bottom > range.top || range.right > range.left) && (!fromMenu || inRange)) {
       block = {
         rows: this.rowModel.getDisplayedNodes().slice(range.top, range.bottom + 1),
@@ -2454,23 +2525,34 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         single = { col, text: key === BLANK_SET_KEY ? this.t('blankValue') : key };
       } else {
         const raw = getRawCellValue(node, col, this.api);
-        single = { col, text: getFormattedCellValue(node, col, raw, this.api) };
+        // Copied text keeps the raw number of columns without a valueFormatter
+        single = {
+          col,
+          text: getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+          raw,
+        };
       }
     }
 
-    const tsvCell = (text: string) => text.replace(/[\t\r\n]+/g, ' ');
+    // Formula-like text gets a `'` (as in CSV export) so a spreadsheet shows it as text
+    const sanitize = this.options.clipboardSanitizeFormulas !== false;
+    const safe = (text: string, raw?: unknown) => (sanitize ? neutraliseFormula(text, raw) : text);
     let text: string;
     let html: string | null = null;
     if (block) {
       const cols = block.cols.filter((c) => !isUtilityColumn(c) && !c.hide);
       const body = block.rows.map((node) =>
-        cols.map((col) =>
-          getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api),
-        ),
+        cols.map((col) => {
+          const raw = getRawCellValue(node, col, this.api);
+          return safe(
+            getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+            raw,
+          );
+        }),
       );
-      const header = withHeaders ? cols.map((c) => c.headerName) : null;
+      const header = withHeaders ? cols.map((c) => safe(c.headerName)) : null;
       text = [...(header ? [header] : []), ...body]
-        .map((r) => r.map(tsvCell).join('\t'))
+        .map((r) => r.map(toTsvField).join('\t'))
         .join('\n');
       if (this.options.copyHtml !== false) {
         html = buildHtmlTable(
@@ -2480,9 +2562,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         );
       }
     } else if (single) {
-      text = withHeaders
-        ? `${tsvCell(single.col.headerName)}\n${tsvCell(single.text)}`
-        : single.text;
+      const value = toTsvField(safe(single.text, single.raw));
+      text = withHeaders ? `${toTsvField(safe(single.col.headerName))}\n${value}` : value;
     } else {
       return;
     }
@@ -2799,6 +2880,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.refreshTimers.push(
         setInterval(() => {
           if (this.destroyed || document.visibilityState === 'hidden') return;
+          // A ticking formatter (a countdown, "5 minutes ago") changes the searched text too
+          this.rowModel.quickFilterCache.clear();
           this.renderer.refreshCells(undefined, ids);
         }, interval),
       );
@@ -2829,8 +2912,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return pruned;
   }
 
+  /**
+   * The columns whose cells a data change is diffed over. Pivot-generated columns are left
+   * out: data rows hold nothing in them (group rows are rebuilt), and with hundreds of pivot
+   * keys they would make every transaction read every row hundreds of times.
+   */
+  private diffedColumns(): ResolvedColDef<TData, unknown>[] {
+    return this.columnController
+      .getAllColumns()
+      .filter((c) => !isUtilityColumn(c) && c.pivotRole === undefined);
+  }
+
   private snapshotCellValues(): CellSnapshot<TData> {
-    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
+    const dataCols = this.diffedColumns();
     const rows = new Map<string, { data: TData; values: unknown[] }>();
     for (const node of this.rowModel.getAllNodes()) {
       const values = new Array<unknown>(dataCols.length);
@@ -2861,7 +2955,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const changes = new Map<string, CellChangePatch>();
     if (prevSnapshot.rows.size === 0) return changes;
 
-    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
+    const dataCols = this.diffedColumns();
     // The columns are the ones of the snapshot, unless they changed in between
     const sameCols =
       dataCols.length === prevSnapshot.colIds.length &&
@@ -3144,8 +3238,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  private handleToggleRowSelection(node: RowNode<TData>, shiftKey: boolean): void {
-    if (node.isGroupRow) return;
+  private handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void {
+    // The model's current node for the row: group and pinned rows are not selectable
+    const node = clicked.isGroupRow ? undefined : this.rowModel.getNodeById(clicked.id);
+    if (!node || node.isGroupRow) return;
     const changed = shiftKey
       ? this.selectionController.selectRangeTo(
           node,
@@ -3353,6 +3449,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => {
+        // Locale, column types and the like change how cells read: search rows afresh. Event
+        // handlers (adapters pass new ones on a re-render) and the search text itself do not.
+        const options = this.options as Record<string, unknown>;
+        if (
+          Object.entries(partial).some(
+            ([key, value]) =>
+              key !== 'quickFilterText' && !/^on[A-Z]/.test(key) && value !== options[key],
+          )
+        ) {
+          this.rowModel.quickFilterCache.clear();
+        }
         const prevRowData = this.options.rowData;
         const prevColDefs = this.options.columnDefs;
         const prevDefaultColDef = this.options.defaultColDef;
@@ -3362,6 +3469,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const prevPagination = this.options.pagination;
         const prevPageSize = this.options.paginationPageSize;
         const prevQuickFilter = this.quickFilterText;
+        const prevLocale = this.options.locale;
         const prevTheme = this.theme;
         const prevDensity = this.density;
         const prevRowHeight = this.options.rowHeight;
@@ -3543,6 +3651,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           const next = partial.searchSyntax !== false;
           this.rowModel.setSearchSyntax(next);
           if (this.quickFilterText.trim()) structuralChange = true;
+        }
+        // Numbers typed in the search read in the locale: filter again with the new one
+        if ('locale' in partial && partial.locale !== prevLocale) {
+          this.rowModel.setLocale(this.options.locale);
+          structuralChange = true;
         }
         // A new external filter function filters again while one is (or was) on, so React and
         // Vue props that close over the app's state need no api.onFilterChanged(). Inline
@@ -4050,7 +4163,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       selectRow: (rowId: string, selected?: boolean) => {
         const node = this.rowModel.getNodeById(rowId);
-        if (!node) return;
+        // Group and tree filler rows are not selectable rows of the data
+        if (!node || node.isGroupRow) return;
         if (this.selectionController.selectRow(node, this.rowModel.getAllNodes(), selected)) {
           this.renderer.updateSelectionVisuals();
           this.emitSelectionChanged();
@@ -4261,18 +4375,29 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       exportDataAsExcel: (params?: ExcelExportParams) => {
-        if (typeof Blob === 'undefined') return;
+        if (typeof Blob === 'undefined') return Promise.resolve();
         const name = params?.fileName ?? 'export.xlsx';
         const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
         // The rows as they are now; the deflating that follows runs in the background
-        buildExcelFileCompressed(
-          this.getExportRows(),
-          this.getExportColumns(),
-          this.api,
-          params,
-        ).then((bytes) => {
-          downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
-        });
+        let building: Promise<Uint8Array>;
+        try {
+          building = buildExcelFileCompressed(
+            this.getExportRows(),
+            this.getExportColumns(),
+            this.api,
+            params,
+          );
+        } catch (err) {
+          building = Promise.reject(err);
+        }
+        return building
+          .then((bytes) => {
+            downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
+          })
+          .catch((err: unknown) => {
+            console.error('[stramien] Excel export failed.', err);
+            throw err;
+          });
       },
 
       setServerSideDatasource: (
@@ -4491,10 +4616,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       getLocaleText: () => this.options.localeText,
 
+      getLocale: () => this.options.locale,
+
       registerPlugin: (plugin: GridPlugin<TData>) => this.registerPluginInternal(plugin),
 
       refreshCells: (params?: RefreshCellsParams) => {
         if (this.destroyed) return;
+        // The app changed rows (or what its getters read) in place: search them afresh
+        this.rowModel.quickFilterCache.clear();
         this.renderer.refreshCells(
           params?.rowIds ? new Set(params.rowIds.map(String)) : undefined,
           params?.columns ? new Set(params.columns) : undefined,

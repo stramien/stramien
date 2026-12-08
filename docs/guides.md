@@ -506,8 +506,13 @@ createGrid(el, {
 - **Select:** drag across cells, Shift+click to extend from the first cell, or Shift+arrow keys. A plain click or arrow key starts over; Escape clears. Sorting, filtering, changing page or changing columns clears the block too.
 - **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell, as before.
 - **Paste:** Ctrl/Cmd+V pastes a block copied from a spreadsheet (or the grid) from the top-left cell of the block, or the focused cell. A single value fills the whole selected block.
-  - Only editable cells change. Group rows, read-only cells, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
-  - Values are parsed like the column's editor: numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), checkboxes from `true`/`yes`/`1`/`x`, select columns by option value or label, and a column's `valueParser` when it has one.
+  - Pasted columns go to data columns only: the selection checkbox and row-number columns are passed over, just as copy leaves them out, so a block copied with the checkbox column in the range pastes back into the same columns.
+  - Only editable cells change. Group rows, read-only cells, cells a `colSpan` covers, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
+  - Values are read the way the column shows them, so the grid's own copied cells paste back as the same values:
+    - Numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), with the separators of the grid's `locale`. `currencyColumn()`, `percentColumn()`, `numberColumn()`, `ratingColumn()` and `barColumn()` read their own format, in their own `locale`: `1.234 €` from `currencyColumn({ locale: 'de-DE', currency: 'EUR' })` is 1234 in any grid, `50%` in `percentColumn({ scale: 'unit' })` is 0.5 (plain `0.5` stays 0.5), a compact `$1.4M` is 1,400,000, and a rating copied as `4.6 (1,284)` is 4.6.
+    - Dates as `YYYY-MM-DD`, an ISO date-time, or the text the column shows for a date (`31/12/2024` in a column whose `valueFormatter` shows `en-GB` dates). The cell keeps its kind of value: a `Date` stays a `Date`, a timestamp a number, text stays text. Text that is not a date, and days that do not exist (`2024-02-31`), are skipped.
+    - Checkboxes and boolean columns from the column's own labels (`booleanColumn`'s `trueLabel`/`falseLabel`, or the localized `Yes`/`No`) and from `true`/`yes`/`on`/`1`/`x`.
+    - Select columns by option value or label, and a column's `valueParser` when it has one.
   - The whole paste is one undo step, and `cellValueChanged` fires for each cell with `source: 'paste'`.
   - The pasted area stays selected.
 - A drag across cells does not also select or expand the row it ends on; Shift+click extends the cell block instead of selecting a range of rows (use the row checkboxes for that).
@@ -529,7 +534,7 @@ groupDefaultExpanded: 1,          // departments open, teams closed
 treeExpandAllControl: 'header',
 ```
 
-The rows are now grouped by department, then team. Group rows are built on the tree data model, so what works for tree data works for them: aggregates from `aggFunc`, the child count badge, `groupDefaultExpanded`, the expand/collapse APIs and `treeExpandAllControl`, the `treeExpansionChanged` event, `ArrowRight` / `ArrowLeft` and the `treegrid` ARIA roles. Filtering keeps the groups that contain matches and opens them while the filter is active. Sorting orders the groups among themselves and the rows within each group: sorting by an `aggFunc` column orders groups by their aggregate, and sorting by the hierarchy column or a grouped column orders them by key. Without a sort, groups appear in the order of their first row.
+The rows are now grouped by department, then team. Group rows are built on the tree data model, so what works for tree data works for them: aggregates from `aggFunc`, the child count badge, `groupDefaultExpanded`, the expand/collapse APIs and `treeExpandAllControl`, the `treeExpansionChanged` event, `ArrowRight` / `ArrowLeft` and the `treegrid` ARIA roles. Filtering keeps the groups that contain matches and opens them while the filter is active. Sorting orders the groups among themselves and the rows within each group: sorting by an `aggFunc` column orders groups by their aggregate, and sorting by the hierarchy column or a grouped column orders them by key. Without a sort, groups appear in the order of their first row. A group row only holds the values of the grouped columns, the hierarchy column and the aggregates, so a column's `valueGetter` is never called for it: a computed column with an `aggFunc` shows its aggregate there (and sorts the groups by it), and one without an `aggFunc` stays empty. The same goes for the group rows tree data makes for path segments without a row of their own. Each group row has the values by column id in `node.aggData` and `node.groupData`.
 
 - **Order:** columns with a `rowGroupIndex` come first (lowest outermost), then the other `rowGroup: true` columns in definition order. `rowGroupIndex` on its own also groups by the column.
 - **Keys:** rows are grouped by the grouped column's displayed text (after its `valueFormatter`). Empty values (`null`, `undefined`, `''`) form one `(Blank)` group, as in set filters; a real value `"(Blank)"` would join it. Group row ids are built from the group keys, so expanded groups stay expanded when `rowData` is replaced or changed with `applyTransaction`.
@@ -593,11 +598,11 @@ onCellClicked: ({ event, data, colDef }) => {
 
 Columns are as wide as their `width` (default 160px), and the grid scrolls sideways when they don't fit. Three ways to make them fill the grid instead:
 
-- **`fitColumns: true`** keeps every column filling the width exactly, in proportion to its `width`: on first display, when the grid resizes, and when columns are shown, hidden or pinned. A column the user resizes keeps that width, and the others fit around it. `getState()` saves only the widths the user chose, and `resetState()` makes all columns fit again. Columns never shrink below their `minWidth`; when they can't all fit, the grid scrolls sideways as usual.
+- **`fitColumns: true`** grows the columns to fill the width, in proportion to their `width`: on first display, when the grid resizes, and when columns are shown, hidden or pinned. It only adds space: no column gets narrower than its `width` (a column without a `width` can shrink to its `minWidth`), so on a phone the grid scrolls sideways instead of cutting every value short. A row-drag grip column keeps its width. A column the user resizes keeps that width, and the others fit around it. `getState()` saves only the widths the user chose, and `resetState()` makes all columns fit again.
 - **`flex`** on some columns: those take the width the others leave (`flex: 2` gets twice the share of `flex: 1`) and follow the grid's width, while the other columns keep theirs.
 - **`api.sizeColumnsToFit()`**, or "Fit all columns" in a column menu, fits the columns once, at the current width.
 
-Leave all three off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar.
+Leave `flex` and `sizeColumnsToFit()` off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar; `fitColumns` is safe there, as it never makes a column narrower than its `width`.
 
 ## 16. Row Styles from Data
 
@@ -691,13 +696,13 @@ For thresholds and signs, `toneColumn()` writes the function for you:
 
 ## 20. Totals of Selected Cells
 
-With `cellSelection`, selecting two or more cells shows a small bar at the bottom right with their **Sum**, **Avg**, **Min**, **Max** and **Count**, as in a spreadsheet. Sum, average and the extremes count number cells only; Count counts every cell with a value. When the numbers come from one column (or columns with the same `valueFormatter`), the totals are formatted like its cells, so a currency column sums to `€1,830,577`.
+With `cellSelection`, selecting two or more cells shows a small bar at the bottom right with their **Sum**, **Avg**, **Min**, **Max** and **Count**, as in a spreadsheet. Sum, average and the extremes count number cells only, by the same rule as the built-in `aggFunc`s: a number, or text that is a number such as `'12'` (blank text is not 0). Count counts every cell with a value. When the numbers come from one column (or columns with the same `valueFormatter`), the totals are formatted like its cells, so a currency column sums to `€1,830,577`.
 
 `api.getCellRangeSummary()` returns the same numbers (and their formatted text) for your own status bar. `cellSelectionSummary: false` hides the bar.
 
 ## 21. Column Summaries in the Column Menu
 
-The column menu (⋮ in a header) starts with what the column holds: how many values, how many distinct and how many empty, and for number and date columns the lowest, highest and (numbers) average value, formatted like the column. It counts the rows that pass the filters and the search, and says so when they limit it. `api.getColumnInsights(colId)` returns it as data; `columnMenuInsights: false` leaves it out. Server-side rows have no summary, as the grid only sees one page.
+The column menu (⋮ in a header) starts with what the column holds: how many values, how many distinct and how many empty, and for number and date columns the lowest, highest and (numbers) average value, formatted like the column. A column counts as numbers when at least 90% of its values are numbers or text that is a number (`'12'`), by the same rule as the built-in `aggFunc`s, whatever its `dataType`. It counts the rows that pass the filters and the search, and says so when they limit it. `api.getColumnInsights(colId)` returns it as data; `columnMenuInsights: false` leaves it out. Server-side rows have no summary, as the grid only sees one page.
 
 ## 22. Animated Rows
 
@@ -712,12 +717,16 @@ The global search understands column terms next to plain words:
 | `status:active` | Status contains "active" (for number columns: equals) |
 | `status=done`, `status="on hold"` | Status is exactly that (ignoring case) |
 | `battery<20`, `amount>=1000`, `amount!=0` | the number compares so |
-| `hired>2024-01-01`, `due<2025-06` | the date compares so |
+| `hired>2024-01-01`, `due<2025-06` | the date compares so, by calendar day |
 | `city:"new york"` | quotes keep spaces in a value |
 | `-status:done` | excludes those rows |
 | `"door sensor"` | the exact phrase appears anywhere |
 
 A term names a column by its id, field or header name, ignoring case and spaces (`unitprice:` finds "Unit price"). Text with a colon that isn't a column, such as `10:30` or a URL, is searched as typed, and so is a plain `-500`. The terms work with tree data and grouping too. They apply to client-side rows; a server-side datasource gets the text as typed in `quickFilterText`. `searchSyntax: false` treats every word as plain text again.
+
+Numbers read in the grid's `locale` (default: the browser's language): `price>1,000` is a thousand in English and `price>1.000` in German, while `1,5` stays one and a half. A date without a time compares calendar days as the date filter does, so a row hired at 14:00 on 31 January matches `hired<=2024-01-31`; a date with a time (`hired>2024-01-31T12:00`) compares the moment.
+
+The grid keeps the text it searches for each row (plain words read every searchable cell, formatted, with its subtitle), so typing another query doesn't read and format every cell again. New row data, a transaction, a cell edit, other `columnDefs`, any `updateOptions` call (such as a new `locale`) and `api.refreshCells()` make it read rows again. If a `valueGetter`, `valueFormatter`, `cellSubtitle` or `getQuickFilterText` reads something outside the row and that changes, call `api.refreshCells()` so the next search sees it.
 
 ## 24. Moving Rows by Dragging
 
@@ -733,7 +742,7 @@ rowDragManaged: true,
 onRowDragEnd: ({ data, fromIndex, toIndex }) => saveOrder(data.id, toIndex),
 ```
 
-Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
+A grip-only column like this one (no `field` or `valueGetter`) keeps its 44px, also with `fitColumns`, and has no column menu. Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
 
 - **`rowDragManaged: true`**: the grid moves the row itself. Dragging is then off (the grip says why) while the rows are sorted, filtered, searched, grouped, paged or server-side, as the order on screen isn't the rows' own order then.
 - **Without it**: the grid only reports the drop in `onRowDragEnd` (`rowDragEnd` in Vue and Angular); you reorder `rowData` and the grid shows it.
@@ -758,6 +767,8 @@ While the first rows load (`loading`, or a server-side or cursor datasource) the
 
 Copying more than one cell (Ctrl/Cmd+C, or Copy in the context menu) puts an HTML table on the clipboard next to the tab-separated text. Pasting into a document, an email or a chat app then gives a table, and spreadsheets still get one value per cell (a line break in a cell stays in that cell); plain text fields get the tab-separated text as before. Cell text is escaped and number columns are right aligned. `copyHtml: false` copies text only.
 
+In the tab-separated text, a cell that contains a tab or a line break, or starts with a double quote, is wrapped in double quotes (inner quotes doubled), the way spreadsheets write it, so a multi-line cell pastes back as one cell, into the grid or a spreadsheet. Text a spreadsheet would run as a formula (starting with `=`, `+`, `-`, `@`, tab or carriage return, such as `=HYPERLINK(...)`) gets a leading `'` in the text and the HTML table, by the same rule as CSV export's `sanitizeFormulas`; numbers such as `-5` are left alone. Pasting into the grid removes that `'` again, so copying within the grid round-trips. An apostrophe you type on purpose before one of those characters is removed too on paste (`'abc` keeps it). `clipboardSanitizeFormulas: false` copies and pastes text unchanged. `buildTsvString(rows, columns, api, { sanitizeFormulas })` writes the same text.
+
 ## 28. A Grid Without Column Definitions
 
 Leave `columnDefs` out (not `[]`) and the grid picks the columns from the data, one per field:
@@ -768,7 +779,7 @@ createGrid(el, { rowData: await fetch('/api/devices').then((r) => r.json()) });
 
 | Values | Column |
 | --- | --- |
-| numbers | right aligned, number filter |
+| numbers | right aligned, number filter, `12,345` in the grid's `locale`; `id`, `…Id` and `…_id` fields as written |
 | `true` / `false` | a check mark, set filter |
 | `YYYY-MM-DD` | date filter |
 | date-times, `Date` | "5 minutes ago" (`relativeTimeColumn`) |
@@ -778,7 +789,7 @@ createGrid(el, { rowData: await fetch('/api/devices').then((r) => r.json()) });
 | a few distinct texts | set filter; other text: text filter |
 | nested objects | one column per field, `maker.name` |
 
-The columns follow the data: rows with new fields add columns, and the user's widths and order stay while the fields and types stay the same. `inferColumnDefs(rows)` returns the same column definitions, to start from and adjust.
+The columns follow the data: rows with new fields add columns, and the user's widths and order stay while the fields and types stay the same. `inferColumnDefs(rows)` returns the same column definitions, to start from and adjust. Keys named `__proto__`, `constructor` or `prototype` never become columns: the grid does not read or write field paths with those names, so untrusted JSON cannot use them to change `Object.prototype`.
 
 ## 29. Cursor Pagination (Infinite Scroll from a Server)
 
@@ -813,7 +824,7 @@ columnDefs: [
 
 **`imageColumn({ width, height, shape, fit, alt, src })`** shows the column's value (or `src(data)`) as a lazily loaded image of a fixed size (48 × 48 by default; give rows room with `rowHeight`), with a neutral placeholder while it loads, for a missing URL and when it fails to load. `shape` is `'rounded'`, `'circle'` (avatars) or `'square'`. Without `alt` the image is decorative, which suits a thumbnail next to the name; pass `alt: (data) => data.name` when the picture says something the row doesn't. Only http(s), relative and `data:image` URLs load. The column isn't sorted, filtered or searched; CSV export keeps the URL.
 
-**`ratingColumn({ max, count, showValue, locale })`** draws the value as stars, partly filled for 4.6, with the number before them and the review count after: **4.6 ★★★★★ (1,284)**. Screen readers hear "4.6 out of 5, 1,284 reviews". It sorts and filters as a number; search, copy and CSV use "4.6 (1,284)", so `rating>=4.5` works in the search box.
+**`ratingColumn({ max, count, showValue, locale })`** draws the value as stars, partly filled for 4.6, with the number before them and the review count after: **4.6 ★★★★★ (1,284)**. Screen readers hear "4.6 out of 5, 1,284 reviews" (`localeText.ratingLabel` and `ratingLabelWithReviews`, or the `ariaLabel` option). It sorts and filters as a number; search, copy and CSV use "4.6 (1,284)", so `rating>=4.5` works in the search box.
 
 In cards (`cardLayout`), an image column becomes the card's picture on the left and an `actionsColumn` its buttons at the bottom (`ColDef.cardRole: 'image' | 'actions' | 'title'` sets this for any column).
 
@@ -858,7 +869,7 @@ Without a pointer, the column menu has **Move Left** and **Move Right**: they mo
 excelExport: { fileName: 'orders', sheetName: 'Orders' },
 ```
 
-Or export from your own button with `api.exportDataAsExcel(params)`. `api.getDataAsExcel(params)` returns the file as a `Blob`, to upload or attach.
+Or export from your own button with `api.exportDataAsExcel(params)`. It returns a promise that resolves once the download has started and rejects (after a `console.error`) when the file can't be built. `api.getDataAsExcel(params)` returns the file as a `Blob`, to upload or attach.
 
 In the file:
 
@@ -867,7 +878,7 @@ In the file:
 - **Layout:** column group headers become merged cells above the column headers, the header rows stay in view while scrolling, the headers get filter buttons, and the columns keep their grid widths. `columnGroups: false`, `freezeHeader: false` and `autoFilter: false` turn these off.
 - **The same rows as CSV:** `onlySelected`, `columnIds`, `includeHiddenColumns` and `skipHeader` work as in `CsvExportParams`. With row grouping, the data rows in group order (no group rows); columns with `suppressCsvExport` (such as `actionsColumn()`) are left out.
 
-The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet.
+The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet. A sheet holds at most 1,048,576 rows, Excel's limit, header rows included: past it the remaining rows are left out and a `console.warn` says how many rows there were.
 
 ## 35. Pivoting
 
@@ -989,7 +1000,7 @@ columnDefs: [
 
 - The spanning cell is as wide as the columns it covers together, also after resizing them, and the covered cells are not shown. Spans are worked out again when the row's data changes, and when columns move, are hidden or are pinned.
 - A span stops at the edge of the column's zone: a column pinned left never covers center columns. A number below 2, or a callback that throws, spans nothing.
-- Keyboard: moving down or up into a covered cell lands on the spanning cell, and moving right from the spanning cell jumps past the span. Covered cells are never edited; Tab while editing skips them.
+- Keyboard: moving down or up into a covered cell lands on the spanning cell, and moving right from the spanning cell jumps past the span. Covered cells are never edited: Tab while editing skips them, and paste and the fill handle leave them as they are.
 - Screen readers hear the span (`aria-colspan`). Auto-sizing a column ignores cells that span it.
 - The data is unchanged: CSV and Excel export, copying a cell range, filters and the search still see every cell, covered ones included.
 - Grids with a `colSpan` column render all columns rather than only those in view, so a span can start left of the visible area. Spans apply to body rows; pinned and summary rows don't span.
@@ -1039,3 +1050,15 @@ cellSelection: {
 - `setFillValue({ initialValues, currentIndex, currentCellValue, direction, value, node, data, colDef, api })` returns your own value for a new cell, or `false` for the built-in `value`.
 - While you drag, the cells to be filled get `st-fill-preview` (a dashed outline) and the cells to be cleared `st-fill-clear`. The grid doesn't scroll by itself when you drag past its edge, so make the target rows visible first.
 
+## 42. Number Formats
+
+A `dataType: 'number'` column without a `valueFormatter` shows its numbers in the grid's `locale`: at most two decimals, and thousands separators from five digits on, so `12345` shows as `12,345` (`12.345` in German) and the year `2024` stays `2024`. CSV export, copy and set-filter values keep the raw `12345`, and search and find match both spellings. `numberColumn()` fixes the decimals, the locale or the grouping:
+
+```ts
+{ field: 'units', dataType: 'number' },                          // 12,345 · 3.14 · 2024
+{ field: 'weight', ...numberColumn({ decimals: 2 }) },            // 12,345.00
+{ field: 'year', ...numberColumn({ grouping: false }) },          // 12345
+{ field: 'score', ...numberColumn({ locale: 'de-DE', grouping: true }) }, // 2.024
+```
+
+Like any `valueFormatter`, `numberColumn()` (and `currencyColumn()`, `percentColumn()`) also formats what CSV export and copy produce. Averages in the summary row, the selected-cells summary and column insights reach these presets unrounded, so `numberColumn({ decimals: 4 })` averages to `0.0012`, not `0.0000`; columns without a formatter round averages to two decimals.

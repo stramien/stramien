@@ -1,5 +1,6 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
+import { parseLocalDate, parseLocaleNumber, toLocalDayMs } from '../values/value-semantics.js';
 
 /**
  * The global search's query syntax (`searchSyntax`): free words, plus terms scoped to a
@@ -7,7 +8,10 @@ import { isUtilityColumn } from '../columns/utility-columns.js';
  *
  * - `status:active` the column contains "active" (for number columns: equals)
  * - `status="on hold"` (or `=`) the column is exactly that, ignoring case
- * - `battery<20`, `battery>=50`, `hired>2024-01-01`, `amount!=0` compare numbers and dates
+ * - `battery<20`, `battery>=50`, `hired>2024-01-01`, `amount!=0` compare numbers and dates.
+ *   Numbers read in the grid's `locale` (`price>1,000` in English, `price>1.000` in German).
+ *   A date without a time (`2024-01-31`, `2024-01` for the 1st) compares calendar days, so a
+ *   cell at 14:00 on the 31st is `<=2024-01-31`; a date with a time compares the moment.
  * - `city:"new york"` quotes keep spaces in a value; `"exact phrase"` as a free term
  * - `-status:done` (a scoped term only) excludes matching rows
  *
@@ -21,6 +25,8 @@ export interface ScopedSearchTerm<TData> {
   /** Normalized (lower case, no accents) value. */
   value: string;
   negate: boolean;
+  /** BCP 47 locale the value's number is read in (`undefined`: the runtime default). */
+  locale?: string;
 }
 
 export interface ParsedSearchQuery<TData> {
@@ -44,6 +50,8 @@ export function parseSearchQuery<TData>(
   query: string,
   columns: ResolvedColDef<TData, unknown>[],
   syntax = true,
+  /** The grid's `locale`, for numbers in scoped terms. */
+  locale?: string,
 ): ParsedSearchQuery<TData> {
   const trimmed = query.trim();
   if (!trimmed) return { words: [], terms: [] };
@@ -84,31 +92,48 @@ export function parseSearchQuery<TData>(
         op: op as SearchOperator,
         value: normalizeForSearch(value),
         negate: minus === '-',
+        locale,
       });
     }
   }
   return { words, terms };
 }
 
-function toComparable(value: unknown): number | null {
+/** `2024-01` as `2024-01-01`; other text unchanged. */
+function monthToDay(value: string): string {
+  return /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value;
+}
+
+/**
+ * A value as a number to compare: numbers, Date moments, `YYYY-MM-DD` (local midnight; a
+ * month means its 1st) and `YYYY-MM-DD HH:MM` date-times, and number text read in `locale`.
+ */
+function toComparable(value: unknown, locale: string | undefined): number | null {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.getTime();
   if (typeof value === 'string') {
-    // Dates: `2024`-`01` means the 1st; a day without a time is local midnight
-    const day = /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
-      const d = new Date(`${day}T00:00:00`);
-      return Number.isNaN(d.getTime()) ? null : d.getTime();
-    }
-    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(day)) {
-      const ms = Date.parse(day);
+    const day = monthToDay(value);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return parseLocalDate(day)?.getTime() ?? null;
+    // Search values are lower case: `2024-01-31t13:00` is read as `2024-01-31T13:00`
+    if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/i.test(value)) {
+      const ms = Date.parse(value.toUpperCase());
       return Number.isNaN(ms) ? null : ms;
     }
-    const n = Number(value.replace(',', '.'));
-    return Number.isFinite(n) ? n : null;
+    return parseLocaleNumber(value, locale);
   }
   return null;
+}
+
+/**
+ * The calendar day of a date operand without a time (`2024-01-31`, or `2024-01` for the
+ * 1st), as a day number of {@link toLocalDayMs}; `null` for a day that does not exist and
+ * `undefined` when the operand is not such a date.
+ */
+function operandDay(value: string): number | null | undefined {
+  const day = monthToDay(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return undefined;
+  return toLocalDayMs(day);
 }
 
 /** Whether a row matches one scoped term (before `negate`). */
@@ -125,8 +150,8 @@ export function matchesSearchTerm<TData>(
   switch (term.op) {
     case ':': {
       if (term.col.dataType === 'number' || typeof raw === 'number') {
-        const a = toComparable(raw);
-        const b = toComparable(term.value);
+        const a = toComparable(raw, term.locale);
+        const b = toComparable(term.value, term.locale);
         if (a !== null && b !== null) return a === b;
       }
       return texts.some((t) => t.includes(term.value));
@@ -136,10 +161,14 @@ export function matchesSearchTerm<TData>(
     case '!=':
       return !texts.some((t) => t === term.value);
     default: {
-      const a = toComparable(
-        raw instanceof Date || typeof raw === 'number' ? raw : (raw ?? formatted),
-      );
-      const b = toComparable(term.value);
+      const cell = raw instanceof Date || typeof raw === 'number' ? raw : (raw ?? formatted);
+      // A date without a time compares calendar days, as the date filter does
+      const day = operandDay(term.value);
+      const a =
+        day === undefined
+          ? toComparable(cell, term.locale)
+          : toLocalDayMs(typeof cell === 'string' ? monthToDay(cell) : cell);
+      const b = day === undefined ? toComparable(term.value, term.locale) : day;
       if (a === null || b === null) return false;
       if (term.op === '>') return a > b;
       if (term.op === '<') return a < b;

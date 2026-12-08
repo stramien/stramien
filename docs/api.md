@@ -14,7 +14,7 @@ Passed as the second argument to `createGrid(container, options)`, as Signal inp
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `rowData` | `TData[]` | `[]` | Row items rendered by the grid (client-side row model). |
+| `rowData` | `TData[]` | `[]` | Row items rendered by the grid (client-side row model). Optional: leave it out for the server-side row model. |
 | `columnDefs` | `ColumnDefItem<TData>[]` | picked from the data | Leaf `ColDef` items and/or nested `ColGroupDef` column groups. Left out (not `[]`), the grid picks columns from the data: see [A grid without column definitions](./guides.md#28-a-grid-without-column-definitions). |
 | `defaultColDef` | `Partial<ColDef<TData>>` | `undefined` | Defaults merged into every leaf `ColDef`. |
 | `getRowId` | `({ data, index }) => string` | auto | Stable unique ID per row. Without it, IDs are assigned automatically (`"0"`, `"1"`, … on the first load): a row object keeps its ID while it stays in the data (so removals and reordering do not move selection), and a new object that replaces one that left the data at the same position inherits that ID (so replacing rows with updated copies keeps them). Provide `getRowId` for `applyTransaction` updates, for immutable data that also adds, removes or reorders rows, and for server-side selection across pages. |
@@ -90,6 +90,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `find` | `boolean \| { placeholder? }` | `false` | A find box in the toolbar with the match count and previous / next buttons. Enter goes to the next match, Shift+Enter to the previous one, and Ctrl/Cmd+F inside the grid focuses the box. |
 | `columnChooser` | `boolean` | `false` | Adds a **Columns** button in the toolbar to show/hide columns. |
 | `searchSyntax` | `boolean` | `true` | Column terms in the global search: `status:active`, `battery<20`, `city:"new york"`, `-status:done`. See [Search syntax](./guides.md#23-search-syntax). |
+| `locale` | `string` | runtime default | BCP 47 locale for numbers, shown and typed. **Shown:** a `dataType: 'number'` column without a `valueFormatter` shows numbers with at most two decimals and thousands separators from five digits on: `12,345` and `3.14` in `'en-US'`, `12.345` and `3,14` in `'de-DE'`, while years such as `2024` stay as they are. Its averages in group rows, the summary row, the selected-cells summary and column insights use the same format, and so does `numberColumn()` without its own `locale`. CSV export, copy, set-filter values and group keys keep the raw number (`12345`, `3.14159`); search and find match both spellings. Any `valueFormatter` replaces the format, also for export and copy. `inferColumnDefs` gives fields named `id` or ending in `Id`/`_id` a plain formatter, so ids show as `12345`. **Typed:** numbers in the floating number filter, number terms in the search, and pasted numbers. Their decimal separator is always decimal; the other separator followed by exactly three digits groups thousands: `1,500` is 1500 in `'en-US'`, `1.500` is 1500 in `'de-DE'` (where `1,5` is 1.5). After a zero integer part it is decimal: `0.001` is 0.001 in `'de-DE'`. `currencyColumn()`, `percentColumn()` and `ratingColumn()` take their own `locale` (default `'en-US'`), for showing and pasting, as does `numberColumn({ locale })`. |
 | `isExternalFilterPresent` / `doesExternalFilterPass` | `() => boolean` / `(node) => boolean` | `undefined` | Your own filter, next to the column filters and the search: while `isExternalFilterPresent()` returns `true`, rows must pass `doesExternalFilterPass(node)`. Call `api.onFilterChanged()` after your filter changes. Client-side rows. See the [guide](./guides.md#36-your-own-filter). |
 | `columnMenuInsights` | `boolean` | `true` | The column menu starts with what the column holds: counts, and lowest / highest / average. See [Column summaries](./guides.md#21-column-summaries-in-the-column-menu). |
 | `csvExport` | `boolean \| CsvExportParams` | `false` | Adds an **Export CSV** button in the toolbar with optional default export settings. |
@@ -118,7 +119,8 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `undoRedoCellEditingLimit` | `number` | `50` | Maximum undo history depth. |
 | `cellSelectionSummary` | `boolean` | `true` | Sum, Avg, Min, Max and Count of the selected cells, bottom right. See [Totals of selected cells](./guides.md#20-totals-of-selected-cells). |
 | `copyHtml` | `boolean` | `true` | Copying several cells also puts an HTML table on the clipboard, for pasting into documents and chat apps. |
-| `cellSelection` | `boolean \| { paste?: boolean, handle?: FillHandleOptions }` | `false` | Select a block of body cells by dragging, Shift+click or Shift+arrow keys (Escape clears). Ctrl/Cmd+C copies it as tab-separated text. With `paste` (default on), Ctrl/Cmd+V pastes clipboard text into the editable cells from the block's top-left cell (or the focused cell), parsed like the column's editor and checked by its `validator`, as one undo step; a single value fills the whole block. With `handle: { mode: 'fill', direction?: 'x' \| 'y' \| 'xy', suppressClearOnFillReduction?, setFillValue? }` a fill handle sits at the block's bottom-right corner: drag it to fill more cells (number and date series continue, other values repeat; Alt copies a series, or counts up a single number), or back into the block to clear the cells it leaves. See [Fill handle](./guides.md#41-fill-handle). |
+| `clipboardSanitizeFormulas` | `boolean` | `true` | Copying prefixes text a spreadsheet would run as a formula (starting with `=`, `+`, `-`, `@`, tab or carriage return) with `'`, by the same rule as `sanitizeFormulas` in CSV export (numbers such as `-5` stay as they are). Pasting into the grid drops that `'` again; an apostrophe typed on purpose before one of those characters is dropped too. `false` copies and pastes text unchanged. |
+| `cellSelection` | `boolean \| { paste?: boolean, handle?: FillHandleOptions }` | `false` | Select a block of body cells by dragging, Shift+click or Shift+arrow keys (Escape clears). Ctrl/Cmd+C copies it as tab-separated text. With `paste` (default on), Ctrl/Cmd+V pastes clipboard text into the editable cells from the block's top-left cell (or the focused cell), into data columns only (the selection and row-number columns are passed over, as copy leaves them out, and cells a `colSpan` covers are skipped), read the way the column shows values (its number format and `locale`, its date format, its boolean labels; text that does not fit is skipped) and checked by its `validator`, as one undo step; a single value fills the whole block. With `handle: { mode: 'fill', direction?: 'x' \| 'y' \| 'xy', suppressClearOnFillReduction?, setFillValue? }` a fill handle sits at the block's bottom-right corner: drag it to fill more cells (number and date series continue, other values repeat; Alt copies a series, or counts up a single number), or back into the block to clear the cells it leaves. See [Fill handle](./guides.md#41-fill-handle). |
 | `initialState` | `Partial<GridState>` | `undefined` | Restores column order/widths/pins/visibility, row grouping (`rowGroupColumns`), sort, filters, search, and pagination on init. |
 | `initialSortModel` | `SortModelItem[]` | `[]` | Initial sort order (when `initialState` is not provided). |
 | `initialFilterModel` | `FilterModel` | `{}` | Initial column filters (when `initialState` is not provided). |
@@ -136,7 +138,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `rowHeight` | `number` | `40` | Default row height in pixels. |
-| `fitColumns` | `boolean` | `false` | The columns always fill the grid's width exactly, in proportion to their `width`, also when the grid resizes. A column the user resizes keeps that width and the others fit around it. See [Column widths](./guides.md#15-column-widths). |
+| `fitColumns` | `boolean` | `false` | The columns grow to fill the grid's width, in proportion to their `width`, also when the grid resizes. None gets narrower than its `width`: when they don't fit, the grid scrolls sideways. A column the user resizes keeps that width and the others fit around it. See [Column widths](./guides.md#15-column-widths). |
 | `getRowHref` | `({ data, node, api }) => string \| undefined` | `undefined` | Makes rows links: the first column's text becomes a real link, and middle-click or Ctrl/Cmd-click on the row opens it in a new tab. See [Row links](./guides.md#14-row-links). |
 | `getRowClass` | `({ data, node, rowIndex, api }) => string \| string[] \| undefined` | `undefined` | CSS class(es) for a body row, from its data, in every zone. Updated when the row's data changes. See [Row styles](./guides.md#16-row-styles-from-data). |
 | `rowClassRules` | `Record<string, (params) => boolean>` | `undefined` | Classes that body rows get while their rule returns true. Combined with `getRowClass`. |
@@ -151,7 +153,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `ariaLabel` | `string` | `'Data grid'` | Accessible label applied to `role="grid"`. |
 | `noRowsMessage` | `string` | `'No rows to display'` | Body overlay text when dataset is empty. |
 | `noMatchingRowsMessage` | `string` | `'No matching rows found'` | Body overlay text when filters return zero rows (includes a **Clear filters** action). |
-| `localeText` | `LocaleText` | English | Overrides for every built-in text: toolbar, header and menu labels, filter operators, placeholders, pagination and screen reader announcements. Keys and defaults are exported as `DEFAULT_LOCALE_TEXT`; ready-made Dutch, German, French and Spanish translations come from `@stramien/core/locales` (`nl`, `de`, `fr`, `es`). Values are strings with `{name}` placeholders or functions of those values. Text-specific options (`noRowsMessage`, `ariaLabel`, `globalSearch.placeholder`, `treeToggleLabel`, …) win. Can be changed at runtime. The key `localeCode` (`'en'`, `'nl'`, …) is not shown anywhere: it names the language, so that packages with texts of their own, such as `@stramien/charts`, use the same one. Set it in a translation you write yourself. |
+| `localeText` | `LocaleText` | English | Overrides for every built-in text: toolbar, header and menu labels, filter operators, placeholders, pagination and screen reader announcements. Keys and defaults are exported as `DEFAULT_LOCALE_TEXT`; ready-made Dutch, German, French and Spanish translations come from `@stramien/core/locales` (`nl`, `de`, `fr`, `es`). Values are strings with `{name}` placeholders or functions of those values. Also the default labels of `booleanColumn()` (`booleanTrue`, `booleanFalse`) and what screen readers hear for `ratingColumn()` (`ratingLabel`, `ratingLabelWithReviews`). Text-specific options (`noRowsMessage`, `ariaLabel`, `globalSearch.placeholder`, `treeToggleLabel`, …) win. Can be changed at runtime. The key `localeCode` (`'en'`, `'nl'`, …) is not shown anywhere: it names the language, so that packages with texts of their own, such as `@stramien/charts`, use the same one. Set it in a translation you write yourself. |
 | `loading` | `boolean` | `false` | Displays a non-disruptive top progress bar. |
 | `loadingSkeleton` | `boolean` | `true` | Placeholder rows instead of a "Loading…" message while the first rows load. |
 | `animateRows` | `boolean` | `true` | Rows slide to their new place on sort, filter and data changes. See [Animated rows](./guides.md#22-animated-rows). |
@@ -185,15 +187,31 @@ interface ColGroupDef<TData> {
 
 ### Leaf Column (`ColDef`)
 
+`TValue` (the value type callbacks such as `valueFormatter` receive) defaults to `any`, so one `ColDef<Row>[]` holds columns of different value types and the `currencyColumn()`-style presets. For typed callback params, write `ColDef<Row, number>`, or build columns with `colDef<Row>()`, which takes the value type from the field:
+
+```ts
+import { colDef, currencyColumn } from '@stramien/core';
+
+const col = colDef<Sale>();
+const columnDefs = [
+  col('region', { valueFormatter: (p) => p.value.toUpperCase() }), // p.value: string
+  col('revenue', { valueFormatter: (p) => p.value.toFixed(2) }), // p.value: number
+  col('revenue', { ...currencyColumn<Sale>({ currency: 'EUR' }) }),
+  // col('revnue') is a type error: not a field of Sale
+];
+```
+
+`colDef` takes top-level keys of `TData`. For a dot-path, write a plain `ColDef`.
+
 | Property | Type | Description |
 | --- | --- | --- |
 | `colId` | `string` | Unique column identifier (defaults to `field`). |
-| `field` | `keyof TData \| string` | Property key (supports dot-paths like `'address.city'`). |
+| `field` | `keyof TData \| (string & {})` | Property key (supports dot-paths like `'address.city'`). Editors suggest the keys of `TData`. A path with a `__proto__`, `constructor` or `prototype` segment is never read or written. |
 | `headerName` | `string` | Display title (auto-formatted from `field` if omitted). |
-| `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. |
+| `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. Called for data rows only: on the group rows of row grouping and tree data, the column shows its `aggFunc` aggregate (`node.aggData[colId]`), or nothing without one. |
 | `cellSubtitle` | `string \| (params) => string \| null` | Muted secondary text next to (or with `cellSubtitlePosition: 'below'`, under) the value, e.g. an ID. Searched by the quick filter and matched by the column's text filter; shown in the cell tooltip. Sorting, set filters and CSV use the value only. Drawn by the default renderer; custom renderers get it as `params.subtitle` (Angular `stCell` templates: `let-sub="subtitle"`). |
-| `valueFormatter` | `(params) => string` | Formats the raw value for display, CSV export, and search. |
-| `cellRenderer` | `CellRenderer` | Custom renderer (DOM function, React component, Angular component, or matched by `<ng-template stCell="colId">`). |
+| `valueFormatter` | `(params) => string` | Formats the raw value for display, CSV export, copy and search. Without one, a `dataType: 'number'` column shows numbers in the grid's `locale` format (see `locale`) but exports and copies the raw number. |
+| `cellRenderer` | `CellRenderer` | Custom renderer (DOM function, React component, Vue component, Angular component, or matched by `<ng-template stCell="colId">`). Renderer names (strings) are not accepted. |
 | `singleClickEdit` | `boolean` | Per-column override of the grid's `singleClickEdit`. |
 | `editable` | `boolean \| ((params) => boolean)` | Enables inline editing on double-click, `Enter`, or `F2`. |
 | `cellEditor` | `CellEditorSpec \| ((params) => CellEditorSpec \| null \| undefined)` | `'text' \| 'largeText' \| 'number' \| 'select' \| 'date' \| 'checkbox'`, the name of a custom editor (`cellEditors` option, Angular `stEditor` template, Vue `#editor-<name>` slot), or `{ component }`. The function form picks one per row (`params`: `value`, `data`, `node`, `colDef`, `api`). Inferred from `dataType` if omitted. Editable `'checkbox'` cells show a checkbox that a click, `Space`, `Enter` or `F2` toggles without an edit state. `'largeText'` opens a multi-line text box over the cell: `Enter` saves, `Shift+Enter` adds a line, `Escape` cancels. |
@@ -201,22 +219,23 @@ interface ColGroupDef<TData> {
 | `valueParser` | `(params) => TValue` | Converts text from the built-in `text`, `largeText`, `number`, `date` and string-valued `select` editors into the stored value. Not called for checkbox toggles, typed `select` options or custom editors. |
 | `valueSetter` | `(params) => boolean` | Custom mutation logic when committing an edit. |
 | `validator` | `(params) => string \| null \| undefined` | Return an error message string to reject invalid edits and show an inline validation banner. |
-| `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`). |
+| `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`, or to `width` when that is smaller). |
 | `flex` | `number` | Takes this share of the width the other columns leave, following the grid's width. Ignored with `fitColumns`. |
 | `resizable` / `movable` | `boolean` | Enables header drag resize (`true`) and moving the column by dragging its header or with Move Left / Move Right in the column menu (`true`). See the [guide](./guides.md#33-moving-columns). |
 | `pinned` | `'left' \| 'right' \| null` | Pins the column to the left or right sticky zone. |
 | `hide` | `boolean` | Hides the column (can be toggled back via Column Chooser or `setColumnVisible`). |
 | `align` | `'left' \| 'center' \| 'right'` | Horizontal cell alignment. |
 | `sortable` | `boolean` | Enables column sorting (`true` by default). |
-| `dataType` | `'text' \| 'number' \| 'date' \| 'boolean'` | Controls default sort comparator, editor, and filter behavior. Dates: `Date` objects and timestamps are shown, searched and filtered by their **local** calendar day (`YYYY-MM-DD`); `YYYY-MM-DD` strings keep their literal day. The date editor keeps `Date` values as `Date` objects (local midnight). |
-| `comparator` | `(a, b, nodeA, nodeB) => number` | Custom sort comparator. |
+| `dataType` | `'text' \| 'number' \| 'date' \| 'boolean'` | Controls default sort comparator, editor, and filter behavior. Without a `comparator`, sorting reads each value once by this type: numbers are finite numbers and text that is a number as written (`'12'`); dates are `Date`s, timestamps and parseable text, with `YYYY-MM-DD` as local midnight; booleans sort false before true and read `'false'`, `'0'`, `'no'`, `'off'` as false, as `booleanColumn` shows them. `NaN`, `Infinity`, placeholders such as `'N/A'` in a number column and unparseable dates sort with the blanks, at the bottom. Dates: `Date` objects, timestamps and date-times with `Z` or an offset (`2024-03-10T23:30:00Z`) are shown, searched and filtered by their **local** calendar day (`YYYY-MM-DD`); `YYYY-MM-DD` strings and date-times without a zone keep their literal day. Days that do not exist (`2024-02-31`) are not dates. The date editor keeps `Date` values as `Date` objects (local midnight). |
+| `comparator` | `(a, b, nodeA, nodeB) => number` | Custom sort comparator. It receives the raw cell values. |
+| `sortBlanksLast` | `boolean \| (value) => boolean` | Keeps blanks at the bottom in both sort directions. On by default without a `comparator` (blanks: `null`, `undefined`, `''`, `NaN` and values the `dataType` cannot read); `true` also applies it with a `comparator`; a predicate gets the raw value and decides what is blank; `false` turns it off. |
 | `filter` | `boolean \| 'text' \| 'number' \| 'date' \| 'set' \| CustomFilterDef` | Enables header filter popover. |
-| `floatingFilter` | `boolean` | Renders an inline filter input/dropdown beneath the column header. The number input accepts `20`, `<20`, `<=20`, `>50`, `>=50`, `!=0` and ranges `10-20`. Filterable columns without one show their active filter (set in the column menu) as a small summary with a clear button. |
+| `floatingFilter` | `boolean` | Renders an inline filter input/dropdown beneath the column header. The number input accepts `20`, `<20`, `<=20`, `>50`, `>=50`, `!=0` and ranges `10-20`, with numbers read in the grid's `locale` (`1,500` is 1500 in English). Whitespace-only cells count as blank in number filters. Filterable columns without one show their active filter (set in the column menu) as a small summary with a clear button. |
 | `filterValues` | `string[] \| ({ values, colDef, api }) => string[]` | Options of the set filter: an array replaces the values found in the data; a function receives them and returns the list (e.g. to add or reorder values). Empty cells are `'(Blank)'`. |
 | `searchable` | `boolean` | Includes/excludes the column from Global Search (`true` by default). |
 | `getQuickFilterText` | `({ value, data, node, colDef, api }) => string` | The text Global Search matches for this cell; `value` is the cell's value from `field` or `valueGetter`. |
 | `suppressCsvExport` | `boolean` | Leaves the column out of CSV and Excel export, even when listed in `columnIds` (`false` by default; `actionsColumn()` sets it). Clipboard copy is unaffected. |
-| `excelNumberFormat` | `string` | Excel number format for the column's number and date cells in Excel export, such as `'#,##0.00'`, `'0.0%'` or `'dd-mm-yyyy'`. `currencyColumn()` and `percentColumn()` set one. Dates default to `'yyyy-mm-dd'` (`'yyyy-mm-dd hh:mm'` with a time). |
+| `excelNumberFormat` | `string` | Excel number format for the column's number and date cells in Excel export, such as `'#,##0.00'`, `'0.0%'` or `'dd-mm-yyyy'`. `currencyColumn()`, `percentColumn()` and `numberColumn({ decimals })` set one. Dates default to `'yyyy-mm-dd'` (`'yyyy-mm-dd hh:mm'` with a time). |
 | `refreshInterval` | `number` (ms) | Renders the column's cells on screen again this often (at least 1000), for text that changes with the clock. Paused while the page is hidden. Set by `relativeTimeColumn()`. |
 | `wrapText` | `boolean` | Wraps cell text onto multiple lines instead of truncating with ellipsis. Line breaks in the value are kept. |
 | `autoHeight` | `boolean` | Auto-measures row height across pinned and center zones to fit wrapped content. |
@@ -228,7 +247,7 @@ interface ColGroupDef<TData> {
 | `cardRole` | `'image' \| 'title' \| 'actions'` | The column's place in a card: the picture on the left, the title, or the buttons at the bottom. Set by `imageColumn` and `actionsColumn`. |
 | `tooltip` | `boolean \| ({ value, formattedValue, data, node, colDef, api }) => string \| undefined` | Hover text for the cell: `true` shows the formatted value, a function returns the text. A native `title` (mouse only). |
 | `suppressFillHandle` | `boolean` | The fill handle leaves this column's cells alone. |
-| `colSpan` | `number \| ({ node, data, colDef, api }) => number` | How many columns this cell covers, from here to the right; the covered cells are not shown. Per row with the function form. A span stops at the edge of the column's pinned zone; anything below 2 (or a callback that throws) spans nothing. Export, copy, filters and the search still see every cell. See the [guide](./guides.md#39-column-spanning). |
+| `colSpan` | `number \| ({ node, data, colDef, api }) => number` | How many columns this cell covers, from here to the right; the covered cells are not shown. Per row with the function form. A span stops at the edge of the column's pinned zone; anything below 2 (or a callback that throws) spans nothing. Export, copy, filters and the search still see every cell; paste, the fill handle and find leave covered cells alone. See the [guide](./guides.md#39-column-spanning). |
 | `enableCellChangeFlash` | `boolean` | Per-column override for live cell change flashing. |
 | `rowGroup` | `boolean` | Groups the rows by this column's values (see [Row Grouping](#row-grouping)). Rows are grouped by the column's displayed text; empty values form one `(Blank)` group. |
 | `rowGroupIndex` | `number` | Order among the grouped columns (lower is outer). Columns without it follow in definition order. Setting it alone also groups by the column, unless `rowGroup: false`. |
@@ -238,7 +257,7 @@ interface ColGroupDef<TData> {
 | `allowedAggFuncs` | `BuiltInAggFunc[]` | The aggFuncs the group bar offers for the column. Default: all built-in ones. Doesn't limit `aggFunc` or `setColumnAggFunc`. |
 | `defaultAggFunc` | `BuiltInAggFunc` | The aggFunc the group bar gives the column when it adds it to **Values**. Default `'sum'`. |
 | `enableRowGroup` | `boolean` | Adds **Group by &lt;column&gt;** (or **Ungroup &lt;column&gt;** while grouped) to the column menu, and lets the group bar add the column to **Rows**. While rows are grouped by such columns and the group bar is not shown, every column menu lists their **Ungroup** items, so hidden grouped columns can be ungrouped too. Default `false`. |
-| `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((params) => unknown)` | Aggregation used by `pinnedBottomSummary` and by the group rows of tree data and row grouping. Built-in functions skip blank (`null`, `undefined`, empty) and non-numeric cells; `count` counts non-blank cells. Without a `valueFormatter`/`summaryFormatter`, `avg` is shown with at most two decimals. |
+| `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((params) => unknown)` | Aggregation used by `pinnedBottomSummary` and by the group rows of tree data and row grouping. Built-in functions use the numeric cells only: finite numbers and text that is a number (`'12'`, `' 3.5 '`), whatever the `dataType`; blank text, `NaN`, dates and other values are skipped, not counted as 0. `count` counts cells that are not `null`, `undefined` or `''`. The selected-cells summary and column insights follow the same rule. Without a `valueFormatter`/`summaryFormatter`, `avg` is shown with at most two decimals; `numberColumn()`, `percentColumn()` and `currencyColumn()` show it with their own decimals (`numberColumn({ decimals: 4 })`: `0.0012`). |
 | `summaryFormatter` | `({ value, colDef, api }) => string` | Formats the aggregated value in the pinned summary row. |
 
 ---
@@ -252,7 +271,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `applyTransaction({ add?, addIndex?, update?, remove? })` — Incrementally mutates rows with surgical in-place cell patching and change flashing; returns `{ add, update, remove }` affected `RowNode`s.
 - `applyTransactionAsync(tx, callback?)` / `flushAsyncTransactions()` — Queues transactions and applies them together after `asyncTransactionWaitMillis` (default 50 ms), merged per row id with `getRowId`. The queue is held while the page is hidden. See [Live Data Updates](./guides.md#2-live-data-updates).
 - `setColumnDefs(columnDefs)` / `updateOptions(partial)` — Dynamically updates columns or options. Column changes the user (or the API) made — width, order, pinning, visibility — are kept for columns that still exist; `resetState()` clears them.
-- `getRowNode(id)` / `getDisplayedRows()` / `getFilteredRowCount()` / `getTotalRowCount()`
+- `getRowNode(id)` / `getDisplayedRows()` / `getFilteredRowCount()` / `getTotalRowCount()`. A group row (`node.isGroupRow`) carries `aggData` (the aggregate of each `aggFunc` column, by column id) and `groupData` (the grouped columns' values and its key in the hierarchy column, by column id).
 - `getFilteredRows()` / `getAllRows()` — The row nodes that match the filters and the search, over all pages, and all row nodes the grid holds. `getDisplayedRows()` is the current page, with group rows. In the server-side row model the grid holds only the rows it loaded, so both return those, while `getFilteredRowCount()` is the total the server reported.
 - `hasMoreRows()` — Whether the server has matching rows the grid has not loaded: rows on other pages of a server-side datasource, or a next page of a cursor datasource, whose total the grid does not know. Always `false` in the client-side row model.
 
@@ -274,13 +293,13 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `undoCellEditing()` / `redoCellEditing()` / `canUndo()` / `canRedo()` (a paste is one step)
 - `getCellRange()` → `{ startRowIndex, endRowIndex, colIds } | null` / `setCellRange({ startRowIndex, endRowIndex, startColId, endColId } | null)` (with `cellSelection`)
 - `getLayout()` / `setLayout('table' | 'list' | 'gallery')`
-- `getCellRangeSummary()` → `{ count, numberCount, sum?, avg?, min?, max?, formatted } | null`: totals of the selected cells
+- `getCellRangeSummary()` → `{ count, numberCount, sum?, avg?, min?, max?, formatted } | null`: totals of the selected cells. Numbers are counted as for the built-in `aggFunc`s (numeric text such as `'12'` too, blank text never)
 - `getColumnInsights(colId)` → `{ rowCount, emptyCount, distinctCount, min?, max?, avg?, filtered } | null`: what a column holds
 
 ### State Persistence, CSV and Excel Export
 - `getState()` / `applyState(partialState)` / `resetState()` — `GridState`: `{ columns, rowGroupColumns, pivot: { mode, columns }, sortModel, filterModel, quickFilterText, pagination? }`. A column's entry has `aggFunc` when the user changed it (a built-in name, or `null` for none). `applyState` leaves grouping unchanged when `rowGroupColumns` is missing.
 - `getDataAsCsv(params?)` / `exportDataAsCsv(params?)` — columns in on-screen order. With row grouping, exports the filtered data rows in group order (collapsed groups included, no group rows) with the grouped columns, even while `groupHideGroupedColumns` hides them. With tree data, exports the displayed rows (group rows included, collapsed branches left out). `CsvExportParams`: `{ fileName?, onlySelected?, includeHiddenColumns?, columnSeparator?, columnIds?, skipHeader?, sanitizeFormulas? }`. `sanitizeFormulas` (default `true`) prefixes text cells starting with `=`, `+`, `-`, `@`, tab or carriage return with `'` so spreadsheet apps do not run them as formulas. Left unchanged: numbers such as `-5`, and signed text that a `valueFormatter` produced from a numeric raw value (`-$1,250`, `-5%`, `+3.2%` from `currencyColumn` / `percentColumn`), unless the text after the sign contains formula syntax (`=`, `+`, `-`, `(`, `\|`, `!`, `@`, `"`). This trusts your `valueFormatter`: if it copies untrusted text into a numeric column's output, that text is exported without the prefix only when it starts with `+`/`-` and contains none of those characters; text starting with `=` or `@` is always prefixed. Numeric raw values are finite numbers or strings that parse as one. Columns with `suppressCsvExport: true` (such as `actionsColumn()`) are omitted.
-- `getDataAsExcel(params?)` → `Blob` / `exportDataAsExcel(params?)` — the same rows and columns as CSV export, as an .xlsx workbook with numbers, dates and booleans as real Excel values. `getDataAsExcel` is synchronous and stores the file uncompressed; `exportDataAsExcel` compresses it (with `CompressionStream`) and downloads it a moment later. `ExcelExportParams`: `{ fileName?, sheetName?, onlySelected?, includeHiddenColumns?, columnIds?, skipHeader?, columnGroups?, freezeHeader?, autoFilter? }`. See the [guide](./guides.md#34-excel-export).
+- `getDataAsExcel(params?)` → `Blob` / `exportDataAsExcel(params?)` → `Promise<void>` — the same rows and columns as CSV export, as an .xlsx workbook with numbers, dates and booleans as real Excel values. `getDataAsExcel` is synchronous and stores the file uncompressed; `exportDataAsExcel` compresses it (with `CompressionStream`) and downloads it a moment later; its promise rejects, after a `console.error`, when the file can't be built. Rows past Excel's 1,048,576-row limit (header rows included) are left out with a `console.warn`. `ExcelExportParams`: `{ fileName?, sheetName?, onlySelected?, includeHiddenColumns?, columnIds?, skipHeader?, columnGroups?, freezeHeader?, autoFilter? }`. See the [guide](./guides.md#34-excel-export).
 
 ### Scrolling
 - `ensureRowVisible(rowId, align?)` / `ensureIndexVisible(index, align?)` — Scrolls a displayed row into view (the index counts the filtered and sorted rows over all pages), first moving to its page. `align`: `'auto'` (default, as little scrolling as needed), `'start'`, `'center'` or `'end'`. Returns `false` when the row is not displayed. Works in page-scroll mode too.
@@ -303,8 +322,9 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `setTheme(theme)` / `getTheme()` / `setDensity(density)` / `setLoading(loading)`
 - `getRootElement()` — The grid's own root element (`.st-grid`), for reading its theme variables or placing something next to it.
 - `getLocaleText()` — The `localeText` option as passed.
+- `getLocale()` — The `locale` option (`undefined`: the runtime locale), as number columns use it. Custom formatters can pass it to `Intl.NumberFormat`.
 - `registerPlugin(plugin)` — Adds a plugin to a running grid and returns a function that removes it. See [Plugins](#plugins-1).
-- `refreshCells({ columns?, rowIds? }?)` — Renders the cells on screen again, in place, from the current row data (for values that change without new data, such as a relative time). Cell components with an `update` and an open editor are kept. Does not filter or sort again. See [Values that change without new data](./guides.md#values-that-change-without-new-data).
+- `refreshCells({ columns?, rowIds? }?)` — Renders the cells on screen again, in place, from the current row data (for values that change without new data, such as a relative time). Cell components with an `update` and an open editor are kept. Does not filter or sort again, but the next global search reads the rows afresh. See [Values that change without new data](./guides.md#values-that-change-without-new-data).
 - `on(event, listener)` — Subscribes to any event in `GridEventMap` and returns an `unsubscribe` function.
 - `destroy()` — Cleans up DOM nodes, observers, and framework mounts.
 
@@ -392,3 +412,25 @@ It returns an object with any of these:
 | `destroy()` | Called when the plugin is removed or the grid is destroyed. |
 
 A grid runs one instance per `id`. A `setup` that throws is logged and that plugin is left out; the grid and the other plugins keep working.
+
+---
+
+## Value & Filter Helpers
+
+These functions, exported from `@stramien/core`, read cells and test filters the way the grid does. A plugin uses them to work on what the user sees: `@stramien/charts` builds its charts with them. They take the `RowNode`s and `ResolvedColDef`s a plugin gets from `api`, such as `api.getDisplayedRows()` and `api.getColumns()`.
+
+| Export | Description |
+| --- | --- |
+| `getRawCellValue(node, colDef, api)` | The cell's value: the column's `valueGetter` result, or its (dotted) field. For a group row, the column's aggregate or the group key. |
+| `getFormattedCellValue(node, colDef, rawValue, api, options?)` | The text the cell shows: the column's `valueFormatter` result, or the grid's own format (locale-aware numbers in `dataType: 'number'` columns). `{ implicitFormat: false }` gives `String(value)` instead of the grid's own format. |
+| `resolveColumnFilterType(colDef)` | The column's filter type (`'text'`, `'number'`, `'date'` or `'set'`), or `null` for a column without a filter. |
+| `matchesColumnFilter(node, colDef, model, api)` | Whether a row passes one column's filter model. |
+| `filterRowNodes(nodes, columns, filterModel, quickFilterText, api, searchSyntax?)` | The rows that pass a filter model and search text, as the grid filters them. |
+| `setFilterKey(value, formatted)` | The key a value has in a set filter: its formatted text, or `BLANK_SET_KEY` for an empty cell. |
+| `BLANK_SET_KEY` | The set filter key of empty cells (`'(Blank)'`). |
+
+---
+
+## Internal Entry (`@stramien/core/internal`)
+
+`@stramien/core/internal` holds the engine's own classes and helpers: `ColumnController`, `RowModel`, `SelectionController`, `EventBus`, `UndoRedoStack`, `StramienGridCore`, `sortRowNodes`, `normalizeSelectionConfig`, `buildQuickFilterHaystack`, `parseQuickFilterTokens`, `DETAIL_COL_ID` and `SELECTION_COL_ID`. It is **not** public API: any of it can change or go away in any release, without a changelog note. Use `createGrid` and the `GridApi` it returns instead.

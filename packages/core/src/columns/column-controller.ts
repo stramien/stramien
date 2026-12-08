@@ -117,6 +117,11 @@ export class ColumnController<TData = Record<string, unknown>> {
   private userWidths = new Set<string>();
   /** Each column's width as defined, before user changes: the weights of `fitColumns`. */
   private baseWidths = new Map<string, number>();
+  /**
+   * The narrowest `fitColumns` makes each column: its defined width, or its `minWidth` when
+   * it has no width of its own. Columns only grow to fill; when they don't fit, the grid scrolls.
+   */
+  private fitFloors = new Map<string, number>();
   private viewportWidth = 0;
   private responsivePinning: Required<ResponsivePinningConfig> = {
     enabled: true,
@@ -469,6 +474,7 @@ export class ColumnController<TData = Record<string, unknown>> {
   ): void {
     const usedIds = new Set<string>();
     const resolved: ResolvedColDef<TData, unknown>[] = [];
+    const fitFloors = new Map<string, number>();
 
     if (this.rowNumbers) {
       usedIds.add(ROW_NUMBER_COL_ID);
@@ -593,10 +599,22 @@ export class ColumnController<TData = Record<string, unknown>> {
         }
         usedIds.add(colId);
 
-        const minWidth = Math.max(36, merged.minWidth ?? DEFAULT_MIN_WIDTH);
+        // An explicit width below the default minimum (a 44px grip) stays, unless minWidth is set
+        const minWidth = Math.max(
+          36,
+          merged.minWidth ??
+            (merged.width !== undefined
+              ? Math.min(DEFAULT_MIN_WIDTH, merged.width)
+              : DEFAULT_MIN_WIDTH),
+        );
         const maxWidth = Math.max(minWidth, merged.maxWidth ?? DEFAULT_MAX_WIDTH);
         const rawWidth = merged.width ?? DEFAULT_COL_WIDTH;
         const width = Math.min(maxWidth, Math.max(minWidth, rawWidth));
+        // fitColumns only grows a column: never below the width it was given
+        fitFloors.set(colId, merged.width !== undefined ? width : minWidth);
+        // A row-drag grip that shows no value: no column menu, and fitColumns leaves it alone
+        const gripOnly =
+          merged.rowDrag === true && merged.field === undefined && merged.valueGetter === undefined;
 
         resolved.push({
           ...merged,
@@ -619,6 +637,7 @@ export class ColumnController<TData = Record<string, unknown>> {
           wrapText: merged.wrapText ?? false,
           autoHeight: merged.autoHeight ?? false,
           headerGroupPath: groupPath,
+          ...(gripOnly ? { noHeaderMenu: true } : {}),
         });
       }
     };
@@ -686,6 +705,7 @@ export class ColumnController<TData = Record<string, unknown>> {
 
     this.columns = resolved;
     this.baseWidths = new Map(resolved.map((c) => [c.colId, c.width] as const));
+    this.fitFloors = fitFloors;
     this.manualWidths.clear();
     this.applyUserState();
     // The generated pivot columns outlive new definitions until the next pivot build
@@ -888,15 +908,18 @@ export class ColumnController<TData = Record<string, unknown>> {
 
   /**
    * Sizes the columns that follow the width: with `fitColumns` all of them except the ones
-   * the user resized, in proportion to their defined widths; otherwise the `flex` columns,
-   * in proportion to their `flex`. Both fill `availableWidth` exactly where the min and max
-   * widths allow. Returns whether a width changed.
+   * the user resized and row-drag grips, in proportion to their defined widths and never
+   * narrower than defined (see `fitFloors`); otherwise the `flex` columns, in proportion to
+   * their `flex`. Both fill `availableWidth` exactly where the min and max widths allow.
+   * Returns whether a width changed.
    */
   applyFlexWidths(availableWidth: number): boolean {
     if (availableWidth <= 0) return false;
     const visible = this.getVisibleColumns();
     const sized = this.fitColumns
-      ? visible.filter((c) => !this.isSystemColumn(c) && !this.userWidths.has(c.colId))
+      ? visible.filter(
+          (c) => !this.isSystemColumn(c) && !c.noHeaderMenu && !this.userWidths.has(c.colId),
+        )
       : visible.filter((c) => (c.flex ?? 0) > 0 && !this.manualWidths.has(c.colId));
     if (sized.length === 0) return false;
 
@@ -907,7 +930,9 @@ export class ColumnController<TData = Record<string, unknown>> {
     const widths = distributeWidths(
       sized.map((c) => ({
         weight: this.fitColumns ? (this.baseWidths.get(c.colId) ?? c.width) : (c.flex ?? 0),
-        min: c.minWidth,
+        min: this.fitColumns
+          ? Math.min(c.maxWidth, Math.max(c.minWidth, this.fitFloors.get(c.colId) ?? c.minWidth))
+          : c.minWidth,
         max: c.maxWidth,
       })),
       remaining,

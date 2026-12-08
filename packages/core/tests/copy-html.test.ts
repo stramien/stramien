@@ -92,7 +92,7 @@ describe('copy as an HTML table', () => {
     copyKey();
     await flush();
     expect(written).toHaveLength(1);
-    expect(written[0]!.text).toBe('Ann <admin>\tline 1 line 2\t1200\nBo & Co\tok\t-5');
+    expect(written[0]!.text).toBe('Ann <admin>\t"line 1\nline 2"\t1200\nBo & Co\tok\t-5');
     expect(written[0]!.html).toBe(
       '<table><tr><td>Ann &lt;admin&gt;</td><td>line 1<br style="mso-data-placement:same-cell">line 2</td><td style="text-align:right">1200</td></tr>' +
         '<tr><td>Bo &amp; Co</td><td>ok</td><td style="text-align:right">-5</td></tr></table>',

@@ -234,4 +234,9 @@ export interface ChartColumnMeta<TData = Record<string, unknown>> {
   colDef?: ResolvedColDef<TData, unknown>;
   nodeToRaw: (node: RowNode<TData>) => unknown;
   nodeToFormatted: (node: RowNode<TData>, raw: unknown) => string;
+  /**
+   * The text the grid's set filter keys a cell by (the raw number of a number column without a
+   * `valueFormatter`, not its display format). Default: `nodeToFormatted`.
+   */
+  nodeToKeyText?: (node: RowNode<TData>, raw: unknown) => string;
 }

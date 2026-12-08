@@ -50,6 +50,13 @@ export const de: CompleteLocaleText = {
   treeToggle: '{label} auf- oder zuklappen',
   editCell: '{column} bearbeiten',
   editNotSaved: 'Änderung nicht gespeichert: {error}',
+  booleanTrue: 'Ja',
+  booleanFalse: 'Nein',
+  ratingLabel: '{rating} von {max}',
+  ratingLabelWithReviews: plural(
+    '{rating} von {max}, {count} Bewertung',
+    '{rating} von {max}, {count} Bewertungen',
+  ),
 
   // Pagination
   pageSize: 'Seitengröße:',

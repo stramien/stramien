@@ -135,7 +135,7 @@ export type {
   VirtualizationConfig,
 } from './api/types.js';
 export { isColGroupDef } from './api/types.js';
-export { ColumnController, DETAIL_COL_ID, SELECTION_COL_ID } from './columns/column-controller.js';
+export { colDef } from './columns/col-def.js';
 export {
   type ActionButtonDef,
   type ActionButtonParams,
@@ -159,6 +159,8 @@ export {
   type ImageColumnOptions,
   imageColumn,
   markVanillaRenderer,
+  type NumberColumnOptions,
+  numberColumn,
   type PercentColumnOptions,
   percentColumn,
   type RatingColumnOptions,
@@ -175,8 +177,7 @@ export {
   type InferColumnDefsOptions,
   inferColumnDefs,
 } from './columns/infer-columns.js';
-export { createGrid, StramienGridCore } from './core/st-grid.js';
-export { UndoRedoStack } from './editing/undo-redo-stack.js';
+export { createGrid } from './core/st-grid.js';
 export {
   buildCsvString,
   buildHtmlTable,
@@ -195,16 +196,10 @@ export {
 } from './i18n/locale-text.js';
 export {
   BLANK_SET_KEY,
-  buildQuickFilterHaystack,
   filterRowNodes,
   getFormattedCellValue,
   getRawCellValue,
   matchesColumnFilter,
-  parseQuickFilterTokens,
   resolveColumnFilterType,
   setFilterKey,
 } from './pipeline/filter-engine.js';
-export { RowModel } from './pipeline/row-model.js';
-export { sortRowNodes } from './pipeline/sort-engine.js';
-export { normalizeSelectionConfig, SelectionController } from './selection/selection-controller.js';
-export { EventBus } from './state/event-bus.js';
