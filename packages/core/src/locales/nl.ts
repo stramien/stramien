@@ -76,6 +76,7 @@ export const nl: CompleteLocaleText = {
   moveColumnLeft: 'Naar links',
   moveColumnRight: 'Naar rechts',
   columnMovedTo: '{column} staat nu in kolom {position} van {count}',
+  columnResizedTo: '{column} is nu {width} pixels breed',
   autoSizeColumn: 'Kolombreedte aanpassen',
   fitAllColumns: 'Alle kolommen passend maken',
   hideColumn: 'Kolom verbergen',

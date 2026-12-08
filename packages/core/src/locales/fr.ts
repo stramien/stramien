@@ -87,6 +87,7 @@ export const fr: CompleteLocaleText = {
   moveColumnLeft: 'Déplacer à gauche',
   moveColumnRight: 'Déplacer à droite',
   columnMovedTo: '{column} est maintenant la colonne {position} sur {count}',
+  columnResizedTo: '{column} fait maintenant {width} pixels de large',
   autoSizeColumn: 'Ajuster la largeur',
   fitAllColumns: 'Ajuster toutes les colonnes',
   hideColumn: 'Masquer la colonne',

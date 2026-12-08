@@ -133,6 +133,8 @@ export const DEFAULT_LOCALE_TEXT = {
   moveColumnRight: 'Move Right',
   /** Placeholders: `{column}`, `{position}`, `{count}`. */
   columnMovedTo: '{column} moved to column {position} of {count}',
+  /** Keyboard column resize (Alt+ArrowLeft/Right). Placeholders: `{column}`, `{width}` (px). */
+  columnResizedTo: '{column} is now {width} pixels wide',
   autoSizeColumn: 'Auto-size Column',
   fitAllColumns: 'Fit All Columns',
   hideColumn: 'Hide Column',

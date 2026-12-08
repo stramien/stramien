@@ -601,6 +601,8 @@ Columns are as wide as their `width` (default 160px), and the grid scrolls sidew
 
 Leave all three off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar.
 
+To resize a column without a pointer, focus its header cell and press Alt+→ to make it 10px wider or Alt+← to make it 10px narrower (50px with Shift). The width stays within the column's `minWidth` and `maxWidth`, screen readers hear the new width ("Name is now 170 pixels wide"), and `columnResized` fires as it does after a drag. Columns with `resizable: false` keep their width.
+
 ## 16. Row Styles from Data
 
 `getRowClass` and `rowClassRules` put CSS classes on body rows, from their data. Use either or both:
@@ -854,7 +856,7 @@ The column menu also has **Sort Ascending**, **Sort Descending** and **Clear Sor
 
 Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column and tell screen readers the new position.
 
-The header row is one stop in the Tab order and the body is another; the buttons in header cells are not Tab stops. Arrow keys move between header cells (↓ goes on into the body). Enter or Space on a header cell sorts the column (with Shift it adds the column to the sort), Enter or Space on the selection column's header toggles select-all, and Alt+↓ opens the column menu with focus on its first item. Arrow keys, Home and End move through the menu, and Escape or Tab closes it and returns focus to the header cell. When a click on the menu button opened it, focus returns to that button instead. The filter popover works the same way: it opens with focus in its first value box (from the funnel, or from **Filter…** in the column menu), and Escape, Apply and Clear return focus to where it was opened from. In the body, row checkboxes, detail chevrons and action buttons are not Tab stops either: Space on a cell selects its row, and Tab into the body (or the header) returns to the cell that last had focus there. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
+The header row is one stop in the Tab order and the body is another; the buttons in header cells are not Tab stops. Arrow keys move between header cells (↓ goes on into the body). Enter or Space on a header cell sorts the column (with Shift it adds the column to the sort), Enter or Space on the selection column's header toggles select-all, Alt+← and Alt+→ make the column narrower or wider (see [Column widths](#15-column-widths)), and Alt+↓ opens the column menu with focus on its first item. Arrow keys, Home and End move through the menu, and Escape or Tab closes it and returns focus to the header cell. When a click on the menu button opened it, focus returns to that button instead. The filter popover works the same way: it opens with focus in its first value box (from the funnel, or from **Filter…** in the column menu), and Escape, Apply and Clear return focus to where it was opened from. In the body, row checkboxes, detail chevrons and action buttons are not Tab stops either: Space on a cell selects its row, and Tab into the body (or the header) returns to the cell that last had focus there. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
 
 ## 34. Excel Export
 

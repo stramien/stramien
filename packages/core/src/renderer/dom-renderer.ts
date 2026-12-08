@@ -550,6 +550,10 @@ const MIN_COLUMNS_TO_WINDOW = 8;
 const COLUMN_OVERSCAN_PX = 240;
 /** A resize handle gesture becomes a resize once the pointer has moved this far (px). */
 const RESIZE_DRAG_THRESHOLD_PX = 2;
+/** Alt+ArrowLeft/Right on a header cell resizes its column by this much (px)... */
+const KEYBOARD_RESIZE_STEP_PX = 10;
+/** ...and by this much with Shift. */
+const KEYBOARD_RESIZE_LARGE_STEP_PX = 50;
 /** Space between the header buttons and the header cell's right edge (`.st-header-actions`). */
 const HEADER_ACTIONS_INSET_PX = 4;
 
@@ -7622,7 +7626,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * Keys on a header cell, the header row's tab stop (its buttons are not tab stops): Enter
    * or Space sorts the column (with Shift: adds it to the sort), as the sort button did when
    * it had focus; Space or Enter on the selection column toggles select-all; Alt+ArrowDown
-   * opens the column menu, which has the sort, filter and other column actions. Space never
+   * opens the column menu, which has the sort, filter and other column actions;
+   * Alt+ArrowLeft/Right narrows or widens the column (see resizeColumnByKey). Space never
    * scrolls the page from a header cell. Enter and Space on a focused button or checkbox
    * (after a click put focus there) are left to it. Returns true if handled.
    */
@@ -7651,6 +7656,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return true;
     }
 
+    if (
+      (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      target === cell
+    ) {
+      // Never a move to the next cell nor the browser's Back, also on a fixed-width column
+      event.preventDefault();
+      this.resizeColumnByKey(colId, event.key === 'ArrowRight' ? 1 : -1, event.shiftKey);
+      return true;
+    }
+
     if (target !== cell || event.ctrlKey || event.metaKey || event.altKey) return false;
     if (event.key !== 'Enter' && event.key !== ' ') return false;
     if (cell.querySelector(HEADER_CONTROL_SELECTORS.checkbox)) {
@@ -7671,6 +7689,24 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Alt+ArrowLeft/Right on a header cell, the keyboard alternative to dragging the resize
+   * handle: makes a resizable column `KEYBOARD_RESIZE_STEP_PX` narrower or wider (the large
+   * step with Shift), within its minWidth and maxWidth, and tells screen readers the width.
+   */
+  private resizeColumnByKey(colId: string, direction: 1 | -1, large: boolean): void {
+    const find = () => this.callbacks.getDisplayedColumnsFlat().find((c) => c.colId === colId);
+    const col = find();
+    if (!col?.resizable) return;
+    const step = large ? KEYBOARD_RESIZE_LARGE_STEP_PX : KEYBOARD_RESIZE_STEP_PX;
+    const width = Math.min(col.maxWidth, Math.max(col.minWidth, col.width + direction * step));
+    if (width !== col.width) this.callbacks.onResizeColumn(colId, width, true);
+    // Also at a limit, so the key is never silent
+    this.announce(
+      this.t('columnResizedTo', { column: col.headerName, width: find()?.width ?? width }),
+    );
   }
 
   /**

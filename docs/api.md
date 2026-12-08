@@ -203,7 +203,7 @@ interface ColGroupDef<TData> {
 | `validator` | `(params) => string \| null \| undefined` | Return an error message string to reject invalid edits and show an inline validation banner. |
 | `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`). |
 | `flex` | `number` | Takes this share of the width the other columns leave, following the grid's width. Ignored with `fitColumns`. |
-| `resizable` / `movable` | `boolean` | Enables header drag resize (`true`) and moving the column by dragging its header or with Move Left / Move Right in the column menu (`true`). See the [guide](./guides.md#33-moving-columns). |
+| `resizable` / `movable` | `boolean` | Enables resizing by dragging the header's edge or with Alt+←/→ on the focused header cell (`true`) and moving the column by dragging its header or with Move Left / Move Right in the column menu (`true`). See the [guide](./guides.md#33-moving-columns). |
 | `pinned` | `'left' \| 'right' \| null` | Pins the column to the left or right sticky zone. |
 | `hide` | `boolean` | Hides the column (can be toggled back via Column Chooser or `setColumnVisible`). |
 | `align` | `'left' \| 'center' \| 'right'` | Horizontal cell alignment. |
