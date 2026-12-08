@@ -66,7 +66,8 @@ describe('the header button of an open popover stays shown', () => {
     // A click on a body cell light-dismisses the menu: the button hides again
     await userEvent.click(parking());
     await expect.poll(() => popover().matches(':popover-open')).toBe(false);
-    expect(q(header(), '.st-menu-btn').getAttribute('aria-expanded')).toBeNull();
+    // Cleared by the 'toggle' event, a task of its own
+    await expect.poll(() => q(header(), '.st-menu-btn').getAttribute('aria-expanded')).toBeNull();
     await expect.poll(shown).toEqual({ opacity: '0', position: 'absolute' });
   });
 
