@@ -115,6 +115,7 @@ import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { FindController, type FindHost } from './find-controller.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
+import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
 import {
   optionValidationEnabled,
   validateColumnDefs,
@@ -574,21 +575,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private density: GridDensity = 'default';
   private loading = false;
   private errorMessage: string | null = null;
-  private serverDatasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null = null;
-  /** Cursor datasource: where the next page starts, and its loading state. */
-  private cursorNext: string | null = null;
-  private cursorHasMore = false;
-  /**
-   * The request for more rows on scroll in flight: a next cursor page, or a next block of an
-   * offset datasource without pagination.
-   */
-  private cursorLoadingMore = false;
-  private cursorMoreController: AbortController | null = null;
-  /** Offset datasource without pagination: the `startRow` of the next block, and whether one follows. */
-  private offsetNextRow = 0;
-  private offsetHasMore = false;
-  private activeAbortController: AbortController | null = null;
-  private serverRequestSeq = 0;
   private expandedRowIds = new Set<string>();
   private treeExpandedOverrides = new Map<string, boolean>();
   private treeExpandAllMode: 'all' | 'none' | null = null;
@@ -641,8 +627,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     callback?: (result: RowDataTransactionResult<TData>) => void;
   }> = [];
   private asyncTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Row count `onRowsNearEnd` last fired for (-1: not fired since the data was set). */
-  private rowsNearEndFiredCount = -1;
   private readonly onAsyncVisibilityChange = () => {
     if (document.visibilityState === 'visible') this.flushAsyncTransactions();
   };
@@ -689,7 +673,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.theme = options.theme ?? 'auto';
     this.density = options.density ?? 'default';
     this.loading = options.loading ?? false;
-    this.serverDatasource = options.serverSideDatasource ?? null;
+    this.serverSide.datasource = options.serverSideDatasource ?? null;
     this.pinnedTopRows = options.pinnedTopRowData ? [...options.pinnedTopRowData] : [];
     this.pinnedBottomRows = options.pinnedBottomRowData ? [...options.pinnedBottomRowData] : [];
 
@@ -725,7 +709,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.syncRowGroupEnv();
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
-      Boolean(options.pagination) && !this.isCursorSource(),
+      Boolean(options.pagination) && !this.serverSide.isCursorSource(),
       initialState.pagination?.pageSize ?? options.paginationPageSize ?? 25,
     );
     const initialPage = initialState.pagination?.currentPage;
@@ -1004,14 +988,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onGoToPage: (page) => this.api.goToPage(page),
       onSetPageSize: (size) => this.api.setPageSize(size),
       onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
-        this.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
+        this.serverSide.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
       wantsVisibleRowsEnd: () =>
         !this.destroyed &&
-        (this.loadsMoreOnScroll() ||
+        (this.serverSide.loadsMoreOnScroll() ||
           (!this.options.pagination &&
             this.rowModel.getMode() === 'clientSide' &&
             (Boolean(this.options.onRowsNearEnd) || this.eventBus.hasListeners('rowsNearEnd')))),
-      onRetryLoadMore: () => this.loadMoreRows(),
+      onRetryLoadMore: () => this.serverSide.loadMoreRows(),
       onViewportResize: () => {
         // The width columns can fill: without the pinned zones' borders and a scrollbar
         const width = this.renderer.getColumnFitWidth();
@@ -1038,8 +1022,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.syncOptionPlugins(options.plugins);
     }
 
-    if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
-      void this.fetchServerSideRows();
+    if (this.rowModel.getMode() === 'serverSide' && this.serverSide.datasource) {
+      void this.serverSide.fetchServerSideRows();
     }
 
     const initialSource = options.initialState
@@ -1257,6 +1241,62 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         for (const id of rowIds) this.api.setTreeNodeExpanded(id, true);
       },
       emitFindChanged: (payload) => this.emit('findChanged', payload),
+    };
+  }
+
+  // ---------------------------------------------------------------- Server-side rows
+
+  private readonly serverSide = new ServerSideLoader<TData>(this.createServerSideHost());
+
+  private createServerSideHost(): ServerSideHost<TData> {
+    return {
+      options: () => this.options,
+      getRequestModels: () => ({
+        sortModel: copyPlain(this.sortModel),
+        filterModel: copyPlain(this.filterModel),
+        quickFilterText: this.quickFilterText,
+      }),
+      rows: {
+        getMode: () => this.rowModel.getMode(),
+        getPaginationState: () => this.rowModel.getPaginationState(),
+        loadedCount: () => this.rowModel.getAllNodes().length,
+        setServerPage: (rows, totalRows, distinctValues) =>
+          this.rowModel.setServerPageData(
+            rows,
+            totalRows,
+            this.options.getRowId,
+            this.selectionController.getSelectedIds(),
+            distinctValues,
+          ),
+        appendServerRows: (rows, distinctValues, totalRows) =>
+          this.rowModel.appendServerRows(
+            rows,
+            this.options.getRowId,
+            this.selectionController.getSelectedIds(),
+            distinctValues,
+            totalRows,
+          ),
+      },
+      clearUndo: () => this.undoRedoStack.clear(),
+      getView: () => this.renderer,
+      isLoading: () => this.loading,
+      setLoading: (loading, error) => {
+        this.loading = loading;
+        if (error !== undefined) this.errorMessage = error;
+      },
+      afterRowsChanged: () => {
+        this.syncSelectionAndExpansion();
+        const columnsChanged = this.syncInferredColumns();
+        const rowNumbersWidened = this.syncRowNumberWidth();
+        return columnsChanged || rowNumbersWidened;
+      },
+      emitModelUpdated: () => this.emitModelUpdated(),
+      emitRowsNearEnd: (lastVisibleRowIndex, rowCount) => {
+        const payload = { api: this.api, lastVisibleRowIndex, rowCount };
+        this.emit('rowsNearEnd', payload);
+      },
+      isDestroyed: () => this.destroyed,
+      t: this.t,
     };
   }
 
@@ -3028,253 +3068,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.emit('stateChanged', payload);
   }
 
-  /** Whether the rows come from a cursor datasource (`getRowsAfter`). */
-  private isCursorSource(): boolean {
-    return (
-      this.rowModel.getMode() === 'serverSide' &&
-      this.serverDatasource !== null &&
-      'getRowsAfter' in this.serverDatasource
-    );
-  }
-
-  /** Whether the rows come from an offset datasource (`getRows`) without pagination. */
-  private isOffsetScrollSource(): boolean {
-    return (
-      this.rowModel.getMode() === 'serverSide' &&
-      this.serverDatasource !== null &&
-      !('getRowsAfter' in this.serverDatasource) &&
-      !this.rowModel.getPaginationState().enabled
-    );
-  }
-
-  /** Whether scrolling near the end loads more rows from the server. */
-  private loadsMoreOnScroll(): boolean {
-    return this.isCursorSource() || this.isOffsetScrollSource();
-  }
-
-  /** Loads the next cursor page or offset block, when one follows and none is loading. */
-  private loadMoreRows(): void {
-    if (this.isCursorSource()) void this.fetchCursorPage(false);
-    else if (this.isOffsetScrollSource()) void this.fetchOffsetBlock();
-  }
-
-  /**
-   * Offset datasource without pagination: what a block from `startRow`, asked with `requested`
-   * rows, says about the rows after it. A block shorter than asked (or empty) ends the list,
-   * as does reaching `totalRows`. At the end, the total is the rows loaded, so the grid never
-   * counts rows it cannot reach.
-   */
-  private offsetBlockEnd(
-    startRow: number,
-    requested: number,
-    received: number,
-    totalRows: number,
-  ): { nextRow: number; hasMore: boolean; total: number } {
-    // The next block starts where this one ended on the server, not at the loaded row count:
-    // rows dropped as already loaded (same id) must not make the grid ask the same block again
-    const nextRow = startRow + received;
-    const hasMore = received > 0 && received >= requested && nextRow < totalRows;
-    // A total of 0 makes the row model count the rows it holds
-    return { nextRow, hasMore, total: hasMore ? totalRows : 0 };
-  }
-
-  /** The rows an offset datasource without pagination is asked for at once. */
-  private offsetBlockSize(): number {
-    return Math.max(50, this.rowModel.getPaginationState().pageSize);
-  }
-
-  /**
-   * Offset datasource without pagination: loads the block after the rows loaded so far
-   * (`startRow` is where the previous block ended). A failed block keeps the loaded rows and
-   * offers to try again; a block for an older query is dropped.
-   */
-  private async fetchOffsetBlock(): Promise<void> {
-    const ds = this.serverDatasource as ServerSideDatasource<TData> | null;
-    if (this.destroyed || !ds || !this.isOffsetScrollSource()) return;
-    if (this.cursorLoadingMore || !this.offsetHasMore || this.loading) return;
-
-    const controller = new AbortController();
-    this.cursorMoreController = controller;
-    const seq = this.serverRequestSeq;
-    const pageSize = this.offsetBlockSize();
-    const startRow = this.offsetNextRow;
-
-    this.cursorLoadingMore = true;
-    this.renderer.setLoadMoreError(null);
-    this.renderer.setLoadingMore(true);
-
-    const stale = () =>
-      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
-    // Guarded like the first block: rendering and events come after, so an error in an app's
-    // event handler is not shown as a load error with Retry.
-    try {
-      const res = await ds.getRows({
-        startRow,
-        endRow: startRow + pageSize,
-        page: Math.floor(startRow / pageSize),
-        pageSize,
-        sortModel: copyPlain(this.sortModel),
-        filterModel: copyPlain(this.filterModel),
-        quickFilterText: this.quickFilterText,
-        signal: controller.signal,
-      });
-      if (stale()) return;
-      const end = this.offsetBlockEnd(startRow, pageSize, res.rows.length, res.totalRows);
-      this.rowModel.appendServerRows(
-        res.rows,
-        this.options.getRowId,
-        this.selectionController.getSelectedIds(),
-        res.distinctValues,
-        end.total,
-      );
-      // Taken in only once the rows are, so a bad response retries the same block
-      this.offsetNextRow = end.nextRow;
-      this.offsetHasMore = end.hasMore;
-    } catch (err) {
-      if (stale()) return;
-      this.cursorLoadingMore = false;
-      this.renderer.setLoadingMore(false);
-      this.renderer.setLoadMoreError(err instanceof Error ? err.message : this.t('loadError'));
-      return;
-    }
-    this.cursorMoreController = null;
-    this.cursorLoadingMore = false;
-    this.renderer.setLoadingMore(false);
-    this.syncSelectionAndExpansion();
-    this.renderServerRows();
-    // A block shorter than the viewport: check again whether the end is still in view
-    this.renderer.scheduleVisibleEndCheck();
-    this.emitModelUpdated();
-  }
-
-  /**
-   * Cursor datasource: loads the first page (`reset`, after a sort, filter or search change)
-   * or the next one. A failed first page shows the error overlay; a failed later page keeps
-   * the loaded rows and offers to try again. Responses for an older query are dropped.
-   */
-  private async fetchCursorPage(reset: boolean): Promise<void> {
-    const ds = this.serverDatasource as CursorDatasource<TData> | null;
-    if (this.destroyed || !ds || !this.isCursorSource()) return;
-    if (!reset && (this.cursorLoadingMore || !this.cursorHasMore || this.loading)) return;
-
-    if (reset) {
-      this.activeAbortController?.abort();
-      this.cursorMoreController?.abort();
-      this.cursorMoreController = null;
-      this.cursorLoadingMore = false;
-    }
-    const controller = new AbortController();
-    if (reset) this.activeAbortController = controller;
-    else this.cursorMoreController = controller;
-    const seq = reset ? ++this.serverRequestSeq : this.serverRequestSeq;
-    const cursor = reset ? null : this.cursorNext;
-
-    if (reset) {
-      this.loading = true;
-      this.errorMessage = null;
-      this.renderer.setLoadMoreError(null);
-      this.renderer.setLoadingState(true);
-    } else {
-      this.cursorLoadingMore = true;
-      this.renderer.setLoadMoreError(null);
-      this.renderer.setLoadingMore(true);
-    }
-
-    const stale = () =>
-      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
-    // The request and taking in its rows are guarded: a failed request or a bad response is a
-    // load error. Rendering and events come after, so that an error in an app's event handler
-    // is not shown as a load error with Retry.
-    let res: Awaited<ReturnType<CursorDatasource<TData>['getRowsAfter']>>;
-    try {
-      res = await ds.getRowsAfter({
-        cursor,
-        pageSize: Math.max(1, this.options.paginationPageSize ?? 50),
-        sortModel: copyPlain(this.sortModel),
-        filterModel: copyPlain(this.filterModel),
-        quickFilterText: this.quickFilterText,
-        signal: controller.signal,
-      });
-      if (stale()) return;
-      if (reset) {
-        this.rowModel.setServerPageData(
-          res.rows,
-          res.rows.length,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-          res.distinctValues,
-        );
-        // A new first page: undo steps for the old rows would write stale values. Cleared only
-        // once the rows are taken in, so a bad response keeps the history of the rows shown.
-        this.undoRedoStack.clear();
-      } else {
-        this.rowModel.appendServerRows(
-          res.rows,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-          res.distinctValues,
-        );
-      }
-    } catch (err) {
-      if (stale()) return;
-      const message = err instanceof Error ? err.message : this.t('loadError');
-      if (reset) {
-        this.loading = false;
-        this.errorMessage = message;
-        this.renderer.renderBody();
-      } else {
-        this.cursorLoadingMore = false;
-        this.renderer.setLoadingMore(false);
-        this.renderer.setLoadMoreError(message);
-      }
-      return;
-    }
-    this.cursorNext = res.nextCursor ?? null;
-    this.cursorHasMore = res.hasMore ?? (res.nextCursor !== null && res.nextCursor !== undefined);
-    // An empty page ends the list, even if the server says there is more (no endless loop)
-    if (res.rows.length === 0) this.cursorHasMore = false;
-    if (reset) {
-      this.loading = false;
-      // New results start at the top, not where the previous ones were scrolled to
-      this.renderer.resetBodyScroll();
-    } else {
-      this.cursorLoadingMore = false;
-      this.renderer.setLoadingMore(false);
-    }
-    this.syncSelectionAndExpansion();
-    this.renderServerRows();
-    // A page shorter than the viewport: check again whether the end is still in view
-    this.rowsNearEndFiredCount = -1;
-    this.renderer.scheduleVisibleEndCheck();
-    this.emitModelUpdated();
-  }
-
-  /**
-   * Ends the server requests in flight: aborts their signals and makes any late response
-   * stale, so rows from a datasource or row model that is no longer in use never land. The
-   * loading state of those requests (the overlay, the loading bar) is cleared with them.
-   */
-  private invalidateServerRequests(): void {
-    this.activeAbortController?.abort();
-    this.activeAbortController = null;
-    this.cursorMoreController?.abort();
-    this.cursorMoreController = null;
-    this.serverRequestSeq++;
-    if (this.destroyed) return;
-    if (this.cursorLoadingMore) {
-      this.cursorLoadingMore = false;
-      this.renderer.setLoadingMore(false);
-    }
-    // A Retry for a next page of the old datasource has nothing left to retry
-    this.renderer.setLoadMoreError(null);
-    // The loading option of the app stays; only the loading of the requests ends
-    const loading = Boolean(this.options.loading);
-    if (this.loading !== loading) {
-      this.loading = loading;
-      this.renderer.setLoadingState(loading);
-    }
-  }
-
   /**
    * The page size to keep when pagination is configured again: the current one (from
    * initialState or picked by the user), unless `paginationPageSize` itself changed.
@@ -3283,107 +3076,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return pageSizeOptionChanged
       ? (this.options.paginationPageSize ?? 25)
       : this.rowModel.getPaginationState().pageSize;
-  }
-
-  private async fetchServerSideRows(): Promise<void> {
-    if (this.destroyed || this.rowModel.getMode() !== 'serverSide' || !this.serverDatasource) {
-      return;
-    }
-    if ('getRowsAfter' in this.serverDatasource) {
-      await this.fetchCursorPage(true);
-      return;
-    }
-
-    this.activeAbortController?.abort();
-    // A next block for the old query has nothing to add to the new rows
-    this.cursorMoreController?.abort();
-    this.cursorMoreController = null;
-    if (this.cursorLoadingMore) {
-      this.cursorLoadingMore = false;
-      this.renderer.setLoadingMore(false);
-    }
-    this.renderer.setLoadMoreError(null);
-    this.offsetHasMore = false;
-    const controller = new AbortController();
-    this.activeAbortController = controller;
-    const seq = ++this.serverRequestSeq;
-
-    const pagination = this.rowModel.getPaginationState();
-    const pageSize = pagination.enabled ? pagination.pageSize : this.offsetBlockSize();
-    const startRow = pagination.enabled ? pagination.currentPage * pageSize : 0;
-    const endRow = startRow + pageSize;
-    // Rows loaded on scroll past the first block: their scroll position means nothing for the
-    // new first block. A list that fits in one block keeps its place (a refresh, say).
-    const loadedOnScroll = !pagination.enabled && this.rowModel.getAllNodes().length > pageSize;
-
-    this.loading = true;
-    this.errorMessage = null;
-    this.renderer.setLoadingState(true);
-
-    const stale = () =>
-      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
-    // The request and taking in its rows are guarded: a failed request or a bad response is a
-    // load error. Rendering and events come after, so that an error in an app's event handler
-    // is not shown as a load error with Retry.
-    try {
-      const res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
-        startRow,
-        endRow,
-        // Without pagination this is block 0; currentPage may be left over from paging
-        page: pagination.enabled ? pagination.currentPage : 0,
-        pageSize,
-        sortModel: copyPlain(this.sortModel),
-        filterModel: copyPlain(this.filterModel),
-        quickFilterText: this.quickFilterText,
-        signal: controller.signal,
-      });
-      if (stale()) return;
-      // Without pagination this is the first block of rows loaded on scroll
-      const end = pagination.enabled
-        ? null
-        : this.offsetBlockEnd(0, pageSize, res.rows.length, res.totalRows);
-      this.rowModel.setServerPageData(
-        res.rows,
-        end ? Math.max(end.total, res.rows.length) : res.totalRows,
-        this.options.getRowId,
-        this.selectionController.getSelectedIds(),
-        res.distinctValues,
-      );
-      if (end) {
-        this.offsetNextRow = end.nextRow;
-        this.offsetHasMore = end.hasMore;
-      }
-      // Fresh rows from the server: undo steps for the old ones would write stale values.
-      // Cleared only once the rows are taken in, so a bad response keeps the history.
-      this.undoRedoStack.clear();
-    } catch (err) {
-      if (stale()) return;
-      this.loading = false;
-      this.errorMessage = err instanceof Error ? err.message : this.t('loadError');
-      this.renderer.renderBody();
-      return;
-    }
-
-    this.loading = false;
-    this.errorMessage = null;
-    // New rows start at the top, not where blocks loaded on scroll were scrolled to
-    if (loadedOnScroll) this.renderer.resetBodyScroll();
-    this.syncSelectionAndExpansion();
-    this.renderServerRows();
-    // A first block shorter than the viewport: check whether the end is already in view
-    this.renderer.scheduleVisibleEndCheck();
-    this.emitModelUpdated();
-  }
-
-  /**
-   * Renders rows taken in from the server. New inferred columns, or a row number column that
-   * widens with the row count, move every column, so those render everything.
-   */
-  private renderServerRows(): void {
-    const columnsChanged = this.syncInferredColumns();
-    const rowNumbersWidened = this.syncRowNumberWidth();
-    if (columnsChanged || rowNumbersWidened) this.renderer.renderAll();
-    else this.renderer.renderDataUpdate();
   }
 
   private getSelectionScopeNodes(): RowNode<TData>[] {
@@ -3910,25 +3602,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }, wait);
   }
 
-  private handleVisibleRowsEnd(lastVisibleRowIndex: number, rowCount: number): void {
-    if (this.destroyed) return;
-    const threshold = Math.max(0, Math.floor(this.options.rowsNearEndThreshold ?? 10));
-    if (this.loadsMoreOnScroll()) {
-      if (lastVisibleRowIndex >= rowCount - 1 - threshold) this.loadMoreRows();
-      return;
-    }
-    if (this.options.pagination || this.rowModel.getMode() !== 'clientSide') return;
-    if (lastVisibleRowIndex < rowCount - 1 - threshold) {
-      // Scrolled away from the end: coming back fires again (say, after a failed load)
-      this.rowsNearEndFiredCount = -1;
-      return;
-    }
-    if (rowCount === this.rowsNearEndFiredCount) return;
-    this.rowsNearEndFiredCount = rowCount;
-    const payload = { api: this.api, lastVisibleRowIndex, rowCount };
-    this.emit('rowsNearEnd', payload);
-  }
-
   private clearAsyncQueue(): void {
     if (this.asyncTimer !== null) clearTimeout(this.asyncTimer);
     this.asyncTimer = null;
@@ -4176,7 +3849,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setRowData: (rowData: TData[]) => {
         // The new data replaces what queued transactions would change
         this.clearAsyncQueue();
-        this.rowsNearEndFiredCount = -1;
+        this.serverSide.resetRowsNearEnd();
         this.renderer.scheduleVisibleEndCheck();
         const prevSnapshot = this.snapshotCellValues();
         this.options.rowData = rowData;
@@ -4260,7 +3933,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const prevDensity = this.density;
         const prevLoading = this.loading;
         const prevRowModelType = this.rowModel.getMode();
-        const prevDatasource = this.serverDatasource;
+        const prevDatasource = this.serverSide.datasource;
         // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
         // switched in the grid; only a new value applies
         const keepPivotMode =
@@ -4334,7 +4007,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           nextRowModelType !== prevRowModelType
         ) {
           // A response for the old row model must not replace the rows of the new one
-          this.invalidateServerRequests();
+          this.serverSide.invalidateServerRequests();
           this.rowModel.setMode(nextRowModelType);
           this.selectionController.setRetainMissing(nextRowModelType === 'serverSide');
           this.resetPage();
@@ -4349,15 +4022,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           (partial.serverSideDatasource !== undefined || unset('serverSideDatasource')) &&
           (partial.serverSideDatasource ?? null) !== prevDatasource
         ) {
-          this.invalidateServerRequests();
-          this.serverDatasource = partial.serverSideDatasource ?? null;
+          this.serverSide.invalidateServerRequests();
+          this.serverSide.datasource = partial.serverSideDatasource ?? null;
           this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.isCursorSource(),
+            Boolean(this.options.pagination) && !this.serverSide.isCursorSource(),
             this.currentPageSize(changed('paginationPageSize')),
           );
           this.resetPage();
           this.errorMessage = null;
-          if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
+          if (this.rowModel.getMode() === 'serverSide' && this.serverSide.datasource) {
             needsServerFetch = true;
           }
         }
@@ -4397,7 +4070,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           changed('paginationPageSize')
         ) {
           this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.isCursorSource(),
+            Boolean(this.options.pagination) && !this.serverSide.isCursorSource(),
             this.currentPageSize(changed('paginationPageSize')),
           );
           structuralChange = true;
@@ -4497,7 +4170,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (rowDataChanged) {
           if (partial.rowData !== undefined) {
             this.clearAsyncQueue();
-            this.rowsNearEndFiredCount = -1;
+            this.serverSide.resetRowsNearEnd();
             this.renderer.scheduleVisibleEndCheck();
           }
           // The history of server rows does not carry over to client-side rows
@@ -4545,7 +4218,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
         if (needsServerFetch) {
           this.renderer.renderAll();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else if (structuralChange) {
           this.recomputeAndRender();
         } else {
@@ -4588,8 +4261,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getTotalRowCount: () => this.rowModel.getTotalCount(),
       hasMoreRows: () => {
         if (this.rowModel.getMode() !== 'serverSide') return false;
-        if (this.isCursorSource()) return this.cursorHasMore;
-        if (this.isOffsetScrollSource()) return this.offsetHasMore;
+        const scrollHasMore = this.serverSide.scrollHasMore();
+        if (scrollHasMore !== null) return scrollHasMore;
         return this.rowModel.getFilteredCount() > this.rowModel.getRealFilteredNodes().length;
       },
 
@@ -4600,7 +4273,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderToolbar();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender(true);
           const count = this.rowModel.getFilteredCount();
@@ -4626,7 +4299,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           this.renderer.renderFloatingFilters();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender(true);
         }
@@ -4651,7 +4324,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           this.renderer.renderFloatingFilters();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender(true);
           this.renderer.announce(
@@ -4697,7 +4370,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender(true);
           this.renderer.announce(
@@ -4714,7 +4387,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.sortModel = copyPlain(model);
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender(true);
         }
@@ -4756,7 +4429,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.sortModel = nextModel;
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender(true);
           const rowCount = this.rowModel.getFilteredCount();
@@ -4807,7 +4480,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderPagination();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.renderer.updateHeaderCheckboxState();
           this.renderer.renderBody();
@@ -4843,7 +4516,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (!this.rowModel.setPageSize(pageSize)) return;
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderPagination();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.renderer.updateHeaderCheckboxState();
           this.renderer.renderBody();
@@ -5123,7 +4796,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender();
         }
@@ -5161,7 +4834,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         } else {
           this.recomputeAndRender();
         }
@@ -5193,15 +4866,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         datasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null,
       ) => {
         // Rows of the previous datasource must not land after this one took over
-        this.invalidateServerRequests();
-        this.serverDatasource = datasource;
+        this.serverSide.invalidateServerRequests();
+        this.serverSide.datasource = datasource;
         this.options.serverSideDatasource = datasource;
         this.errorMessage = null;
         this.resetPage();
         if (datasource) {
           this.rowModel.setMode('serverSide');
           this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.isCursorSource(),
+            Boolean(this.options.pagination) && !this.serverSide.isCursorSource(),
             this.currentPageSize(),
           );
           this.selectionController.setRetainMissing(true);
@@ -5209,13 +4882,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           const columnsChanged = this.syncRowGroupEnv();
           this.syncRowGroupState();
           if (columnsChanged) this.renderer.renderAll();
-          void this.fetchServerSideRows();
+          void this.serverSide.fetchServerSideRows();
         }
       },
 
       refreshServerSide: () => {
-        if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
-          void this.fetchServerSideRows();
+        if (this.rowModel.getMode() === 'serverSide' && this.serverSide.datasource) {
+          void this.serverSide.fetchServerSideRows();
         }
       },
 
@@ -5454,7 +5127,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.pluginEntries.clear();
         this.stopRefreshTimers();
         this.clearAsyncQueue();
-        this.invalidateServerRequests();
+        this.serverSide.invalidateServerRequests();
         this.eventBus.clear();
         this.renderer.destroy();
         // An api reference the app keeps must not hold the data set
