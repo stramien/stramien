@@ -67,6 +67,23 @@ describe('toolbar row count', () => {
     const { el } = setup({ globalSearch: true });
     expect(el.querySelector('.st-result-count')?.textContent).toBe('3 rows');
   });
+
+  it('follows the external filter when it is turned on and off', () => {
+    let on = false;
+    const { el, api } = setup({
+      globalSearch: true,
+      isExternalFilterPresent: () => on,
+      doesExternalFilterPass: (n) => n.data!.a === 3,
+    });
+    const count = () => el.querySelector('.st-result-count')?.textContent;
+    expect(count()).toBe('3 rows');
+    on = true;
+    api.onFilterChanged();
+    expect(count()).toBe('Showing 1 of 3 rows');
+    on = false;
+    api.onFilterChanged();
+    expect(count()).toBe('3 rows');
+  });
 });
 
 describe('export labels and confirmation', () => {
@@ -104,6 +121,42 @@ describe('export labels and confirmation', () => {
     await vi.waitFor(() => expect(downloads).toEqual(['people.xlsx']));
     await vi.waitFor(() => expect(btn.hasAttribute('aria-busy')).toBe(false));
     expect(announced(el)).toContain('Exported 3 rows to people.xlsx');
+  });
+
+  it('leaves the Excel button usable when building the workbook throws', async () => {
+    let fail = false;
+    const { el } = setup({
+      globalSearch: true,
+      excelExport: { fileName: 'people' },
+      columnDefs: [
+        {
+          field: 'a',
+          valueGetter: ({ data }) => {
+            if (fail) throw new Error('getter failed');
+            return data!.a;
+          },
+        },
+      ],
+    });
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => {
+      errors.push(e.error);
+      e.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const btn = el.querySelector<HTMLButtonElement>('.st-export-excel-btn')!;
+    try {
+      fail = true;
+      btn.click();
+    } finally {
+      window.removeEventListener('error', onError);
+    }
+    expect(errors).toHaveLength(1);
+    expect(btn.hasAttribute('aria-busy')).toBe(false);
+    fail = false;
+    btn.click();
+    await vi.waitFor(() => expect(downloads).toEqual(['people.xlsx']));
   });
 
   it('announces a context menu export too', () => {

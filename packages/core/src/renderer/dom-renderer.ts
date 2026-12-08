@@ -2497,17 +2497,25 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private exportExcel(): void {
     if (this.excelExportPending) return;
+    const done = () => {
+      this.excelExportPending = false;
+      this.exportExcelBtn?.removeAttribute('aria-busy');
+    };
     this.excelExportPending = true;
     this.exportExcelBtn?.setAttribute('aria-busy', 'true');
-    void this.callbacks
-      .onExportExcel()
+    let pending: Promise<ExportOutcome | null>;
+    try {
+      // The sheet is built at once (a value getter may throw); only the deflating is async
+      pending = this.callbacks.onExportExcel();
+    } catch (err) {
+      done();
+      throw err;
+    }
+    void pending
       .then((outcome) => {
         if (!this.destroyed) this.confirmExport(outcome);
       })
-      .finally(() => {
-        this.excelExportPending = false;
-        this.exportExcelBtn?.removeAttribute('aria-busy');
-      });
+      .finally(done);
   }
 
   /** Announces a finished export and shows it in the toolbar for a few seconds. */
