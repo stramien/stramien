@@ -112,7 +112,7 @@ function findHighlights(): { match: Highlight; active: Highlight } | null {
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
 import { columnAccessibleName, ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
-import { isCheckedValue, type ResolvedCellEditor } from '../editing/cell-editors.js';
+import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import {
   getCellSubtitle,
@@ -122,6 +122,7 @@ import {
 } from '../pipeline/filter-engine.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { CellEditorController, type SuspendedEdit } from './cell-editor.js';
+import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnMenus } from './column-menus.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import { escapeAttr } from './dom-utils.js';
@@ -567,6 +568,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private floatingFilterRow!: FloatingFilterRow<TData>;
   /** The cell editor: the edit in progress, its suspend and resume. */
   private cellEditor!: CellEditorController<TData>;
+  /** Editable boolean cells: the always-visible checkbox that toggles in place. */
+  private checkboxCells!: CheckboxCells<TData>;
   private searchBoxEl: HTMLDivElement | null = null;
   private searchInputEl: HTMLInputElement | null = null;
   private searchClearBtn: HTMLButtonElement | null = null;
@@ -905,6 +908,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getAllColumns: () => this.callbacks.getAllColumns(),
       getDistinctValues: (colId) => this.callbacks.getDistinctValues(colId),
     });
+    this.checkboxCells = new CheckboxCells<TData>(this.ctx, {
+      isCellEditable: (node, col) => this.callbacks.isCellEditable(node, col),
+      resolveCellEditor: (node, col) => this.callbacks.resolveCellEditor(node, col),
+      onCommitCellEdit: (rowId, colId, value) =>
+        this.callbacks.onCommitCellEdit(rowId, colId, value),
+      getApi: () => this.callbacks.getApi(),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
+      findBodyCell: (rowId, colId) => this.findBodyCell(rowId, colId),
+      focusGridCell: (pos) => this.focusGridCell(pos),
+      currentEdit: () => this.cellEditor.current,
+    });
     this.cellEditor = new CellEditorController<TData>(this.ctx, {
       isCellEditable: (node, col) => this.callbacks.isCellEditable(node, col),
       resolveCellEditor: (node, col) => this.callbacks.resolveCellEditor(node, col),
@@ -924,10 +939,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyViewportEl: this.bodyViewportEl,
       bodyCenterEl: this.bodyCenterEl,
       mountedHandleMap: this.mountedHandleMap,
-      checkbox: {
-        isCheckboxCell: (node, col) => this.isCheckboxCell(node, col),
-        toggleCheckboxCell: (rowId, colId) => this.toggleCheckboxCell(rowId, colId),
-      },
+      checkbox: this.checkboxCells,
     });
     this.attachCellRangeListeners();
   }
@@ -5904,60 +5916,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return cell;
   }
 
-  /** Whether the cell is an editable cell whose editor is the built-in checkbox. */
-  private isCheckboxCell(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>): boolean {
-    if (!this.callbacks.isCellEditable(node, col)) return false;
-    const editor = this.callbacks.resolveCellEditor(node, col);
-    return editor.kind === 'builtin' && editor.type === 'checkbox';
-  }
-
-  /**
-   * Toggles a checkbox cell through the normal edit pipeline (validator, valueSetter,
-   * onCellValueChanged, undo/redo) and keeps focus on the cell.
-   */
-  toggleCheckboxCell(rowId: string, colId: string): boolean {
-    const editing = this.cellEditor.current;
-    if (editing && !editing.commit()) return false;
-    const api = this.callbacks.getApi();
-    const node = api.getRowNode(rowId);
-    const col = this.callbacks.getDisplayedColumnsFlat().find((c) => c.colId === colId);
-    if (!node || !col || !this.isCheckboxCell(node, col)) return false;
-    const next = !isCheckedValue(getRawCellValue(node, col, api));
-    const res = this.callbacks.onCommitCellEdit(rowId, colId, next);
-    if (!res.ok) this.announce(this.t('editNotSaved', { error: res.error ?? '' }));
-    const cell = this.findBodyCell(rowId, colId);
-    if (cell) {
-      this.focusGridCell({
-        rowIndex: Number(cell.dataset.stRowIndex),
-        colIndex: Number(cell.dataset.stColIndex),
-      });
-      this.keyboardNav.setPosition({
-        rowIndex: Number(cell.dataset.stRowIndex),
-        colIndex: Number(cell.dataset.stColIndex),
-      });
-    }
-    return res.ok;
-  }
-
-  /** Space, Enter and F2 on a checkbox cell toggle it. Returns true when handled. */
-  private handleCheckboxCellKeys(event: KeyboardEvent): boolean {
-    if (event.key !== ' ' && event.key !== 'Enter' && event.key !== 'F2') return false;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
-    const target = event.target as HTMLElement | null;
-    const cell = target?.closest<HTMLElement>('.st-cell[data-st-row-index]');
-    if (!cell || cell.classList.contains('st-cell-editing')) return false;
-    if (target !== cell && !target?.classList.contains('st-cell-checkbox')) return false;
-    const rowIndex = Number(cell.dataset.stRowIndex);
-    if (rowIndex < 0) return false;
-    const node = this.callbacks.getDisplayedRows()[rowIndex];
-    const col = this.callbacks.getDisplayedColumnsFlat()[Number(cell.dataset.stColIndex)];
-    if (!node || !col || !this.isCheckboxCell(node, col)) return false;
-    event.preventDefault();
-    event.stopPropagation();
-    this.toggleCheckboxCell(node.id, col.colId);
-    return true;
-  }
-
   /** Starts editing a cell (`api.startEditingCell`); see CellEditorController. */
   startEditingCell(rowId: string, colId: string): boolean {
     return this.cellEditor.startEditingCell(rowId, colId);
@@ -6780,8 +6738,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return;
     }
 
-    if (col.editable && this.isCheckboxCell(node, col)) {
-      contentTarget.appendChild(this.createCellCheckbox(node, col, rawValue));
+    if (col.editable && this.checkboxCells.isCheckboxCell(node, col)) {
+      contentTarget.appendChild(this.checkboxCells.createCheckbox(node, col, rawValue));
       return;
     }
 
@@ -6812,32 +6770,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       // Full text on hover, as either part may be cut off
       wrap.title = displayText ? `${displayText} · ${subtitle}` : subtitle;
     }
-  }
-
-  /** The always-visible checkbox of an editable checkbox cell. */
-  private createCellCheckbox(
-    node: RowNode<TData>,
-    col: ResolvedColDef<TData, unknown>,
-    rawValue: unknown,
-  ): HTMLInputElement {
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.className = 'st-checkbox st-cell-checkbox';
-    // Focus stays on the cell (roving tab stop); the cell handles Space, Enter and F2
-    box.tabIndex = -1;
-    box.checked = isCheckedValue(rawValue);
-    const params = this.callbacks.resolveCellEditor(node, col).params;
-    box.setAttribute('aria-label', params.ariaLabel ?? col.headerName);
-    const rowId = node.id;
-    box.addEventListener('mousedown', (e) => e.preventDefault());
-    box.addEventListener('click', (e) => {
-      // The commit re-renders the cell with the new state; never toggle natively, and keep
-      // the click away from row selection, row expansion and row click handlers
-      e.preventDefault();
-      e.stopPropagation();
-      this.toggleCheckboxCell(rowId, col.colId);
-    });
-    return box;
   }
 
   renderPagination(): void {
@@ -7308,7 +7240,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.handleRowDragKeys(event)) return;
     if (this.handleRowLinkKeys(event)) return;
     if (this.handleActionCellKeys(event)) return;
-    if (this.handleCheckboxCellKeys(event)) return;
+    if (this.checkboxCells.handleKeys(event)) return;
     if (this.handleDetailToggleKeys(event)) return;
     const pagination = this.callbacks.getPaginationState();
     this.keyboardNav.handleKeyDown(event, {
