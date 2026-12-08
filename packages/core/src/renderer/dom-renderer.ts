@@ -528,6 +528,15 @@ interface SuspendedEdit {
   focused: boolean;
 }
 
+/** The DOM of one rendered pinned row, kept across renders while its id and columns stay. */
+interface PinnedRowDom {
+  id: string;
+  wrap: HTMLDivElement;
+  centerInner: HTMLDivElement;
+  /** Each cell by column id, with its text holder (`null` for utility columns). */
+  cells: Map<string, { cell: HTMLDivElement; value: HTMLSpanElement | null }>;
+}
+
 interface PooledRowEntry<TData> {
   rowId: string;
   node: RowNode<TData>;
@@ -692,6 +701,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private renderedRowIds: string[] = [];
   private renderedZoneColSig = '';
   private readonly rowPool = new Map<string, PooledRowEntry<TData>>();
+  /** Pinned rows rendered in the pinned top and bottom containers, with their column signature. */
+  private readonly pinnedRowDom = new Map<
+    HTMLDivElement,
+    { colSig: string; rows: PinnedRowDom[] }
+  >();
   private findBoxEl: HTMLElement | null = null;
   private findInputEl: HTMLInputElement | null = null;
   private findCountEl: HTMLElement | null = null;
@@ -1357,7 +1371,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return Math.floor(center + pinned);
   }
 
-  renderAll(): void {
+  /**
+   * Renders the whole grid. `bodyMode` `'data'` (sort and filter changes) keeps the pooled
+   * rows that stay displayed when the columns are the same, patching only the cells in
+   * `cellChanges`; `'full'` renders every body row again.
+   */
+  renderAll(bodyMode: RenderBodyMode = 'full', cellChanges?: Map<string, CellChangePatch>): void {
     this.callbacks.beforeRender();
     this.syncFilterPanel();
     this.syncCardLayout();
@@ -1367,7 +1386,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.renderHeader();
     this.renderFloatingFilters();
     this.renderPinnedRows();
-    this.renderBody();
+    this.renderBody(cellChanges, bodyMode);
     this.renderPagination();
     this.updateHorizontalScrollbar();
     this.syncHorizontalScroll();
@@ -1594,13 +1613,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.pinnedTopRowCount = topRows.length;
     this.pinnedBottomRowCount = bottomRows.length;
     const headerRows = this.headerAriaRowCount();
-    this.renderPinnedContainer(this.pinnedTopRootEl, topRows, headerRows + 1);
-    this.renderPinnedContainer(
+    const topRebuilt = this.renderPinnedContainer(this.pinnedTopRootEl, topRows, headerRows + 1);
+    const bottomRebuilt = this.renderPinnedContainer(
       this.pinnedBottomRootEl,
       bottomRows,
       headerRows + topRows.length + this.callbacks.getVisibleRowCount() + 1,
     );
-    this.refreshCachedSyncCenterEls();
+    if (topRebuilt || bottomRebuilt) this.refreshCachedSyncCenterEls();
     this.updateAriaRowCount();
   }
 
@@ -1638,23 +1657,85 @@ export class DomRenderer<TData = Record<string, unknown>> {
     );
   }
 
+  /** The text of one pinned row cell: its formatted summary text, or its formatted value. */
+  private pinnedCellText(
+    pinnedRow: PinnedRenderRow<TData>,
+    col: ResolvedColDef<TData, unknown>,
+    api: GridApi<TData>,
+  ): string {
+    if (pinnedRow.formattedCells && Object.hasOwn(pinnedRow.formattedCells, col.colId)) {
+      return pinnedRow.formattedCells[col.colId] ?? '';
+    }
+    if (!pinnedRow.data) return '';
+    const node: RowNode<TData> = {
+      id: pinnedRow.id,
+      data: pinnedRow.data,
+      sourceIndex: -1,
+      rowIndex: -1,
+      selected: false,
+    };
+    return getFormattedCellValue(node, col, getRawCellValue(node, col, api), api);
+  }
+
+  /**
+   * Renders the pinned rows of one container. Rows with the same ids under the same columns
+   * keep their DOM: only changed texts, widths and row indexes are written, so a live data
+   * tick does not rebuild the summary row. Returns whether the container's DOM was rebuilt.
+   */
   private renderPinnedContainer(
     container: HTMLDivElement,
     rows: PinnedRenderRow<TData>[],
     firstAriaRowIndex: number,
-  ): void {
+  ): boolean {
+    const prev = this.pinnedRowDom.get(container);
     if (rows.length === 0) {
+      this.pinnedRowDom.delete(container);
+      if (container.hidden && !container.firstChild) return false;
       container.hidden = true;
       container.innerHTML = '';
-      return;
+      return true;
     }
-
-    container.hidden = false;
-    container.innerHTML = '';
 
     const zones = this.callbacks.getColumnsByZone();
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     const api = this.callbacks.getApi();
+    const colSig = this.getZoneColumnSignature();
+
+    if (
+      prev &&
+      prev.colSig === colSig &&
+      prev.rows.length === rows.length &&
+      prev.rows.every((dom, i) => dom.id === rows[i]!.id)
+    ) {
+      const allCols = [...zones.left, ...zones.center, ...zones.right];
+      const centerWidthPx = `${centerWidth}px`;
+      rows.forEach((pinnedRow, pinnedIdx) => {
+        const dom = prev.rows[pinnedIdx]!;
+        const ariaRow = String(firstAriaRowIndex + pinnedIdx);
+        if (dom.wrap.getAttribute('aria-rowindex') !== ariaRow) {
+          dom.wrap.setAttribute('aria-rowindex', ariaRow);
+        }
+        if (dom.centerInner.style.width !== centerWidthPx) {
+          dom.centerInner.style.width = centerWidthPx;
+        }
+        for (const col of allCols) {
+          const cellDom = dom.cells.get(col.colId);
+          if (!cellDom) continue;
+          const widthPx = `${col.width}px`;
+          if (cellDom.cell.style.width !== widthPx) cellDom.cell.style.width = widthPx;
+          cellDom.cell.classList.toggle('st-cell-align-right', col.align === 'right');
+          cellDom.cell.classList.toggle('st-cell-align-center', col.align === 'center');
+          if (!cellDom.value) continue;
+          const text = this.pinnedCellText(pinnedRow, col, api);
+          if (cellDom.value.textContent !== text) cellDom.value.textContent = text;
+        }
+      });
+      return false;
+    }
+
+    container.hidden = false;
+    container.innerHTML = '';
+    const built: PinnedRowDom[] = [];
 
     rows.forEach((pinnedRow, pinnedIdx) => {
       const wrap = document.createElement('div');
@@ -1673,13 +1754,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const rightZone = document.createElement('div');
       rightZone.className = 'st-zone-right';
 
-      const dummyNode: RowNode<TData> = {
-        id: pinnedRow.id,
-        data: (pinnedRow.data ?? {}) as TData,
-        sourceIndex: -1,
-        rowIndex: -1,
-        selected: false,
-      };
+      const cells: PinnedRowDom['cells'] = new Map();
 
       const renderZone = (
         cols: ResolvedColDef<TData, unknown>[],
@@ -1700,19 +1775,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
           if (col.align === 'right') cell.classList.add('st-cell-align-right');
           if (col.align === 'center') cell.classList.add('st-cell-align-center');
 
+          let value: HTMLSpanElement | null = null;
           if (!isUtilityColumn(col)) {
-            let text = '';
-            if (pinnedRow.formattedCells && Object.hasOwn(pinnedRow.formattedCells, col.colId)) {
-              text = pinnedRow.formattedCells[col.colId] ?? '';
-            } else if (pinnedRow.data) {
-              const raw = getRawCellValue(dummyNode, col, api);
-              text = getFormattedCellValue(dummyNode, col, raw, api);
-            }
-            const span = document.createElement('span');
-            span.className = 'st-cell-value';
-            span.textContent = text;
-            cell.appendChild(span);
+            value = document.createElement('span');
+            value.className = 'st-cell-value';
+            value.textContent = this.pinnedCellText(pinnedRow, col, api);
+            cell.appendChild(value);
           }
+          cells.set(col.colId, { cell, value });
 
           rowEl.appendChild(cell);
         });
@@ -1726,7 +1796,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
       wrap.append(leftZone, centerZone, rightZone);
       container.appendChild(wrap);
+      built.push({ id: pinnedRow.id, wrap, centerInner, cells });
     });
+    this.pinnedRowDom.set(container, { colSig, rows: built });
+    return true;
   }
 
   private getZoneColumnSignature(): string {
@@ -3823,6 +3896,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     const flatCols = this.callbacks.getDisplayedColumnsFlat();
     this.colWindow = this.computeColumnWindow(zones.center, prevScrollLeft);
+    const hasRowDrag = canReusePool && flatCols.some((c) => c.rowDrag);
+    const rowDragBlocked = hasRowDrag ? this.callbacks.getRowDragBlockedReason() : null;
 
     const desiredLeft: HTMLElement[] = [];
     const desiredCenter: HTMLElement[] = [];
@@ -3856,6 +3931,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
           if (cb) {
             if (cb.checked !== node.selected) cb.checked = node.selected;
             cb.setAttribute('aria-label', this.t('selectRow', { index: rowIdx + 1 }));
+          }
+          // Sorting and filtering block row dragging (and clearing them unblocks it)
+          if (hasRowDrag) {
+            const grip = rowEl.querySelector<HTMLButtonElement>('.st-row-drag-handle');
+            if (grip) this.syncRowDragHandle(grip, rowDragBlocked);
           }
           const toggleBtn = rowEl.querySelector<HTMLButtonElement>('.st-detail-toggle-btn');
           if (toggleBtn) {
@@ -4365,6 +4445,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
   }
 
+  /**
+   * Marks a row drag grip disabled, with the reason as its tooltip, while sorting, filtering
+   * or grouping blocks managed row dragging.
+   */
+  private syncRowDragHandle(btn: HTMLButtonElement, blocked: string | null): void {
+    if (blocked) {
+      btn.setAttribute('aria-disabled', 'true');
+      btn.title = blocked;
+    } else {
+      btn.removeAttribute('aria-disabled');
+      btn.title = this.t('rowDragHandle');
+    }
+  }
+
   /** The grip of a `rowDrag` cell. */
   private createRowDragHandle(rowId: string): HTMLButtonElement {
     const btn = document.createElement('button');
@@ -4372,14 +4466,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     btn.className = 'st-row-drag-handle';
     btn.tabIndex = -1;
     btn.innerHTML = DRAG_ICON_SVG;
-    const blocked = this.callbacks.getRowDragBlockedReason();
     btn.setAttribute('aria-label', this.t('rowDragHandle'));
-    if (blocked) {
-      btn.setAttribute('aria-disabled', 'true');
-      btn.title = blocked;
-    } else {
-      btn.title = this.t('rowDragHandle');
-    }
+    this.syncRowDragHandle(btn, this.callbacks.getRowDragBlockedReason());
     btn.addEventListener('pointerdown', (e) => this.startRowDrag(rowId, e));
     // A click on the grip is not a row click (selection, expand)
     btn.addEventListener('click', (e) => e.stopPropagation());
@@ -4665,7 +4753,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const maxShift = Math.max(this.bodyViewportEl.clientHeight, 400) * 1.5;
     const moves: Array<[HTMLElement[], number, number]> = [];
     const entering: HTMLElement[][] = [];
-    for (const entry of this.rowPool.values()) {
+    // In display order: reused rows keep their place in the pool from earlier renders
+    for (const rowId of this.renderedRowIds) {
+      const entry = this.rowPool.get(rowId);
+      if (!entry) continue;
       const el = entry.centerEl ?? entry.leftEl ?? entry.rightEl;
       if (!el) continue;
       const before = from.get(entry.rowId);

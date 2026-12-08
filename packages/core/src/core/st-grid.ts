@@ -2777,11 +2777,20 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return true;
   }
 
-  private recomputeAndRender(): void {
+  /**
+   * Recomputes the rows and renders everything again. `keepRows` (sort and filter changes):
+   * rows that stay displayed keep their DOM and mounted cell renderers and are only
+   * re-indexed, unless the columns change on the way. Group rows are rebuilt, so their
+   * changed aggregates are patched.
+   */
+  private recomputeAndRender(keepRows = false): void {
     if (this.destroyed) return;
-    this.syncInferredColumns();
+    const columnsChanged = this.syncInferredColumns();
     this.syncRowGroupState();
     this.applyExternalFilter();
+    // Pivot rows and columns follow the filtered rows: those render from scratch
+    let reuse = keepRows && !columnsChanged && !this.isPivotActive();
+    const aggBefore = reuse ? this.snapshotTreeAggregates() : null;
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
       this.filterModel,
@@ -2798,9 +2807,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const selectionPruned = this.syncSelectionAndExpansion();
     // Sorting, filtering or new columns move the cells: drop the selected block
     if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
-    this.syncRowNumberWidth();
+    // A digit more or less resizes the row number column: every row renders again
+    if (this.syncRowNumberWidth()) reuse = false;
     this.refreshFind('data');
-    this.renderer.renderAll();
+    let cellChanges: Map<string, CellChangePatch> | undefined;
+    if (reuse && aggBefore) {
+      cellChanges = new Map();
+      this.addTreeAggregateChanges(cellChanges, aggBefore);
+    }
+    this.renderer.renderAll(reuse ? 'data' : 'full', cellChanges);
     if (selectionPruned) this.emitSelectionChanged();
     this.emitModelUpdated();
   }
@@ -3760,7 +3775,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderToolbar();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           const count = this.rowModel.getFilteredCount();
           this.renderer.announce(
             text.trim()
@@ -3783,7 +3798,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderFloatingFilters();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
         }
         this.emitFilterChanged();
         this.emitStateChanged();
@@ -3806,7 +3821,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderFloatingFilters();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           this.renderer.announce(
             this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
           );
@@ -3819,7 +3834,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (this.rowModel.getMode() === 'serverSide') return;
         this.treeFilterCollapsedIds.clear();
         this.rowModel.resetPage();
-        this.recomputeAndRender();
+        this.recomputeAndRender(true);
         this.renderer.announce(
           this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
         );
@@ -3856,7 +3871,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderAll();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           this.renderer.announce(
             this.t('filtersCleared', { count: this.rowModel.getFilteredCount() }),
           );
@@ -3871,7 +3886,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderHeader();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
         }
         const payload = { api: this.api, sortModel: [...this.sortModel] };
         this.options.onSortChanged?.(payload);
@@ -3914,7 +3929,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderHeader();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           const rowCount = this.rowModel.getFilteredCount();
           this.renderer.announce(
             nextSort

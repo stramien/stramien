@@ -175,6 +175,8 @@ With `getRowId`, the queued changes of one row merge into one: the last update w
 
 When any field of a row changes (or the row is replaced by a new object), cells that can depend on other fields are rendered again too, even if their own value did not change: columns without a `field`, and columns with a `valueGetter`, `valueFormatter`, `cellRenderer`, or a function `cellClass` / `editable`. An open detail panel of that row is rendered again as well. React and Angular cell components and detail panels receive the new params in place and keep their local state; adapters can support this through the optional `update(params)` method of the handle their `mount` returns.
 
+Sorting and filtering (client-side) keep the rendered rows that stay on screen: their DOM nodes, mounted cell components and open detail panels are moved to their new place instead of being created again, so component state survives a sort click. Only rows that come into view are rendered, and only rows that leave are unmounted. A column change (showing, hiding, moving or pinning a column) still renders the rows from scratch. Pinned rows and the `pinnedBottomSummary` row keep their cells too and only update the texts that changed.
+
 ### Values that change without new data
 
 Some cells change while their data does not, such as a "5 minutes ago" label. For relative times, use the `relativeTimeColumn()` preset:
