@@ -66,7 +66,7 @@ jsdom does no layout: every `getBoundingClientRect`, `clientHeight` and `offsetW
 - **Styles and size:** import `../../src/styles/st-grid.css` and give the host an explicit width and height (`mountGrid(options, host)` accepts a host). Without a height the grid lays out no rows.
 - **Interactions:** use `userEvent` from `@vitest/browser/context` (`click`, `hover`, `dragAndDrop`, `keyboard`). It drives the page through Playwright, so the browser sends real pointer and keyboard events. Rendering is asynchronous, so wait with `expect.poll(...)` or `expect.element(...)` instead of reading the DOM right after an action.
 - **Assert geometry,** not only classes: compare `getBoundingClientRect()` values, `scrollHeight` and computed styles.
-- **Screenshots:** `page.screenshot()` saves to `.vitest-browser/screenshots/` (gitignored), as do the screenshots taken when a test fails. CI uploads them as an artifact when the job fails. Pixels differ between macOS and the Linux CI runner, so do not compare against committed baselines.
+- **Screenshots:** `page.screenshot()` saves to `.vitest-browser/screenshots/` (gitignored), as do the screenshots taken when a test fails. Do not pass a `path` option: it is resolved next to the test file and the image would land in the source tree. CI uploads them as an artifact when the job fails. Pixels differ between macOS and the Linux CI runner, so do not compare against committed baselines.
 - **CI:** the `browser-tests` job in `.github/workflows/ci.yml` installs Chromium (cached per Playwright version) and runs `pnpm test:browser`.
 
 ## Pull Requests

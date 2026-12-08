@@ -132,13 +132,14 @@ describe('real-browser smoke', () => {
     // The center starts to the right of the pinned zone, without overlap
     expect(centerLeft).toBeGreaterThanOrEqual(pinned.getBoundingClientRect().right - 1);
 
+    // A small scroll keeps the city column partly on screen, so column virtualization keeps it
     const scroller = q(el, '.st-body-center');
-    scroller.scrollLeft = 300;
+    scroller.scrollLeft = 100;
     scroller.dispatchEvent(new Event('scroll'));
 
     await expect
       .poll(() => firstCell(el, 'city').getBoundingClientRect().left)
-      .toBeLessThan(centerLeft - 100);
+      .toBeLessThan(centerLeft - 50);
     expect(firstCell(el, 'name').getBoundingClientRect().left).toBeCloseTo(pinnedLeft, 0);
   });
 
@@ -176,7 +177,10 @@ describe('real-browser smoke', () => {
     const { el } = mountGrid<Row>({ rowData: makeRows(50), columnDefs }, makeHost());
     await expect.poll(() => el.querySelectorAll('.st-header-cell').length).toBeGreaterThan(0);
 
-    const button = q(el, '.st-header-cell[data-st-col-id="name"] .st-filter-btn');
+    // Header actions take pointer events only while the header cell is hovered
+    const header = q(el, '.st-header-cell[data-st-col-id="name"]');
+    await userEvent.hover(header);
+    const button = q(header, '.st-filter-btn');
     await userEvent.click(button);
 
     const popover = q(el, '.st-popover');
