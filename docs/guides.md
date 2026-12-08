@@ -629,7 +629,7 @@ Set the row background through the row tokens, so hover and selection keep their
 
 ## 17. Tooltips
 
-When text doesn't fit, a cell or header ends in "…". Resting the pointer on it shows the full text. Turn this off with `truncatedTextTooltip: false`.
+When text doesn't fit, a cell, header or badge ends in "…". Resting the pointer on it shows the full text. Turn this off with `truncatedTextTooltip: false`.
 
 For a tooltip of your own, set `tooltip` on the column:
 

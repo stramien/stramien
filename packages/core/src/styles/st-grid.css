@@ -3298,18 +3298,33 @@
     clip-path: polygon(50% 0, 100% 100%, 0 100%);
   }
 
+  /*
+   * A badge wider than its cell shrinks to the cell instead of being cut off flat by the
+   * cell's overflow: it keeps its padding and rounded end, and its text (.st-badge-text)
+   * ends in an ellipsis.
+   */
   .st-badge {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     padding: 2px 9px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
     line-height: 1.35;
     white-space: nowrap;
+    overflow: hidden;
     background-color: color-mix(in srgb, var(--st-text-secondary) 14%, transparent);
     color: var(--st-text-primary);
+  }
+
+  .st-badge-text {
+    min-inline-size: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .st-badge[data-tone="success"] {

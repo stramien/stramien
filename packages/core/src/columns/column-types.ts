@@ -410,7 +410,23 @@ export interface BadgeColumnOptions<TData = Record<string, unknown>> {
   dot?: boolean;
 }
 
-/** Built-in theme-aware pill / status badge column preset. */
+/** Default `minWidth` of `badgeColumn()`: room for a short label such as "In pr…". */
+const BADGE_MIN_WIDTH = 96;
+
+/** A badge's label: its own span, so a badge narrower than its text ends in an ellipsis. */
+function badgeText(text: string): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.className = 'st-badge-text';
+  span.textContent = text;
+  return span;
+}
+
+/**
+ * Built-in theme-aware pill / status badge column preset. A badge wider than its cell
+ * shrinks and its label ends in an ellipsis. Sets `minWidth: 96` so fitting the columns to
+ * the grid does not squeeze badges to nothing; set your own `minWidth` after the spread
+ * (`{ ...badgeColumn(), minWidth: 72 }`) to change it.
+ */
 export function badgeColumn<TData = Record<string, unknown>>(
   options: BadgeColumnOptions<TData> = {},
 ): Partial<ColDef<TData, string>> {
@@ -439,13 +455,14 @@ export function badgeColumn<TData = Record<string, unknown>>(
         pill.appendChild(dotEl);
       }
 
-      pill.appendChild(document.createTextNode(text));
+      pill.appendChild(badgeText(text));
       return pill;
     },
   );
 
   return {
     filter: 'set',
+    minWidth: BADGE_MIN_WIDTH,
     cellRenderer: renderer,
   };
 }
@@ -499,7 +516,7 @@ export function booleanColumn<TData = Record<string, unknown>>(
         const pill = document.createElement('span');
         pill.className = 'st-badge';
         pill.dataset.tone = truthy ? 'success' : 'neutral';
-        pill.textContent = label;
+        pill.appendChild(badgeText(label));
         return pill;
       }
 

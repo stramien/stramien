@@ -4627,7 +4627,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const target = event.target;
     if (!(target instanceof Element)) return;
     const el = target.closest<HTMLElement>(
-      '.st-cell-value, .st-header-label, .st-header-group-cell',
+      '.st-cell-value, .st-badge-text, .st-header-label, .st-header-group-cell',
     );
     if (!el || !this.rootEl.contains(el)) return;
     const auto = el.dataset.stAutoTitle !== undefined;
@@ -7142,7 +7142,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (cell.classList.contains('st-cell-spanning')) continue;
       if (cell.classList.contains('st-cell-span-covered')) continue;
       const inner = cell.querySelector<HTMLElement>('.st-cell-value, .st-header-label') ?? cell;
-      const measured = Math.ceil(inner.scrollWidth) + 36;
+      let measured = Math.ceil(inner.scrollWidth) + 36;
+      // A badge shrinks to its cell, so the cell does not overflow: add the text it cuts off
+      if (inner === cell) {
+        for (const text of cell.querySelectorAll<HTMLElement>('.st-badge-text')) {
+          measured += Math.max(0, Math.ceil(text.scrollWidth) - text.clientWidth);
+        }
+      }
       if (measured > max) max = measured;
     }
     return max;
