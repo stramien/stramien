@@ -35,15 +35,18 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./react": {
       "types": "./dist/react.d.ts",
-      "import": "./dist/react.js"
+      "import": "./dist/react.js",
+      "default": "./dist/react.js"
     },
     "./vue": {
       "types": "./dist/vue.d.ts",
-      "import": "./dist/vue.js"
+      "import": "./dist/vue.js",
+      "default": "./dist/vue.js"
     },
     "./styles.css": "./dist/styles.css"
   },
@@ -52,12 +55,10 @@
     "LICENSE",
     "README.md"
   ],
-  "dependencies": {
-    "@stramien/core": "workspace:*"
-  },
   "peerDependencies": {
-    "react": ">=18.0.0",
-    "vue": ">=3.3.0"
+    "@stramien/core": "workspace:^",
+    "react": "^18.0.0 || ^19.0.0",
+    "vue": "^3.3.0"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -68,6 +69,7 @@
     }
   },
   "devDependencies": {
+    "@stramien/core": "workspace:*",
     "@types/react": "^19.1.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
