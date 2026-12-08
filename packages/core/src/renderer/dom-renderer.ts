@@ -9,7 +9,6 @@ import type {
   ColumnInsights,
   ComponentMountAdapter,
   ContextMenuItemDef,
-  ContextMenuParams,
   DateFilterCondition,
   DateFilterModel,
   DetailCellRenderer,
@@ -144,17 +143,17 @@ import {
   parseNumberFilterText,
 } from '../pipeline/filter-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
+import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import {
   capEditorValues,
   escapeAttr,
   SET_FILTER_LIST_CAP,
   SET_FILTER_SEARCH_DEBOUNCE_MS,
-  supportsNativePopover,
   toEditorInputValue,
 } from './dom-utils.js';
 import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
-import { enabledMenuItems, isContextMenuEntry, wireMenuKeys } from './menu-keys.js';
+import { enabledMenuItems, wireMenuKeys } from './menu-keys.js';
 import { PaginationView } from './pagination-view.js';
 import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
@@ -793,8 +792,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private readonly anchorName: string;
   /** The column whose header cell is the header row's tab stop (the body keeps its own). */
   private headerTabStopColId: string | null = null;
-  /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */
+  /**
+   * The context menu (`contextMenu`): its own element, as it opens at the pointer. Created
+   * with the shell, then handed to contextMenuView, which owns it.
+   */
   private contextMenuEl!: HTMLDivElement;
+  private contextMenuView!: ContextMenuView<TData>;
   /**
    * Strip below the rows (above the pagination footer) that holds the selection summary, so
    * it never covers a cell. Shown while `isCellRangeSummaryEnabled`, empty or not, so the
@@ -836,19 +839,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private rowAnimations: Animation[] = [];
   /** Placeholder rows shown while loading (`loadingSkeleton`). */
   private skeletonEls: HTMLElement[] = [];
-  /** Cell the open context menu belongs to (focus returns there). */
-  private contextMenuCell: HTMLElement | null = null;
   /**
    * Body cell marked `st-cell-active`: the cell holding focus (typing, paste and Delete act
    * there), whatever the input method, since `:focus-visible` skips pointer focus.
    */
   private activeCellEl: HTMLElement | null = null;
-  private contextMenuDismissHandler: ((e: Event) => void) | null = null;
-  /**
-   * Shift+F10 is handled on keydown; the `contextmenu` event some browsers send right after
-   * it is not handled (nor emitted) again. `opened`: whether the grid's menu opened.
-   */
-  private contextMenuKeyHandled: { at: number; opened: boolean } | null = null;
 
   constructor(host: HTMLElement, callbacks: RendererCallbacks<TData>) {
     this.host = host;
@@ -874,6 +869,26 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getPageSizeSelector: () => this.callbacks.getPageSizeSelector(),
       onGoToPage: (page) => this.callbacks.onGoToPage(page),
       onSetPageSize: (size) => this.callbacks.onSetPageSize(size),
+    });
+    this.contextMenuView = new ContextMenuView<TData>(this.ctx, {
+      el: this.contextMenuEl,
+      bodyViewportEl: this.bodyViewportEl,
+      getContextMenuItems: (node, col, rowIndex) =>
+        this.callbacks.getContextMenuItems(node, col, rowIndex),
+      onCellContextMenu: (node, col, rowIndex, event) =>
+        this.callbacks.onCellContextMenu(node, col, rowIndex, event),
+      onContextMenuCopy: (rowIndex, colIndex, withHeaders) =>
+        this.callbacks.onContextMenuCopy(rowIndex, colIndex, withHeaders),
+      isExportOnlySelected: (kind) => this.callbacks.isExportOnlySelected(kind),
+      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getAllColumns: () => this.callbacks.getAllColumns(),
+      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
+      onClearCellRange: () => this.callbacks.onClearCellRange(),
+      getApi: () => this.callbacks.getApi(),
+      closePopover: () => this.popoverHost.close(),
+      focusGridCell: (pos, preventScroll) => this.focusGridCell(pos, preventScroll),
+      runExport: (kind) => (kind === 'csv' ? this.exportCsv() : this.exportExcel()),
     });
     this.attachCellRangeListeners();
   }
@@ -995,7 +1010,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyViewportEl = document.createElement('div');
     this.bodyViewportEl.className = 'st-body-viewport';
     this.bodyViewportEl.setAttribute('role', 'rowgroup');
-    this.bodyViewportEl.addEventListener('contextmenu', (e) => this.handleBodyContextMenu(e));
+    this.bodyViewportEl.addEventListener('contextmenu', (e) =>
+      this.contextMenuView.handleBodyContextMenu(e),
+    );
 
     this.bodyLeftEl = document.createElement('div');
     this.bodyLeftEl.className = 'st-body-left';
@@ -1139,10 +1156,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
     );
 
-    this.contextMenuEl = document.createElement('div');
-    this.contextMenuEl.className = 'st-popover st-context-menu';
-    if (supportsNativePopover()) this.contextMenuEl.setAttribute('popover', 'manual');
-    this.contextMenuEl.hidden = !supportsNativePopover();
+    this.contextMenuEl = createContextMenuEl();
     this.rootEl.appendChild(this.contextMenuEl);
 
     this.host.appendChild(this.rootEl);
@@ -1258,7 +1272,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       // Scroll events do not bubble; a capturing listener on the window sees the page and
       // any scrolling ancestor
       this.pageScrollHandler = () => {
-        this.closeContextMenu(false);
+        this.contextMenuView.close(false);
         this.rewindowIfNeeded();
         this.scheduleVisibleEndCheck();
       };
@@ -2218,7 +2232,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   private handleVerticalScroll(): void {
-    this.closeContextMenu(false);
+    this.contextMenuView.close(false);
     this.rewindowIfNeeded();
     this.scheduleVisibleEndCheck();
   }
@@ -5127,279 +5141,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.linkZoneRowsForAria(linkedRows);
     this.syncTreeRowAriaAndClasses(entry);
     return entry;
-  }
-
-  /** Right-click (or the context menu key) in the body: the grid's menu, when enabled. */
-  private handleBodyContextMenu(event: MouseEvent): void {
-    const key = this.contextMenuKeyHandled;
-    this.contextMenuKeyHandled = null;
-    if (key && Date.now() - key.at < 300) {
-      // The browser's follow-up to Shift+F10, which was handled on keydown
-      if (key.opened) event.preventDefault();
-      return;
-    }
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    // A keyboard-opened menu (context menu key) has no pointer position inside the cell
-    const cell = target.closest<HTMLElement>('.st-cell');
-    const rect = cell?.getBoundingClientRect();
-    const atPointer =
-      rect &&
-      (event.clientX !== 0 || event.clientY !== 0) &&
-      event.clientX >= rect.left &&
-      event.clientX <= rect.right &&
-      event.clientY >= rect.top &&
-      event.clientY <= rect.bottom;
-    const point = atPointer ? { x: event.clientX, y: event.clientY } : null;
-    if (this.openContextMenuForTarget(target, event, point)) event.preventDefault();
-  }
-
-  /**
-   * Emits `cellContextMenu` for the body cell at `target` and opens the grid's menu there.
-   * Returns false (browser menu) outside a data cell, in an editor, a detail panel or a link,
-   * and when the menu is off or has no items for the cell (separators alone are no items).
-   */
-  private openContextMenuForTarget(
-    target: HTMLElement,
-    event: MouseEvent | KeyboardEvent,
-    point: { x: number; y: number } | null,
-  ): boolean {
-    const cell = target.closest<HTMLElement>('.st-cell[data-st-row-index]');
-    if (!cell || !this.bodyViewportEl.contains(cell)) return false;
-    // Content of a detail panel (even a nested grid) is the app's own
-    const detail = target.closest('.st-detail-row');
-    if (detail && this.bodyViewportEl.contains(detail)) return false;
-    if (cell.classList.contains('st-cell-editing')) return false;
-    if (target.closest('a[href], input, textarea, select')) return false;
-    const rowIndex = Number(cell.dataset.stRowIndex);
-    const colIndex = Number(cell.dataset.stColIndex);
-    if (!(rowIndex >= 0)) return false;
-    const node = this.callbacks.getDisplayedRows()[rowIndex];
-    const col = this.callbacks.getDisplayedColumnsFlat()[colIndex];
-    if (!node || !col) return false;
-    this.callbacks.onCellContextMenu(node, col, rowIndex, event);
-    if (isUtilityColumn(col)) return false;
-    const items = this.callbacks.getContextMenuItems(node, col, rowIndex);
-    // Nothing to show (e.g. only separators): the browser's menu, and no selection change
-    if (!items?.some(isContextMenuEntry)) return false;
-
-    // Like a spreadsheet: a right-click outside the selected block selects the cell
-    const range = this.callbacks.getCellRangeBounds();
-    const inRange =
-      range &&
-      rowIndex >= range.top &&
-      rowIndex <= range.bottom &&
-      colIndex >= range.left &&
-      colIndex <= range.right;
-    if (!inRange) {
-      if (range) this.callbacks.onClearCellRange();
-      this.keyboardNav.setPosition({ rowIndex, colIndex });
-      // No scroll: a scroll closes the menu (a partly hidden row would scroll into view)
-      this.focusGridCell({ rowIndex, colIndex }, true);
-    }
-    return this.openContextMenu(cell, node.id, col.colId, items, point);
-  }
-
-  /** Builds and shows the context menu; false when no item rendered, so nothing opened. */
-  private openContextMenu(
-    cell: HTMLElement,
-    rowId: string,
-    colId: string,
-    items: ContextMenuItemDef<TData>[],
-    point: { x: number; y: number } | null,
-  ): boolean {
-    this.closeContextMenu(false);
-    this.popoverHost.close();
-    const menu = this.contextMenuEl;
-    menu.replaceChildren();
-    const list = document.createElement('div');
-    list.className = 'st-menu-list';
-    list.setAttribute('role', 'menu');
-    // Takes focus when no item is enabled, so Escape and Tab (wireMenuKeys) still close it
-    list.tabIndex = -1;
-    list.setAttribute('aria-label', this.t('contextMenu'));
-
-    // The row and column at the time the item is chosen (data may have changed meanwhile)
-    const currentParams = (): ContextMenuParams<TData> | null => {
-      const api = this.callbacks.getApi();
-      const node = api.getRowNode(rowId);
-      const col = this.callbacks.getAllColumns().find((c) => c.colId === colId);
-      if (!node || !col) return null;
-      return {
-        api,
-        node,
-        data: node.data,
-        colDef: col,
-        value: getRawCellValue(node, col, api),
-        rowIndex: this.callbacks.getDisplayedRows().findIndex((n) => n.id === rowId),
-      };
-    };
-    const isMac = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform);
-
-    let lastWasSeparator = true;
-    for (const item of items) {
-      if (item === 'separator') {
-        if (lastWasSeparator) continue;
-        const div = document.createElement('div');
-        div.className = 'st-menu-divider';
-        div.setAttribute('role', 'separator');
-        list.appendChild(div);
-        lastWasSeparator = true;
-        continue;
-      }
-      let label: string;
-      let run: () => void;
-      let disabled = false;
-      let danger = false;
-      let shortcut: string | undefined;
-      if (item === 'copy' || item === 'copyWithHeaders') {
-        const withHeaders = item === 'copyWithHeaders';
-        label = this.t(withHeaders ? 'contextMenuCopyWithHeaders' : 'contextMenuCopy');
-        if (!withHeaders) shortcut = isMac ? '⌘C' : 'Ctrl+C';
-        run = () => {
-          // Where the cell is now: a sort or live update may have moved it
-          const nowRow = this.callbacks.getDisplayedRows().findIndex((n) => n.id === rowId);
-          const nowCol = this.callbacks
-            .getDisplayedColumnsFlat()
-            .findIndex((c) => c.colId === colId);
-          if (nowRow >= 0 && nowCol >= 0) {
-            this.callbacks.onContextMenuCopy(nowRow, nowCol, withHeaders);
-          }
-        };
-      } else if (item === 'exportCsv') {
-        label = this.t(
-          this.callbacks.isExportOnlySelected('csv')
-            ? 'contextMenuExportSelectedCsv'
-            : 'contextMenuExportCsv',
-        );
-        run = () => this.exportCsv();
-      } else if (item === 'exportExcel') {
-        label = this.t(
-          this.callbacks.isExportOnlySelected('excel')
-            ? 'contextMenuExportSelectedExcel'
-            : 'contextMenuExportExcel',
-        );
-        run = () => this.exportExcel();
-      } else if (typeof item === 'object' && item) {
-        label = item.label;
-        disabled = Boolean(item.disabled);
-        danger = Boolean(item.danger);
-        shortcut = item.shortcut;
-        run = () => {
-          const params = currentParams();
-          if (params) item.action(params);
-        };
-      } else {
-        continue;
-      }
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = danger ? 'st-menu-item st-menu-item-danger' : 'st-menu-item';
-      btn.setAttribute('role', 'menuitem');
-      btn.tabIndex = -1;
-      btn.disabled = disabled;
-      const text = document.createElement('span');
-      text.textContent = label;
-      btn.appendChild(text);
-      if (shortcut) {
-        const hint = document.createElement('span');
-        hint.className = 'st-menu-shortcut';
-        hint.setAttribute('aria-hidden', 'true');
-        hint.textContent = shortcut;
-        btn.appendChild(hint);
-      }
-      btn.addEventListener('click', () => {
-        this.closeContextMenu(true);
-        run();
-      });
-      list.appendChild(btn);
-      lastWasSeparator = false;
-    }
-    if (list.lastElementChild?.classList.contains('st-menu-divider')) {
-      list.lastElementChild.remove();
-    }
-    if (!list.querySelector('.st-menu-item')) return false;
-
-    wireMenuKeys(list, () => this.closeContextMenu(true));
-    menu.appendChild(list);
-    this.contextMenuCell = cell;
-    // Shows which cell (and row) the menu acts on while focus is in the menu
-    cell.classList.add('st-cell-context-target');
-
-    if (supportsNativePopover()) {
-      try {
-        (menu as unknown as { showPopover: () => void }).showPopover();
-      } catch {
-        // Already open or unsupported environment
-      }
-    } else {
-      menu.hidden = false;
-    }
-    const anchor =
-      point ??
-      (() => {
-        const r = cell.getBoundingClientRect();
-        return { x: r.left + 8, y: r.bottom };
-      })();
-    this.positionContextMenu(anchor.x, anchor.y);
-
-    // Close on a press outside the menu, on blur of the window, or on a resize
-    const dismiss = (e: Event) => {
-      if (e.type === 'pointerdown' && menu.contains(e.target as Node)) return;
-      this.closeContextMenu(false);
-    };
-    this.contextMenuDismissHandler = dismiss;
-    const signal = this.lifetime.signal;
-    document.addEventListener('pointerdown', dismiss, { capture: true, signal });
-    window.addEventListener('blur', dismiss, { signal });
-    window.addEventListener('resize', dismiss, { signal });
-
-    (enabledMenuItems(list)[0] ?? list).focus();
-    return true;
-  }
-
-  /** Places the context menu at a point, kept inside the window. */
-  private positionContextMenu(x: number, y: number): void {
-    const menu = this.contextMenuEl;
-    menu.style.position = 'fixed';
-    menu.style.margin = '0';
-    menu.style.inset = 'auto';
-    const rect = menu.getBoundingClientRect();
-    const vw = window.innerWidth || 1024;
-    const vh = window.innerHeight || 768;
-    const width = rect.width || 200;
-    const height = rect.height || 120;
-    const left = x + width > vw - 8 ? Math.max(8, x - width) : x;
-    const top = y + height > vh - 8 ? Math.max(8, y - height) : y;
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
-  }
-
-  /** Closes the context menu; `restoreFocus` returns focus to its cell (Escape, an item). */
-  private closeContextMenu(restoreFocus: boolean): void {
-    const cell = this.contextMenuCell;
-    if (!cell) return;
-    this.contextMenuCell = null;
-    cell.classList.remove('st-cell-context-target');
-    const menu = this.contextMenuEl;
-    if (this.contextMenuDismissHandler) {
-      document.removeEventListener('pointerdown', this.contextMenuDismissHandler, true);
-      window.removeEventListener('blur', this.contextMenuDismissHandler);
-      window.removeEventListener('resize', this.contextMenuDismissHandler);
-      this.contextMenuDismissHandler = null;
-    }
-    const hadFocus = menu.contains(document.activeElement);
-    if (supportsNativePopover()) {
-      try {
-        (menu as unknown as { hidePopover: () => void }).hidePopover();
-      } catch {
-        // Already closed
-      }
-    } else {
-      menu.hidden = true;
-    }
-    menu.replaceChildren();
-    if ((restoreFocus || hadFocus) && cell.isConnected) cell.focus({ preventScroll: true });
   }
 
   /**
@@ -8444,9 +8185,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     ) {
       const target = event.target as HTMLElement | null;
       if (target?.closest('.st-cell[data-st-row-index]')) {
-        const opened = this.openContextMenuForTarget(target, event, null);
-        this.contextMenuKeyHandled = { at: Date.now(), opened };
-        if (opened) {
+        if (this.contextMenuView.openFromKey(target, event)) {
           event.preventDefault();
           return;
         }
@@ -9812,7 +9551,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Gestures in progress stop their frame loops and timers and fire no callback
     for (const cancelGesture of [...this.activeGestures]) cancelGesture();
     this.activeGestures.clear();
-    this.closeContextMenu(false);
+    this.contextMenuView.close(false);
     // Every window and document listener, those of gestures and the context menu included
     this.lifetime.abort();
     this.syncFilterDrawerModal(false);
