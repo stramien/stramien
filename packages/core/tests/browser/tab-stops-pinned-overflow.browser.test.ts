@@ -25,9 +25,9 @@ const rowData: Row[] = Array.from({ length: 40 }, (_, r) =>
 
 function describeEl(el: Element | null): string {
   if (!el) return 'none';
-  if (el.id) return `#${el.id}`;
   if (el.classList.contains('st-header-cell')) return 'header-cell';
   if (el.classList.contains('st-cell')) return 'body-cell';
+  if (el.id) return `#${el.id}`;
   return `${el.tagName.toLowerCase()}.${el.classList[0] ?? ''}`;
 }
 
@@ -91,6 +91,45 @@ describe('tab stops with a pinned-left zone and a sideways-scrolling centre', ()
       // And Shift+Tab from after the grid comes back to the body cell, not to the centre zone
       await userEvent.tab({ shift: true });
       expect(describeEl(document.activeElement)).toBe('body-cell');
+      expect(el.querySelector('.st-body-left')?.contains(document.activeElement)).toBe(true);
+
+      // ArrowRight moves the active cell into the centre zone, instead of scrolling it
+      await userEvent.keyboard('{ArrowRight}');
+      expect(describeEl(document.activeElement)).toBe('body-cell');
+      expect(center.contains(document.activeElement)).toBe(true);
+
+      // A click in the centre zone focuses the cell, not the scroller
+      const cell = center.querySelector<HTMLElement>('.st-cell[data-st-col-index="3"]');
+      if (!cell) throw new Error('no centre cell');
+      await userEvent.click(cell);
+      expect(document.activeElement).toBe(cell);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('a click beside the rows of a narrow centre zone does not focus the scroller', async () => {
+    const { el, cleanup } = setup({
+      columnDefs: [
+        { field: 'c0', pinned: 'left' },
+        { field: 'c1', width: 100 },
+      ],
+      rowData: rowData.slice(0, 3),
+    });
+    try {
+      await expect.poll(() => el.querySelectorAll('.st-body-center .st-cell').length).toBe(3);
+      const center = el.querySelector<HTMLElement>('.st-body-center');
+      const cell = center?.querySelector<HTMLElement>('.st-cell');
+      if (!center || !cell) throw new Error('no centre cell');
+      await userEvent.click(cell);
+      const c = center.getBoundingClientRect();
+      const r = cell.getBoundingClientRect();
+      // Inside the centre zone, right of its only column
+      await userEvent.click(center, {
+        position: { x: Math.min(c.width - 5, r.right - c.left + 40), y: r.top - c.top + 5 },
+      });
+      expect(document.activeElement).not.toBe(center);
+      expect(el.contains(document.activeElement)).toBe(false);
     } finally {
       cleanup();
     }

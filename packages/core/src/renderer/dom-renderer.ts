@@ -1091,6 +1091,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // it holds none, so Chrome (and Firefox) would otherwise make the scroller itself an
     // extra, unnamed stop after the body cell whose arrow keys scroll it natively
     this.bodyCenterEl.tabIndex = -1;
+    // That makes it focusable by a click, though: one beside the rows of a centre zone that
+    // does not fill the width lets focus go, as it did before, instead of keeping it on the
+    // scroller (where the arrow keys would scroll it)
+    this.bodyCenterEl.addEventListener('focus', () => this.bodyCenterEl.blur());
     this.bodyCenterInnerEl = document.createElement('div');
     this.bodyCenterInnerEl.className = 'st-body-center-inner';
     this.bodyCenterEl.appendChild(this.bodyCenterInnerEl);
