@@ -83,7 +83,7 @@ import '@stramien/core/styles.css';
 import './app.css';
 ```
 
-The guard rolls the grid's own elements (the root and everything with an `st-` class) back to the grid's styles, so the reset no longer reaches them. What you render inside cells keeps the reset. The guard has the specificity of one class, so your own CSS, utility classes and `cellClass` after it still win. If your CSS uses `@tailwind base;` directives, switch to the three imports above: CSS `@import` has to come before other rules, so the guard can't go between the directives.
+The guard rolls the grid's own elements (the root and everything with an `st-` class) back to the grid's styles, so the reset no longer reaches them. Charts from `@stramien/charts` are guarded the same way, also outside a grid: the chart root, the chart panel and their `st-` elements. What you render inside cells keeps the reset. The guard has the specificity of one class, so your own CSS, utility classes and `cellClass` after it still win. If your CSS uses `@tailwind base;` directives, switch to the three imports above: CSS `@import` has to come before other rules, so the guard can't go between the directives.
 
 ## Content Security Policy
 
