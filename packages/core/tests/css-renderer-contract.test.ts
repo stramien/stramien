@@ -152,7 +152,9 @@ describe('renderer class contract (css-13)', () => {
 
 describe('active cell and context-menu target (renderer-07)', () => {
   it('marks the active cell with a thin inset accent ring that forced colors still paints', () => {
-    const d = decls('.st-cell.st-cell-active');
+    // Not on an editing cell, whose editor has its own (danger when invalid) border
+    expect(() => decls('.st-cell.st-cell-active')).toThrow();
+    const d = decls('.st-cell.st-cell-active:where(:not(.st-cell-editing))');
     expect(d.get('outline')).toMatch(
       /^var\(--st-active-cell-ring, 1px solid var\(--st-accent\)\)$/,
     );

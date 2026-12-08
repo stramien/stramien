@@ -219,7 +219,7 @@ These classes come from the grid and are styled from the tokens above, so a them
 
 | Class or attribute | What it is | Default look |
 | --- | --- | --- |
-| `.st-cell-active` | The body cell where typing, paste and Delete act, after a click as well as after keyboard moves | A `--st-active-cell-ring` outline inside the cell. With keyboard focus it gets the thicker `--st-focus-ring`. Inside a selected range it is the range's anchor and has the `--st-bg` background. |
+| `.st-cell-active` | The body cell where typing, paste and Delete act, after a click as well as after keyboard moves | A `--st-active-cell-ring` outline inside the cell, except while the cell is being edited. With keyboard focus it gets the thicker `--st-focus-ring`. Inside a selected range it is the range's anchor and has the `--st-bg` background. |
 | `.st-cell-context-target` | The cell a context menu was opened on, while the menu is open | `--st-focus-ring` outline and an `--st-accent-subtle` tint |
 | `[role="menuitemradio"][aria-checked="true"]`, `[role="menuitemcheckbox"][aria-checked="true"]` | The current choice in a menu (pin side, aggregation) | Accent text and a ✓ at the end of the line. The check is text, so forced colors keeps it, and screen readers skip it because `aria-checked` already gives the state. |
 | `.st-menu-item-label`, `.st-menu-item-note` | A column menu item's label, and the reason a disabled item can't be used | The note is a second line in `--st-text-secondary`. In a disabled item only the label and check are dimmed, so the note stays readable. |

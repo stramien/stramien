@@ -1632,9 +1632,11 @@
 
   /*
    * The active cell: where typing, paste and Delete act, also after a mouse click. An outline
-   * rather than a box-shadow, so forced colors paints it and the find ring keeps its own.
+   * rather than a box-shadow, so forced colors paints it and the find ring keeps its own. Not
+   * while editing: the editor draws its own border (red when invalid). :where keeps the
+   * specificity of the focus rule below, which must still win.
    */
-  .st-cell.st-cell-active {
+  .st-cell.st-cell-active:where(:not(.st-cell-editing)) {
     outline: var(--st-active-cell-ring, 1px solid var(--st-accent));
     outline-offset: -1px;
   }
