@@ -33,6 +33,7 @@ import { computeZoneSpans, spanOwnerIndex } from '../columns/col-span.js';
 export { fillTarget } from './fill-handle-view.js';
 
 export type { FindRenderState } from './find-view.js';
+export type { PinnedRenderRow } from './pinned-rows-view.js';
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
 import { ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
@@ -63,6 +64,7 @@ import { FloatingFilterRow } from './floating-filter-row.js';
 import { GroupBarView } from './group-bar-view.js';
 import { HeaderView, setHeaderCellWidth } from './header-view.js';
 import { PaginationView } from './pagination-view.js';
+import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
 import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import { RowAnimator } from './row-animator.js';
@@ -103,12 +105,6 @@ function isRowChanged(cellChanges: Map<string, CellChangePatch>, rowId: string):
 export interface ExportOutcome {
   rowCount: number;
   fileName: string;
-}
-
-export interface PinnedRenderRow<TData> {
-  id: string;
-  data?: TData;
-  formattedCells?: Record<string, string>;
 }
 
 export interface RendererCallbacks<TData> {
@@ -365,15 +361,6 @@ export interface RendererCallbacks<TData> {
 
 let popoverIdCounter = 0;
 
-/** The DOM of one rendered pinned row, kept across renders while its id and columns stay. */
-interface PinnedRowDom {
-  id: string;
-  wrap: HTMLDivElement;
-  centerInner: HTMLDivElement;
-  /** Each cell by column id, with its text holder (`null` for utility columns). */
-  cells: Map<string, { cell: HTMLDivElement; value: HTMLSpanElement | null }>;
-}
-
 interface PooledRowEntry<TData> {
   rowId: string;
   node: RowNode<TData>;
@@ -482,6 +469,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private columnDrag!: ColumnDragController<TData>;
   /** The header cells, the header group rows, the header's tab stop, focus and keys. */
   private headerView!: HeaderView<TData>;
+  /** The pinned top and bottom rows and their counts for aria-rowindex / rowcount. */
+  private pinnedRows!: PinnedRowsView<TData>;
 
   private surfaceEl!: HTMLDivElement;
   private loadingBarEl!: HTMLDivElement;
@@ -540,11 +529,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private renderedRowIds: string[] = [];
   private renderedZoneColSig = '';
   private readonly rowPool = new Map<string, PooledRowEntry<TData>>();
-  /** Pinned rows rendered in the pinned top and bottom containers, with their column signature. */
-  private readonly pinnedRowDom = new Map<
-    HTMLDivElement,
-    { colSig: string; rows: PinnedRowDom[] }
-  >();
   private suppressRowClick = false;
   /** Rendered center column range of the body rows. */
   private colWindow: ColumnWindow = { start: 0, end: 0, padLeft: 0, active: false };
@@ -603,12 +587,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * destroy() runs them: they stop the gesture's frame loop and timers and fire no callback.
    */
   private readonly activeGestures = new Set<() => void>();
-  /**
-   * Row counts used for aria-rowindex / aria-rowcount (pinned rows; the header group rows'
-   * is headerView.groupRowCount, the floating filter row's floatingFilterRow.rowCount).
-   */
-  private pinnedTopRowCount = 0;
-  private pinnedBottomRowCount = 0;
   private ariaCellIdCounter = 0;
   private readonly appliedCellClasses = new WeakMap<HTMLElement, string[]>();
   private readonly anchorName: string;
@@ -981,6 +959,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
       ownedCells: () => this.ownedCells(),
       isColumnOutsideWindow: (colId) => this.colWindow.active && !this.isColumnRendered(colId),
       withAllColumnsRendered: (fn) => this.withAllColumnsRendered(fn),
+    });
+    this.pinnedRows = new PinnedRowsView<TData>({
+      getPinnedTopRows: () => this.callbacks.getPinnedTopRows(),
+      getPinnedBottomRows: () => this.callbacks.getPinnedBottomRows(),
+      getVisibleRowCount: () => this.callbacks.getVisibleRowCount(),
+      getColumnsByZone: () => this.callbacks.getColumnsByZone(),
+      getApi: () => this.callbacks.getApi(),
+      pinnedTopRootEl: this.pinnedTopRootEl,
+      pinnedBottomRootEl: this.pinnedBottomRootEl,
+      headerAriaRowCount: () => this.headerAriaRowCount(),
+      refreshCachedSyncCenterEls: () => this.refreshCachedSyncCenterEls(),
+      updateAriaRowCount: () => this.updateAriaRowCount(),
+      getZoneColumnSignature: () => this.getZoneColumnSignature(),
     });
     this.rowAnimator = new RowAnimator({
       isAnimateRows: () => this.callbacks.isAnimateRows(),
@@ -1640,19 +1631,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderPinnedRows(): void {
-    const topRows = this.callbacks.getPinnedTopRows();
-    const bottomRows = this.callbacks.getPinnedBottomRows();
-    this.pinnedTopRowCount = topRows.length;
-    this.pinnedBottomRowCount = bottomRows.length;
-    const headerRows = this.headerAriaRowCount();
-    const topRebuilt = this.renderPinnedContainer(this.pinnedTopRootEl, topRows, headerRows + 1);
-    const bottomRebuilt = this.renderPinnedContainer(
-      this.pinnedBottomRootEl,
-      bottomRows,
-      headerRows + topRows.length + this.callbacks.getVisibleRowCount() + 1,
-    );
-    if (topRebuilt || bottomRebuilt) this.refreshCachedSyncCenterEls();
-    this.updateAriaRowCount();
+    this.pinnedRows.renderPinnedRows();
   }
 
   private refreshCachedSyncCenterEls(): void {
@@ -1689,156 +1668,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       'aria-rowcount',
       String(
         this.headerAriaRowCount() +
-          this.pinnedTopRowCount +
+          this.pinnedRows.topRowCount +
           this.callbacks.getVisibleRowCount() +
-          this.pinnedBottomRowCount,
+          this.pinnedRows.bottomRowCount,
       ),
     );
-  }
-
-  /** The text of one pinned row cell: its formatted summary text, or its formatted value. */
-  private pinnedCellText(
-    pinnedRow: PinnedRenderRow<TData>,
-    col: ResolvedColDef<TData, unknown>,
-    api: GridApi<TData>,
-  ): string {
-    if (pinnedRow.formattedCells && Object.hasOwn(pinnedRow.formattedCells, col.colId)) {
-      return pinnedRow.formattedCells[col.colId] ?? '';
-    }
-    if (!pinnedRow.data) return '';
-    const node: RowNode<TData> = {
-      id: pinnedRow.id,
-      data: pinnedRow.data,
-      sourceIndex: -1,
-      rowIndex: -1,
-      selected: false,
-    };
-    return getFormattedCellValue(node, col, getRawCellValue(node, col, api), api);
-  }
-
-  /**
-   * Renders the pinned rows of one container. Rows with the same ids under the same columns
-   * keep their DOM: only changed texts, widths and row indexes are written, so a live data
-   * tick does not rebuild the summary row. Returns whether the container's DOM was rebuilt.
-   */
-  private renderPinnedContainer(
-    container: HTMLDivElement,
-    rows: PinnedRenderRow<TData>[],
-    firstAriaRowIndex: number,
-  ): boolean {
-    const prev = this.pinnedRowDom.get(container);
-    if (rows.length === 0) {
-      this.pinnedRowDom.delete(container);
-      if (container.hidden && !container.firstChild) return false;
-      container.hidden = true;
-      container.replaceChildren();
-      return true;
-    }
-
-    const zones = this.callbacks.getColumnsByZone();
-    const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
-    const api = this.callbacks.getApi();
-    const colSig = this.getZoneColumnSignature();
-
-    if (
-      prev &&
-      prev.colSig === colSig &&
-      prev.rows.length === rows.length &&
-      prev.rows.every((dom, i) => dom.id === rows[i]!.id)
-    ) {
-      const allCols = [...zones.left, ...zones.center, ...zones.right];
-      const centerWidthPx = `${centerWidth}px`;
-      rows.forEach((pinnedRow, pinnedIdx) => {
-        const dom = prev.rows[pinnedIdx]!;
-        const ariaRow = String(firstAriaRowIndex + pinnedIdx);
-        if (dom.wrap.getAttribute('aria-rowindex') !== ariaRow) {
-          dom.wrap.setAttribute('aria-rowindex', ariaRow);
-        }
-        if (dom.centerInner.style.width !== centerWidthPx) {
-          dom.centerInner.style.width = centerWidthPx;
-        }
-        for (const col of allCols) {
-          const cellDom = dom.cells.get(col.colId);
-          if (!cellDom) continue;
-          const widthPx = `${col.width}px`;
-          if (cellDom.cell.style.width !== widthPx) cellDom.cell.style.width = widthPx;
-          cellDom.cell.classList.toggle('st-cell-align-right', col.align === 'right');
-          cellDom.cell.classList.toggle('st-cell-align-center', col.align === 'center');
-          if (!cellDom.value) continue;
-          const text = this.pinnedCellText(pinnedRow, col, api);
-          if (cellDom.value.textContent !== text) cellDom.value.textContent = text;
-        }
-      });
-      return false;
-    }
-
-    container.hidden = false;
-    container.replaceChildren();
-    const built: PinnedRowDom[] = [];
-
-    rows.forEach((pinnedRow, pinnedIdx) => {
-      const wrap = document.createElement('div');
-      wrap.className = 'st-pinned-row-wrap';
-      wrap.setAttribute('role', 'row');
-      wrap.setAttribute('aria-rowindex', String(firstAriaRowIndex + pinnedIdx));
-
-      const leftZone = document.createElement('div');
-      leftZone.className = 'st-zone-left';
-      const centerZone = document.createElement('div');
-      centerZone.className = 'st-zone-center';
-      const centerInner = document.createElement('div');
-      centerInner.className = 'st-zone-center-inner';
-      centerInner.style.width = `${centerWidth}px`;
-      centerZone.appendChild(centerInner);
-      const rightZone = document.createElement('div');
-      rightZone.className = 'st-zone-right';
-
-      const cells: PinnedRowDom['cells'] = new Map();
-
-      const renderZone = (
-        cols: ResolvedColDef<TData, unknown>[],
-        target: HTMLElement,
-        colStart: number,
-      ) => {
-        if (cols.length === 0) return;
-        const rowEl = document.createElement('div');
-        rowEl.className = 'st-row st-row-pinned-summary';
-
-        cols.forEach((col, localIdx) => {
-          const cell = document.createElement('div');
-          cell.className = 'st-cell';
-          cell.setAttribute('role', 'gridcell');
-          cell.setAttribute('aria-colindex', String(colStart + localIdx + 1));
-          cell.dataset.stColId = col.colId;
-          cell.style.width = `${col.width}px`;
-          if (col.align === 'right') cell.classList.add('st-cell-align-right');
-          if (col.align === 'center') cell.classList.add('st-cell-align-center');
-
-          let value: HTMLSpanElement | null = null;
-          if (!isUtilityColumn(col)) {
-            value = document.createElement('span');
-            value.className = 'st-cell-value';
-            value.textContent = this.pinnedCellText(pinnedRow, col, api);
-            cell.appendChild(value);
-          }
-          cells.set(col.colId, { cell, value });
-
-          rowEl.appendChild(cell);
-        });
-
-        target.appendChild(rowEl);
-      };
-
-      renderZone(zones.left, leftZone, 0);
-      renderZone(zones.center, centerInner, zones.left.length);
-      renderZone(zones.right, rightZone, zones.left.length + zones.center.length);
-
-      wrap.append(leftZone, centerZone, rightZone);
-      container.appendChild(wrap);
-      built.push({ id: pinnedRow.id, wrap, centerInner, cells });
-    });
-    this.pinnedRowDom.set(container, { colSig, rows: built });
-    return true;
   }
 
   private getZoneColumnSignature(): string {
@@ -2691,7 +2525,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // floating filter row), the pinned top rows and the rows of earlier pages
     const pagination = this.callbacks.getPaginationState();
     const pageOffset = pagination.enabled ? pagination.currentPage * pagination.pageSize : 0;
-    const firstBodyAriaRow = this.headerAriaRowCount() + this.pinnedTopRowCount + pageOffset + 1;
+    const firstBodyAriaRow =
+      this.headerAriaRowCount() + this.pinnedRows.topRowCount + pageOffset + 1;
 
     // Show non-disruptive top progress bar when reloading while rows are already displayed
     this.loadingBarEl.hidden = !(loading && rows.length > 0);
@@ -4397,16 +4232,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.floatingCenterInnerEl.style.width = `${centerWidth}px`;
     this.bodyCenterInnerEl.style.width = `${centerWidth}px`;
 
-    for (const inner of this.pinnedTopRootEl.querySelectorAll<HTMLElement>(
-      '.st-zone-center-inner',
-    )) {
-      inner.style.width = `${centerWidth}px`;
-    }
-    for (const inner of this.pinnedBottomRootEl.querySelectorAll<HTMLElement>(
-      '.st-zone-center-inner',
-    )) {
-      inner.style.width = `${centerWidth}px`;
-    }
+    this.pinnedRows.syncCenterWidth(centerWidth);
 
     this.headerView.renderHeaderGroups();
 
