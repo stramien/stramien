@@ -1721,7 +1721,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   /**
    * After the rows were replaced: drops the undo records whose row left the data or whose cell
-   * no longer holds the value the grid wrote (the new data has a newer one). Records for rows
+   * no longer holds the value the grid wrote (the new data has a newer one); only the record of
+   * a cell that applies next is checked (see `UndoRedoStack.prune`). Records for rows
    * that came back as copies with the same id and value stay, so apps that send copied rows
    * after each change (immutable or controlled data) keep their history.
    */

@@ -279,6 +279,64 @@ describe('undo history and controlled (immutable) data', () => {
     });
   }
 
+  for (const withRowId of [true, false]) {
+    it(`keeps every step of a cell edited twice when copied rows come back (getRowId: ${withRowId})`, () => {
+      const { api, el, events, rows } = controlled(withRowId);
+      editCell(el, 0, 'name', 'Avocado');
+      editCell(el, 0, 'name', 'Apricot');
+      expect(api.undoCellEditing()).toBe(true);
+      expect(rows()[0]!.name).toBe('Avocado');
+      expect(api.undoCellEditing()).toBe(true);
+      expect(rows()[0]!.name).toBe('Apple');
+      expect(api.canUndo()).toBe(false);
+      expect(api.redoCellEditing()).toBe(true);
+      expect(rows()[0]!.name).toBe('Avocado');
+      expect(api.redoCellEditing()).toBe(true);
+      expect(rows()[0]!.name).toBe('Apricot');
+      expect(events).toEqual([
+        'edit:Apple->Avocado',
+        'edit:Avocado->Apricot',
+        'undo:Apricot->Avocado',
+        'undo:Avocado->Apple',
+        'redo:Apple->Avocado',
+        'redo:Avocado->Apricot',
+      ]);
+      api.destroy();
+    });
+  }
+
+  it('setRowData with copies keeps both steps of a cell edited twice, also after undoing both', () => {
+    let rows = [{ id: 'r1', name: 'Apple' }];
+    const { api, el } = grid({ rowData: rows, getRowId: ({ data }) => data.id! });
+    editCell(el, 0, 'name', 'Avocado');
+    editCell(el, 0, 'name', 'Apricot');
+    rows = rows.map((r) => ({ ...r }));
+    api.setRowData(rows);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(rows[0]!.name).toBe('Apple');
+    rows = rows.map((r) => ({ ...r }));
+    api.setRowData(rows);
+    expect(api.redoCellEditing()).toBe(true);
+    expect(api.redoCellEditing()).toBe(true);
+    expect(rows[0]!.name).toBe('Apricot');
+    api.destroy();
+  });
+
+  it('setRowData with a newer value drops every step of a cell edited twice', () => {
+    const { api, el } = grid({
+      rowData: [{ id: 'r1', name: 'Apple' }],
+      getRowId: ({ data }) => data.id!,
+    });
+    editCell(el, 0, 'name', 'Avocado');
+    editCell(el, 0, 'name', 'Apricot');
+    const next = [{ id: 'r1', name: 'Server-updated' }];
+    api.setRowData(next);
+    expect(api.canUndo()).toBe(false);
+    expect(next[0]!.name).toBe('Server-updated');
+    api.destroy();
+  });
+
   it('setRowData with copied rows keeps the history and undo writes into the copy', () => {
     const rows = [{ id: 'r1', name: 'Apple' }];
     const { api, el } = grid({ rowData: rows, getRowId: ({ data }) => data.id! });

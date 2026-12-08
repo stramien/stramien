@@ -91,12 +91,28 @@ export class UndoRedoStack {
   }
 
   /**
-   * Keeps only the records `keep` accepts (told whether the record is on the undo or the redo
-   * stack) and drops steps left empty.
+   * Drops the records that can no longer apply, and steps left empty. Each stack is walked from
+   * the step that applies next: the first record found for a cell is checked with `isLive`
+   * (told which stack it is on). Once one is live, the older records of that cell stay
+   * unchecked, as they expect the values from before it (undo checks them in their turn); a
+   * record that is not live is dropped and the next one of that cell is checked instead.
    */
-  prune(keep: (record: CellEditRecord, stack: 'undo' | 'redo') => boolean): void {
-    const filter = (steps: CellEditStep[], stack: 'undo' | 'redo') =>
-      steps.map((step) => step.filter((rec) => keep(rec, stack))).filter((step) => step.length);
+  prune(isLive: (record: CellEditRecord, stack: 'undo' | 'redo') => boolean): void {
+    const filter = (steps: CellEditStep[], stack: 'undo' | 'redo') => {
+      const settled = new Set<string>();
+      const kept: CellEditStep[] = [];
+      for (let i = steps.length - 1; i >= 0; i--) {
+        const step = steps[i]!.filter((rec) => {
+          const key = `${rec.rowId}\u0001${rec.colId}`;
+          if (settled.has(key)) return true;
+          if (!isLive(rec, stack)) return false;
+          settled.add(key);
+          return true;
+        });
+        if (step.length) kept.unshift(step);
+      }
+      return kept;
+    };
     this.undoStack = filter(this.undoStack, 'undo');
     this.redoStack = filter(this.redoStack, 'redo');
   }
