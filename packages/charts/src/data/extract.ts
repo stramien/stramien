@@ -141,9 +141,12 @@ function isNumericMeta<TData>(col: ChartColumnMeta<TData>, nodes: RowNode<TData>
 }
 
 function buildGridColumnMetas<TData>(api: GridApi<TData>): ChartColumnMeta<TData>[] {
+  // The automatic group column of row grouping (a 'group' column outside pivot mode) repeats
+  // the grouped columns and is blank on data rows: a chart plots by the grouped columns instead
+  const pivot = api.isPivotMode();
   return api
     .getColumns()
-    .filter((c) => !c.isSelectionColumn && !c.isDetailColumn)
+    .filter((c) => !c.isSelectionColumn && !c.isDetailColumn && (pivot || c.pivotRole !== 'group'))
     .map((colDef) => ({
       colId: colDef.colId,
       headerName: colDef.headerName || formatFieldTitle(colDef.colId),
