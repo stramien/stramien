@@ -20,6 +20,10 @@ export const nl: CompleteLocaleText = {
   columns: 'Kolommen',
   exportCsv: 'CSV exporteren',
   exportExcel: 'Excel exporteren',
+  exportDone: plural(
+    '{count} rij geëxporteerd naar {fileName}',
+    '{count} rijen geëxporteerd naar {fileName}',
+  ),
   expandAll: 'Alles uitklappen',
   collapseAll: 'Alles inklappen',
   rowCount: plural('{count} rij', '{count} rijen'),
@@ -53,6 +57,10 @@ export const nl: CompleteLocaleText = {
     '{rating} van {max}, {count} beoordeling',
     '{rating} van {max}, {count} beoordelingen',
   ),
+  editorInvalidNumber: 'Voer een geldig getal in',
+  largeTextEditorHint:
+    'Enter om op te slaan · Shift+Enter voor een nieuwe regel · Esc om te annuleren',
+  largeTextEditorCounter: '{count} / {max}',
 
   // Pagination
   pageSize: 'Paginagrootte:',
@@ -68,8 +76,14 @@ export const nl: CompleteLocaleText = {
   findColumn: 'Kolom zoeken…',
   showAllColumns: 'Alles tonen',
   resetLayout: 'Indeling herstellen',
+  columnChooserPivotNote: 'Niet beschikbaar in een draaitabel',
 
   // Column menu
+  menuSortAscending: 'Oplopend sorteren',
+  menuSortDescending: 'Aflopend sorteren',
+  menuClearSort: 'Sortering wissen',
+  menuFilter: 'Filteren…',
+  menuClearFilter: 'Filter wissen',
   pinTooNarrow: 'De tabel is te smal om kolommen vast te zetten',
   pinLeft: 'Links vastzetten',
   pinRight: 'Rechts vastzetten',
@@ -77,6 +91,7 @@ export const nl: CompleteLocaleText = {
   moveColumnLeft: 'Naar links',
   moveColumnRight: 'Naar rechts',
   columnMovedTo: '{column} staat nu in kolom {position} van {count}',
+  columnResizedTo: '{column} is nu {width} pixels breed',
   autoSizeColumn: 'Kolombreedte aanpassen',
   fitAllColumns: 'Alle kolommen passend maken',
   hideColumn: 'Kolom verbergen',
@@ -145,6 +160,8 @@ export const nl: CompleteLocaleText = {
   filterToPlaceholder: 'Tot waarde…',
   searchValues: 'Waarden zoeken…',
   selectAll: '(Alles selecteren)',
+  setFilterRefineSearch: 'Verfijn de zoekopdracht om nog {count} te zien',
+  setFilterMoreValues: 'Meer…',
   blankValue: '(Leeg)',
   clearFilter: 'Wissen',
   applyFilter: 'Toepassen',
@@ -164,6 +181,7 @@ export const nl: CompleteLocaleText = {
   filterPanelToggleActive: 'Filters ({count})',
   filterPanelShowMore: plural('Nog {count} tonen', 'Nog {count} tonen'),
   filterPanelShowLess: 'Minder tonen',
+  filterPanelShowRows: plural('{count} rij tonen', '{count} rijen tonen'),
   filterPanelMin: 'Min',
   filterPanelMax: 'Max',
   filterPanelFrom: 'Van',
@@ -207,8 +225,10 @@ export const nl: CompleteLocaleText = {
   contextMenu: 'Celacties',
   contextMenuCopy: 'Kopiëren',
   contextMenuCopyWithHeaders: 'Kopiëren met kolomnamen',
-  contextMenuExportCsv: 'CSV exporteren',
-  contextMenuExportExcel: 'Excel exporteren',
+  contextMenuExportCsv: 'Alle rijen als CSV exporteren',
+  contextMenuExportExcel: 'Alle rijen naar Excel exporteren',
+  contextMenuExportSelectedCsv: 'Geselecteerde rijen als CSV exporteren',
+  contextMenuExportSelectedExcel: 'Geselecteerde rijen naar Excel exporteren',
 
   // Screen reader announcements
   copied: 'Gekopieerd naar het klembord',

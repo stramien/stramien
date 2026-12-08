@@ -20,6 +20,10 @@ export const es: CompleteLocaleText = {
   columns: 'Columnas',
   exportCsv: 'Exportar CSV',
   exportExcel: 'Exportar Excel',
+  exportDone: plural(
+    '{count} fila exportada a {fileName}',
+    '{count} filas exportadas a {fileName}',
+  ),
   expandAll: 'Expandir todo',
   collapseAll: 'Contraer todo',
   rowCount: plural('{count} fila', '{count} filas'),
@@ -53,6 +57,9 @@ export const es: CompleteLocaleText = {
     '{rating} de {max}, {count} reseña',
     '{rating} de {max}, {count} reseñas',
   ),
+  editorInvalidNumber: 'Introduzca un número válido',
+  largeTextEditorHint: 'Intro para guardar · Mayús+Intro para nueva línea · Esc para cancelar',
+  largeTextEditorCounter: '{count} / {max}',
 
   // Pagination
   pageSize: 'Tamaño de página:',
@@ -68,8 +75,14 @@ export const es: CompleteLocaleText = {
   findColumn: 'Buscar columna…',
   showAllColumns: 'Mostrar todas',
   resetLayout: 'Restablecer diseño',
+  columnChooserPivotNote: 'No disponible en modo pivote',
 
   // Column menu
+  menuSortAscending: 'Orden ascendente',
+  menuSortDescending: 'Orden descendente',
+  menuClearSort: 'Borrar orden',
+  menuFilter: 'Filtrar…',
+  menuClearFilter: 'Borrar filtro',
   pinTooNarrow: 'La tabla es demasiado estrecha para fijar columnas',
   pinLeft: 'Fijar a la izquierda',
   pinRight: 'Fijar a la derecha',
@@ -77,6 +90,7 @@ export const es: CompleteLocaleText = {
   moveColumnLeft: 'Mover a la izquierda',
   moveColumnRight: 'Mover a la derecha',
   columnMovedTo: '{column} es ahora la columna {position} de {count}',
+  columnResizedTo: '{column} mide ahora {width} píxeles de ancho',
   autoSizeColumn: 'Ajustar ancho',
   fitAllColumns: 'Ajustar todas las columnas',
   hideColumn: 'Ocultar columna',
@@ -145,6 +159,8 @@ export const es: CompleteLocaleText = {
   filterToPlaceholder: 'Hasta…',
   searchValues: 'Buscar valores…',
   selectAll: '(Seleccionar todo)',
+  setFilterRefineSearch: 'Refine la búsqueda para ver {count} más',
+  setFilterMoreValues: 'Más…',
   blankValue: '(Vacío)',
   clearFilter: 'Borrar',
   applyFilter: 'Aplicar',
@@ -164,6 +180,7 @@ export const es: CompleteLocaleText = {
   filterPanelToggleActive: 'Filtros ({count})',
   filterPanelShowMore: plural('Mostrar {count} más', 'Mostrar {count} más'),
   filterPanelShowLess: 'Mostrar menos',
+  filterPanelShowRows: plural('Mostrar {count} fila', 'Mostrar {count} filas'),
   filterPanelMin: 'Mín.',
   filterPanelMax: 'Máx.',
   filterPanelFrom: 'Desde',
@@ -207,8 +224,10 @@ export const es: CompleteLocaleText = {
   contextMenu: 'Acciones de la celda',
   contextMenuCopy: 'Copiar',
   contextMenuCopyWithHeaders: 'Copiar con encabezados',
-  contextMenuExportCsv: 'Exportar CSV',
-  contextMenuExportExcel: 'Exportar Excel',
+  contextMenuExportCsv: 'Exportar todas las filas a CSV',
+  contextMenuExportExcel: 'Exportar todas las filas a Excel',
+  contextMenuExportSelectedCsv: 'Exportar las filas seleccionadas a CSV',
+  contextMenuExportSelectedExcel: 'Exportar las filas seleccionadas a Excel',
 
   // Screen reader announcements
   copied: 'Copiado al portapapeles',

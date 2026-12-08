@@ -101,6 +101,7 @@ import {
   type CellChangePatch,
   type CellFlashDirection,
   DomRenderer,
+  type ExportOutcome,
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
@@ -813,13 +814,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onClearAllFilters: () => this.withSource('ui', () => this.api.clearAllFilters()),
       onExportCsv: () => {
         const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
-        this.api.exportDataAsCsv(cfg);
+        return this.exportCsv(cfg);
       },
       onExportExcel: () => {
         const cfg =
           typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
-        // A failure is already logged; nothing waits on the button's promise
-        this.api.exportDataAsExcel(cfg).catch(() => {});
+        // A failure is already logged; the button only waits for the outcome
+        return this.exportExcel(cfg).catch(() => null);
+      },
+      isExportOnlySelected: (kind) => {
+        const cfg = kind === 'csv' ? this.options.csvExport : this.options.excelExport;
+        return typeof cfg === 'object' && cfg !== null && Boolean(cfg.onlySelected);
       },
       onResetState: () => this.api.resetState(),
       onRetryServerSide: () => this.api.refreshServerSide(),
@@ -875,6 +880,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onRowDragEnd: (rowId, fromIndex, toIndex) => this.handleRowDragEnd(rowId, fromIndex, toIndex),
       getCellRangeSummary: () =>
         this.options.cellSelectionSummary === false ? null : this.computeCellRangeSummary(),
+      isCellRangeSummaryEnabled: () => this.isCellRangeSummaryEnabled(),
       getColumnInsights: (colId) =>
         this.options.columnMenuInsights === false ? null : this.computeColumnInsights(colId),
       isTruncatedTextTooltipEnabled: () => this.options.truncatedTextTooltip !== false,
@@ -1040,6 +1046,54 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return this.columnController.isPivotActive()
       ? this.columnController.getDisplayedColumnsFlat()
       : this.columnController.getAllColumnsInDisplayOrder();
+  }
+
+  /** Downloads the export rows as CSV; returns the file name and how many rows it holds. */
+  private exportCsv(params?: CsvExportParams): ExportOutcome | null {
+    if (typeof document === 'undefined' || typeof Blob === 'undefined') return null;
+    const name = params?.fileName ?? 'export.csv';
+    const fileName = name.endsWith('.csv') ? name : `${name}.csv`;
+    downloadCsvFile(this.api.getDataAsCsv(params), fileName);
+    return { rowCount: this.countExportRows(params?.onlySelected), fileName };
+  }
+
+  /**
+   * Builds the workbook of the export rows and downloads it. The rows are read at once; the
+   * deflating runs in the background and the promise settles when the download starts. A
+   * failure (a value getter that throws, a writer error) is logged and rejects the promise.
+   */
+  private exportExcel(params?: ExcelExportParams): Promise<ExportOutcome | null> {
+    if (typeof Blob === 'undefined') return Promise.resolve(null);
+    const name = params?.fileName ?? 'export.xlsx';
+    const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
+    let rowCount = 0;
+    let building: Promise<Uint8Array>;
+    try {
+      rowCount = this.countExportRows(params?.onlySelected);
+      building = buildExcelFileCompressed(
+        this.getExportRows(),
+        this.getExportColumns(),
+        this.api,
+        params,
+      );
+    } catch (err) {
+      building = Promise.reject(err);
+    }
+    return building
+      .then((bytes) => {
+        downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
+        return { rowCount, fileName };
+      })
+      .catch((err: unknown) => {
+        console.error('[stramien] Excel export failed.', err);
+        throw err;
+      });
+  }
+
+  /** How many rows an export writes, not counting the header. */
+  private countExportRows(onlySelected?: boolean): number {
+    const rows = this.getExportRows();
+    return onlySelected ? rows.filter((r) => r.selected).length : rows.length;
   }
 
   /**
@@ -2022,6 +2076,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       right: Math.max(r.anchor.colIndex, r.focus.colIndex),
       anchor: r.anchor,
     };
+  }
+
+  /** `cellSelection` with `cellSelectionSummary` on: the renderer reserves the status strip. */
+  private isCellRangeSummaryEnabled(): boolean {
+    return Boolean(this.options.cellSelection) && this.options.cellSelectionSummary !== false;
   }
 
   /** Totals of the selected block of cells (two or more), for the summary bar and the API. */
@@ -3563,12 +3622,21 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.rowModel.resetPage();
   }
 
-  private recomputeAndRender(): void {
+  /**
+   * Recomputes the rows and renders everything again. `keepRows` (sort and filter changes):
+   * rows that stay displayed keep their DOM and mounted cell renderers and are only
+   * re-indexed, unless the columns change on the way. Group rows are rebuilt, so their
+   * changed aggregates are patched.
+   */
+  private recomputeAndRender(keepRows = false): void {
     if (this.destroyed) return;
-    this.syncInferredColumns();
+    const columnsChanged = this.syncInferredColumns();
     this.syncRowGroupState();
-    this.syncAutoGroupWidth();
+    const groupWidthChanged = this.syncAutoGroupWidth();
     this.applyExternalFilter();
+    // Pivot rows and columns follow the filtered rows: those render from scratch
+    let reuse = keepRows && !columnsChanged && !groupWidthChanged && !this.isPivotActive();
+    const aggBefore = reuse ? this.snapshotTreeAggregates() : null;
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
       this.filterModel,
@@ -3585,11 +3653,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const selectionPruned = this.syncSelectionAndExpansion();
     // Sorting, filtering or new columns move the cells: drop the selected block
     if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
-    this.syncRowNumberWidth();
+    // A digit more or less resizes the row number column: every row renders again
+    if (this.syncRowNumberWidth()) reuse = false;
     // Columns or formats may have changed: every cell is counted again
     this.findDirtyRows = null;
     this.refreshFind('data');
-    this.renderer.renderAll();
+    let cellChanges: Map<string, CellChangePatch> | undefined;
+    if (reuse && aggBefore) {
+      cellChanges = new Map();
+      this.addTreeAggregateChanges(cellChanges, aggBefore);
+    }
+    this.renderer.renderAll(reuse ? 'data' : 'full', cellChanges);
     if (selectionPruned) this.emitSelectionChanged();
     this.emitModelUpdated();
   }
@@ -4368,6 +4442,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivotModeOption);
         const currentPivotMode = this.options.pivotMode;
         if ('pivotMode' in partial) this.pivotModeOption = partial.pivotMode;
+        const prevSummaryStrip = this.isCellRangeSummaryEnabled();
 
         const prevSnapshot =
           this.rowModel.getMode() === 'clientSide' &&
@@ -4604,7 +4679,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.pruneEditHistory();
         }
 
-        const renderOnlyChanged = RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual));
+        // The status strip below the rows comes and goes with cellSelection(Summary); compared
+        // as a flag, so a fresh cellSelection config object does not re-render everything
+        const renderOnlyChanged =
+          RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual)) ||
+          this.isCellRangeSummaryEnabled() !== prevSummaryStrip;
         const localeChanged = changed('localeText', shallowEqual);
         // The toolbar and pagination are built once; rebuild them with the new text. The
         // filter panel, its toolbar button and the layout buttons follow their options on
@@ -4681,7 +4760,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderToolbar();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           const count = this.rowModel.getFilteredCount();
           this.renderer.announce(
             text.trim()
@@ -4706,7 +4785,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderFloatingFilters();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
         }
         this.validateModelColumnIds('setFilterModel', undefined, false, true);
         this.emitFilterChanged();
@@ -4730,7 +4809,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderFloatingFilters();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           this.renderer.announce(
             this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
           );
@@ -4743,7 +4822,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (this.rowModel.getMode() === 'serverSide') return;
         this.treeFilterCollapsedIds.clear();
         this.resetPage();
-        this.recomputeAndRender();
+        this.recomputeAndRender(true);
         this.renderer.announce(
           this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
         );
@@ -4780,7 +4859,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderAll();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           this.renderer.announce(
             this.t('filtersCleared', { count: this.rowModel.getFilteredCount() }),
           );
@@ -4797,7 +4876,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderHeader();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
         }
         this.validateModelColumnIds('setSortModel', undefined, true, false);
         this.emitSortChanged();
@@ -4839,7 +4918,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.renderHeader();
           void this.fetchServerSideRows();
         } else {
-          this.recomputeAndRender();
+          this.recomputeAndRender(true);
           const rowCount = this.rowModel.getFilteredCount();
           this.renderer.announce(
             nextSort
@@ -5253,8 +5332,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         buildCsvString(this.getExportRows(), this.getExportColumns(), this.api, params),
 
       exportDataAsCsv: (params?: CsvExportParams) => {
-        const csv = this.api.getDataAsCsv(params);
-        downloadCsvFile(csv, params?.fileName ?? 'export.csv');
+        this.exportCsv(params);
       },
 
       getDataAsExcel: (params?: ExcelExportParams) => {
@@ -5268,29 +5346,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       exportDataAsExcel: (params?: ExcelExportParams) => {
-        if (typeof Blob === 'undefined') return Promise.resolve();
-        const name = params?.fileName ?? 'export.xlsx';
-        const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
-        // The rows as they are now; the deflating that follows runs in the background
-        let building: Promise<Uint8Array>;
-        try {
-          building = buildExcelFileCompressed(
-            this.getExportRows(),
-            this.getExportColumns(),
-            this.api,
-            params,
-          );
-        } catch (err) {
-          building = Promise.reject(err);
-        }
-        return building
-          .then((bytes) => {
-            downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
-          })
-          .catch((err: unknown) => {
-            console.error('[stramien] Excel export failed.', err);
-            throw err;
-          });
+        return this.exportExcel(params).then(() => undefined);
       },
 
       setServerSideDatasource: (

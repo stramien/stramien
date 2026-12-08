@@ -650,6 +650,15 @@
     white-space: nowrap;
   }
 
+  .st-export-status {
+    white-space: nowrap;
+  }
+
+  .st-toolbar-btn[aria-busy="true"] {
+    cursor: progress;
+    opacity: 0.6;
+  }
+
   .st-toolbar-btn,
   .st-clear-filters-btn {
     display: inline-flex;
@@ -1853,6 +1862,19 @@
     margin: 0 0 8px 0;
   }
 
+  /* Column chooser: why the column list is missing (pivot mode) */
+  .st-popover-note {
+    font-size: 13px;
+    color: var(--st-text-secondary);
+    margin: 0;
+    max-width: 240px;
+  }
+
+  /* Focused only so screen readers read it; it does nothing on a key */
+  .st-popover-note:focus {
+    outline: none;
+  }
+
   .st-popover-stack {
     display: flex;
     flex-direction: column;
@@ -1979,7 +2001,8 @@
     background-color: var(--st-row-hover);
   }
 
-  .st-menu-item[aria-pressed="true"] {
+  .st-menu-item[aria-pressed="true"],
+  .st-menu-item[aria-checked="true"] {
     color: var(--st-accent);
     font-weight: 600;
   }

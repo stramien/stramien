@@ -320,7 +320,10 @@ describe('responsive pinning', () => {
         el.querySelector('.st-header-cell[data-st-col-id="name"] .st-menu-btn') as HTMLElement
       ).click();
       const items = [...el.querySelectorAll<HTMLButtonElement>('.st-popover .st-menu-item')];
-      const pinLeft = items.find((b) => b.textContent === 'Pin Left');
+      // The item also holds the reason as a note, so match on its label
+      const pinLeft = items.find(
+        (b) => b.querySelector('.st-menu-item-label')?.textContent === 'Pin Left',
+      );
       expect(pinLeft?.disabled).toBe(true);
       expect(items.find((b) => b.textContent === 'Hide Column')?.disabled).toBe(false);
       api.destroy();

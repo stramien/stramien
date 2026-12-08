@@ -754,7 +754,9 @@ export interface CellEditorComponentParams<TData = Record<string, unknown>, TVal
   /**
    * Ends editing. Commits the value given to `setValue` (nothing is written when it was
    * never called), or discards it with `cancel: true`. Returns `false` when the validator
-   * rejected the value; the editor then stays open and shows the message.
+   * rejected the value; the editor then stays open and shows the message. Called while the
+   * editor is still being built, it ends the edit right after the editor has mounted and
+   * returns `true`.
    */
   stopEditing: (cancel?: boolean) => boolean;
 }
@@ -1736,7 +1738,8 @@ export interface GridOptions<TData = Record<string, unknown>> {
   columnMenuInsights?: boolean;
   csvExport?: boolean | CsvExportParams;
   /**
-   * An Export Excel button in the toolbar and an Export Excel item in the context menu.
+   * An Export Excel button in the toolbar and an "Export all rows to Excel" item in the
+   * context menu.
    * Pass `ExcelExportParams` to set the file name, sheet name and columns. Default: `false`.
    */
   excelExport?: boolean | ExcelExportParams;
@@ -1779,9 +1782,10 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   cellSelection?: boolean | CellSelectionConfig<TData>;
   /**
-   * While a block of two or more cells is selected (`cellSelection`), a small bar at the
-   * bottom right shows their Sum, Average, Min, Max and Count, as in a spreadsheet. Default:
-   * `true`.
+   * While a block of two or more cells is selected (`cellSelection`), a status strip below
+   * the rows (above the pagination footer) shows their Sum, Average, Min, Max and Count, as in
+   * a spreadsheet. The strip keeps its place while cell selection is on, so the rows do not
+   * move when a block is selected, and it never covers a cell. Default: `true`.
    */
   cellSelectionSummary?: boolean;
 
@@ -1930,7 +1934,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
   clipboardSanitizeFormulas?: boolean;
   /**
    * Opens the grid's own menu on a right-click on a body cell (and with the context menu key
-   * or Shift+F10 on the focused cell): Copy, Copy with headers and Export CSV (client-side
+   * or Shift+F10 on the focused cell): Copy, Copy with headers and Export all rows as CSV (client-side
    * rows, or with `csvExport`), or the items from `getContextMenuItems`. Cells being edited and detail panels keep the browser's
    * menu. Default: `false`, or `true` when `getContextMenuItems` is set.
    */

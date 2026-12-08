@@ -224,7 +224,7 @@ describe('group bar', () => {
     zone(el, 'values')!
       .querySelector<HTMLButtonElement>('[data-st-col-id="units"] .st-group-chip-agg')!
       .click();
-    expect(popoverItems(el).map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+    expect(popoverItems(el).map((b) => [b.textContent, b.getAttribute('aria-checked')])).toEqual([
       ['Sum', 'false'],
       ['Max', 'true'],
     ]);

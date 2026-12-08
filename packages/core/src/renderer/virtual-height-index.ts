@@ -166,3 +166,130 @@ export class VirtualHeightIndex {
     };
   }
 }
+
+/**
+ * Tallest body (px) the grid lays out. Browsers cap element heights (about 17.9M px in
+ * Firefox, 33.5M px in Chromium and WebKit), so rows past that could never be scrolled to.
+ * Taller rows make the body "stretched": see `computeScrollStretch`.
+ */
+export const MAX_BODY_SCROLL_HEIGHT = 15_000_000;
+
+/**
+ * Scroll pixels at each end of a stretched body that scroll one to one with the rows, so a
+ * window of rows near either end always fits between the body's top and bottom.
+ */
+export const STRETCH_EDGE = 10_000;
+
+/**
+ * How a body's scroll position (scroll px) maps onto the rows' own offsets (content px).
+ *
+ * Unstretched, both are the same. Stretched (rows taller than the cap), the body is
+ * `scrollHeight` tall and the scroll range maps onto the content range: one to one for the
+ * first and last `edge` px, linearly in between, so the last scroll position shows the last
+ * row. The rendered rows are placed relative to the viewport (see `stretchWindow`).
+ */
+export interface ScrollStretch {
+  stretched: boolean;
+  /** Height of all rows (content px). */
+  contentHeight: number;
+  /** Height the body scrolls through (scroll px): `contentHeight`, capped. */
+  scrollHeight: number;
+  viewportHeight: number;
+  /** Scroll px at each end that map one to one. */
+  edge: number;
+}
+
+/** The stretch for `contentHeight` px of rows seen through `viewportHeight` px. */
+export function computeScrollStretch(
+  contentHeight: number,
+  viewportHeight: number,
+  maxHeight = MAX_BODY_SCROLL_HEIGHT,
+  edge = STRETCH_EDGE,
+): ScrollStretch {
+  const viewport = Math.max(1, viewportHeight);
+  const maxScroll = maxHeight - viewport;
+  const stretched = contentHeight > maxHeight && maxScroll > 2 * edge;
+  return {
+    stretched,
+    contentHeight,
+    scrollHeight: stretched ? maxHeight : contentHeight,
+    viewportHeight: viewport,
+    edge,
+  };
+}
+
+/**
+ * Content offset shown at scroll position `scrollTop`. The identity (unclamped) when
+ * unstretched; stretched, clamped to the scroll range.
+ */
+export function scrollToContentOffset(scrollTop: number, s: ScrollStretch): number {
+  if (!s.stretched) return scrollTop;
+  const maxScroll = s.scrollHeight - s.viewportHeight;
+  const maxContent = s.contentHeight - s.viewportHeight;
+  const p = Math.min(Math.max(0, scrollTop), maxScroll);
+  if (p <= s.edge) return p;
+  if (p >= maxScroll - s.edge) return p + (maxContent - maxScroll);
+  return s.edge + ((p - s.edge) * (maxContent - 2 * s.edge)) / (maxScroll - 2 * s.edge);
+}
+
+/** Inverse of `scrollToContentOffset`: the scroll position that shows content offset `top`. */
+export function contentToScrollOffset(top: number, s: ScrollStretch): number {
+  if (!s.stretched) return top;
+  const maxScroll = s.scrollHeight - s.viewportHeight;
+  const maxContent = s.contentHeight - s.viewportHeight;
+  const c = Math.min(Math.max(0, top), maxContent);
+  if (c <= s.edge) return c;
+  if (c >= maxContent - s.edge) return c - (maxContent - maxScroll);
+  return s.edge + ((c - s.edge) * (maxScroll - 2 * s.edge)) / (maxContent - 2 * s.edge);
+}
+
+/**
+ * Lays out a window of rows for a (possibly stretched) body: the padding above and below
+ * the rendered rows, in scroll px, and the scroll position. `win` is in content px, as
+ * `computeRange` returns it (`clampedScrollTop` is the content offset at the viewport top).
+ *
+ * Stretched, the rows are placed so the viewport shows them at their content offsets, and
+ * the paddings add up to `scrollHeight`. Overscan rows that would reach past the body's top
+ * or bottom are left out (unless `trim` is false, for a window that must stay as it is).
+ * Unstretched (or `s` null), the window comes back unchanged.
+ */
+export function stretchWindow(
+  index: VirtualHeightIndex,
+  win: Pick<VirtualRangeResult, 'start' | 'end' | 'padTop' | 'padBottom' | 'clampedScrollTop'>,
+  s: ScrollStretch | null,
+  trim = true,
+): { start: number; end: number; padTop: number; padBottom: number; scrollTop: number } {
+  let { start, end } = win;
+  if (!s?.stretched) {
+    return {
+      start,
+      end,
+      padTop: win.padTop,
+      padBottom: win.padBottom,
+      scrollTop: win.clampedScrollTop,
+    };
+  }
+  const scrollTop = contentToScrollOffset(win.clampedScrollTop, s);
+  // How far the rows move up: content px above the viewport top that the scroll px don't hold
+  const shift = win.clampedScrollTop - scrollTop;
+  let padTop = win.padTop - shift;
+  let padBottom = win.padBottom + shift - (s.contentHeight - s.scrollHeight);
+  if (trim) {
+    const firstVisible = index.findRowAtOffset(win.clampedScrollTop);
+    const lastVisible = index.findRowAtOffset(win.clampedScrollTop + s.viewportHeight);
+    while (padTop < 0 && start < firstVisible) {
+      padTop += index.getRowHeight(start);
+      start++;
+    }
+    while (padBottom < 0 && end > lastVisible + 1) {
+      end--;
+      padBottom += index.getRowHeight(end);
+    }
+  }
+  if (padTop < 0) {
+    // A row taller than the edge: it moves down a little, the body keeps its height
+    padBottom += padTop;
+    padTop = 0;
+  }
+  return { start, end, padTop, padBottom: Math.max(0, padBottom), scrollTop };
+}

@@ -57,6 +57,8 @@ export const DEFAULT_LOCALE_TEXT = {
   columns: 'Columns',
   exportCsv: 'Export CSV',
   exportExcel: 'Export Excel',
+  /** Confirmation after an export. Placeholders: `{count}`, `{fileName}`. */
+  exportDone: plural('Exported {count} row to {fileName}', 'Exported {count} rows to {fileName}'),
   expandAll: 'Expand all',
   collapseAll: 'Collapse all',
   /** Result count without filters. Placeholders: `{count}`. */
@@ -109,6 +111,12 @@ export const DEFAULT_LOCALE_TEXT = {
     '{rating} out of {max}, {count} review',
     '{rating} out of {max}, {count} reviews',
   ),
+  /** Shown in the number editor when the browser cannot read its text as a number. */
+  editorInvalidNumber: 'Enter a valid number',
+  /** Keyboard hint in the footer of the `largeText` editor. */
+  largeTextEditorHint: 'Enter to save · Shift+Enter for new line · Esc to cancel',
+  /** Character counter of the `largeText` editor with `maxLength`. Placeholders: `{count}`, `{max}`. */
+  largeTextEditorCounter: '{count} / {max}',
 
   // Pagination
   pageSize: 'Page size:',
@@ -126,8 +134,16 @@ export const DEFAULT_LOCALE_TEXT = {
   findColumn: 'Find column…',
   showAllColumns: 'Show all',
   resetLayout: 'Reset layout',
+  /** Column chooser, in place of the column list while pivot mode is on. */
+  columnChooserPivotNote: 'Not available in pivot mode',
 
   // Column menu
+  menuSortAscending: 'Sort Ascending',
+  menuSortDescending: 'Sort Descending',
+  menuClearSort: 'Clear Sort',
+  /** Opens the column's filter. */
+  menuFilter: 'Filter…',
+  menuClearFilter: 'Clear Filter',
   pinTooNarrow: 'The grid is too narrow to pin columns',
   pinLeft: 'Pin Left',
   pinRight: 'Pin Right',
@@ -136,6 +152,8 @@ export const DEFAULT_LOCALE_TEXT = {
   moveColumnRight: 'Move Right',
   /** Placeholders: `{column}`, `{position}`, `{count}`. */
   columnMovedTo: '{column} moved to column {position} of {count}',
+  /** Keyboard column resize (Alt+ArrowLeft/Right). Placeholders: `{column}`, `{width}` (px). */
+  columnResizedTo: '{column} is now {width} pixels wide',
   autoSizeColumn: 'Auto-size Column',
   fitAllColumns: 'Fit All Columns',
   hideColumn: 'Hide Column',
@@ -215,6 +233,10 @@ export const DEFAULT_LOCALE_TEXT = {
   filterToPlaceholder: 'To value…',
   searchValues: 'Search values…',
   selectAll: '(Select All)',
+  /** Below a set filter list that shows only its first 500 values. Placeholders: `{count}`. */
+  setFilterRefineSearch: 'Refine your search to see {count} more',
+  /** Last option of a floating set filter with more than 500 values; opens the column's filter. */
+  setFilterMoreValues: 'More…',
   /** Label of the empty-value choice in set filters (the filter model keeps `(Blank)`). */
   blankValue: '(Blank)',
   clearFilter: 'Clear',
@@ -240,6 +262,8 @@ export const DEFAULT_LOCALE_TEXT = {
   /** Placeholders: `{count}`. */
   filterPanelShowMore: plural('Show {count} more', 'Show {count} more'),
   filterPanelShowLess: 'Show less',
+  /** The filter drawer's footer button that closes it. Placeholders: `{count}`. */
+  filterPanelShowRows: plural('Show {count} row', 'Show {count} rows'),
   filterPanelMin: 'Min',
   filterPanelMax: 'Max',
   filterPanelFrom: 'From',
@@ -287,8 +311,10 @@ export const DEFAULT_LOCALE_TEXT = {
   contextMenu: 'Cell actions',
   contextMenuCopy: 'Copy',
   contextMenuCopyWithHeaders: 'Copy with headers',
-  contextMenuExportCsv: 'Export CSV',
-  contextMenuExportExcel: 'Export Excel',
+  contextMenuExportCsv: 'Export all rows as CSV',
+  contextMenuExportExcel: 'Export all rows to Excel',
+  contextMenuExportSelectedCsv: 'Export selected rows as CSV',
+  contextMenuExportSelectedExcel: 'Export selected rows to Excel',
 
   // Screen reader announcements
   copied: 'Copied to clipboard',
