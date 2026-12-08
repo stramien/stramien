@@ -125,9 +125,11 @@ function numberSeparators(locale: string | undefined): NumberSeparators {
  * - With both `.` and `,` in the number, the last one is the decimal separator.
  * - A separator that occurs more than once is grouping (`1,234,567`, `1.234.567`).
  * - A single separator is decimal when it is the locale's decimal separator. Otherwise it is
- *   grouping when exactly three digits follow it and decimal when not: in `en-US`, `1,500`
- *   is 1500 and `1,5` is 1.5; in `de-DE`, `1.500` is 1500 and `1,500` is 1.5. After an
- *   integer part of only zeros it is always decimal: `0,500` is 0.5 and `0.001` is 0.001.
+ *   grouping when it follows 1 to 3 digits (not starting with 0) and exactly three digits
+ *   follow it, and decimal when not: in `en-US`, `1,500` is 1500 and `1,5` is 1.5; in
+ *   `de-DE`, `1.500` is 1500 and `1,500` is 1.5. After a longer integer part or one of only
+ *   zeros it is decimal: `1234.567` is 1234.567 and `0.001` is 0.001 in `de-DE`, `0,500` is
+ *   0.5 in `en-US`.
  * - Spaces and the locale's own grouping character (a narrow space in `fr-FR`, `’` in
  *   `de-CH`) are ignored. A sign and an exponent (`1e3`) are allowed.
  */
@@ -156,8 +158,10 @@ export function parseLocaleNumber(text: string, locale?: string): number | null 
     const at = mantissa.search(/[.,]/);
     const sep = mantissa[at]!;
     const digitsAfter = mantissa.length - at - 1;
-    // After only zeros (`0,500`, `0.001`) the separator is decimal: grouping needs a non-zero digit
-    const grouping = sep !== decimal && /[1-9]/.test(mantissa.slice(0, at)) && digitsAfter === 3;
+    // A thousands group follows 1 to 3 digits that don't start with 0: after only zeros
+    // (`0,500`, `0.001`) or 4+ digits (`1234.567`) the separator is decimal
+    const grouping =
+      sep !== decimal && /^[1-9]\d{0,2}$/.test(mantissa.slice(0, at)) && digitsAfter === 3;
     mantissa = grouping ? mantissa.replace(sep, '') : mantissa.replace(sep, '.');
   }
   const num = Number(`${sign}${mantissa}${exponent}`);

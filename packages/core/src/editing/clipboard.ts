@@ -71,11 +71,21 @@ export function parseClipboardTable(text: string): string[][] {
 }
 
 /**
+ * Clipboard text compared with the text the grid copied: line breaks as `\n` and without a
+ * trailing one, since the system clipboard may turn `\n` into `\r\n` (Windows) or add one.
+ */
+export function clipboardTextKey(text: string): string {
+  return text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+}
+
+/**
  * Reads a pasted number, also as copied from formatted cells: currency symbols, spaces,
  * thousands separators, `%`, and accounting negatives such as `(1,250)`. Separators are
  * read in `locale` (the grid's `locale`; `undefined` means the runtime default) by
  * `parseLocaleNumber`: in `en-US` `1,250` is 1250 and `3,5` is 3.5, in `de-DE` `1.250` is
- * 1250. Returns `null` when the text is not a number.
+ * 1250 (but `1234.567` is 1234.567). Returns `null` when the text is not a number. The grid
+ * reads its own copies of columns without a `valueFormatter` with `Number()` instead, so
+ * that `1.234` copied in `de-DE` pastes back as 1.234.
  */
 export function parsePastedNumber(text: string, locale?: string): number | null {
   let s = text.trim();

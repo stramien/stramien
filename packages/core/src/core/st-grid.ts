@@ -53,6 +53,7 @@ import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controlle
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
 import {
+  clipboardTextKey,
   getPasteNumberParser,
   normalizeShownText,
   parseClipboardTable,
@@ -494,6 +495,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private layout: GridLayout = 'table';
   private inferredColumns: { signature: string; defs: ColumnDefItem<TData>[] } | null = null;
   private cellRange: { anchor: GridFocusPosition; focus: GridFocusPosition } | null = null;
+  /**
+   * The text of the grid's last copy (as {@link clipboardTextKey}), whether it starts with a
+   * header row, and per copied column whether its cells were written as `String(value)`, so
+   * that pasting that text back reads those numbers as written rather than in the locale.
+   */
+  private lastCopy: { key: string; headerRow: boolean; plainCols: boolean[] } | null = null;
   /** Built-in text, with the `localeText` overrides. */
   private readonly t: Translate = createTranslator(() => this.options.localeText);
   private readonly columnController = new ColumnController<TData>();
@@ -2248,6 +2255,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       width = Math.min(width, widest);
     }
     const covered = this.spanCoverage();
+    // The grid's own copy: numbers it wrote as `String(value)` (`1.234`) are read as written,
+    // not in the locale (where `1.234` could be 1234). Text from elsewhere is read by locale.
+    const own =
+      this.lastCopy && this.lastCopy.key === clipboardTextKey(text) ? this.lastCopy : null;
+    const isPlain = (row: number, col: number) =>
+      own !== null && !(own.headerRow && row === 0) && own.plainCols[col] === true;
 
     const list: PendingCellChange<TData>[] = [];
     let skipped = 0;
@@ -2268,7 +2281,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           skipped++;
           continue;
         }
-        const change = this.checkedCellChange(node, cols[index]!, { text: cellText });
+        const change = this.checkedCellChange(node, cols[index]!, {
+          text: cellText,
+          plain: fill ? isPlain(0, 0) : isPlain(r, c),
+        });
         if (change === 'skip') skipped++;
         else if (change) list.push(change);
       }
@@ -2503,8 +2519,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /**
    * Converts pasted text to the column's value type, reading it the way the column shows
    * values: number presets read their own format (locale, percent scale), date columns their
-   * formatted dates, boolean columns their labels. `plain` marks a number written by the
-   * fill as `String(value)`, which is read as it is rather than in a locale.
+   * formatted dates, boolean columns their labels. `plain` marks a number the grid itself
+   * wrote as `String(value)` (a fill, or a paste of its own copy of a column without a
+   * `valueFormatter`), which is read as it is rather than in a locale.
    */
   private parsePastedValue(
     node: RowNode<TData>,
@@ -3099,7 +3116,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       colIndex <= range.right;
     // The block to copy: formatted cell text by row and column, and its columns
     let block: { rows: RowNode<TData>[]; cols: ResolvedColDef<TData, unknown>[] } | null = null;
-    let single: { col: ResolvedColDef<TData, unknown>; text: string; raw?: unknown } | null = null;
+    let single: {
+      col: ResolvedColDef<TData, unknown>;
+      text: string;
+      raw?: unknown;
+      plain: boolean;
+    } | null = null;
     if (range && (range.bottom > range.top || range.right > range.left) && (!fromMenu || inRange)) {
       block = {
         rows: this.rowModel.getDisplayedNodes().slice(range.top, range.bottom + 1),
@@ -3121,7 +3143,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       ) {
         // The hierarchy cell of a group row shows (and copies) the group key
         const key = node.treeGroupKey ?? '';
-        single = { col, text: key === BLANK_SET_KEY ? this.t('blankValue') : key };
+        single = { col, text: key === BLANK_SET_KEY ? this.t('blankValue') : key, plain: false };
       } else {
         const raw = getRawCellValue(node, col, this.api);
         // Copied text keeps the raw number of columns without a valueFormatter
@@ -3129,6 +3151,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           col,
           text: getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
           raw,
+          plain: !col.valueFormatter,
         };
       }
     }
@@ -3138,6 +3161,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const safe = (text: string, raw?: unknown) => (sanitize ? neutraliseFormula(text, raw) : text);
     let text: string;
     let html: string | null = null;
+    // Per copied column: written as `String(value)`, with no valueFormatter
+    let plainCols: boolean[];
     if (block) {
       const cols = block.cols.filter((c) => !isUtilityColumn(c) && !c.hide);
       const body = block.rows.map((node) =>
@@ -3150,6 +3175,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }),
       );
       const header = withHeaders ? cols.map((c) => safe(c.headerName)) : null;
+      plainCols = cols.map((c) => !c.valueFormatter);
       text = [...(header ? [header] : []), ...body]
         .map((r) => r.map(toTsvField).join('\t'))
         .join('\n');
@@ -3163,10 +3189,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     } else if (single) {
       const value = toTsvField(safe(single.text, single.raw));
       text = withHeaders ? `${toTsvField(safe(single.col.headerName))}\n${value}` : value;
+      plainCols = [single.plain];
     } else {
       return;
     }
     if (!text) return;
+    this.lastCopy = { key: clipboardTextKey(text), headerRow: withHeaders, plainCols };
     this.writeClipboard(text, html);
   }
 

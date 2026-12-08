@@ -1721,10 +1721,12 @@ export interface GridOptions<TData = Record<string, unknown>> {
    *   column insights, and `numberColumn()` without its own `locale`. CSV export, copy and
    *   set-filter values keep the raw number. Any `valueFormatter` replaces this format.
    * - **Typed:** the floating number filter, number terms in the global search and pasted
-   *   numbers. Its decimal separator is always decimal; the other separator followed by
-   *   exactly three digits is a thousands separator, so `1,500` is 1500 in `'en-US'` and
-   *   `1.500` is 1500 in `'de-DE'` (where `1,5` is 1.5). After a zero integer part it is
-   *   decimal (`0.001` is 0.001 in `'de-DE'`).
+   *   numbers. Its decimal separator is always decimal; the other separator is a thousands
+   *   separator when it follows 1 to 3 digits (not starting with 0) and exactly three digits
+   *   follow it, so `1,500` is 1500 in `'en-US'` and `1.500` is 1500 in `'de-DE'` (where
+   *   `1,5` is 1.5). After a longer or zero integer part it is decimal (`1234.567` and
+   *   `0.001` in `'de-DE'`). The grid's own copies paste back exactly: `1.234` copied from a
+   *   number column without a `valueFormatter` pastes back as 1.234, also in `'de-DE'`.
    *
    * `currencyColumn` and `percentColumn` take their own `locale` for display.
    */
