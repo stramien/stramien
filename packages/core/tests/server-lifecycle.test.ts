@@ -293,12 +293,20 @@ describe('server-side row numbers', () => {
     api.getColumns().find((c) => c.isRowNumberColumn)?.width;
 
   it('widen the row number column for a 7-digit row count', async () => {
-    const client = setup({
-      rowModelType: 'clientSide',
-      rowNumbers: true,
-      rowData: Array.from({ length: 1_000_000 }, () => ({ name: 'x' })),
-    });
-    const expected = rowNumberWidth(client.api);
+    // The width a client grid gives 7 digits, without building a 1M-row grid: the client
+    // widths at 3 and 4 digits give the step per digit, three digits more is 7
+    const clientWidth = (rows: number) =>
+      rowNumberWidth(
+        setup({
+          rowModelType: 'clientSide',
+          rowNumbers: true,
+          rowData: Array.from({ length: rows }, () => ({ name: 'x' })),
+        }).api,
+      )!;
+    const three = clientWidth(100);
+    const four = clientWidth(1_000);
+    expect(four).toBeGreaterThan(three);
+    const expected = four + 3 * (four - three);
     const { el, api } = setup({
       rowNumbers: true,
       pagination: true,
