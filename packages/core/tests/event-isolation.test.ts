@@ -158,6 +158,32 @@ describe('server-side rows with a throwing onModelUpdated', () => {
   });
 });
 
+describe('server-side rows with a bad response', () => {
+  it('still shows a load error with Retry when the response has no rows', async () => {
+    const el = host();
+    createGrid<{ a: number }>(el, {
+      rowData: [],
+      rowModelType: 'serverSide',
+      columnDefs: [{ field: 'a' }],
+      serverSideDatasource: { getRows: async () => undefined as never },
+    });
+    await settle();
+    expect(/retry/i.test(el.innerHTML)).toBe(true);
+  });
+
+  it('cursor datasource: still shows a load error with Retry when the response has no rows', async () => {
+    const el = host();
+    createGrid<{ a: number }>(el, {
+      rowData: [],
+      rowModelType: 'serverSide',
+      columnDefs: [{ field: 'a' }],
+      serverSideDatasource: { getRowsAfter: async () => undefined as never },
+    });
+    await settle();
+    expect(/retry/i.test(el.innerHTML)).toBe(true);
+  });
+});
+
 describe('cellValueChanged with a throwing handler', () => {
   type Row = { id: string; name: string; qty: number };
 

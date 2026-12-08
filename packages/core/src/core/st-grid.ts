@@ -2340,7 +2340,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       | undefined;
     if (handler) {
       try {
-        handler(payload);
+        handler.call(this.options, payload);
       } catch (err) {
         console.error(`[stramien] ${event} listener failed.`, err);
       }
@@ -2600,8 +2600,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const stale = () =>
       this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
-    // Only the request is guarded: an error while showing the rows (or in an app's event
-    // handler) is not a load error and must not offer Retry
+    // The request and taking in its rows are guarded: a failed request or a bad response is a
+    // load error. Rendering and events come after, so that an error in an app's event handler
+    // is not shown as a load error with Retry.
     let res: Awaited<ReturnType<CursorDatasource<TData>['getRowsAfter']>>;
     try {
       res = await ds.getRowsAfter({
@@ -2612,6 +2613,23 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
+      if (stale()) return;
+      if (reset) {
+        this.rowModel.setServerPageData(
+          res.rows,
+          res.rows.length,
+          this.options.getRowId,
+          this.selectionController.getSelectedIds(),
+          res.distinctValues,
+        );
+      } else {
+        this.rowModel.appendServerRows(
+          res.rows,
+          this.options.getRowId,
+          this.selectionController.getSelectedIds(),
+          res.distinctValues,
+        );
+      }
     } catch (err) {
       if (stale()) return;
       const message = err instanceof Error ? err.message : this.t('loadError');
@@ -2626,7 +2644,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       }
       return;
     }
-    if (stale()) return;
     this.cursorNext = res.nextCursor ?? null;
     this.cursorHasMore = res.hasMore ?? (res.nextCursor !== null && res.nextCursor !== undefined);
     // An empty page ends the list, even if the server says there is more (no endless loop)
@@ -2635,22 +2652,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.loading = false;
       // New results start at the top, not where the previous ones were scrolled to
       this.renderer.resetBodyScroll();
-      this.rowModel.setServerPageData(
-        res.rows,
-        res.rows.length,
-        this.options.getRowId,
-        this.selectionController.getSelectedIds(),
-        res.distinctValues,
-      );
     } else {
       this.cursorLoadingMore = false;
       this.renderer.setLoadingMore(false);
-      this.rowModel.appendServerRows(
-        res.rows,
-        this.options.getRowId,
-        this.selectionController.getSelectedIds(),
-        res.distinctValues,
-      );
     }
     this.syncSelectionAndExpansion();
     if (this.syncInferredColumns()) this.renderer.renderAll();
@@ -2686,11 +2690,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const stale = () =>
       this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
-    // Only the request is guarded: an error while showing the rows (or in an app's event
-    // handler) is not a load error and must not offer Retry
-    let res: Awaited<ReturnType<ServerSideDatasource<TData>['getRows']>>;
+    // The request and taking in its rows are guarded: a failed request or a bad response is a
+    // load error. Rendering and events come after, so that an error in an app's event handler
+    // is not shown as a load error with Retry.
     try {
-      res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
+      const res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
         startRow,
         endRow,
         page: pagination.currentPage,
@@ -2700,6 +2704,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
+      if (stale()) return;
+      this.rowModel.setServerPageData(
+        res.rows,
+        res.totalRows,
+        this.options.getRowId,
+        this.selectionController.getSelectedIds(),
+        res.distinctValues,
+      );
     } catch (err) {
       if (stale()) return;
       this.loading = false;
@@ -2707,17 +2719,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.renderer.renderBody();
       return;
     }
-    if (stale()) return;
 
     this.loading = false;
     this.errorMessage = null;
-    this.rowModel.setServerPageData(
-      res.rows,
-      res.totalRows,
-      this.options.getRowId,
-      this.selectionController.getSelectedIds(),
-      res.distinctValues,
-    );
     this.syncSelectionAndExpansion();
     if (this.syncInferredColumns()) this.renderer.renderAll();
     else this.renderer.renderDataUpdate();
