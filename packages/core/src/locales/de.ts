@@ -152,6 +152,8 @@ export const de: CompleteLocaleText = {
   filterToPlaceholder: 'Bis Wert…',
   searchValues: 'Werte suchen…',
   selectAll: '(Alle auswählen)',
+  setFilterRefineSearch: 'Suche verfeinern, um {count} weitere zu sehen',
+  setFilterMoreValues: 'Mehr…',
   blankValue: '(Leer)',
   clearFilter: 'Zurücksetzen',
   applyFilter: 'Anwenden',

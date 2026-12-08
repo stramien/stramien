@@ -160,6 +160,8 @@ export const fr: CompleteLocaleText = {
   filterToPlaceholder: 'Jusqu’à…',
   searchValues: 'Rechercher des valeurs…',
   selectAll: '(Tout sélectionner)',
+  setFilterRefineSearch: 'Affinez la recherche pour voir {count} de plus',
+  setFilterMoreValues: 'Plus…',
   blankValue: '(Vide)',
   clearFilter: 'Effacer',
   applyFilter: 'Appliquer',

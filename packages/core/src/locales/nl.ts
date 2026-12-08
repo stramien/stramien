@@ -149,6 +149,8 @@ export const nl: CompleteLocaleText = {
   filterToPlaceholder: 'Tot waarde…',
   searchValues: 'Waarden zoeken…',
   selectAll: '(Alles selecteren)',
+  setFilterRefineSearch: 'Verfijn de zoekopdracht om nog {count} te zien',
+  setFilterMoreValues: 'Meer…',
   blankValue: '(Leeg)',
   clearFilter: 'Wissen',
   applyFilter: 'Toepassen',

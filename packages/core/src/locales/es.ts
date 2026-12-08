@@ -148,6 +148,8 @@ export const es: CompleteLocaleText = {
   filterToPlaceholder: 'Hasta…',
   searchValues: 'Buscar valores…',
   selectAll: '(Seleccionar todo)',
+  setFilterRefineSearch: 'Refine la búsqueda para ver {count} más',
+  setFilterMoreValues: 'Más…',
   blankValue: '(Vacío)',
   clearFilter: 'Borrar',
   applyFilter: 'Aplicar',

@@ -587,6 +587,18 @@ const NARROW_GRID_WIDTH = 600;
 /** Value of the floating set filter's "N selected" placeholder option. */
 const FLOATING_MULTI_VALUE = '\u0001st-multi';
 
+/** Value of the floating set filter's "More…" option, which opens the column's filter. */
+const FLOATING_MORE_VALUE = '\u0001st-more';
+
+/**
+ * Most values a set filter list shows at once (the filter popover's checkboxes, the floating
+ * select's options). The rest are found through the search, or the popover's "More…".
+ */
+const SET_FILTER_LIST_CAP = 500;
+
+/** Pause in typing (ms) after which the set filter's search rebuilds its list. */
+const SET_FILTER_SEARCH_DEBOUNCE_MS = 150;
+
 export class DomRenderer<TData = Record<string, unknown>> {
   private readonly host: HTMLElement;
   private readonly callbacks: RendererCallbacks<TData>;
@@ -3173,6 +3185,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
           select.setAttribute('aria-label', this.t('filterColumn', { column: col.headerName }));
           select.addEventListener('change', () => {
             if (select.value === FLOATING_MULTI_VALUE) return;
+            if (select.value === FLOATING_MORE_VALUE) {
+              // Not a filter: back to what the filter is, and the column's filter (with its
+              // search) for the values past the list cap
+              this.fillFloatingSelect(
+                select,
+                col.colId,
+                this.callbacks.getFilterModel()[col.colId],
+              );
+              this.openFilterPopover(col, select);
+              return;
+            }
             this.callbacks.onColumnFilterChange(
               col.colId,
               select.value ? { filterType: 'set', values: [select.value] } : null,
@@ -3329,7 +3352,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
   }
 
-  /** Options of a floating set filter: All, the values, and "N selected" for multi-value filters. */
+  /**
+   * Options of a floating set filter: All, the first SET_FILTER_LIST_CAP values (and the
+   * chosen value when it is past them), "More…" to open the column's filter for the rest,
+   * and "N selected" for multi-value filters. Runs on every data update, so the options are
+   * rebuilt only when what they show changes.
+   */
   private fillFloatingSelect(
     select: HTMLSelectElement,
     colId: string,
@@ -3342,9 +3370,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
         ? this.t('selectedCount', { count: setValues.length })
         : null;
     const single = setValues?.length === 1 ? setValues[0]! : null;
-    const values = single !== null && !distinct.includes(single) ? [single, ...distinct] : distinct;
-    const optionKeys = ['', ...(multi ? [FLOATING_MULTI_VALUE] : []), ...values];
-    const signature = `${multi ?? ''}\u0001${optionKeys.join('\u0001')}`;
+    const capped =
+      distinct.length > SET_FILTER_LIST_CAP ? distinct.slice(0, SET_FILTER_LIST_CAP) : distinct;
+    const more = capped.length < distinct.length;
+    const values = single !== null && !capped.includes(single) ? [single, ...capped] : capped;
+    // What the options show, so at most a few hundred keys: never every distinct value
+    const signature = `${multi ?? ''}\u0001${more ? 'more' : ''}\u0001${values.join('\u0001')}`;
     if (select.dataset.stOptions !== signature) {
       select.dataset.stOptions = signature;
       select.innerHTML = '';
@@ -3359,6 +3390,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       // Several values chosen in the column menu: shown, but not offered as a choice
       if (multi) add(FLOATING_MULTI_VALUE, multi, true);
       for (const v of values) add(v, this.setValueLabel(v));
+      if (more) add(FLOATING_MORE_VALUE, this.t('setFilterMoreValues'));
     }
     select.value = multi ? FLOATING_MULTI_VALUE : (single ?? '');
     select.classList.toggle('st-floating-active', Boolean(setValues));
@@ -9230,24 +9262,47 @@ export class DomRenderer<TData = Record<string, unknown>> {
       searchInput.className = 'st-popover-input';
       searchInput.placeholder = this.t('searchValues');
 
+      // Select all works on the values matching the search (all of them, also those past
+      // the list cap); its checked and mixed state is computed over those values too
       const selectAllLabel = document.createElement('label');
       selectAllLabel.className = 'st-set-option';
       const selectAllCb = document.createElement('input');
       selectAllCb.type = 'checkbox';
-      selectAllCb.checked = allSelected();
-      selectAllCb.indeterminate = !selectAllCb.checked && selectedSet.size > 0;
       const selectAllText = document.createElement('span');
       selectAllText.textContent = this.t('selectAll');
       selectAllLabel.append(selectAllCb, selectAllText);
 
       const listEl = document.createElement('div');
       listEl.className = 'st-set-list';
+      // The list shows SET_FILTER_LIST_CAP values at most; this says how many more match
+      const moreNote = document.createElement('div');
+      moreNote.className = 'st-popover-note st-set-more';
+      moreNote.hidden = true;
+
+      let matching: string[] = distinct;
+      let matchingQuery = '';
+      const syncSelectAll = () => {
+        let selected = 0;
+        for (const v of matching) if (selectedSet.has(v)) selected++;
+        selectAllCb.disabled = matching.length === 0;
+        selectAllCb.checked = matching.length > 0 && selected === matching.length;
+        selectAllCb.indeterminate = selected > 0 && selected < matching.length;
+      };
+      const matchesFor = (query: string) => {
+        const q = query.trim().toLowerCase();
+        if (q !== matchingQuery) {
+          matching = q ? distinct.filter((v) => v.toLowerCase().includes(q)) : distinct;
+          matchingQuery = q;
+        }
+        return matching;
+      };
 
       const renderOptions = (query: string) => {
         listEl.innerHTML = '';
-        const q = query.trim().toLowerCase();
-        for (const val of distinct) {
-          if (q && !val.toLowerCase().includes(q)) continue;
+        const matches = matchesFor(query);
+        const shown = Math.min(matches.length, SET_FILTER_LIST_CAP);
+        for (let i = 0; i < shown; i++) {
+          const val = matches[i]!;
           const lbl = document.createElement('label');
           lbl.className = 'st-set-option';
           const cb = document.createElement('input');
@@ -9256,29 +9311,51 @@ export class DomRenderer<TData = Record<string, unknown>> {
           cb.addEventListener('change', () => {
             if (cb.checked) selectedSet.add(val);
             else selectedSet.delete(val);
-            selectAllCb.checked = allSelected();
-            selectAllCb.indeterminate = !selectAllCb.checked && selectedSet.size > 0;
+            syncSelectAll();
           });
           const txt = document.createElement('span');
           txt.textContent = this.setValueLabel(val);
           lbl.append(cb, txt);
           listEl.appendChild(lbl);
         }
+        const hiddenCount = matches.length - shown;
+        moreNote.hidden = hiddenCount === 0;
+        moreNote.textContent =
+          hiddenCount > 0
+            ? this.t('setFilterRefineSearch', { count: hiddenCount.toLocaleString() })
+            : '';
+        syncSelectAll();
+      };
+
+      // Typing rebuilds the list once it pauses, not on every keystroke
+      let searchTimer: ReturnType<typeof setTimeout> | null = null;
+      const cancelSearch = () => {
+        if (searchTimer !== null) clearTimeout(searchTimer);
+        searchTimer = null;
       };
 
       selectAllCb.addEventListener('change', () => {
-        if (selectAllCb.checked) {
-          for (const v of distinct) selectedSet.add(v);
-        } else {
-          selectedSet.clear();
+        // The search as typed, also when its list has not caught up yet
+        cancelSearch();
+        const matches = matchesFor(searchInput.value);
+        for (const v of matches) {
+          if (selectAllCb.checked) selectedSet.add(v);
+          else selectedSet.delete(v);
         }
         renderOptions(searchInput.value);
       });
 
-      searchInput.addEventListener('input', () => renderOptions(searchInput.value));
+      searchInput.addEventListener('input', () => {
+        cancelSearch();
+        searchTimer = setTimeout(() => {
+          searchTimer = null;
+          renderOptions(searchInput.value);
+        }, SET_FILTER_SEARCH_DEBOUNCE_MS);
+      });
+      form.addEventListener('submit', cancelSearch);
       renderOptions('');
 
-      form.append(searchInput, selectAllLabel, listEl);
+      form.append(searchInput, selectAllLabel, listEl, moreNote);
       buildModel = () => {
         if (allSelected()) return null;
         return { filterType: 'set', values: distinct.filter((v) => selectedSet.has(v)) };

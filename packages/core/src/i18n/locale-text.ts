@@ -220,6 +220,10 @@ export const DEFAULT_LOCALE_TEXT = {
   filterToPlaceholder: 'To value…',
   searchValues: 'Search values…',
   selectAll: '(Select All)',
+  /** Below a set filter list that shows only its first 500 values. Placeholders: `{count}`. */
+  setFilterRefineSearch: 'Refine your search to see {count} more',
+  /** Last option of a floating set filter with more than 500 values; opens the column's filter. */
+  setFilterMoreValues: 'More…',
   /** Label of the empty-value choice in set filters (the filter model keeps `(Blank)`). */
   blankValue: '(Blank)',
   clearFilter: 'Clear',
