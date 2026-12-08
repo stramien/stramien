@@ -18,7 +18,7 @@ Because unlayered author CSS always takes precedence over `@layer` rules, any cu
 
 ### Overriding the grid's few `!important` rules
 
-A handful of grid rules use `!important`, to beat the inline sizes and positions the grid sets itself (card pictures, the invalid editor's border, the print palette). For `!important` the layer order is reversed: an `!important` inside a layer beats an `!important` outside any layer. Where such a value is meant to be themed it reads a token, so set the token instead:
+A handful of grid rules use `!important`: the card pictures (to beat the inline size of the image column), the invalid editor's border (to beat the editor's focus border), the print palette (to beat app themes) and a few structural rules such as `[hidden]` and the drag cursor. For `!important` the layer order is reversed: an `!important` inside a layer beats an `!important` outside any layer. Where such a value is meant to be themed it reads a token, so set the token instead:
 
 - `--st-card-image-size` (default `76px`): the picture of a list card (`cardLayout`, `layout: 'list'`).
 - `--st-danger`: the border of an editor with an invalid value.
@@ -130,7 +130,7 @@ Three things outside the core grid need more than the policy above:
 
 ## CSS Custom Properties
 
-Override any `--st-*` token on `.st-grid` or a descendant selector such as `.my-wrapper .st-grid` to match your brand palette. The grid declares every token on `.st-grid` itself, so a value set on `:root`, `body` or the wrapper element does not reach it. Light/dark pairs resolve automatically via CSS `light-dark()` with a `@media (prefers-color-scheme: dark)` fallback.
+Override any `--st-*` token on `.st-grid` or a descendant selector such as `.my-wrapper .st-grid` to match your brand palette. The grid declares every token that has a default on `.st-grid` itself, so a value set for one of those on `:root`, `body` or the wrapper element does not reach it. Light/dark pairs resolve automatically via CSS `light-dark()` with a `@media (prefers-color-scheme: dark)` fallback.
 
 Colours come in pairs. `--st-accent-light` and `--st-accent-dark` hold the two values, and the grid resolves them into `--st-accent`, which is the token the components read. Set the pair to change a colour for each theme, or the resolved token for one colour in both. Two resolved tokens have a different name than their pair: `--st-border-light` / `--st-border-dark` resolve into `--st-border-color`, and `--st-shadow-light` / `--st-shadow-dark` into `--st-shadow-color`.
 
@@ -244,7 +244,7 @@ Printing a page with a grid prints the rows the grid has rendered: the rows in v
 - the grid and its body grow to their rows instead of clipping them to the scroll box, starting at the first rendered row;
 - the light palette is used, also with `theme: 'dark'` or a dark app theme, because browsers leave out background colours when printing. The values come from the `-light` tokens (`--st-text-primary-light` and so on), so set those to style the printout.
 
-The grid's container is yours: if it has a fixed height, give it `height: auto` in your own `@media print` block.
+The grid's container is yours: if it has a fixed height, give it `height: auto` in your own `@media print` block. An expanded detail row (`masterDetail`) keeps the position it had on screen, so in a grid scrolled down from the top it can print out of place; scroll the grid to the top before printing.
 
 ## Right-to-left languages
 
