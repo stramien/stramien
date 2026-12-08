@@ -6178,16 +6178,75 @@ export class DomRenderer<TData = Record<string, unknown>> {
         isChanged = () => area.value !== initialText;
         textEditorType = 'text';
         panel.appendChild(area);
+        // Enter saves in this multi-line box, so the footer says which key does what
+        const footer = document.createElement('div');
+        footer.className = 'st-large-editor-footer';
+        const hint = document.createElement('span');
+        hint.className = 'st-large-editor-hint';
+        hint.id = `${this.anchorName.slice(2)}-large-hint`;
+        hint.textContent = this.t('largeTextEditorHint');
+        footer.appendChild(hint);
+        const describedBy = [hint.id];
+        if (area.maxLength > 0) {
+          const counter = document.createElement('span');
+          counter.className = 'st-large-editor-counter';
+          counter.id = `${this.anchorName.slice(2)}-large-counter`;
+          const max = area.maxLength;
+          const updateCounter = () => {
+            counter.textContent = this.t('largeTextEditorCounter', {
+              count: area.value.length.toLocaleString(),
+              max: max.toLocaleString(),
+            });
+          };
+          updateCounter();
+          area.addEventListener('input', updateCounter, { signal: listeners.signal });
+          footer.appendChild(counter);
+          describedBy.push(counter.id);
+        }
+        area.setAttribute('aria-describedby', describedBy.join(' '));
+        panel.appendChild(footer);
+        // A click on the footer or the panel's edge keeps the text box focused (a blur saves)
+        panel.addEventListener(
+          'mousedown',
+          (e) => {
+            if (e.target !== area) e.preventDefault();
+          },
+          { signal: listeners.signal },
+        );
         this.rootEl.appendChild(panel);
+        // Kept inside the grid (and the window): at least 320px wide, right-aligned to the
+        // cell when it would cross the grid's right edge, and opening upward near the bottom.
+        // Falls back to the window when the grid is too small to hold it.
         const place = () => {
           if (!cellEl.isConnected) return;
           const r = cellEl.getBoundingClientRect();
-          const width = Math.min(Math.max(r.width, 320), window.innerWidth - 16);
+          const g = this.rootEl.getBoundingClientRect();
+          const margin = 8;
+          const winLeft = margin;
+          const winRight = window.innerWidth - margin;
+          const winTop = margin;
+          const winBottom = window.innerHeight - margin;
+          const gridLeft = Math.max(winLeft, g.left);
+          const gridRight = Math.min(winRight, g.right);
+          const useGridX = gridRight - gridLeft >= 200;
+          const minX = useGridX ? gridLeft : winLeft;
+          const maxX = useGridX ? gridRight : winRight;
+          const width = Math.min(Math.max(r.width, 320), maxX - minX);
+          let left = r.left;
+          if (left + width > maxX) left = Math.min(r.right, maxX) - width;
+          left = Math.max(minX, Math.min(left, maxX - width));
           panel.style.width = `${Math.round(width)}px`;
-          panel.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - width - 8)))}px`;
-          const below = window.innerHeight - r.top;
+          panel.style.left = `${Math.round(left)}px`;
           const height = panel.offsetHeight;
-          panel.style.top = `${Math.round(height > below - 8 ? Math.max(8, r.bottom - height) : r.top)}px`;
+          const gridTop = Math.max(winTop, g.top);
+          const gridBottom = Math.min(winBottom, g.bottom);
+          const useGridY = gridBottom - gridTop >= height && g.height > 0;
+          const minY = useGridY ? gridTop : winTop;
+          const maxY = useGridY ? gridBottom : winBottom;
+          let top = r.top;
+          if (top + height > maxY) top = Math.min(r.bottom, maxY) - height;
+          top = Math.max(minY, top);
+          panel.style.top = `${Math.round(top)}px`;
         };
         place();
         const onScroll = () => place();

@@ -41,7 +41,7 @@ const columnDefs: ColumnDefItem<Employee>[] = [
 - Double-click a cell (or press `Enter` / `F2`) to edit.
 - Press `Tab` / `Shift+Tab` to commit and jump to the next/previous editable cell.
 - Return a non-empty string from `validator` to block invalid commits and display an inline error banner.
-- `cellEditor: 'largeText'` is for notes and descriptions: it opens a text box over the cell, at least 320px wide. `Enter` saves, `Shift+Enter` starts a new line, and `Escape` cancels. `cellEditorParams: { maxLength: 500, rows: 8 }` caps the length and sets the height. Add `wrapText: true` and `autoHeight: true` to show every line in the cell.
+- `cellEditor: 'largeText'` is for notes and descriptions: it opens a text box over the cell, at least 320px wide (narrower only in a grid narrower than that). `Enter` saves, `Shift+Enter` starts a new line, and `Escape` cancels; a footer under the text box says so (`largeTextEditorHint` in `localeText`). `cellEditorParams: { maxLength: 500, rows: 8 }` caps the length and sets the height, and with `maxLength` the footer counts characters (`largeTextEditorCounter`, `{count} / {max}`). The box stays inside the grid: near the grid's right edge it lines up with the cell's right edge, and near the bottom it opens upward. Add `wrapText: true` and `autoHeight: true` to show every line in the cell.
 - Cells whose editor is `'checkbox'` (including editable `dataType: 'boolean'` columns) toggle in place: click the checkbox, or press `Space`, `Enter` or `F2` on the cell.
 - Undo/Redo is enabled by default (`Cmd/Ctrl+Z` and `Cmd/Ctrl+Shift+Z` / `Ctrl+Y`). Listen to `cellValueChanged` (or `onCellValueChanged`) to persist edits to your backend; `event.source` distinguishes `'edit'`, `'undo'`, and `'redo'`.
 ### Per-row editors

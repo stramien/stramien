@@ -51,6 +51,8 @@ export const de: CompleteLocaleText = {
   editCell: '{column} bearbeiten',
   editNotSaved: 'Änderung nicht gespeichert: {error}',
   editorInvalidNumber: 'Geben Sie eine gültige Zahl ein',
+  largeTextEditorHint: 'Enter zum Speichern · Umschalt+Enter für neue Zeile · Esc zum Abbrechen',
+  largeTextEditorCounter: '{count} / {max}',
 
   // Pagination
   pageSize: 'Seitengröße:',

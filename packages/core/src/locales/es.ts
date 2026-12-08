@@ -47,6 +47,8 @@ export const es: CompleteLocaleText = {
   editCell: 'Editar {column}',
   editNotSaved: 'Cambio no guardado: {error}',
   editorInvalidNumber: 'Introduzca un número válido',
+  largeTextEditorHint: 'Intro para guardar · Mayús+Intro para nueva línea · Esc para cancelar',
+  largeTextEditorCounter: '{count} / {max}',
 
   // Pagination
   pageSize: 'Tamaño de página:',

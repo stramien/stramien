@@ -100,6 +100,10 @@ export const DEFAULT_LOCALE_TEXT = {
   editNotSaved: 'Edit not saved: {error}',
   /** Shown in the number editor when the browser cannot read its text as a number. */
   editorInvalidNumber: 'Enter a valid number',
+  /** Keyboard hint in the footer of the `largeText` editor. */
+  largeTextEditorHint: 'Enter to save · Shift+Enter for new line · Esc to cancel',
+  /** Character counter of the `largeText` editor with `maxLength`. Placeholders: `{count}`, `{max}`. */
+  largeTextEditorCounter: '{count} / {max}',
 
   // Pagination
   pageSize: 'Page size:',

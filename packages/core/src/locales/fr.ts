@@ -58,6 +58,9 @@ export const fr: CompleteLocaleText = {
   editCell: 'Modifier {column}',
   editNotSaved: `Modification non enregistrée${NBSP}: {error}`,
   editorInvalidNumber: 'Saisissez un nombre valide',
+  largeTextEditorHint:
+    'Entrée pour enregistrer · Maj+Entrée pour une nouvelle ligne · Échap pour annuler',
+  largeTextEditorCounter: '{count} / {max}',
 
   // Pagination
   pageSize: `Taille de page${NBSP}:`,
