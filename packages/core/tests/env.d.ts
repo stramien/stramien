@@ -14,6 +14,9 @@ interface StramienTestProcess {
 
 declare const process: StramienTestProcess;
 
+/** CommonJS-style directory of the current test file; vitest provides it in ESM tests too. */
+declare const __dirname: string;
+
 declare module 'node:fs' {
   type PathLike = string | URL;
   type Utf8 = 'utf8' | 'utf-8';
@@ -21,6 +24,18 @@ declare module 'node:fs' {
   export function readFileSync(path: PathLike): Uint8Array;
   export function existsSync(path: PathLike): boolean;
   export function readdirSync(path: PathLike): string[];
+  export function writeFileSync(path: PathLike, data: string | Uint8Array): void;
+  export function mkdtempSync(prefix: string): string;
+  export function cpSync(
+    source: PathLike,
+    destination: PathLike,
+    options?: { recursive?: boolean; force?: boolean },
+  ): void;
+  export function rmSync(path: PathLike, options?: { recursive?: boolean; force?: boolean }): void;
+}
+
+declare module 'node:os' {
+  export function tmpdir(): string;
 }
 
 declare module 'node:path' {
