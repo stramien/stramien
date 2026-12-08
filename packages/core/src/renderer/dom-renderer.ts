@@ -401,6 +401,11 @@ export interface RendererCallbacks<TData> {
   isLoadingSkeleton: () => boolean;
   /** Totals of the selected block of cells, or null for no summary bar. */
   getCellRangeSummary: () => CellRangeSummary | null;
+  /**
+   * `cellSelection` with `cellSelectionSummary` on: the status strip below the rows is
+   * reserved for the summary, even while no block is selected.
+   */
+  isCellRangeSummaryEnabled: () => boolean;
   /** Summary for the top of the column menu, or null to leave it out. */
   getColumnInsights: (colId: string) => ColumnInsights | null;
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */
@@ -839,7 +844,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private headerTabStopColId: string | null = null;
   /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */
   private contextMenuEl!: HTMLDivElement;
-  /** `cellSelectionSummary` bar, created on first use. */
+  /**
+   * Strip below the rows (above the pagination footer) that holds the selection summary, so
+   * it never covers a cell. Shown while `isCellRangeSummaryEnabled`, empty or not, so the
+   * body does not change height when a block is selected.
+   */
+  private statusStripEl!: HTMLDivElement;
+  /** `cellSelectionSummary` bar in the status strip, created on first use. */
   private rangeSummaryEl: HTMLDivElement | null = null;
   private rangeSummaryRafId: number | null = null;
   /** Cursor datasource: the "could not load more" bar. */
@@ -1118,6 +1129,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
         signal: this.lifetime.signal,
       });
     }
+
+    // Status strip (selection summary): outside the grid surface, whose children are rows
+    this.statusStripEl = document.createElement('div');
+    this.statusStripEl.className = 'st-status-strip';
+    this.statusStripEl.hidden = true;
+    this.rootEl.appendChild(this.statusStripEl);
 
     // Pagination Footer
     this.paginationEl = document.createElement('div');
@@ -1412,9 +1429,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.renderFloatingFilters();
     this.renderPinnedRows();
     this.renderBody(cellChanges, bodyMode);
+    this.syncStatusStrip();
     this.renderPagination();
     this.updateHorizontalScrollbar();
     this.syncHorizontalScroll();
+  }
+
+  /** Shows the status strip while it can hold a selection summary (see `statusStripEl`). */
+  private syncStatusStrip(): void {
+    const on = this.isCellSelectionOn() && this.callbacks.isCellRangeSummaryEnabled();
+    if (this.statusStripEl.hidden === !on) return;
+    this.statusStripEl.hidden = !on;
+    if (on) this.scheduleRangeSummary();
   }
 
   private syncGridRole(): void {
@@ -7328,10 +7354,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
   }
 
-  /** `cellSelectionSummary`: Sum · Avg · Min · Max · Count of the selected cells. */
+  /**
+   * `cellSelectionSummary`: Sum · Avg · Min · Max · Count of the selected cells, in the status
+   * strip below the rows (it used to float over the last rows and hide their cells).
+   */
   private renderRangeSummary(): void {
     if (this.destroyed) return;
-    const summary = this.callbacks.getCellRangeSummary();
+    const summary = this.statusStripEl.hidden ? null : this.callbacks.getCellRangeSummary();
     if (!summary || summary.count === 0) {
       if (this.rangeSummaryEl) this.rangeSummaryEl.hidden = true;
       return;
@@ -7339,7 +7368,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (!this.rangeSummaryEl) {
       this.rangeSummaryEl = document.createElement('div');
       this.rangeSummaryEl.className = 'st-range-summary';
-      this.surfaceEl.appendChild(this.rangeSummaryEl);
+      this.statusStripEl.appendChild(this.rangeSummaryEl);
     }
     const el = this.rangeSummaryEl;
     el.replaceChildren();
@@ -7363,11 +7392,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       add(this.t('selectionMax'), f.max ?? '');
     }
     add(this.t('selectionCount'), String(summary.count));
-    // Above the pinned bottom rows and the horizontal scrollbar
-    const surfaceBottom = this.surfaceEl.getBoundingClientRect().bottom;
-    const bodyBottom = this.bodyViewportEl.getBoundingClientRect().bottom;
-    const offset = Math.max(0, surfaceBottom - bodyBottom);
-    el.style.bottom = `${Math.round(offset) + 10}px`;
     el.hidden = false;
   }
 

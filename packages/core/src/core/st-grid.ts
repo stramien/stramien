@@ -608,6 +608,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onRowDragEnd: (rowId, fromIndex, toIndex) => this.handleRowDragEnd(rowId, fromIndex, toIndex),
       getCellRangeSummary: () =>
         this.options.cellSelectionSummary === false ? null : this.computeCellRangeSummary(),
+      isCellRangeSummaryEnabled: () => this.isCellRangeSummaryEnabled(),
       getColumnInsights: (colId) =>
         this.options.columnMenuInsights === false ? null : this.computeColumnInsights(colId),
       isTruncatedTextTooltipEnabled: () => this.options.truncatedTextTooltip !== false,
@@ -1569,6 +1570,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       right: Math.max(r.anchor.colIndex, r.focus.colIndex),
       anchor: r.anchor,
     };
+  }
+
+  /** `cellSelection` with `cellSelectionSummary` on: the renderer reserves the status strip. */
+  private isCellRangeSummaryEnabled(): boolean {
+    return Boolean(this.options.cellSelection) && this.options.cellSelectionSummary !== false;
   }
 
   /** Totals of the selected block of cells (two or more), for the summary bar and the API. */
@@ -3449,6 +3455,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.options.doesExternalFilterPass,
         ] as const;
         const prevRenderOnly = RENDER_ONLY_OPTION_KEYS.map((key) => this.options[key]);
+        const prevSummaryStrip = this.isCellRangeSummaryEnabled();
         const prevLayout = [
           this.options.heightMode,
           this.options.maxHeight,
@@ -3689,9 +3696,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           );
         }
 
-        const renderOnlyChanged = RENDER_ONLY_OPTION_KEYS.some(
-          (key, i) => key in partial && !shallowEqual(this.options[key], prevRenderOnly[i]),
-        );
+        // The status strip below the rows comes and goes with cellSelection(Summary); compared
+        // as a flag, so a fresh cellSelection config object does not re-render everything
+        const renderOnlyChanged =
+          RENDER_ONLY_OPTION_KEYS.some(
+            (key, i) => key in partial && !shallowEqual(this.options[key], prevRenderOnly[i]),
+          ) || this.isCellRangeSummaryEnabled() !== prevSummaryStrip;
 
         const localeChanged =
           'localeText' in partial &&

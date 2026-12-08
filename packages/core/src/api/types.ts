@@ -1606,9 +1606,10 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   cellSelection?: boolean | CellSelectionConfig<TData>;
   /**
-   * While a block of two or more cells is selected (`cellSelection`), a small bar at the
-   * bottom right shows their Sum, Average, Min, Max and Count, as in a spreadsheet. Default:
-   * `true`.
+   * While a block of two or more cells is selected (`cellSelection`), a status strip below
+   * the rows (above the pagination footer) shows their Sum, Average, Min, Max and Count, as in
+   * a spreadsheet. The strip keeps its place while cell selection is on, so the rows do not
+   * move when a block is selected, and it never covers a cell. Default: `true`.
    */
   cellSelectionSummary?: boolean;
 
