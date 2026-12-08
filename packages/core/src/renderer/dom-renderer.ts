@@ -1087,6 +1087,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyLeftEl.className = 'st-body-left';
     this.bodyCenterEl = document.createElement('div');
     this.bodyCenterEl.className = 'st-body-center';
+    // Not a tab stop: it scrolls sideways, and when the body's tab stop sits in a pinned zone
+    // it holds none, so Chrome (and Firefox) would otherwise make the scroller itself an
+    // extra, unnamed stop after the body cell whose arrow keys scroll it natively
+    this.bodyCenterEl.tabIndex = -1;
     this.bodyCenterInnerEl = document.createElement('div');
     this.bodyCenterInnerEl.className = 'st-body-center-inner';
     this.bodyCenterEl.appendChild(this.bodyCenterInnerEl);
