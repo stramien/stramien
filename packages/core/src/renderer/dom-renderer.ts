@@ -764,8 +764,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** How the rendered body maps scroll px onto row px: null until stretched (see C83). */
   private bodyStretch: ScrollStretch | null = null;
   /**
-   * The content offset the grid last scrolled a stretched body to, and the scroll position it
-   * gave it. One scroll px holds several px of rows: reading the content offset back from
+   * The content offset the grid last scrolled a stretched body to, and the body's `scrollTop`
+   * after it. One scroll px holds several px of rows: reading the content offset back from
    * `scrollTop` (rounded by the browser) would land up to that many px off.
    */
   private stretchAnchor: { scrollTop: number; contentTop: number } | null = null;
@@ -1972,7 +1972,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const stretch = this.bodyStretch;
       if (!stretch?.stretched) return scrollTop;
       const anchor = this.stretchAnchor;
-      if (anchor && Math.abs(scrollTop - anchor.scrollTop) < 1) return anchor.contentTop;
+      if (anchor && scrollTop === anchor.scrollTop) return anchor.contentTop;
       return scrollToContentOffset(scrollTop, stretch);
     }
     const view = this.getPageViewport();
@@ -2097,6 +2097,36 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return true;
   }
 
+  /**
+   * Scrolls the least that brings a displayed row's own line (without its open detail panel)
+   * into view, as the browser's focus scroll would. A line taller than the viewport that is
+   * partly in view stays where it is, so moving focus along it doesn't jump.
+   */
+  private revealRowLine(rowIndex: number): void {
+    const rows = this.callbacks.getDisplayedRows();
+    if (this.heightIndex.getCount() !== rows.length) this.rebuildHeightIndex(rows);
+    const viewHeight = this.getBodyViewportHeight();
+    const current = this.getBodyScrollTop();
+    const top = this.heightIndex.getRowOffset(rowIndex);
+    let height = this.heightIndex.getRowHeight(rowIndex) || this.rowHeightPx;
+    const id = rows[rowIndex]?.id;
+    if (id !== undefined && this.rowPool.get(id)?.expanded) {
+      const detail = this.measuredDetailHeights.get(id) ?? this.getEstimatedDetailHeight();
+      height = Math.max(1, height - detail);
+    }
+    const bottom = top + height;
+    let next: number;
+    if (height > viewHeight) {
+      if (top < current + viewHeight && bottom > current) return;
+      next = top;
+    } else if (top >= current && bottom <= current + viewHeight) {
+      return;
+    } else {
+      next = top < current ? top : bottom - viewHeight;
+    }
+    this.scrollBodyTo(next, current);
+  }
+
   /** Scrolls so the body shows from `top` px below its first row. */
   private scrollBodyTo(
     top: number,
@@ -2146,7 +2176,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (Math.abs(this.bodyViewportEl.scrollTop - scrollTop) >= 0.5) {
       this.bodyViewportEl.scrollTop = scrollTop;
     }
-    this.stretchAnchor = { scrollTop, contentTop };
+    // The position as the browser keeps it (rounded): a scroll the user makes from there,
+    // however small, reads as a new position
+    this.stretchAnchor = { scrollTop: this.bodyViewportEl.scrollTop, contentTop };
   }
 
   /** Like `getBodyScrollTop` in page-scroll mode, but negative while the body is below. */
@@ -8707,7 +8739,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // than a px of rows, so the row would move past where the browser put it
     let stretchedReveal = false;
     if (this.bodyStretch && pos.rowIndex >= 0 && !preventScroll) {
-      this.scrollRowIntoView(pos.rowIndex, 'auto');
+      this.revealRowLine(pos.rowIndex);
       if (!target.isConnected) target = this.ownCellAt(pos.rowIndex, pos.colIndex);
       if (!target) return;
       stretchedReveal = true;

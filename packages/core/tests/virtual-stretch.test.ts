@@ -316,6 +316,86 @@ describe('scroll stretching in the grid', () => {
     api.destroy();
   });
 
+  it('keeps a scroll of less than a pixel the user made', () => {
+    const { api, viewport } = tallGrid();
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    api.ensureIndexVisible(10_000, 'start');
+    const top = viewport.scrollTop;
+    viewport.scrollTop = top + 0.6;
+    viewport.dispatchEvent(new Event('scroll'));
+    expect(viewport.scrollTop).toBe(top + 0.6);
+    expect(api.getScrollPosition().top).toBeGreaterThan(10_000_000);
+    api.destroy();
+  });
+
+  it('keeps a row taller than the viewport where it is while focus moves along it', () => {
+    const { el, api, viewport } = tallGrid();
+    Object.defineProperty(viewport, 'clientHeight', { value: 600, configurable: true });
+    const firstCell = el.querySelector(
+      '[data-st-row-index="0"][data-st-col-index="0"]',
+    ) as HTMLElement;
+    firstCell.focus();
+    firstCell.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'End', ctrlKey: true, bubbles: true }),
+    );
+    expect(api.getScrollPosition().top).toBe(20_000 * 1000 - 600);
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowLeft']) {
+      (document.activeElement as HTMLElement).dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true }),
+      );
+      expect(api.getScrollPosition().top).toBe(20_000 * 1000 - 600);
+    }
+    api.destroy();
+  });
+
+  it('keeps the top row in place when a detail panel in view measures taller', () => {
+    const el = host();
+    const rows = Array.from({ length: 20_000 }, (_, i) => ({ id: i, name: `Row ${i}` }));
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'name', width: 200 }],
+      rowData: rows,
+      getRowId: ({ data }) => String(data.id),
+      rowHeight: 1000,
+      masterDetail: true,
+      detailCellRenderer: ({ data }) => `Detail ${data.id}`,
+      virtualization: { enabled: true, overscan: 2, threshold: 50 },
+    });
+    const viewport = el.querySelector('.st-body-viewport') as HTMLDivElement;
+    Object.defineProperty(viewport, 'clientHeight', { value: GRID_VIEWPORT, configurable: true });
+    const center = el.querySelector('.st-body-center-inner') as HTMLElement;
+    // Detail panels measure 700px, not the 110px estimate
+    const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('st-detail-row') ? 700 : offsetHeight.get!.call(this);
+      },
+    });
+    try {
+      api.ensureIndexVisible(10_000, 'start');
+      api.setRowExpanded('10001', true);
+      expect(api.getScrollPosition().top).toBe(10_000_000);
+      const ids = [...center.querySelectorAll('[data-st-row-id]')].map((r) =>
+        r.getAttribute('data-st-row-id'),
+      );
+      const spacers = center.querySelectorAll('.st-detail-spacer');
+      expect(spacers.length).toBe(1);
+      expect((spacers[0] as HTMLElement).style.height).toBe('700px');
+      // Row 10000 is drawn at the viewport top
+      const above = ids.indexOf('10000');
+      expect(px(center.style.paddingTop) + above * 1000).toBeCloseTo(viewport.scrollTop, 3);
+      expect(
+        px(center.style.paddingTop) + ids.length * 1000 + 700 + px(center.style.paddingBottom),
+      ).toBeCloseTo(MAX_BODY_SCROLL_HEIGHT, 3);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
+    }
+    api.destroy();
+  });
+
   it('keeps ensureIndexVisible exact in row pixels', () => {
     const { api } = tallGrid();
     api.ensureIndexVisible(12_345, 'start');
