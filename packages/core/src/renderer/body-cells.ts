@@ -15,11 +15,12 @@ import {
 import type { CardLayout } from './card-layout.js';
 import type { CellEditorController } from './cell-editor.js';
 import type { CheckboxCells } from './checkbox-cells.js';
-import type { CellFlashDirection, RendererCallbacks } from './dom-renderer.js';
+import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
 import type { FillHandleView } from './fill-handle-view.js';
 import type { FindView } from './find-view.js';
 import type { MasterDetailView } from './master-detail-view.js';
+import type { CellFlashDirection } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import type { RowDragController } from './row-drag.js';
 import { CHEVRON_ICON, svgIcon } from './svg-icon.js';

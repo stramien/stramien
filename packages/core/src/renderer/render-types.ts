@@ -1,3 +1,13 @@
+/** Types and constants the renderer shares with the grid (st-grid imports them via dom-renderer). */
+
+export type RenderBodyMode = 'full' | 'scroll' | 'expand' | 'data';
+
+export type CellFlashDirection = 'up' | 'down' | 'change';
+
+export interface CellChangePatch {
+  flash?: CellFlashDirection;
+}
+
 /**
  * Key of a change map entry meaning "too many changes to list": every rendered row is treated
  * as changed and all its cells are rendered again (without flashing). Cell keys are

@@ -6,7 +6,8 @@ import type { RendererContext } from './renderer-context.js';
 
 /**
  * What the body's loading states need from the grid. DomRenderer creates and places the
- * elements in its shell; the overlay and the progress bar stay its own, these only fill them.
+ * elements in its shell, and BodyView shows and hides the overlay and the progress bar; these
+ * only fill them.
  */
 export interface BodyLoadingDeps<TData>
   extends Pick<
@@ -39,7 +40,7 @@ export interface BodyLoadingDeps<TData>
 /**
  * The body while it has no rows to show, or while more load: the skeleton rows, the
  * "Loading…", error and no-rows overlays, the progress bar and the failed-next-page bar of a
- * cursor datasource. DomRenderer decides which state the body is in; this builds it.
+ * cursor datasource. BodyView decides which state the body is in; this builds it.
  */
 export class BodyLoadingStates<TData> {
   /** Placeholder rows shown while loading (`loadingSkeleton`). */

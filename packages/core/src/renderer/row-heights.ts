@@ -1,6 +1,6 @@
 import type { RowNode } from '../api/types.js';
-import { ALL_ROWS_CHANGED } from './cell-changes.js';
-import type { CellChangePatch, RendererCallbacks } from './dom-renderer.js';
+import type { RendererCallbacks } from './dom-renderer.js';
+import { ALL_ROWS_CHANGED, type CellChangePatch } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import { type ScrollStretch, stretchWindow, VirtualHeightIndex } from './virtual-height-index.js';
 

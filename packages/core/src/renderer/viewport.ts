@@ -1,5 +1,6 @@
 import type { RowNode, ScrollAlign } from '../api/types.js';
-import type { RenderBodyMode, RendererCallbacks } from './dom-renderer.js';
+import type { RendererCallbacks } from './dom-renderer.js';
+import type { RenderBodyMode } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import type { RowHeights } from './row-heights.js';
 import {

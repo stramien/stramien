@@ -1,4 +1,5 @@
-import type { RenderBodyMode, RendererCallbacks } from './dom-renderer.js';
+import type { RendererCallbacks } from './dom-renderer.js';
+import type { RenderBodyMode } from './render-types.js';
 
 /** Where each rendered row was on screen, keyed by row id (see captureRowPositions). */
 export type RowPositions = Map<string, { top: number; left: number }>;
