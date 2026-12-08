@@ -92,6 +92,14 @@ export interface FindRenderState {
  * browser has no CSS Custom Highlight API; the match classes on cells still show.
  */
 let sharedFindHighlights: { match: Highlight; active: Highlight } | null | undefined;
+
+/**
+ * Parts of a cell that are not its value: find counts matches in the formatted value only,
+ * so text in these (card labels, subtitles, child counts, grips) is never highlighted.
+ */
+const FIND_SKIP_SELECTOR =
+  '.st-card-label, .st-cell-subtitle, .st-tree-count, .st-row-drag-handle, .st-tree-toggle-btn, .st-fill-handle';
+
 function findHighlights(): { match: Highlight; active: Highlight } | null {
   if (sharedFindHighlights !== undefined) return sharedFindHighlights;
   const registry =
@@ -4131,52 +4139,74 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return image ? Math.max(h, 20 + 76) : h;
   }
 
-  /** `cardLayout`: "Sort by" (the header is hidden) above the cards. */
+  /**
+   * `cardLayout`: "Sort by" (the header is hidden) above the cards. Built once and updated
+   * in place on every render, so the select or direction button a keyboard user is on
+   * keeps focus when the sort it changed renders the grid again.
+   */
   private renderCardSortBar(): void {
-    if (!this.cardSortBarEl) {
-      this.cardSortBarEl = document.createElement('div');
-      this.cardSortBarEl.className = 'st-card-sortbar';
-      this.surfaceEl.insertBefore(this.cardSortBarEl, this.bodyViewportEl);
+    let bar = this.cardSortBarEl;
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'st-card-sortbar';
+      const label = document.createElement('label');
+      label.className = 'st-card-sort-label';
+      const select = document.createElement('select');
+      select.className = 'st-popover-select st-card-sort-select';
+      const id = `${this.anchorName.replace(/^--/, '')}-card-sort`;
+      select.id = id;
+      label.htmlFor = id;
+      const dir = document.createElement('button');
+      dir.type = 'button';
+      dir.className = 'st-btn st-card-sort-dir';
+      // Both read the sort at event time: the controls outlive the render that drew them
+      select.addEventListener('change', () => {
+        const colId = select.value;
+        const current = this.callbacks.getSortModel()[0];
+        this.callbacks.onSetSortModel(colId ? [{ colId, sort: current?.sort ?? 'asc' }] : []);
+      });
+      dir.addEventListener('click', () => {
+        const current = this.callbacks.getSortModel()[0];
+        if (!current) return;
+        this.callbacks.onSetSortModel([
+          { colId: current.colId, sort: current.sort === 'desc' ? 'asc' : 'desc' },
+        ]);
+      });
+      bar.append(label, select, dir);
+      this.surfaceEl.insertBefore(bar, this.bodyViewportEl);
+      this.cardSortBarEl = bar;
     }
-    const bar = this.cardSortBarEl;
-    bar.innerHTML = '';
-    const current = this.callbacks.getSortModel()[0];
-    const label = document.createElement('label');
-    label.className = 'st-card-sort-label';
-    label.textContent = this.t('cardSortBy');
-    const select = document.createElement('select');
-    select.className = 'st-popover-select st-card-sort-select';
-    const none = document.createElement('option');
-    none.value = '';
-    none.textContent = this.t('cardSortNone');
-    select.appendChild(none);
+    const label = bar.querySelector<HTMLLabelElement>('.st-card-sort-label')!;
+    const select = bar.querySelector<HTMLSelectElement>('.st-card-sort-select')!;
+    const dir = bar.querySelector<HTMLButtonElement>('.st-card-sort-dir')!;
+    const labelText = this.t('cardSortBy');
+    if (label.textContent !== labelText) label.textContent = labelText;
+    // The options change only with the sortable columns, their headers or the locale
+    const choices: Array<[string, string]> = [['', this.t('cardSortNone')]];
     for (const col of this.callbacks.getDisplayedColumnsFlat()) {
       if (isUtilityColumn(col) || col.sortable === false) continue;
-      const opt = document.createElement('option');
-      opt.value = col.colId;
-      opt.textContent = col.headerName;
-      if (current?.colId === col.colId) opt.selected = true;
-      select.appendChild(opt);
+      choices.push([col.colId, col.headerName]);
     }
-    const id = `${this.anchorName.replace(/^--/, '')}-card-sort`;
-    select.id = id;
-    label.htmlFor = id;
-    const dir = document.createElement('button');
-    dir.type = 'button';
-    dir.className = 'st-btn st-card-sort-dir';
+    const sig = JSON.stringify(choices);
+    if (select.dataset.stSig !== sig) {
+      select.dataset.stSig = sig;
+      select.replaceChildren(
+        ...choices.map(([value, text]) => {
+          const opt = document.createElement('option');
+          opt.value = value;
+          opt.textContent = text;
+          return opt;
+        }),
+      );
+    }
+    const current = this.callbacks.getSortModel()[0];
+    const value = current && choices.some(([v]) => v === current.colId) ? current.colId : '';
+    if (select.value !== value) select.value = value;
     const desc = current?.sort === 'desc';
-    dir.textContent = desc ? '↓' : '↑';
+    const arrow = desc ? '↓' : '↑';
+    if (dir.textContent !== arrow) dir.textContent = arrow;
     dir.setAttribute('aria-label', this.t(desc ? 'cardSortDescending' : 'cardSortAscending'));
     dir.disabled = !current;
-    select.addEventListener('change', () => {
-      const colId = select.value;
-      this.callbacks.onSetSortModel(colId ? [{ colId, sort: current?.sort ?? 'asc' }] : []);
-    });
-    dir.addEventListener('click', () => {
-      if (!current) return;
-      this.callbacks.onSetSortModel([{ colId: current.colId, sort: desc ? 'asc' : 'desc' }]);
-    });
-    bar.append(label, select, dir);
   }
 
   /** Below this grid width (px) the filter panel is a drawer over the grid. */
@@ -5729,27 +5759,41 @@ export class DomRenderer<TData = Record<string, unknown>> {
   // ---------------------------------------------------------------- Find
 
   private findState: FindRenderState | null = null;
-  /** Text ranges this grid added to the shared find highlights, per cell. */
-  private findRanges = new Map<HTMLElement, { ranges: Range[]; active: Range | null }>();
+  /**
+   * Text ranges this grid added to the shared find highlights, per cell, with the find state
+   * they were made for.
+   */
+  private findRanges = new Map<
+    HTMLElement,
+    { ranges: Range[]; active: Range | null; state: FindRenderState }
+  >();
 
   /** New matches or a new active match (`null`: find is off). Re-highlights the cells. */
   setFindState(state: FindRenderState | null): void {
     if (!state && !this.findState) return;
     this.findState = state;
-    this.syncFindHighlights();
+    this.syncFindHighlights(true);
     this.updateFindBar();
   }
 
-  /** Highlights the matches in every rendered body cell. */
-  private syncFindHighlights(): void {
-    this.clearFindRanges();
-    for (const cell of this.rootEl.querySelectorAll<HTMLElement>('.st-find-match')) {
-      cell.classList.remove('st-find-match', 'st-find-active');
+  /**
+   * Highlights the matches in this grid's rendered body cells. `full` (the find state
+   * changed) redoes every cell; a body render only adds the cells it created or refilled
+   * and keeps the ranges of the others. Only this grid's own cells are touched: a grid
+   * nested in a detail panel keeps its own find marks.
+   */
+  private syncFindHighlights(full = false): void {
+    const cells = new Set<HTMLElement>();
+    for (const entry of this.rowPool.values()) {
+      for (const cell of entry.cellElsByColId.values()) cells.add(cell);
     }
-    if (!this.findState) return;
+    // Cells that left the body (and every cell when the matches changed)
+    for (const cell of [...this.findRanges.keys()]) {
+      if (full || !cells.has(cell)) this.removeFindRanges(cell);
+    }
     for (const entry of this.rowPool.values()) {
       for (const [colId, cell] of entry.cellElsByColId) {
-        this.applyFindToCell(cell, entry.rowId, colId);
+        this.applyFindToCell(cell, entry.rowId, colId, !full);
       }
     }
   }
@@ -5757,21 +5801,37 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /**
    * One cell: the match classes (for any cell content, custom renderers included), and the
    * matched text through the CSS Custom Highlight API where the browser has it.
+   * `keepCurrent`: leave the cell's ranges alone when they were made for this find state
+   * and still point into its content.
    */
-  private applyFindToCell(cell: HTMLElement, rowId: string, colId: string): void {
+  private applyFindToCell(
+    cell: HTMLElement,
+    rowId: string,
+    colId: string,
+    keepCurrent = false,
+  ): void {
     const state = this.findState;
-    this.removeFindRanges(cell);
     const count = state?.counts.get(`${rowId}\u0001${colId}`) ?? 0;
     const isActive = Boolean(
       state?.active && state.active.rowId === rowId && state.active.colId === colId,
     );
     cell.classList.toggle('st-find-match', count > 0);
     cell.classList.toggle('st-find-active', count > 0 && isActive);
+    if (keepCurrent && count > 0 && state && this.hasCurrentFindRanges(cell, state)) return;
+    this.removeFindRanges(cell);
     if (!state || count === 0) return;
     const highlights = findHighlights();
     if (!highlights) return;
     const ranges: Range[] = [];
-    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    // The value's text only: what the grid counted (labels, subtitles and badges are not)
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) => {
+        if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+        return (node as Element).matches(FIND_SKIP_SELECTOR)
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP;
+      },
+    });
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const text = n.textContent ?? '';
       for (const [start, end] of findTextRanges(text, state.query)) {
@@ -5786,7 +5846,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (range === active) highlights.active.add(range);
       else highlights.match.add(range);
     }
-    this.findRanges.set(cell, { ranges, active });
+    this.findRanges.set(cell, { ranges, active, state });
+  }
+
+  /**
+   * Whether the cell's ranges were made for `state` and all still lie in its content (a
+   * refilled cell has new text nodes). A cell with no ranges is looked at again: custom
+   * renderers may draw their text after the first pass.
+   */
+  private hasCurrentFindRanges(cell: HTMLElement, state: FindRenderState): boolean {
+    const own = this.findRanges.get(cell);
+    if (!own || own.state !== state || own.ranges.length === 0) return false;
+    return own.ranges.every(
+      (r) => !r.collapsed && r.startContainer.isConnected && cell.contains(r.startContainer),
+    );
   }
 
   private removeFindRanges(cell: HTMLElement): void {
