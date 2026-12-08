@@ -317,7 +317,10 @@ export interface RendererCallbacks<TData> {
   onClearAllFilters: () => void;
   /** Downloads the grid as CSV; returns what was written, for the confirmation. */
   onExportCsv: () => ExportOutcome | null;
-  /** Starts the Excel download; settles once the workbook is built and handed to the browser. */
+  /**
+   * Starts the Excel download; settles once the workbook is built and handed to the browser,
+   * and rejects (after logging) when it cannot be built.
+   */
   onExportExcel: () => Promise<ExportOutcome | null>;
   /** Whether that export's config has `onlySelected`, so its menu item names the selection. */
   isExportOnlySelected: (kind: 'csv' | 'excel') => boolean;
@@ -2814,7 +2817,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /**
    * Starts the Excel export: the toolbar button is `aria-busy` until the workbook is built,
-   * and the download is confirmed then. A second request while one is building is ignored.
+   * and the download is confirmed then, or the failure announced (it is already logged). A
+   * second request while one is building is ignored.
    */
   private exportExcel(): void {
     if (this.excelExportPending) return;
@@ -2833,19 +2837,30 @@ export class DomRenderer<TData = Record<string, unknown>> {
       throw err;
     }
     void pending
-      .then((outcome) => {
-        if (!this.destroyed) this.confirmExport(outcome);
-      })
+      .then(
+        (outcome) => {
+          if (!this.destroyed) this.confirmExport(outcome);
+        },
+        () => {
+          if (!this.destroyed) this.showExportStatus(this.t('exportFailed'));
+        },
+      )
       .finally(done);
   }
 
   /** Announces a finished export and shows it in the toolbar for a few seconds. */
   private confirmExport(outcome: ExportOutcome | null): void {
     if (!outcome) return;
-    const message = this.t('exportDone', {
-      count: outcome.rowCount.toLocaleString(),
-      fileName: outcome.fileName,
-    });
+    this.showExportStatus(
+      this.t('exportDone', {
+        count: outcome.rowCount.toLocaleString(),
+        fileName: outcome.fileName,
+      }),
+    );
+  }
+
+  /** Announces an export's outcome and shows it in the toolbar for a few seconds. */
+  private showExportStatus(message: string): void {
     this.announce(message);
     const status = this.exportStatusEl;
     if (!status) return;

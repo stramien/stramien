@@ -31,6 +31,7 @@ export const fr: CompleteLocaleText = {
     '{count} ligne exportée vers {fileName}',
     '{count} lignes exportées vers {fileName}',
   ),
+  exportFailed: 'Échec de l’export',
   expandAll: 'Tout développer',
   collapseAll: 'Tout réduire',
   rowCount: plural('{count} ligne', '{count} lignes'),

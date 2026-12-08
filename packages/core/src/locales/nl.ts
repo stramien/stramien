@@ -24,6 +24,7 @@ export const nl: CompleteLocaleText = {
     '{count} rij geëxporteerd naar {fileName}',
     '{count} rijen geëxporteerd naar {fileName}',
   ),
+  exportFailed: 'Exporteren mislukt',
   expandAll: 'Alles uitklappen',
   collapseAll: 'Alles inklappen',
   rowCount: plural('{count} rij', '{count} rijen'),

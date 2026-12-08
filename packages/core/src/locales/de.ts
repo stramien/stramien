@@ -24,6 +24,7 @@ export const de: CompleteLocaleText = {
     '{count} Zeile nach {fileName} exportiert',
     '{count} Zeilen nach {fileName} exportiert',
   ),
+  exportFailed: 'Export fehlgeschlagen',
   expandAll: 'Alle aufklappen',
   collapseAll: 'Alle zuklappen',
   rowCount: plural('{count} Zeile', '{count} Zeilen'),

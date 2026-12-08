@@ -837,8 +837,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onExportExcel: () => {
         const cfg =
           typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
-        // A failure is already logged; the button only waits for the outcome
-        return this.exportExcel(cfg).catch(() => null);
+        // A failure is already logged; the renderer announces it and handles the rejection
+        return this.exportExcel(cfg);
       },
       isExportOnlySelected: (kind) => {
         const cfg = kind === 'csv' ? this.options.csvExport : this.options.excelExport;

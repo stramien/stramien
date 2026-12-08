@@ -24,6 +24,7 @@ export const es: CompleteLocaleText = {
     '{count} fila exportada a {fileName}',
     '{count} filas exportadas a {fileName}',
   ),
+  exportFailed: 'No se pudo exportar',
   expandAll: 'Expandir todo',
   collapseAll: 'Contraer todo',
   rowCount: plural('{count} fila', '{count} filas'),

@@ -59,6 +59,8 @@ export const DEFAULT_LOCALE_TEXT = {
   exportExcel: 'Export Excel',
   /** Confirmation after an export. Placeholders: `{count}`, `{fileName}`. */
   exportDone: plural('Exported {count} row to {fileName}', 'Exported {count} rows to {fileName}'),
+  /** After a toolbar or context menu export that could not build its file. */
+  exportFailed: 'Export failed',
   expandAll: 'Expand all',
   collapseAll: 'Collapse all',
   /** Result count without filters. Placeholders: `{count}`. */

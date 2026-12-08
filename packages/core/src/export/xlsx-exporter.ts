@@ -128,6 +128,9 @@ const toChars = (px: number) => Math.min(100, Math.max(4, (px - 5) / 7));
 /** Excel's row limit per sheet, header rows included. Export leaves the rows past it out. */
 export const EXCEL_MAX_ROWS = 1_048_576;
 
+/** Excel's column limit per sheet. A wider export is refused: no column can be left out quietly. */
+export const EXCEL_MAX_COLUMNS = 16_384;
+
 export function buildExcelSheet<TData>(
   rows: RowNode<TData>[],
   allColumns: ResolvedColDef<TData, unknown>[],
@@ -135,6 +138,13 @@ export function buildExcelSheet<TData>(
   params: ExcelExportParams = {},
 ): XlsxSheet {
   const cols = selectExportColumns(allColumns, params);
+  if (cols.length > EXCEL_MAX_COLUMNS) {
+    throw new Error(
+      `[stramien] Excel export: ${cols.length.toLocaleString('en-US')} columns do not fit in a ` +
+        `sheet of ${EXCEL_MAX_COLUMNS.toLocaleString('en-US')} columns. Export fewer columns ` +
+        '(columnIds, or leave out hidden ones).',
+    );
+  }
   const targetRows = params.onlySelected ? rows.filter((r) => r.selected) : rows;
   const sheetRows: XlsxCell[][] = [];
   const merges: NonNullable<XlsxSheet['merges']> = [];

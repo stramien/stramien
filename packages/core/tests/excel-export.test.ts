@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { toExcelDate } from '../src/export/xlsx-exporter.js';
+import { buildExcelSheet, EXCEL_MAX_COLUMNS, toExcelDate } from '../src/export/xlsx-exporter.js';
 import { buildXlsx, crc32, safeSheetName } from '../src/export/xlsx-writer.js';
 import {
   type ColDef,
@@ -272,6 +272,38 @@ describe('Excel export', () => {
       (b) => b.textContent,
     );
     expect(labels).toContain('Export all rows to Excel');
+  });
+
+  it('refuses a sheet wider than Excel’s 16,384 columns', () => {
+    const api = grid();
+    const col = api.getColumns().find((c) => c.colId === 'id')!;
+    const node = api.getRowNode('1')!;
+    // The same column many times over: a cheap wide sheet
+    const wide = new Array(EXCEL_MAX_COLUMNS).fill(col);
+    expect(EXCEL_MAX_COLUMNS).toBe(16_384);
+    expect(buildExcelSheet([node], wide, api).rows[0]).toHaveLength(EXCEL_MAX_COLUMNS);
+    expect(() => buildExcelSheet([node], [...wide, col], api)).toThrow(/16,384 columns/);
+  });
+
+  it('checks the column limit on the exported columns, not all of them', async () => {
+    const extra: ColDef<Row>[] = Array.from({ length: EXCEL_MAX_COLUMNS }, (_, i) => ({
+      colId: `x${i}`,
+      field: 'id',
+      hide: true,
+    }));
+    const api = grid({ columnDefs: [{ field: 'id' }, ...extra] });
+    // Hidden columns are left out, so the sheet fits
+    expect(api.getDataAsExcel().size).toBeGreaterThan(0);
+    expect(() => api.getDataAsExcel({ includeHiddenColumns: true })).toThrow(/16,384 columns/);
+    // The download path logs the error and rejects, as for any failed build
+    Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:x'), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(api.exportDataAsExcel({ includeHiddenColumns: true })).rejects.toThrow(
+      /16,384 columns/,
+    );
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(click).not.toHaveBeenCalled();
   });
 });
 

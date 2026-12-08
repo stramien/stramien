@@ -189,10 +189,41 @@ describe('export labels and confirmation', () => {
       process.off('unhandledRejection', unhandled);
     }
     expect(downloads).toEqual([]);
-    expect(announced(el)).not.toContain('Exported');
+    // Screen readers hear that it failed, and the toolbar shows it
+    expect(announced(el)).toContain('Export failed');
+    expect(announced(el).some((t) => t.includes('Exported'))).toBe(false);
+    expect(el.querySelector<HTMLElement>('.st-export-status')?.textContent).toBe('Export failed');
     fail = false;
     btn.click();
     await vi.waitFor(() => expect(downloads).toEqual(['people.xlsx']));
+    expect(announced(el)).toContain('Exported 3 rows to people.xlsx');
+  });
+
+  it('announces a failed context menu Excel export', async () => {
+    let fail = false;
+    const { el } = setup({
+      contextMenu: true,
+      excelExport: true,
+      columnDefs: [
+        {
+          field: 'a',
+          valueGetter: ({ data }) => {
+            if (fail) throw new Error('getter failed');
+            return data!.a;
+          },
+        },
+      ],
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    rightClick(el.querySelector<HTMLElement>('.st-cell[data-st-col-id="a"]')!);
+    const item = [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')].find(
+      (b) => b.textContent?.includes('Excel'),
+    )!;
+    fail = true;
+    item.click();
+    await vi.waitFor(() => expect(announced(el)).toContain('Export failed'));
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(downloads).toEqual([]);
   });
 
   it('announces a context menu export too', () => {
