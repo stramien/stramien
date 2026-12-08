@@ -1,13 +1,19 @@
 import {
+  afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  type ElementRef,
+  effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   actionsColumn,
+  type BadgeTone,
   badgeColumn,
   barColumn,
   booleanColumn,
@@ -32,6 +38,7 @@ import {
 } from '@stramien/angular';
 import { gridCharts, StramienChartComponent } from '@stramien/angular/charts';
 import {
+  applyDemoPageTheme,
   applyRandomLiveTick,
   createMockServerDatasource,
   type DatasetMode,
@@ -39,6 +46,7 @@ import {
   DEPARTMENTS,
   type DemoThemeId,
   type Employee,
+  type EmployeeStatus,
   fetchEmployeeBatch,
   formatCompactSalary,
   formatPercent,
@@ -47,15 +55,20 @@ import {
   generateLargeEmployees,
   generateOrgTreeEmployees,
   getDemoThemeClass,
+  isDemoNarrow,
   LEVELS,
   LOCATIONS,
   loadSavedGridState,
   REGIONS,
+  revealDemoTab,
   SAMPLE_EMPLOYEES,
+  STATUS_TONES,
   STATUSES,
   saveGridState,
   TEAMS,
   WORK_MODES,
+  watchDemoNarrow,
+  watchDemoTabOverflow,
 } from './demo-data';
 import { SalaryBarComponent } from './salary-bar.component';
 import { ShowcasePanelComponent } from './showcase-panel.component';
@@ -111,20 +124,27 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
         <p>One grid library, eight demos. Each tab shows a different side of it.</p>
       </header>
       <div class="demo-tabbar">
-      <div class="demo-tabs" role="tablist" aria-label="Demos">
+      <nav #tabList class="demo-tabs" aria-label="Demos">
         @for (t of tabs; track t.id) {
           <a
             [id]="'tab-btn-' + t.id"
             [href]="'#' + t.id"
             class="demo-tab"
-            role="tab"
-            [attr.aria-selected]="t.id === tab()"
+            [attr.aria-current]="t.id === tab() ? 'page' : null"
             >{{ t.title }}</a
           >
         }
-      </div>
-        <!-- Theme and density apply to every tab's grid -->
-        <div class="demo-view-controls controls">
+      </nav>
+        <!-- Theme and density apply to every tab's grid; on phones they sit in a menu -->
+        <button
+          type="button"
+          class="demo-view-menu-button"
+          popovertarget="demo-view-controls"
+          aria-label="Theme and density"
+        >
+          ⋯
+        </button>
+        <div id="demo-view-controls" class="demo-view-controls controls" popover>
           <select [value]="theme()" (change)="onThemeChange($event)" aria-label="Grid theme">
             <optgroup label="Built-in">
               <option value="auto">Theme: Auto</option>
@@ -149,19 +169,22 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
 
       @if (tab() !== 'employees') {
         @for (t of [tab()]; track t) {
-          <app-showcase-panel [id]="t" [theme]="theme()" [density]="density()" />
+          <app-showcase-panel
+            [id]="t"
+            [theme]="theme()"
+            [density]="density()"
+            [narrow]="narrow()"
+          />
         }
       } @else {
-      <div role="tabpanel" aria-labelledby="tab-btn-employees">
+      <div role="region" aria-labelledby="tab-btn-employees">
       <header class="header">
-        <div>
-          <p class="demo-feature-list">
-            25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
-            actions · Infinite scroll · 500–50k rows · Server-side 100k
-          </p>
-        </div>
+        <p class="demo-feature-list">
+          25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
+          actions · Infinite scroll · 500–50k rows · Server-side 100k
+        </p>
 
-        <div class="controls">
+        <div class="controls demo-controls">
           <select [value]="datasetMode()" (change)="onDatasetChange($event)" aria-label="Dataset mode">
             <option value="standard">Data: 500 rows (Paginated)</option>
             <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
@@ -182,7 +205,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
             [class.active]="wrapText()"
             (click)="toggleWrapText()"
           >
-            {{ wrapText() ? 'Wrap Text: On' : 'Wrap Text: Off' }}
+            Wrap<span class="demo-label-long"> Text</span>: {{ wrapText() ? 'On' : 'Off' }}
           </button>
 
           <button
@@ -192,14 +215,15 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
             [disabled]="datasetMode() === 'serverSide'"
             (click)="toggleLiveUpdates()"
           >
-            {{ liveUpdates() ? '⏸ Pause Live' : '▶ Live Updates' }}
+            {{ liveUpdates() ? '⏸ Pause' : '▶ Live'
+            }}<span class="demo-label-long">{{ liveUpdates() ? ' Live' : ' Updates' }}</span>
           </button>
 
-          <span class="badge">{{ selectedCount() }} selected</span>
+          <span class="badge demo-selected-badge">{{ selectedCount() }} selected</span>
         </div>
       </header>
 
-      <section [class]="'grid-container ' + themeClass()">
+      <section [class]="'demo-employees-grid ' + themeClass()">
         <stramien-grid
           [rowData]="employees()"
           [columnDefs]="columnDefs()"
@@ -225,6 +249,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           [pagination]="paginationEnabled()"
           [paginationPageSize]="25"
           [paginationPageSizeSelector]="pageSizeSelector"
+          [heightMode]="narrow() ? 'content' : 'fill'"
           [initialState]="savedState"
           [enableCellChangeFlash]="true"
           [theme]="baseTheme()"
@@ -238,7 +263,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           [loading]="firstBatchLoading()"
         >
           <ng-template stCell="status" let-status>
-            <span class="status-pill" [attr.data-status]="status">{{ status }}</span>
+            <span class="st-badge" [attr.data-tone]="statusTone(status)">{{ status }}</span>
           </ng-template>
 
           <ng-template [stDetail]="employees()" let-emp>
@@ -250,7 +275,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
                     · {{ emp.role }} ({{ emp.department }} / {{ emp.team }} · {{ emp.level }})
                   </span>
                 </div>
-                <span class="status-pill" [attr.data-status]="emp.status">{{ emp.status }}</span>
+                <span class="st-badge" [attr.data-tone]="statusTone(emp.status)">{{ emp.status }}</span>
               </div>
               <p class="detail-notes">{{ emp.notes }}</p>
               <div class="detail-metrics">
@@ -324,6 +349,11 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
       gap: 12px;
       margin-bottom: 16px;
     }
+    @media (max-width: 640px) {
+      .header {
+        margin-bottom: 10px;
+      }
+    }
     .header h1 {
       margin: 0;
       font-size: 22px;
@@ -331,7 +361,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
     .header p {
       margin: 4px 0 0;
       font-size: 13.5px;
-      color: #64748b;
+      color: var(--demo-text-muted);
     }
     .controls {
       display: flex;
@@ -344,32 +374,32 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
       height: 32px;
       padding: 0 30px 0 10px;
       border-radius: 7px;
-      border: 1px solid #cbd5e1;
-      background-color: #ffffff;
+      border: 1px solid var(--demo-control-border);
+      background-color: var(--demo-control-bg);
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6.25 8 10.25 12 6.25' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
       background-repeat: no-repeat;
       background-position: right 9px center;
       background-size: 14px 14px;
-      color: #0f172a;
+      color: var(--demo-text);
       font-family: inherit;
       font-size: 13px;
       font-weight: 500;
       line-height: 1;
       cursor: pointer;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 1px 2px var(--demo-control-shadow);
       transition:
         border-color 120ms ease,
         box-shadow 120ms ease,
         background-color 120ms ease;
     }
     .controls select:hover {
-      border-color: #94a3b8;
-      background-color: #f8fafc;
+      border-color: var(--demo-control-border-hover);
+      background-color: var(--demo-control-bg-hover);
     }
     .controls select:focus-visible {
       outline: none;
-      border-color: #2563eb;
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+      border-color: var(--demo-accent);
+      box-shadow: 0 0 0 3px var(--demo-focus-ring);
     }
     @media (hover: hover) {
       @supports (appearance: base-select) {
@@ -385,7 +415,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           background-image: none;
         }
         .controls select::picker-icon {
-          color: #64748b;
+          color: var(--demo-text-muted);
           font-size: 11px;
           margin-inline-start: auto;
           transition: transform 140ms ease;
@@ -399,29 +429,29 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           scrollbar-gutter: stable;
           margin-top: 4px;
           padding: 4px;
-          border: 1px solid #cbd5e1;
+          border: 1px solid var(--demo-control-border);
           border-radius: 9px;
-          background: #ffffff;
-          color: #0f172a;
-          box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+          background: var(--demo-control-bg);
+          color: var(--demo-text);
+          box-shadow: 0 10px 28px var(--demo-picker-shadow);
         }
         .controls select option {
           padding: 6px 10px;
           border-radius: 6px;
           font-size: 13px;
           font-weight: 500;
-          color: #0f172a;
+          color: var(--demo-text);
           cursor: pointer;
         }
         .controls select option:hover {
-          background: #f1f5f9;
+          background: var(--demo-option-hover);
         }
         .controls select option:checked {
-          color: #2563eb;
-          background: #eff6ff;
+          color: var(--demo-accent);
+          background: var(--demo-accent-subtle);
         }
         .controls select option::checkmark {
-          color: #2563eb;
+          color: var(--demo-accent);
         }
       }
     }
@@ -429,9 +459,9 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
       height: 32px;
       padding: 0 11px;
       border-radius: 6px;
-      border: 1px solid #cbd5e1;
-      background: #ffffff;
-      color: #0f172a;
+      border: 1px solid var(--demo-control-border);
+      background: var(--demo-control-bg);
+      color: var(--demo-text);
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
@@ -441,40 +471,14 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
       cursor: not-allowed;
     }
     .toggle-btn.active {
-      background: #2563eb;
-      border-color: #2563eb;
-      color: #ffffff;
+      background: var(--demo-primary);
+      border-color: var(--demo-primary);
+      color: var(--demo-on-primary);
     }
     .badge {
       font-size: 13px;
       font-weight: 600;
-      color: #2563eb;
-    }
-    .grid-container {
-      height: clamp(520px, calc(100dvh - 165px), 960px);
-    }
-    .status-pill {
-      display: inline-flex;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .status-pill[data-status='Active'] {
-      background: #dcfce7;
-      color: #166534;
-    }
-    .status-pill[data-status='Remote'] {
-      background: #dbeafe;
-      color: #1e40af;
-    }
-    .status-pill[data-status='Onboarding'] {
-      background: #f3e8ff;
-      color: #6b21a8;
-    }
-    .status-pill[data-status='On Leave'] {
-      background: #fef3c7;
-      color: #92400e;
+      color: var(--demo-accent);
     }
     .detail-card {
       display: flex;
@@ -530,14 +534,25 @@ export class AppComponent {
     ...SHOWCASES.map((s) => ({ id: s.id, title: s.title })),
   ];
   readonly tab = signal(tabFromHash(window.location.hash));
+  private readonly tabList = viewChild.required<ElementRef<HTMLElement>>('tabList');
   private readonly onHashChange = () => {
     this.tab.set(tabFromHash(window.location.hash));
     if (this.tab() !== 'employees') this.stopLiveUpdates();
   };
 
+  /** The built-in badge tone of a status, so the pill takes its colours from the theme. */
+  statusTone(status: unknown): BadgeTone {
+    return STATUS_TONES[status as EmployeeStatus] ?? 'neutral';
+  }
+
   readonly datasetMode = signal<DatasetMode>('standard');
   readonly employees = signal<Employee[]>(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));
   readonly wrapText = signal(true);
+  /**
+   * Phone layout (see DEMO_NARROW_QUERY): the grids take the height of their rows, so the
+   * page is the only thing that scrolls, and the employees grid drops its floating filters.
+   */
+  readonly narrow = signal(isDemoNarrow());
   readonly theme = signal<DemoThemeId>('auto');
   readonly baseTheme = computed(() => DEMO_THEME_BASE[this.theme()]);
   readonly themeClass = computed(() => getDemoThemeClass(this.theme()));
@@ -644,6 +659,7 @@ export class AppComponent {
 
   readonly columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
     const wrap = this.wrapText();
+    const narrow = this.narrow();
     return [
       {
         groupId: 'identity',
@@ -656,8 +672,6 @@ export class AppComponent {
             pinned: 'left',
             dataType: 'number',
             filter: 'number',
-            aggFunc: 'count',
-            summaryFormatter: ({ value }) => `${value} rows`,
           },
           {
             field: 'name',
@@ -665,7 +679,7 @@ export class AppComponent {
             width: 172,
             pinned: 'left',
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             validator: ({ value }) => (!String(value ?? '').trim() ? 'Name is required' : null),
           },
@@ -693,7 +707,7 @@ export class AppComponent {
             headerName: 'Department',
             width: 136,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: DEPARTMENTS },
@@ -703,7 +717,7 @@ export class AppComponent {
             headerName: 'Team',
             width: 146,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: TEAMS },
@@ -713,7 +727,7 @@ export class AppComponent {
             headerName: 'Role',
             width: 205,
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
           },
           {
@@ -721,7 +735,7 @@ export class AppComponent {
             headerName: 'Level',
             width: 92,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: LEVELS },
@@ -731,7 +745,7 @@ export class AppComponent {
             headerName: 'Manager',
             width: 158,
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
           },
         ],
@@ -745,7 +759,7 @@ export class AppComponent {
             headerName: 'Region',
             width: 102,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: REGIONS },
@@ -755,7 +769,7 @@ export class AppComponent {
             headerName: 'Office',
             width: 134,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: LOCATIONS },
@@ -765,7 +779,7 @@ export class AppComponent {
             headerName: 'Status',
             width: 122,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: STATUSES },
@@ -775,7 +789,7 @@ export class AppComponent {
             headerName: 'Work Mode',
             type: 'workModeBadge',
             width: 118,
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: WORK_MODES },
@@ -965,9 +979,20 @@ export class AppComponent {
   });
 
   constructor() {
+    // The page follows the grid theme (Auto follows the OS, Dark forces a dark page)
+    effect(() => applyDemoPageTheme(this.theme()));
     window.addEventListener('hashchange', this.onHashChange);
+    const stopNarrow = watchDemoNarrow((next) => this.narrow.set(next));
+    // On narrow screens the tab strip scrolls: fade the hidden edges, keep the current tab in view
+    let stopTabOverflow: (() => void) | null = null;
+    afterNextRender(() => {
+      stopTabOverflow = watchDemoTabOverflow(this.tabList().nativeElement);
+    });
+    afterRenderEffect(() => revealDemoTab(this.tabList().nativeElement, this.tab()));
     this.destroyRef.onDestroy(() => {
       this.stopLiveUpdates();
+      stopTabOverflow?.();
+      stopNarrow();
       window.removeEventListener('hashchange', this.onHashChange);
     });
   }

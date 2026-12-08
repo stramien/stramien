@@ -3,11 +3,46 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Page colours. With no class (or page-theme-auto) the page follows the OS, like the grid's
+   'auto' theme; the Theme select puts page-theme-light or page-theme-dark on <html>
+   (applyDemoPageTheme in demo-data.ts), so the page always matches the grids on it. */
+:root {
+  color-scheme: light dark;
+  --demo-page-bg: light-dark(#f8fafc, #0b1120);
+  --demo-text: light-dark(#0f172a, #e2e8f0);
+  --demo-text-soft: light-dark(#334155, #cbd5e1);
+  --demo-text-secondary: light-dark(#475569, #a3b1c6);
+  --demo-text-muted: light-dark(#64748b, #8b9ab0);
+  --demo-border: light-dark(#e2e8f0, #263246);
+  --demo-control-bg: light-dark(#ffffff, #131c2e);
+  --demo-control-bg-hover: light-dark(#f8fafc, #1a2438);
+  --demo-control-border: light-dark(#cbd5e1, #334155);
+  --demo-control-border-hover: light-dark(#94a3b8, #4b5b73);
+  --demo-option-hover: light-dark(#f1f5f9, #1e293b);
+  --demo-accent: light-dark(#2563eb, #60a5fa);
+  --demo-accent-subtle: light-dark(#eff6ff, rgba(96, 165, 250, 0.14));
+  --demo-focus-ring: light-dark(rgba(37, 99, 235, 0.14), rgba(96, 165, 250, 0.3));
+  --demo-danger: light-dark(#b91c1c, #f87171);
+  --demo-control-shadow: light-dark(rgba(15, 23, 42, 0.04), rgba(0, 0, 0, 0.3));
+  --demo-picker-shadow: light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.5));
+  /* Filled (primary or switched-on) buttons look the same on both pages */
+  --demo-primary: #2563eb;
+  --demo-on-primary: #ffffff;
+}
+
+:root.page-theme-light {
+  color-scheme: light;
+}
+
+:root.page-theme-dark {
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--demo-page-bg);
+  color: var(--demo-text);
 }
 
 .demo-select {
@@ -15,19 +50,19 @@ body {
   height: 32px;
   padding: 0 30px 0 10px;
   border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background-color: #ffffff;
+  border: 1px solid var(--demo-control-border);
+  background-color: var(--demo-control-bg);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6.25 8 10.25 12 6.25' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
   background-size: 14px 14px;
-  color: #0f172a;
+  color: var(--demo-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px var(--demo-control-shadow);
   transition:
     border-color 120ms ease,
     box-shadow 120ms ease,
@@ -35,14 +70,14 @@ body {
 }
 
 .demo-select:hover {
-  border-color: #94a3b8;
-  background-color: #f8fafc;
+  border-color: var(--demo-control-border-hover);
+  background-color: var(--demo-control-bg-hover);
 }
 
 .demo-select:focus-visible {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  border-color: var(--demo-accent);
+  box-shadow: 0 0 0 3px var(--demo-focus-ring);
 }
 
 @media (hover: hover) {
@@ -59,7 +94,7 @@ body {
       background-image: none;
     }
     .demo-select::picker-icon {
-      color: #64748b;
+      color: var(--demo-text-muted);
       font-size: 11px;
       margin-inline-start: auto;
       transition: transform 140ms ease;
@@ -73,29 +108,29 @@ body {
       scrollbar-gutter: stable;
       margin-top: 4px;
       padding: 4px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid var(--demo-control-border);
       border-radius: 9px;
-      background: #ffffff;
-      color: #0f172a;
-      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+      background: var(--demo-control-bg);
+      color: var(--demo-text);
+      box-shadow: 0 10px 28px var(--demo-picker-shadow);
     }
     .demo-select option {
       padding: 6px 10px;
       border-radius: 6px;
       font-size: 13px;
       font-weight: 500;
-      color: #0f172a;
+      color: var(--demo-text);
       cursor: pointer;
     }
     .demo-select option:hover {
-      background: #f1f5f9;
+      background: var(--demo-option-hover);
     }
     .demo-select option:checked {
-      color: #2563eb;
-      background: #eff6ff;
+      color: var(--demo-accent);
+      background: var(--demo-accent-subtle);
     }
     .demo-select option::checkmark {
-      color: #2563eb;
+      color: var(--demo-accent);
     }
   }
 }
@@ -211,7 +246,7 @@ body {
   --st-shadow-color: rgba(0, 0, 0, 0.55);
   --st-success: #34d399;
   --st-info: #38bdf8;
-  --st-warning: #fbbf24;
+  --st-warning: #fb923c;
   --st-danger: #fb7185;
   --st-purple: #c084fc;
   --st-border-radius: 3px;
@@ -238,6 +273,34 @@ body {
   text-transform: uppercase;
   font-size: 11px;
   color: var(--st-accent);
+}
+
+/* The signature: amber column titles over an amber rule, amber group chips and on-target bars */
+.st-theme-terminal .st-header-root {
+  border-bottom: 2px solid var(--st-accent);
+}
+
+.st-theme-terminal .st-header-cell {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11.5px;
+  color: var(--st-accent);
+}
+
+.st-theme-terminal .st-header-cell[aria-sort="ascending"],
+.st-theme-terminal .st-header-cell[aria-sort="descending"] {
+  color: var(--st-text-primary);
+  box-shadow: inset 0 -2px 0 var(--st-accent);
+}
+
+.st-theme-terminal .st-group-chip {
+  border-color: var(--st-accent);
+  background-color: var(--st-accent-subtle);
+}
+
+/* Bars that meet their threshold take the accent; warning is orange so it stays apart */
+.st-theme-terminal .st-bar-fill[data-tone="success"] {
+  background-color: var(--st-accent);
 }
 
 /* 4. Midnight Plum (Dark) — plush violet-indigo developer dashboard */
@@ -271,6 +334,30 @@ body {
   box-shadow: 0 12px 32px rgba(18, 16, 29, 0.35);
 }
 
+/* The signature: lavender column titles over a violet rule, violet group chips and on-target bars */
+.st-theme-plum .st-header-root {
+  border-bottom: 2px solid var(--st-accent);
+}
+
+.st-theme-plum .st-header-cell {
+  color: color-mix(in srgb, var(--st-accent) 45%, var(--st-text-primary));
+}
+
+.st-theme-plum .st-header-cell[aria-sort="ascending"],
+.st-theme-plum .st-header-cell[aria-sort="descending"] {
+  color: var(--st-text-primary);
+  box-shadow: inset 0 -2px 0 var(--st-accent);
+}
+
+.st-theme-plum .st-group-chip {
+  border-color: var(--st-accent);
+  background-color: var(--st-accent-subtle);
+}
+
+.st-theme-plum .st-bar-fill[data-tone="success"] {
+  background-color: var(--st-accent);
+}
+
 /* rowClassRules: people on leave. Setting the row tokens keeps hover and selection colors. */
 .demo-row-on-leave {
   --st-row-odd: color-mix(in srgb, var(--st-warning) 9%, var(--st-surface-elevated));
@@ -289,7 +376,7 @@ body {
 
 .demo-page-header p {
   margin: 4px 0 0;
-  color: #64748b;
+  color: var(--demo-text-muted);
   font-size: 13.5px;
 }
 
@@ -300,7 +387,9 @@ body {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  border-bottom: 1px solid #e2e8f0;
+  /* Focus scrolls a tab clear of the 32px edge fades */
+  scroll-padding-inline: 32px;
+  border-bottom: 1px solid var(--demo-border);
 }
 
 .demo-tab {
@@ -314,7 +403,7 @@ body {
   padding: 9px 14px;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
-  color: #475569;
+  color: var(--demo-text-secondary);
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
@@ -322,12 +411,38 @@ body {
 }
 
 .demo-tab:hover {
-  color: #0f172a;
+  color: var(--demo-text);
 }
 
-.demo-tab[aria-selected="true"] {
-  border-bottom-color: #2563eb;
-  color: #2563eb;
+.demo-tab[aria-current="page"] {
+  border-bottom-color: var(--demo-accent);
+  color: var(--demo-accent);
+}
+
+/* Drawn inside the tab: the strip's overflow clips anything outside it */
+.demo-tab:focus-visible {
+  outline: 2px solid var(--demo-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+/* On narrow screens the strip scrolls with its scrollbar hidden: fade each edge that hides tabs */
+.demo-tabs[data-overflow-end] {
+  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+}
+
+.demo-tabs[data-overflow-start] {
+  mask-image: linear-gradient(to left, black calc(100% - 32px), transparent);
+}
+
+.demo-tabs[data-overflow-start][data-overflow-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 32px,
+    black calc(100% - 32px),
+    transparent
+  );
 }
 
 .demo-employees-head {
@@ -341,7 +456,7 @@ body {
 
 .demo-feature-list {
   margin: 0;
-  color: #64748b;
+  color: var(--demo-text-muted);
   font-size: 13.5px;
 }
 
@@ -361,10 +476,12 @@ body {
   font-size: 18px;
 }
 
-.demo-showcase-intro p {
+/* The tagline is the summary of the "try this" list (closed on narrow screens) */
+.demo-try > summary {
   margin: 4px 0 8px;
-  color: #475569;
+  color: var(--demo-text-secondary);
   font-size: 14px;
+  cursor: pointer;
 }
 
 .demo-showcase-intro ul {
@@ -373,7 +490,7 @@ body {
   gap: 4px 24px;
   margin: 0;
   padding-left: 18px;
-  color: #334155;
+  color: var(--demo-text-soft);
   font-size: 13px;
 }
 
@@ -383,6 +500,10 @@ body {
 
 .demo-showcase-grid.demo-showcase-grid-fit {
   height: auto;
+}
+
+.demo-employees-grid {
+  height: clamp(520px, calc(100dvh - 220px), 960px);
 }
 
 .demo-instant {
@@ -399,8 +520,10 @@ body {
 .demo-instant textarea {
   height: 150px;
   padding: 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--demo-control-border);
   border-radius: 8px;
+  background: var(--demo-control-bg);
+  color: var(--demo-text);
   font:
     12.5px / 1.45 ui-monospace,
     SFMono-Regular,
@@ -413,17 +536,17 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #b91c1c;
+  color: var(--demo-danger);
   font-size: 13px;
 }
 
 .demo-btn-primary {
   height: 32px;
   padding: 0 14px;
-  border: 1px solid #2563eb;
+  border: 1px solid var(--demo-primary);
   border-radius: 6px;
-  background: #2563eb;
-  color: #fff;
+  background: var(--demo-primary);
+  color: var(--demo-on-primary);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -443,12 +566,6 @@ body {
   text-decoration: line-through;
 }
 
-@media (prefers-color-scheme: dark) {
-  .demo-tabs {
-    border-bottom-color: #2a3444;
-  }
-}
-
 /* Tabs with the theme and density pickers beside them (they apply to every tab) */
 .demo-tabbar {
   display: flex;
@@ -456,7 +573,7 @@ body {
   align-items: flex-end;
   gap: 8px 16px;
   margin: 0 0 16px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--demo-border);
 }
 
 .demo-tabbar .demo-tabs {
@@ -472,10 +589,24 @@ body {
   padding-bottom: 6px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .demo-tabbar {
-    border-bottom-color: #2a3444;
-  }
+/* On wide screens the Theme and Density popover is a plain row of selects, and the button
+   that opens it is hidden; the phone layout below turns it into a menu */
+.demo-view-menu-button {
+  display: none;
+}
+
+.demo-view-controls[popover] {
+  display: flex;
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  padding: 0 0 6px;
+  overflow: visible;
+  background: none;
+  color: inherit;
 }
 
 .demo-charts-deck {
@@ -493,4 +624,129 @@ body {
 .demo-row-milestone .st-cell[data-st-col-id="title"] {
   font-weight: 600;
   color: var(--st-accent);
+}
+
+/* ---------------------------------------------------------------- Phone layout
+   Same query as DEMO_NARROW_QUERY in demo-data.ts, which also gives the grids
+   heightMode 'content' and drops the floating filters: the page is the only thing that
+   scrolls, and the first rows show near the top of the screen. */
+@media (max-width: 640px) {
+  /* Still read by screen readers; the tabs say where you are */
+  .demo-page-header,
+  .demo-showcase-intro h2,
+  .demo-feature-list {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .demo-tabbar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .demo-tab {
+    padding: 9px 12px;
+  }
+
+  .demo-view-menu-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--demo-control-border);
+    border-radius: 7px;
+    background: var(--demo-control-bg);
+    color: var(--demo-text);
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    anchor-name: --demo-view-menu;
+  }
+
+  .demo-view-menu-button:focus-visible {
+    outline: 2px solid var(--demo-accent);
+    outline-offset: 2px;
+  }
+
+  .demo-view-controls[popover]:not(:popover-open) {
+    display: none;
+  }
+
+  /* Below the button where anchor positioning works, near the top right otherwise */
+  .demo-view-controls[popover]:popover-open {
+    position: fixed;
+    inset: 52px 12px auto auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--demo-control-border);
+    border-radius: 10px;
+    background: var(--demo-control-bg);
+    box-shadow: 0 10px 28px var(--demo-picker-shadow);
+  }
+
+  @supports (position-anchor: --demo-view-menu) {
+    .demo-view-controls[popover]:popover-open {
+      position-anchor: --demo-view-menu;
+      inset: auto;
+      top: anchor(bottom);
+      right: anchor(right);
+      margin-top: 6px;
+    }
+  }
+
+  .demo-showcase-intro {
+    margin-bottom: 10px;
+  }
+
+  .demo-try > summary {
+    margin: 0;
+  }
+
+  .demo-try[open] > summary {
+    margin-bottom: 8px;
+  }
+
+  /* Closed: the tagline on one line; open it for the whole tagline and the tips */
+  .demo-try:not([open]) > summary {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .demo-employees-head {
+    margin-bottom: 10px;
+  }
+
+  /* Dataset, Wrap and Live on one row: the select takes what is left */
+  .demo-controls {
+    flex: 1 1 100%;
+  }
+
+  .demo-controls select {
+    flex: 1 1 0;
+    min-width: 9rem;
+  }
+
+  .demo-label-long,
+  .demo-selected-badge {
+    display: none;
+  }
+
+  /* The grids take the height of their rows (heightMode 'content'), so the page scrolls them */
+  .demo-employees-grid,
+  .demo-showcase-grid {
+    height: auto;
+  }
 }

@@ -22,6 +22,7 @@ import {
 } from '@stramien/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyDemoPageTheme,
   applyRandomLiveTick,
   createMockServerDatasource,
   type DatasetMode,
@@ -42,12 +43,13 @@ import {
   loadSavedGridState,
   REGIONS,
   SAMPLE_EMPLOYEES,
+  STATUS_TONES,
   STATUSES,
   saveGridState,
   TEAMS,
   WORK_MODES,
 } from './demo-data';
-import { DemoTabs, ShowcasePanel, useHashTab } from './ShowcasePanel';
+import { DemoTabs, ShowcasePanel, useDemoNarrow, useHashTab } from './ShowcasePanel';
 
 const STATE_KEY = 'st-grid-demo-state-v7';
 const DEFAULT_COL_DEF: Partial<ColDef<Employee>> = {
@@ -97,27 +99,10 @@ const PINNED_SUMMARY_CONFIG = { label: 'Summary', labelColId: 'name' };
 const PAGE_SIZE_SELECTOR = [10, 25, 50, 100];
 const EMPLOYEES_PLUGINS = [gridCharts<Employee>()];
 
-const STATUS_PALETTE: Record<Employee['status'], { bg: string; color: string }> = {
-  Active: { bg: '#dcfce7', color: '#166534' },
-  Remote: { bg: '#dbeafe', color: '#1e40af' },
-  Onboarding: { bg: '#f3e8ff', color: '#6b21a8' },
-  'On Leave': { bg: '#fef3c7', color: '#92400e' },
-};
-
+/** The built-in badge, so the pill takes its colours from the theme (light and dark). */
 function StatusBadge({ value }: CellRendererParams<Employee, Employee['status']>) {
-  const style = STATUS_PALETTE[value] ?? { bg: '#e2e8f0', color: '#334155' };
   return (
-    <span
-      style={{
-        display: 'inline-flex',
-        padding: '2px 9px',
-        borderRadius: 999,
-        fontSize: 12,
-        fontWeight: 600,
-        backgroundColor: style.bg,
-        color: style.color,
-      }}
-    >
+    <span className="st-badge" data-tone={STATUS_TONES[value] ?? 'neutral'}>
       {value}
     </span>
   );
@@ -152,7 +137,6 @@ function SalaryBar({ value, formattedValue }: CellRendererParams<Employee, numbe
 }
 
 function EmployeeDetailPanel({ data: emp }: DetailCellRendererParams<Employee>) {
-  const badgeStyle = STATUS_PALETTE[emp.status] ?? { bg: '#e2e8f0', color: '#334155' };
   const totalComp = Math.round(emp.salary * (1 + emp.bonusPct / 100));
   const metricLabel = {
     fontSize: 11,
@@ -178,17 +162,7 @@ function EmployeeDetailPanel({ data: emp }: DetailCellRendererParams<Employee>) 
             · {emp.role} ({emp.department} / {emp.team} · {emp.level})
           </span>
         </div>
-        <span
-          style={{
-            display: 'inline-flex',
-            padding: '2px 9px',
-            borderRadius: 999,
-            fontSize: 12,
-            fontWeight: 600,
-            backgroundColor: badgeStyle.bg,
-            color: badgeStyle.color,
-          }}
-        >
+        <span className="st-badge" data-tone={STATUS_TONES[emp.status] ?? 'neutral'}>
           {emp.status}
         </span>
       </div>
@@ -260,6 +234,9 @@ function EmployeeDetailPanel({ data: emp }: DetailCellRendererParams<Employee>) 
 
 export function App() {
   const tab = useHashTab();
+  // Phone layout (see DEMO_NARROW_QUERY): the grids take the height of their rows, so the
+  // page is the only thing that scrolls, and the employees grid drops its floating filters
+  const narrow = useDemoNarrow();
   const [datasetMode, setDatasetMode] = useState<DatasetMode>('standard');
   const [employees, setEmployees] = useState<Employee[]>(() =>
     SAMPLE_EMPLOYEES.map((e) => ({ ...e })),
@@ -304,6 +281,9 @@ export function App() {
 
   const serverDatasource = useMemo(() => createMockServerDatasource(100000), []);
   const savedState = useMemo(() => loadSavedGridState(STATE_KEY), []);
+
+  // The page follows the grid theme (Auto follows the OS, Dark forces a dark page)
+  useEffect(() => applyDemoPageTheme(theme), [theme]);
 
   // Live updates of the employees grid pause on the other tabs
   useEffect(() => {
@@ -410,8 +390,6 @@ export function App() {
             pinned: 'left',
             dataType: 'number',
             filter: 'number',
-            aggFunc: 'count',
-            summaryFormatter: ({ value }) => `${value} rows`,
           },
           {
             field: 'name',
@@ -419,7 +397,7 @@ export function App() {
             width: 172,
             pinned: 'left',
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             validator: ({ value }) => (!String(value ?? '').trim() ? 'Name is required' : null),
           },
@@ -447,7 +425,7 @@ export function App() {
             headerName: 'Department',
             width: 136,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: DEPARTMENTS },
@@ -457,7 +435,7 @@ export function App() {
             headerName: 'Team',
             width: 146,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: TEAMS },
@@ -467,7 +445,7 @@ export function App() {
             headerName: 'Role',
             width: 205,
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
           },
           {
@@ -475,7 +453,7 @@ export function App() {
             headerName: 'Level',
             width: 92,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: LEVELS },
@@ -485,7 +463,7 @@ export function App() {
             headerName: 'Manager',
             width: 158,
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
           },
         ],
@@ -499,7 +477,7 @@ export function App() {
             headerName: 'Region',
             width: 102,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: REGIONS },
@@ -509,7 +487,7 @@ export function App() {
             headerName: 'Office',
             width: 134,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: LOCATIONS },
@@ -519,7 +497,7 @@ export function App() {
             headerName: 'Status',
             width: 122,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: STATUSES },
@@ -530,7 +508,7 @@ export function App() {
             headerName: 'Work Mode',
             type: 'workModeBadge',
             width: 118,
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: WORK_MODES },
@@ -717,15 +695,15 @@ export function App() {
         ],
       },
     ];
-  }, [wrapText, datasetMode, duplicateRow, canDeleteRow, deleteRow]);
+  }, [wrapText, narrow, datasetMode, duplicateRow, canDeleteRow, deleteRow]);
 
   const toggleBtnStyle = (active: boolean, disabled = false) => ({
     height: 32,
     padding: '0 11px',
     borderRadius: 6,
-    border: `1px solid ${active ? '#2563eb' : '#cbd5e1'}`,
-    background: active ? '#2563eb' : '#ffffff',
-    color: active ? '#ffffff' : '#0f172a',
+    border: `1px solid ${active ? 'var(--demo-primary)' : 'var(--demo-control-border)'}`,
+    background: active ? 'var(--demo-primary)' : 'var(--demo-control-bg)',
+    color: active ? 'var(--demo-on-primary)' : 'var(--demo-text)',
     fontSize: 13,
     fontWeight: 600,
     cursor: disabled ? 'not-allowed' : 'pointer',
@@ -749,8 +727,16 @@ export function App() {
       </header>
       <div className="demo-tabbar">
         <DemoTabs current={tab} />
-        {/* Theme and density apply to every tab's grid */}
-        <div className="demo-view-controls">
+        {/* Theme and density apply to every tab's grid; on phones they sit in a menu */}
+        <button
+          type="button"
+          className="demo-view-menu-button"
+          popoverTarget="demo-view-controls"
+          aria-label="Theme and density"
+        >
+          ⋯
+        </button>
+        <div className="demo-view-controls" id="demo-view-controls" popover="auto">
           <select
             className="demo-select"
             aria-label="Grid theme"
@@ -786,9 +772,9 @@ export function App() {
       </div>
 
       {tab !== 'employees' ? (
-        <ShowcasePanel key={tab} id={tab} theme={theme} density={density} />
+        <ShowcasePanel key={tab} id={tab} theme={theme} density={density} narrow={narrow} />
       ) : (
-        <div role="tabpanel" aria-labelledby="tab-btn-employees">
+        <section aria-labelledby="tab-btn-employees">
           <div className="demo-employees-head">
             <p className="demo-feature-list">
               25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
@@ -834,7 +820,7 @@ export function App() {
                 onClick={() => setWrapText((v) => !v)}
                 style={toggleBtnStyle(wrapText, false)}
               >
-                {wrapText ? 'Wrap Text: On' : 'Wrap Text: Off'}
+                Wrap<span className="demo-label-long"> Text</span>: {wrapText ? 'On' : 'Off'}
               </button>
 
               <button
@@ -843,19 +829,20 @@ export function App() {
                 onClick={() => setLiveUpdates((v) => !v)}
                 style={toggleBtnStyle(liveUpdates, datasetMode === 'serverSide')}
               >
-                {liveUpdates ? '⏸ Pause Live' : '▶ Live Updates'}
+                {liveUpdates ? '⏸ Pause' : '▶ Live'}
+                <span className="demo-label-long">{liveUpdates ? ' Live' : ' Updates'}</span>
               </button>
 
-              <span style={{ fontSize: 13, fontWeight: 600, color: '#2563eb' }}>
+              <span
+                className="demo-selected-badge"
+                style={{ fontSize: 13, fontWeight: 600, color: 'var(--demo-accent)' }}
+              >
                 {selectedCount} selected
               </span>
             </div>
           </div>
 
-          <section
-            className={getDemoThemeClass(theme)}
-            style={{ height: 'clamp(520px, calc(100dvh - 220px), 960px)' }}
-          >
+          <section className={`demo-employees-grid ${getDemoThemeClass(theme)}`.trim()}>
             <StramienGrid
               rowData={employees}
               columnDefs={columnDefs}
@@ -882,6 +869,7 @@ export function App() {
               pagination={paginationEnabled}
               paginationPageSize={25}
               paginationPageSizeSelector={PAGE_SIZE_SELECTOR}
+              heightMode={narrow ? 'content' : 'fill'}
               initialState={savedState}
               enableCellChangeFlash
               theme={DEMO_THEME_BASE[theme]}
@@ -897,7 +885,7 @@ export function App() {
               loading={firstBatchLoading}
             />
           </section>
-        </div>
+        </section>
       )}
     </main>
   );

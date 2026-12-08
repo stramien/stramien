@@ -1,4 +1,5 @@
 import type {
+  BadgeTone,
   GridState,
   GridThemeMode,
   ServerSideDatasource,
@@ -21,6 +22,30 @@ export function getDemoThemeClass(themeId: DemoThemeId): string {
   return themeId === 'auto' || themeId === 'light' || themeId === 'dark'
     ? ''
     : `st-theme-${themeId}`;
+}
+
+/**
+ * The page class for a theme choice: `page-theme-auto`, `-light` or `-dark`, from the
+ * choice's base mode (so Terminal gives a dark page and Nordic a light one).
+ */
+export function getDemoPageThemeClass(themeId: DemoThemeId): string {
+  return `page-theme-${DEMO_THEME_BASE[themeId]}`;
+}
+
+/**
+ * Lets the demo page follow the grid theme: puts the page class of `themeId` on `root`
+ * (the `<html>` element by default) and removes any other `page-theme-*` class.
+ * styles.css switches the page's `color-scheme`, and so its colours, on that class.
+ */
+export function applyDemoPageTheme(
+  themeId: DemoThemeId,
+  root: HTMLElement = document.documentElement,
+): void {
+  const next = getDemoPageThemeClass(themeId);
+  for (const cls of [...root.classList]) {
+    if (cls.startsWith('page-theme-') && cls !== next) root.classList.remove(cls);
+  }
+  root.classList.add(next);
 }
 
 export type Department =
@@ -69,6 +94,7 @@ export interface Employee {
 
 export type DatasetMode =
   | 'standard'
+  | 'grouped'
   | 'orgTree'
   | 'virtual10k'
   | 'virtual50k'
@@ -90,6 +116,18 @@ export const DEPARTMENTS: Department[] = [
 export const LEVELS: EmployeeLevel[] = ['L3', 'L4', 'L5', 'L6', 'L7', 'VP'];
 export const REGIONS: Region[] = ['EMEA', 'AMER', 'APAC'];
 export const STATUSES: EmployeeStatus[] = ['Active', 'Remote', 'On Leave', 'Onboarding'];
+
+/**
+ * The badge tone of each status. Render the pill as `<span class="st-badge" data-tone="…">`
+ * so its colours come from the theme tokens and work in light and dark themes alike.
+ */
+export const STATUS_TONES: Record<EmployeeStatus, BadgeTone> = {
+  Active: 'success',
+  Remote: 'info',
+  Onboarding: 'purple',
+  'On Leave': 'warning',
+};
+
 export const WORK_MODES: WorkMode[] = ['Hybrid', 'Remote', 'On-site'];
 
 const OFFICES_BY_REGION: Record<Region, string[]> = {
@@ -1128,4 +1166,95 @@ export function saveGridState(storageKey: string, state: GridState): void {
   } catch {
     // Ignore storage quota / private mode errors
   }
+}
+
+// ---------------------------------------------------------------- Demo tab strip
+
+/** Width in px of the faded edges of the demo tab strip (matches the CSS mask). */
+const DEMO_TAB_FADE_PX = 32;
+
+/**
+ * Marks the edges of the demo tab strip that hide tabs, so the CSS can fade
+ * them: `data-overflow-start` and `data-overflow-end` are present while tabs
+ * are cut off on that side. On a phone the strip scrolls sideways with its
+ * scrollbar hidden, so the fade is the only cue that more demos exist.
+ */
+export function updateDemoTabOverflow(list: HTMLElement): void {
+  const max = list.scrollWidth - list.clientWidth;
+  list.toggleAttribute('data-overflow-start', list.scrollLeft > 1);
+  list.toggleAttribute('data-overflow-end', list.scrollLeft < max - 1);
+}
+
+/**
+ * Scrolls the demo tab strip sideways so the tab `tab-btn-<tabId>` is fully
+ * visible and clear of the edge fades. Only the strip scrolls, never the page,
+ * so a row link followed further down the page does not jump back up.
+ */
+export function revealDemoTab(list: HTMLElement, tabId: string): void {
+  const tab = Array.from(list.children).find((el) => el.id === `tab-btn-${tabId}`);
+  if (tab) {
+    const strip = list.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    const max = Math.max(0, list.scrollWidth - list.clientWidth);
+    let target = list.scrollLeft;
+    if (box.left < strip.left + DEMO_TAB_FADE_PX) {
+      target -= strip.left + DEMO_TAB_FADE_PX - box.left;
+    } else if (box.right > strip.right - DEMO_TAB_FADE_PX) {
+      target += box.right - (strip.right - DEMO_TAB_FADE_PX);
+    }
+    target = Math.max(0, Math.min(max, Math.round(target)));
+    if (target !== list.scrollLeft) list.scrollLeft = target;
+  }
+  updateDemoTabOverflow(list);
+}
+
+/**
+ * Keeps the edge fades of the demo tab strip in step while it scrolls or
+ * resizes. Returns a function that stops watching.
+ */
+export function watchDemoTabOverflow(list: HTMLElement): () => void {
+  const update = () => updateDemoTabOverflow(list);
+  update();
+  list.addEventListener('scroll', update, { passive: true });
+  if (typeof ResizeObserver === 'undefined') {
+    window.addEventListener('resize', update);
+    return () => {
+      list.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }
+  const observer = new ResizeObserver(update);
+  observer.observe(list);
+  return () => {
+    list.removeEventListener('scroll', update);
+    observer.disconnect();
+  };
+}
+
+// ---------------------------------------------------------------- Phone layout
+
+/**
+ * Media query for the phone layout. The demo stylesheets use the same query: on a
+ * narrow screen the page header is hidden visually, Theme and Density move into a
+ * menu, the "try this" list collapses, and the grids take the height of their rows
+ * (`heightMode: 'content'`), so the page is the only thing that scrolls.
+ */
+export const DEMO_NARROW_QUERY = '(max-width: 640px)';
+
+/** Whether the screen is narrow enough for the phone layout ({@link DEMO_NARROW_QUERY}). */
+export function isDemoNarrow(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia(DEMO_NARROW_QUERY).matches;
+}
+
+/**
+ * Calls `onChange` each time the screen switches between the phone layout and the
+ * wide one (say, when a tablet is turned). Returns a function that stops watching.
+ */
+export function watchDemoNarrow(onChange: (narrow: boolean) => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const query = window.matchMedia(DEMO_NARROW_QUERY);
+  const listener = (e: { matches: boolean }) => onChange(e.matches);
+  query.addEventListener('change', listener);
+  return () => query.removeEventListener('change', listener);
 }

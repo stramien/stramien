@@ -20,6 +20,7 @@ import {
   sparklineColumn,
 } from '@stramien/core';
 import {
+  applyDemoPageTheme,
   applyRandomLiveTick,
   createMockServerDatasource,
   type DatasetMode,
@@ -35,22 +36,29 @@ import {
   generateLargeEmployees,
   generateOrgTreeEmployees,
   getDemoThemeClass,
+  isDemoNarrow,
   LEVELS,
   LOCATIONS,
   loadSavedGridState,
   REGIONS,
+  revealDemoTab,
   SAMPLE_EMPLOYEES,
+  STATUS_TONES,
   STATUSES,
   saveGridState,
   TEAMS,
   WORK_MODES,
+  watchDemoNarrow,
+  watchDemoTabOverflow,
 } from './demo-data';
+import { buildDetailCard } from './detail-card';
 import {
   type AnyRow,
   INSTANT_SAMPLE,
   parseInstantJson,
   SHOWCASES,
   type Showcase,
+  showcaseHeightMode,
   showcaseOptions,
   tabFromHash,
 } from './showcases';
@@ -87,8 +95,12 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
   }),
 };
 
-document.body.style.cssText =
-  "margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;color:#0f172a;";
+// The page follows the grid theme; styles.css styles the body (Auto follows the OS)
+applyDemoPageTheme('auto');
+
+// Phone layout (see DEMO_NARROW_QUERY): the grids take the height of their rows, so the page
+// is the only thing that scrolls, and the employees grid drops its floating filters
+let narrow = isDemoNarrow();
 
 const app = document.getElementById('app')!;
 app.innerHTML = `
@@ -98,8 +110,9 @@ app.innerHTML = `
       <p>One grid library, eight demos. Each tab shows a different side of it.</p>
     </header>
     <div class="demo-tabbar">
-      <div class="demo-tabs" role="tablist" aria-label="Demos" id="demoTabs"></div>
-      <div class="demo-view-controls">
+      <nav class="demo-tabs" aria-label="Demos" id="demoTabs"></nav>
+      <button type="button" class="demo-view-menu-button" popovertarget="demo-view-controls" aria-label="Theme and density">⋯</button>
+      <div class="demo-view-controls" id="demo-view-controls" popover>
         <select id="themeSelect" class="demo-select" aria-label="Grid theme">
           <optgroup label="Built-in">
             <option value="auto">Theme: Auto</option>
@@ -119,7 +132,7 @@ app.innerHTML = `
         </select>
       </div>
     </div>
-    <div id="tab-employees" role="tabpanel" aria-labelledby="tab-btn-employees">
+    <div id="tab-employees" role="region" aria-labelledby="tab-btn-employees">
       <div class="demo-employees-head">
         <p class="demo-feature-list">
           25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row actions · Infinite scroll · 500–50k rows · Server-side 100k
@@ -134,18 +147,20 @@ app.innerHTML = `
           <option value="infinite">Data: Infinite scroll (50 at a time)</option>
           <option value="serverSide">Data: Server-Side (100k async)</option>
         </select>
-        <button id="wrapBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid #2563eb; background:#2563eb; color:#fff; font-size:13px; font-weight:600; cursor:pointer;">Wrap Text: On</button>
-        <button id="liveBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-size:13px; font-weight:600; cursor:pointer;">▶ Live Updates</button>
-        <span id="selectedBadge" style="font-size:13px; color:#2563eb; font-weight:600;">0 selected</span>
+        <button id="wrapBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid var(--demo-primary); background:var(--demo-primary); color:var(--demo-on-primary); font-size:13px; font-weight:600; cursor:pointer;">Wrap<span class="demo-label-long"> Text</span>: <span id="wrapState">On</span></button>
+        <button id="liveBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid var(--demo-control-border); background:var(--demo-control-bg); color:var(--demo-text); font-size:13px; font-weight:600; cursor:pointer;">▶ Live<span class="demo-label-long"> Updates</span></button>
+        <span id="selectedBadge" class="demo-selected-badge" style="font-size:13px; color:var(--demo-accent); font-weight:600;">0 selected</span>
       </div>
       </div>
-      <section id="grid" style="height: clamp(520px, calc(100dvh - 220px), 960px);"></section>
+      <section id="grid" class="demo-employees-grid"></section>
     </div>
-    <div id="tab-showcase" role="tabpanel" hidden>
+    <div id="tab-showcase" role="region" hidden>
       <div class="demo-showcase-intro">
         <h2 id="scTitle"></h2>
-        <p id="scTagline"></p>
-        <ul id="scTry"></ul>
+        <details class="demo-try" id="scTryBox">
+          <summary id="scTagline"></summary>
+          <ul id="scTry"></ul>
+        </details>
       </div>
       <div class="demo-instant" id="scInstant" hidden>
         <textarea id="scJson" spellcheck="false" aria-label="JSON rows"></textarea>
@@ -159,13 +174,6 @@ app.innerHTML = `
     </div>
   </main>
 `;
-
-const statusColors: Record<Employee['status'], { bg: string; fg: string }> = {
-  Active: { bg: '#dcfce7', fg: '#166534' },
-  Remote: { bg: '#dbeafe', fg: '#1e40af' },
-  Onboarding: { bg: '#f3e8ff', fg: '#6b21a8' },
-  'On Leave': { bg: '#fef3c7', fg: '#92400e' },
-};
 
 let wrapText = true;
 let datasetMode: DatasetMode = 'standard';
@@ -207,8 +215,6 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           pinned: 'left',
           dataType: 'number',
           filter: 'number',
-          aggFunc: 'count',
-          summaryFormatter: ({ value }) => `${value} rows`,
         },
         {
           field: 'name',
@@ -216,7 +222,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           width: 172,
           pinned: 'left',
           filter: 'text',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           validator: ({ value }) => (!String(value ?? '').trim() ? 'Name is required' : null),
         },
@@ -244,7 +250,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Department',
           width: 136,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: DEPARTMENTS },
@@ -255,7 +261,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Team',
           width: 146,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: TEAMS },
@@ -266,7 +272,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Role',
           width: 205,
           filter: 'text',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
         },
         {
@@ -274,7 +280,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Level',
           width: 92,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: LEVELS },
@@ -284,7 +290,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Manager',
           width: 158,
           filter: 'text',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
         },
       ],
@@ -298,7 +304,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Region',
           width: 102,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: REGIONS },
@@ -308,7 +314,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Office',
           width: 134,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: LOCATIONS },
@@ -318,16 +324,17 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Status',
           width: 122,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: STATUSES },
           cellRenderer: ({ value }) => {
             const status = value as Employee['status'];
+            // The built-in badge takes its colours from the theme tokens
             const pill = document.createElement('span');
-            const colors = statusColors[status] ?? { bg: '#e2e8f0', fg: '#334155' };
+            pill.className = 'st-badge';
+            pill.dataset.tone = STATUS_TONES[status] ?? 'neutral';
             pill.textContent = status;
-            pill.style.cssText = `display:inline-flex;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:${colors.bg};color:${colors.fg};`;
             return pill;
           },
         },
@@ -336,7 +343,7 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           headerName: 'Work Mode',
           type: 'workModeBadge',
           width: 118,
-          floatingFilter: true,
+          floatingFilter: !narrow,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: WORK_MODES },
@@ -586,27 +593,7 @@ const api = createGrid<Employee>(document.getElementById('grid')!, {
   treeExpandAllControl: 'header',
   cellSelection: true,
   detailCellRenderer: ({ data: emp }) => {
-    const colors = statusColors[emp.status] ?? { bg: '#e2e8f0', fg: '#334155' };
-    const totalComp = Math.round(emp.salary * (1 + emp.bonusPct / 100));
-    const card = document.createElement('div');
-    card.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
-    card.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <div><strong>${emp.name}</strong><span style="color:var(--st-text-secondary,#64748b);font-size:13px;"> · ${emp.role} (${emp.department} / ${emp.team} · ${emp.level})</span></div>
-        <span style="display:inline-flex;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:${colors.bg};color:${colors.fg};">${emp.status}</span>
-      </div>
-      <p style="margin:0;font-size:13px;color:var(--st-text-secondary,#475569);">${emp.notes}</p>
-      <div style="display:flex;flex-wrap:wrap;gap:20px;padding-top:6px;border-top:1px solid var(--st-border-color,#e2e8f0);">
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Base Salary</span><span style="font-size:13.5px;font-weight:600;">${formatSalary(emp.salary)}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Bonus (${emp.bonusPct}%)</span><span style="font-size:13.5px;font-weight:600;">${formatSalary(Math.round((emp.salary * emp.bonusPct) / 100))}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Total Comp</span><span style="font-size:13.5px;font-weight:600;">${formatSalary(totalComp)}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Rating / Capacity</span><span style="font-size:13.5px;font-weight:600;">${formatRating(emp.performance)} · ${formatPercent(emp.utilization)}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Manager</span><span style="font-size:13.5px;font-weight:600;">${emp.manager}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Office</span><span style="font-size:13.5px;font-weight:600;">${emp.location} (${emp.region} · ${emp.workMode})</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Hired</span><span style="font-size:13.5px;font-weight:600;">${emp.hiredAt}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Email</span><span style="font-size:13.5px;font-weight:600;">${emp.email}</span></div>
-      </div>
-    `;
+    const card = buildDetailCard(emp);
     const trendHost = document.createElement('div');
     trendHost.className = 'demo-detail-chart';
     card.appendChild(trendHost);
@@ -630,6 +617,7 @@ const api = createGrid<Employee>(document.getElementById('grid')!, {
   pagination: true,
   paginationPageSize: 25,
   paginationPageSizeSelector: [10, 25, 50, 100],
+  heightMode: narrow ? 'content' : 'fill',
   initialState: loadSavedGridState(STATE_KEY),
   enableCellChangeFlash: true,
   onSelectionChanged: ({ selectedRows }) => {
@@ -671,34 +659,41 @@ const api = createGrid<Employee>(document.getElementById('grid')!, {
 const wrapBtn = document.getElementById('wrapBtn') as HTMLButtonElement;
 wrapBtn.addEventListener('click', () => {
   wrapText = !wrapText;
-  wrapBtn.textContent = wrapText ? 'Wrap Text: On' : 'Wrap Text: Off';
-  wrapBtn.style.background = wrapText ? '#2563eb' : '#fff';
-  wrapBtn.style.borderColor = wrapText ? '#2563eb' : '#cbd5e1';
-  wrapBtn.style.color = wrapText ? '#fff' : '#0f172a';
+  document.getElementById('wrapState')!.textContent = wrapText ? 'On' : 'Off';
+  wrapBtn.style.background = wrapText ? 'var(--demo-primary)' : 'var(--demo-control-bg)';
+  wrapBtn.style.borderColor = wrapText ? 'var(--demo-primary)' : 'var(--demo-control-border)';
+  wrapBtn.style.color = wrapText ? 'var(--demo-on-primary)' : 'var(--demo-text)';
   api.setColumnDefs(buildColumnDefs());
 });
 
 const liveBtn = document.getElementById('liveBtn') as HTMLButtonElement;
+/** Phones show the short label ("▶ Live"); the rest is hidden by styles.css. */
+function setLiveLabel(icon: string, short: string, rest: string): void {
+  const long = document.createElement('span');
+  long.className = 'demo-label-long';
+  long.textContent = rest;
+  liveBtn.replaceChildren(`${icon} ${short}`, long);
+}
 let liveTimer: ReturnType<typeof setInterval> | null = null;
 const stopLive = () => {
   if (liveTimer) {
     clearInterval(liveTimer);
     liveTimer = null;
   }
-  liveBtn.textContent = '▶ Live Updates';
-  liveBtn.style.background = '#fff';
-  liveBtn.style.borderColor = '#cbd5e1';
-  liveBtn.style.color = '#0f172a';
+  setLiveLabel('▶', 'Live', ' Updates');
+  liveBtn.style.background = 'var(--demo-control-bg)';
+  liveBtn.style.borderColor = 'var(--demo-control-border)';
+  liveBtn.style.color = 'var(--demo-text)';
 };
 
 liveBtn.addEventListener('click', () => {
   if (liveTimer) {
     stopLive();
   } else {
-    liveBtn.textContent = '⏸ Pause Live';
-    liveBtn.style.background = '#2563eb';
-    liveBtn.style.borderColor = '#2563eb';
-    liveBtn.style.color = '#fff';
+    setLiveLabel('⏸', 'Pause', ' Live');
+    liveBtn.style.background = 'var(--demo-primary)';
+    liveBtn.style.borderColor = 'var(--demo-primary)';
+    liveBtn.style.color = 'var(--demo-on-primary)';
     liveTimer = setInterval(() => {
       const tick = applyRandomLiveTick(rows);
       rows = tick.nextRows;
@@ -775,7 +770,10 @@ let themeId: DemoThemeId = 'auto';
 let density: GridDensity = 'default';
 document.getElementById('themeSelect')!.addEventListener('change', (e) => {
   themeId = (e.target as HTMLSelectElement).value as DemoThemeId;
-  gridHost.className = getDemoThemeClass(themeId);
+  gridHost.className = ['demo-employees-grid', getDemoThemeClass(themeId)]
+    .filter(Boolean)
+    .join(' ');
+  applyDemoPageTheme(themeId);
   api.setTheme(DEMO_THEME_BASE[themeId]);
   requestAnimationFrame(() => api.refreshCells());
   applyShowcaseLook();
@@ -798,16 +796,17 @@ for (const tab of TABS) {
   link.href = `#${tab.id}`;
   link.id = `tab-btn-${tab.id}`;
   link.className = 'demo-tab';
-  link.setAttribute('role', 'tab');
   link.textContent = tab.title;
   tabsEl.appendChild(link);
 }
+watchDemoTabOverflow(tabsEl);
 
 const employeesPanel = document.getElementById('tab-employees')!;
 const showcasePanel = document.getElementById('tab-showcase')!;
 const showcaseHost = document.getElementById('showcaseGrid')!;
 const chartsDeckEl = document.getElementById('scChartsDeck')!;
 const instantBox = document.getElementById('scInstant')!;
+const tryBox = document.getElementById('scTryBox') as HTMLDetailsElement;
 const jsonInput = document.getElementById('scJson') as HTMLTextAreaElement;
 const jsonError = document.getElementById('scJsonError')!;
 let showcaseApi: GridApi<AnyRow> | null = null;
@@ -854,6 +853,7 @@ function mountShowcase(sc: Showcase, override: Partial<GridOptions<AnyRow>> = {}
   applyShowcaseLook();
   showcaseApi = createGrid(showcaseHost, {
     ...showcaseOptions(sc, override),
+    heightMode: showcaseHeightMode(sc, narrow),
     theme: DEMO_THEME_BASE[themeId],
     density,
   } as GridOptions<AnyRow>);
@@ -890,8 +890,10 @@ function showTab(): void {
   const id = tabFromHash(location.hash);
   for (const tab of TABS) {
     const link = document.getElementById(`tab-btn-${tab.id}`)!;
-    link.setAttribute('aria-selected', tab.id === id ? 'true' : 'false');
+    if (tab.id === id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   }
+  revealDemoTab(tabsEl, id);
   employeesPanel.hidden = id !== 'employees';
   showcasePanel.hidden = id === 'employees';
   if (id === 'employees') {
@@ -907,6 +909,7 @@ function showTab(): void {
   showcasePanel.setAttribute('aria-labelledby', `tab-btn-${id}`);
   document.getElementById('scTitle')!.textContent = sc.title;
   document.getElementById('scTagline')!.textContent = sc.tagline;
+  tryBox.open = !narrow;
   const tryList = document.getElementById('scTry')!;
   tryList.innerHTML = '';
   for (const tip of sc.tryThis) {
@@ -934,3 +937,11 @@ document.getElementById('scJsonApply')!.addEventListener('click', () => {
 
 window.addEventListener('hashchange', showTab);
 showTab();
+
+watchDemoNarrow((next) => {
+  narrow = next;
+  api.updateOptions({ heightMode: narrow ? 'content' : 'fill', columnDefs: buildColumnDefs() });
+  const sc = SHOWCASES.find((s) => s.id === currentShowcase);
+  if (sc) showcaseApi?.updateOptions({ heightMode: showcaseHeightMode(sc, narrow) });
+  tryBox.open = !narrow;
+});
