@@ -1734,12 +1734,12 @@ export interface GridOptions<TData = Record<string, unknown>> {
   // Appearance & accessibility
   rowHeight?: number;
   /**
-   * The columns always fill the grid's width exactly, in proportion to their `width`: on
-   * first display, when the grid resizes, and when columns are shown, hidden or pinned. A
-   * column the user resizes keeps that width (also in `getState`), and the others fit around
-   * it; `resetState()` lets it fit again. Columns only grow to fill the width: none gets
-   * narrower than its `width` (or its `minWidth` when it has no `width`), so when they do not
-   * fit the grid scrolls sideways. Row-drag grip columns keep their width.
+   * The columns grow to fill the grid's width, in proportion to their `width`: on first
+   * display, when the grid resizes, and when columns are shown, hidden or pinned. A column
+   * the user resizes keeps that width (also in `getState`), and the others fit around it;
+   * `resetState()` lets it fit again. Columns only grow: none gets narrower than its `width`
+   * (or its `minWidth` when it has no `width`), so when they do not fit the grid scrolls
+   * sideways. Row-drag grip columns keep their width.
    */
   fitColumns?: boolean;
   /**
