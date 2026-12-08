@@ -786,10 +786,14 @@
     border-bottom: 1px solid var(--st-border-color);
   }
 
+  /* The label is a sticky span (.st-header-group-label) aligned to the start, so it stays
+     readable while its span scrolls partly out of view. The cell must not be a scroll
+     container: overflow: hidden here would make the cell the label's scrollport and stop it
+     sticking. overflow: clip clips without being one. */
   .st-header-group-cell {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     flex-shrink: 0;
     height: 32px;
     padding: 0 var(--st-cell-padding-x);
@@ -801,8 +805,20 @@
     color: var(--st-text-secondary);
     user-select: none;
     white-space: nowrap;
+    overflow: clip;
+  }
+
+  /* Sticks to the start of the centre zone's scrollport (.st-zone-center scrolls by
+     scrollLeft), a padding's width in, and never leaves its own cell. In the pinned zones
+     nothing scrolls, so it stays put and max-width plus the ellipsis clamp it to the cell. */
+  .st-header-group-label {
+    position: sticky;
+    inset-inline-start: var(--st-cell-padding-x);
+    min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .st-header-group-cell:last-child {
