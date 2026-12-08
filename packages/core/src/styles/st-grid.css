@@ -3004,6 +3004,41 @@
     padding: 12px 14px;
   }
 
+  /* The group/pivot bar is one row that scrolls sideways (C146), instead of a line per zone.
+     The 4px block padding keeps the chip buttons' focus ring inside the scroll box. */
+  .st-grid.st-narrow .st-group-bar {
+    flex-wrap: nowrap;
+    gap: 6px 14px;
+    padding: 4px 10px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 10px;
+    scrollbar-width: thin;
+  }
+
+  .st-grid.st-narrow .st-group-bar-zone {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    scroll-snap-align: start;
+  }
+
+  .st-grid.st-narrow .st-group-bar-label {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .st-grid.st-narrow .st-group-bar-empty {
+    white-space: nowrap;
+  }
+
+  .st-grid.st-narrow .st-group-chip,
+  .st-grid.st-narrow .st-group-bar-switch {
+    flex-shrink: 0;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
   /* ================= Select Controls ================= */
   .st-floating-select,
   .st-popover-select,
