@@ -248,6 +248,8 @@ body {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  /* Focus scrolls a tab clear of the 32px edge fades */
+  scroll-padding-inline: 32px;
   border-bottom: 1px solid var(--demo-border);
 }
 

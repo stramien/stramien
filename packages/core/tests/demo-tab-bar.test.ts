@@ -188,6 +188,8 @@ describe('demo tab bar (overflow cue, focus ring, nav semantics)', () => {
         expect(ruleBody(css, '.demo-tabs[data-overflow-start][data-overflow-end]')).toContain(
           'mask-image',
         );
+        // A tab focused from the keyboard scrolls clear of the fade, ring included
+        expect(ruleBody(css, '.demo-tabs')).toMatch(/scroll-padding-inline:\s*32px/);
       });
 
       it('watches the overflow and reveals the active tab', () => {
