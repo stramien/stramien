@@ -97,7 +97,7 @@ jsdom does no layout: every `getBoundingClientRect`, `clientHeight` and `offsetW
 
 All `@stramien/*` packages are released together on one version, with [changesets](https://github.com/changesets/changesets). `.changeset/config.json` puts them in one `fixed` group, so a changeset for any package bumps all five. Internal ranges (such as the `@stramien/core` and `@stramien/charts` peers) are written as `workspace:^`, and pnpm replaces them with `^X.Y.Z` when it publishes, so nobody edits them by hand.
 
-The changesets commands need Node.js 22.11 or newer.
+The changesets commands need Node.js 22.11+, 24 or 26+ (`@changesets/cli` 3 does not run on Node 20, 23 or 25).
 
 ### In each pull request
 

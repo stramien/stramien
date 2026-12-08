@@ -11,8 +11,8 @@
 //                                                  Run by .github/workflows/publish.yml before it
 //                                                  publishes. Node built-ins only: it runs before
 //                                                  `pnpm install`.
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const dependencyFields = [
@@ -119,7 +119,8 @@ function main([command, tag]) {
   return 2;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// Node resolves symlinks in import.meta.url, so compare with the real path of the script argument
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (error) {
