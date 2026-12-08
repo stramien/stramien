@@ -25,6 +25,7 @@ pnpm test
 | `pnpm test` | Run Vitest unit & integration test suites |
 | `pnpm test:browser` | Run the real-browser tests in headless Chromium (see [Browser tests](#browser-tests)) |
 | `pnpm typecheck` | Run TypeScript checks across all packages and demos |
+| `pnpm typecheck:tests` | Typecheck every package's tests against the source (`tsconfig.test.json`). Not yet part of `pnpm typecheck` or CI: some known test-only errors remain |
 | `pnpm lint` | Run Biome linter and formatter checks |
 | `pnpm lint:fix` | Auto-fix safe Biome lint and formatting issues |
 | `pnpm dev:angular` | Start the Angular 19 playground (`http://localhost:4200`) |

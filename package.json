@@ -29,6 +29,7 @@
     "test:watch": "vitest",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "typecheck": "pnpm -r typecheck",
+    "typecheck:tests": "tsc -p tsconfig.test.json",
     "check:packages": "node scripts/check-packages.mjs",
     "size": "size-limit",
     "lint": "biome check . --error-on-warnings",

@@ -1,0 +1,30 @@
+{
+  // Typechecks every package's tests (and the shared vitest setup) against the library source:
+  // `pnpm typecheck:tests`. Vitest strips types without checking them, and each package's own
+  // tsconfig only includes src, so without this the tests, the main consumers of the public types,
+  // are never checked. The paths mirror the source aliases in vitest.config.ts so a stale or
+  // missing dist build does not matter. Node built-ins come from packages/core/tests/env.d.ts
+  // (@types/node is not a dependency). @types/react-dom is a devDependency of @stramien/react only,
+  // so the react-dom paths point the charts tests at that copy.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false,
+    "jsx": "react-jsx",
+    "experimentalDecorators": true,
+    "types": [],
+    "baseUrl": ".",
+    "paths": {
+      "@stramien/core": ["packages/core/src/index.ts"],
+      "@stramien/core/locales": ["packages/core/src/locales.ts"],
+      "@stramien/charts": ["packages/charts/src/index.ts"],
+      "@stramien/charts/react": ["packages/charts/src/react.tsx"],
+      "@stramien/charts/vue": ["packages/charts/src/vue.ts"],
+      "react-dom": ["packages/react/node_modules/@types/react-dom/index.d.ts"],
+      "react-dom/client": ["packages/react/node_modules/@types/react-dom/client.d.ts"]
+    }
+  },
+  "include": ["packages/*/tests/**/*.ts", "packages/*/tests/**/*.tsx", "vitest.setup.ts"]
+}
