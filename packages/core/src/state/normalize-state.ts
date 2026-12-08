@@ -5,6 +5,7 @@ import type {
   FilterModel,
   GridLayout,
   GridState,
+  PartialGridState,
   SortModelItem,
 } from '../api/types.js';
 
@@ -125,13 +126,13 @@ function normalizeCondition(
  * instead of letting a bad value throw inside the grid. Column ids are not checked against
  * the columns: the grid already ignores ids it does not know.
  */
-export function normalizeState(input: unknown, issues: string[] = []): Partial<GridState> {
+export function normalizeState(input: unknown, issues: string[] = []): PartialGridState {
   if (input === undefined || input === null) return {};
   if (!isRecord(input)) {
     issues.push('state');
     return {};
   }
-  const out: Partial<GridState> = {};
+  const out: PartialGridState = {};
 
   if (input.columns !== undefined) {
     if (Array.isArray(input.columns)) {
@@ -201,7 +202,7 @@ export function normalizeState(input: unknown, issues: string[] = []): Partial<G
 
   if (input.pagination !== undefined) {
     if (isRecord(input.pagination)) {
-      const pagination: { currentPage?: number; pageSize?: number } = {};
+      const pagination: NonNullable<PartialGridState['pagination']> = {};
       const { currentPage, pageSize } = input.pagination;
       if (currentPage !== undefined) {
         if (typeof currentPage === 'number' && Number.isFinite(currentPage) && currentPage >= 0) {
@@ -214,7 +215,7 @@ export function normalizeState(input: unknown, issues: string[] = []): Partial<G
         } else issues.push('pagination.pageSize');
       }
       // Either may be missing: applyState and initialState read them one at a time
-      out.pagination = pagination as GridState['pagination'];
+      out.pagination = pagination;
     } else issues.push('pagination');
   }
 
@@ -226,7 +227,7 @@ export function normalizeState(input: unknown, issues: string[] = []): Partial<G
  * the warnings given before (one set per grid), so restoring the same bad state again does
  * not repeat it.
  */
-export function normalizeStateWithWarning(input: unknown, warned: Set<string>): Partial<GridState> {
+export function normalizeStateWithWarning(input: unknown, warned: Set<string>): PartialGridState {
   const issues: string[] = [];
   const state = normalizeState(input, issues);
   if (issues.length > 0) {

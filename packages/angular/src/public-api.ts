@@ -105,6 +105,7 @@ export type {
   NumberFilterOperator,
   PaginationChangedEvent,
   PaginationState,
+  PartialGridState,
   PercentColumnOptions,
   PinnedDirection,
   PinnedSummaryConfig,

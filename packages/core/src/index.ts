@@ -87,6 +87,7 @@ export type {
   NumberFilterOperator,
   PaginationChangedEvent,
   PaginationState,
+  PartialGridState,
   PinnedDirection,
   PinnedSummaryConfig,
   PivotChangedEvent,

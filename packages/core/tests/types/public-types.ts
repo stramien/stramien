@@ -11,8 +11,11 @@ import {
   createGrid,
   currencyColumn,
   type DetailCellRenderer,
+  type GridApi,
   type GridOptions,
+  type GridState,
   inferColumnDefs,
+  type PartialGridState,
   percentColumn,
   type ServerSideDatasource,
 } from '../../src/index.js';
@@ -102,3 +105,18 @@ export const stringColumn: ColDef<Sale> = {
   cellRenderer: 'agGroupCellRenderer',
 };
 export const fnRenderer: ColDef<Sale> = { field: 'id', cellRenderer: (p) => String(p.value) };
+
+// A restored state may give the page size or the page alone (initialState, applyState);
+// getState() still gives both.
+export const pageSizeOnly: GridOptions<Sale> = {
+  rowData: rows,
+  initialState: { pagination: { pageSize: 50 } },
+};
+declare const api: GridApi<Sale>;
+api.applyState({ pagination: { currentPage: 2 } });
+export const restored: PartialGridState = { pagination: { pageSize: 50 } };
+export type FullPagination = Expect<
+  Equal<NonNullable<GridState['pagination']>, { currentPage: number; pageSize: number }>
+>;
+// @ts-expect-error the page size is a number
+api.applyState({ pagination: { pageSize: '50' } });

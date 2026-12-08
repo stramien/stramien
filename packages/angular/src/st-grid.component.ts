@@ -42,11 +42,11 @@ import {
   type GridOptions,
   type GridPlugin,
   type GridReadyEvent,
-  type GridState,
   type GridThemeMode,
   type LocaleTextChangedEvent,
   type ModelUpdatedEvent,
   type PaginationChangedEvent,
+  type PartialGridState,
   type PinnedSummaryConfig,
   type PivotChangedEvent,
   type ResponsivePinningConfig,
@@ -168,7 +168,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly singleClickEdit = input<boolean | undefined>(undefined);
   readonly undoRedoCellEditing = input<boolean | undefined>(undefined);
   readonly undoRedoCellEditingLimit = input<number | undefined>(undefined);
-  readonly initialState = input<Partial<GridState> | undefined>(undefined);
+  readonly initialState = input<PartialGridState | undefined>(undefined);
   readonly initialSortModel = input<SortModelItem[] | undefined>(undefined);
   readonly initialFilterModel = input<FilterModel | undefined>(undefined);
   readonly heightMode = input<'fill' | 'content' | undefined>(undefined);

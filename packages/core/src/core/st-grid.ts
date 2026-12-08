@@ -33,6 +33,7 @@ import type {
   GridPluginToolbarItem,
   GridState,
   GridThemeMode,
+  PartialGridState,
   PinnedDirection,
   PinnedSummaryConfig,
   PivotChangedEvent,
@@ -5280,7 +5281,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         };
       },
 
-      applyState: (restored: Partial<GridState>) => {
+      applyState: (restored: PartialGridState) => {
         // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
         const state = normalizeStateWithWarning(restored, this.stateWarnings);
         if (state.layout) this.layout = state.layout;

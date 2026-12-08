@@ -884,6 +884,14 @@ export interface GridState {
   };
 }
 
+/**
+ * A state to restore (`initialState`, `applyState`): any part of a {@link GridState}, and of
+ * its `pagination` the page or the page size alone. What is left out stays as it is.
+ */
+export type PartialGridState = Omit<Partial<GridState>, 'pagination'> & {
+  pagination?: Partial<NonNullable<GridState['pagination']>>;
+};
+
 export interface StateChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   state: GridState;
@@ -1797,7 +1805,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * Invalid fields and entries are dropped with one console warning; the rest is applied.
    * With client-side rows the saved page waits for the first rows when there are none yet.
    */
-  initialState?: Partial<GridState>;
+  initialState?: PartialGridState;
   initialSortModel?: SortModelItem[];
   initialFilterModel?: FilterModel;
 
@@ -2244,7 +2252,7 @@ export interface GridApi<TData = Record<string, unknown>> {
    * console warning; the rest is applied. With client-side rows the page is applied after the
    * restored filters and sort, and waits for the first rows when the grid has none.
    */
-  applyState: (state: Partial<GridState>) => void;
+  applyState: (state: PartialGridState) => void;
   resetState: () => void;
 
   // Export & Clipboard
