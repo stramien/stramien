@@ -29,6 +29,9 @@ pnpm test
 | `pnpm typecheck` | Run TypeScript checks across all packages and demos |
 | `pnpm typecheck:tests` | Typecheck every package's tests against the source (`tsconfig.test.json`). Not yet part of `pnpm typecheck` or CI: some known test-only errors remain |
 | `pnpm lint` | Run Biome linter and formatter checks |
+| `pnpm changeset` | Add a changeset that says how your change bumps the version (see [Releasing](#releasing)) |
+| `pnpm release:version` | Apply the pending changesets: bump every `@stramien/*` package, the root and the demos to one version |
+| `pnpm release:check vX.Y.Z` | Check that a release tag matches every `package.json` (the publish workflow runs it too) |
 | `pnpm lint:fix` | Auto-fix safe Biome lint and formatting issues |
 | `pnpm dev:angular` | Start the Angular 19 playground (`http://localhost:4200`) |
 | `pnpm dev:react` | Start the React 19 playground (`http://localhost:5173`) |
@@ -87,4 +90,27 @@ jsdom does no layout: every `getBoundingClientRect`, `clientHeight` and `offsetW
 1. Fork the repository and create a feature branch from `main`.
 2. Add or update unit tests in `packages/core/tests/` for new behavior or bug fixes (see [Writing Tests](#writing-tests)).
 3. Ensure `pnpm lint`, `pnpm build`, `pnpm test:coverage` (which runs `pnpm test` with the coverage thresholds), `pnpm test:browser`, `pnpm typecheck`, and `pnpm build:demos` all pass.
-4. Open a pull request describing the change and why it helps.
+4. If the change affects users of a published package, run `pnpm changeset` and add an entry to the `[Unreleased]` section of `CHANGELOG.md` (see [Releasing](#releasing)).
+5. Open a pull request describing the change and why it helps.
+
+## Releasing
+
+All `@stramien/*` packages are released together on one version, with [changesets](https://github.com/changesets/changesets). `.changeset/config.json` puts them in one `fixed` group, so a changeset for any package bumps all five. Internal ranges (such as the `@stramien/core` and `@stramien/charts` peers) are written as `workspace:^`, and pnpm replaces them with `^X.Y.Z` when it publishes, so nobody edits them by hand.
+
+The changesets commands need Node.js 22.11 or newer.
+
+### In each pull request
+
+1. Run `pnpm changeset`, pick any of the changed `@stramien/*` packages and choose the bump:
+   - **Before 1.0, use `minor` for breaking changes** and for new features, and `patch` for bug fixes. A `major` changeset turns 0.x into 1.0.0, so use it only for the 1.0 release.
+   - Changes that do not reach users (tests, demos, CI, docs) need no changeset.
+2. Write the release notes in the `[Unreleased]` section of `CHANGELOG.md`, as before. Changesets writes no changelogs here (`"changelog": false`), so the changeset summary can be one line.
+3. Commit the new `.changeset/*.md` file with the change.
+
+### Cutting a release
+
+1. On a branch from an up-to-date `main`, run `pnpm release:version`. It runs `changeset version`, which bumps the five packages and deletes the consumed changesets, and then `node scripts/release-versions.mjs sync`, which copies the new version to the root `package.json` and the demos. Do not run `pnpm changeset version` on its own: it leaves the root and the demos behind, and the publish check fails.
+2. In `CHANGELOG.md`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD` and add a new empty `[Unreleased]` above it.
+3. Run `pnpm release:check vX.Y.Z`, then commit as `chore(release): vX.Y.Z`, open a pull request and merge it.
+4. Publish a GitHub release with the tag `vX.Y.Z` on the merge commit. Mark it as a prerelease for versions like `1.0.0-beta.1`; those get the `next` dist-tag.
+5. `.github/workflows/publish.yml` runs the same `release-versions.mjs check` against the tag (every `package.json` must be on that version and every internal range must use `workspace:`), then lints, builds, tests and publishes the five packages to npm with provenance. `changeset publish` and `changeset tag` are not used.

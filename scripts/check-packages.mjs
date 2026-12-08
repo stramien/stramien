@@ -78,6 +78,16 @@ try {
       });
     }
 
+    // Internal peers come from workspace:^, so they pin the release line this package was built with
+    // (^0.20.0 cannot pull in a breaking 0.21 or 1.x of another @stramien package)
+    check(`${name}: @stramien/* peers are caret ranges on the same version`, () => {
+      for (const [dep, range] of Object.entries(manifest.peerDependencies ?? {})) {
+        if (dep.startsWith('@stramien/') && range !== `^${manifest.version}`) {
+          throw new Error(`${dep} is "${range}", expected "^${manifest.version}"`);
+        }
+      }
+    });
+
     check(`${name}: publint`, () => {
       run('pnpm', ['exec', 'publint', 'run', tarball, '--strict']);
     });

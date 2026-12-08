@@ -56,18 +56,14 @@ jobs:
         run: npm install -g npm@11.21.3 && npm --version # zizmor: ignore[adhoc-packages] exact version, reviewed by hand
 
       # Runs for manual dispatches too (the guard above ensures they start from a v* tag).
-      # The tag is passed through env, never interpolated into the script.
+      # The tag is passed through env, never interpolated into the script. The script checks the
+      # root, every package under packages/ and every demo under apps/, and that every internal
+      # @stramien/* range uses workspace: (pnpm writes the real range on publish). It needs only
+      # Node built-ins, so it runs before `pnpm install`.
       - name: Verify tag matches every package version
         env:
           TAG_NAME: ${{ github.event.release.tag_name || github.ref_name }}
-        run: |
-          for DIR in . packages/core packages/charts packages/angular packages/react packages/vue; do
-            PKG_VERSION=$(node -p "require('./${DIR}/package.json').version")
-            if [ "$TAG_NAME" != "v${PKG_VERSION}" ]; then
-              echo "::error::Tag ${TAG_NAME} does not match ${DIR}/package.json version v${PKG_VERSION}"
-              exit 1
-            fi
-          done
+        run: node scripts/release-versions.mjs check "$TAG_NAME"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

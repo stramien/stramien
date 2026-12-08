@@ -28,7 +28,12 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    include: ['packages/*/tests/**/*.test.{ts,tsx}', 'packages/*/src/**/*.test.{ts,tsx}'],
+    include: [
+      'packages/*/tests/**/*.test.{ts,tsx}',
+      'packages/*/src/**/*.test.{ts,tsx}',
+      // Release tooling (scripts/*.mjs)
+      'scripts/tests/**/*.test.ts',
+    ],
     // Real-browser tests run with `pnpm test:browser` (vitest.browser.config.ts), not in jsdom
     exclude: [...configDefaults.exclude, 'packages/*/tests/browser/**'],
     setupFiles: ['./vitest.setup.ts'],
