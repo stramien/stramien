@@ -96,8 +96,10 @@ const rules = parseRules(css);
 
 /** Specificity of a plain compound/descendant selector, as [ids, classes, types]. */
 function specificity(selector: string): [number, number, number] {
-  if (selector.includes('(')) throw new Error(`specificity() does not handle ${selector}`);
-  const s = selector.replace(/\[[^\]]*\]/g, ' .attr ');
+  // :where() adds nothing
+  const plain = selector.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '');
+  if (plain.includes('(')) throw new Error(`specificity() does not handle ${selector}`);
+  const s = plain.replace(/\[[^\]]*\]/g, ' .attr ');
   const ids = (s.match(/#[\w-]+/g) ?? []).length;
   const classes =
     (s.match(/\.[\w-]+/g) ?? []).length + (s.match(/(^|[^:]):(?!:)[\w-]+/g) ?? []).length;
@@ -118,7 +120,12 @@ function compare(a: number[], b: number[]): number {
  */
 function computed(cls: string, { narrow = true, touch = false } = {}): Map<string, string> {
   const matching = [cls];
-  if (narrow) matching.push(`.st-grid.st-narrow ${cls}`);
+  // The bar is a child of the grid; its parts sit in the bar
+  if (narrow)
+    matching.push(
+      `.st-grid.st-narrow > ${cls}`,
+      `.st-grid.st-narrow > :where(.st-group-bar) ${cls}`,
+    );
   const won = new Map<string, { rank: number[]; value: string }>();
   rules.forEach((r, order) => {
     const applies = r.ancestors.every(

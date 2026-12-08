@@ -109,8 +109,10 @@ function layerRank(r: Rule): number {
 
 /** Specificity of a plain compound/descendant selector, as [ids, classes, types]. */
 function specificity(selector: string): [number, number, number] {
-  if (selector.includes('(')) throw new Error(`specificity() does not handle ${selector}`);
-  const s = selector.replace(/\[[^\]]*\]/g, ' .attr ');
+  // :where() adds nothing
+  const plain = selector.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '');
+  if (plain.includes('(')) throw new Error(`specificity() does not handle ${selector}`);
+  const s = plain.replace(/\[[^\]]*\]/g, ' .attr ');
   const ids = (s.match(/#[\w-]+/g) ?? []).length;
   const classes =
     (s.match(/\.[\w-]+/g) ?? []).length + (s.match(/(^|[^:]):(?!:)[\w-]+/g) ?? []).length;
@@ -153,7 +155,9 @@ function compare(a: number[], b: number[]): number {
   return 0;
 }
 
-const compact = (selector: string) => `.st-grid[data-st-density="compact"] ${selector}`;
+/** A compact rule for a pager control, written as in st-grid.css */
+const compact = (selector: string) =>
+  `.st-grid[data-st-density="compact"] > :where(.st-pagination) ${selector}`;
 
 /**
  * The smallest pixel size a length guarantees: `16px` is 16, and `max(16px, var(--x))` is at

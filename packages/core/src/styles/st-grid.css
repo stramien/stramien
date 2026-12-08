@@ -947,9 +947,24 @@
     flex-shrink: 0;
   }
 
-  .st-grid.st-scrolled-left .st-zone-left::after,
-  .st-grid.st-scrolled-left .st-body-left::after,
-  .st-grid.st-scrolled-left .st-hscroll-spacer-left.st-hscroll-spacer-active::after {
+  /* Grid-state rules (a class or data attribute on .st-grid) reach the grid's own parts through
+     child combinators, so they stop at a grid nested in a detail row, which has its own state.
+     The steps they add are in :where() and keep each selector's specificity. */
+  .st-grid.st-scrolled-left
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-zone-left::after,
+  .st-grid.st-scrolled-left
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > .st-body-left::after,
+  .st-grid.st-scrolled-left
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-hscroll)
+    > .st-hscroll-spacer-left.st-hscroll-spacer-active::after {
     content: "";
     position: absolute;
     top: 0;
@@ -960,9 +975,21 @@
     background: linear-gradient(to right, var(--st-shadow-color), transparent);
   }
 
-  .st-grid.st-scrolled-right .st-zone-right::before,
-  .st-grid.st-scrolled-right .st-body-right::before,
-  .st-grid.st-scrolled-right .st-hscroll-spacer-right.st-hscroll-spacer-active::before {
+  .st-grid.st-scrolled-right
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-zone-right::before,
+  .st-grid.st-scrolled-right
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > .st-body-right::before,
+  .st-grid.st-scrolled-right
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-hscroll)
+    > .st-hscroll-spacer-right.st-hscroll-spacer-active::before {
     content: "";
     position: absolute;
     top: 0;
@@ -1449,6 +1476,10 @@
   }
 
   .st-grid.st-expand-on-row-click
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
     .st-row:where(:not(.st-row-pinned-summary):not(.st-row-tree-group)) {
     cursor: pointer;
   }
@@ -1752,12 +1783,12 @@
   }
 
   .st-grid.st-fill-dragging,
-  .st-grid.st-fill-dragging .st-body-viewport {
+  .st-grid.st-fill-dragging > :where(.st-main) > :where(.st-grid-surface) > .st-body-viewport {
     user-select: none;
     cursor: crosshair;
   }
 
-  .st-grid.st-range-dragging .st-body-viewport {
+  .st-grid.st-range-dragging > :where(.st-main) > :where(.st-grid-surface) > .st-body-viewport {
     user-select: none;
     cursor: cell;
   }
@@ -2720,8 +2751,8 @@
   }
 
   /* cardLayout: rows as cards on narrow screens */
-  .st-grid.st-card-layout .st-header-stack,
-  .st-grid.st-card-layout .st-hscroll {
+  .st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > .st-header-stack,
+  .st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > .st-hscroll {
     display: none;
   }
 
@@ -2749,11 +2780,20 @@
     min-width: 34px;
   }
 
-  .st-grid.st-card-layout .st-body-center {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > .st-body-center {
     overflow-x: hidden;
   }
 
-  .st-grid.st-card-layout .st-body-center-inner {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(.st-body-center)
+    > .st-body-center-inner {
     /* biome-ignore lint/complexity/noImportantStyles: overrides the inline column width sum */
     width: 100% !important;
   }
@@ -2762,7 +2802,12 @@
    * A card is a grid: the picture on the left over all lines, then the checkbox, title and
    * expand toggle on the first line, a line per field, and the buttons at the bottom.
    */
-  .st-grid.st-card-layout .st-body-viewport .st-row {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-row {
     display: grid;
     grid-template-columns: [media] auto [sel] auto [main] minmax(0, 1fr) [tail] auto;
     grid-template-rows: repeat(var(--st-card-lines, 1), auto);
@@ -2774,7 +2819,12 @@
     overflow: hidden;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell {
     grid-column: sel / -1;
     /* biome-ignore lint/complexity/noImportantStyles: overrides the inline column width */
     width: auto !important;
@@ -2785,15 +2835,30 @@
     gap: 10px;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-hidden {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-hidden {
     display: none;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-two-line {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-two-line {
     height: 40px;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-title {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-title {
     grid-column: main;
     grid-row: 1;
     height: 26px;
@@ -2801,11 +2866,21 @@
     font-weight: 600;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-title.st-card-two-line {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-title.st-card-two-line {
     height: 44px;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-image {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-image {
     grid-column: media;
     grid-row: 1 / -1;
     align-items: flex-start;
@@ -2813,7 +2888,13 @@
     margin-inline-end: 12px;
   }
 
-  .st-grid.st-card-layout .st-card-image .st-image {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-image
+    .st-image {
     /* Layered !important beats app !important, so the size is set through --st-card-image-size */
     /* biome-ignore lint/complexity/noImportantStyles: a bigger picture than the table's inline size */
     width: var(--st-card-image-size, 76px) !important;
@@ -2821,19 +2902,34 @@
     height: var(--st-card-image-size, 76px) !important;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-actions {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-actions {
     order: 1;
     height: 40px;
     align-items: flex-end;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell[data-st-col-id="__st_selection__"] {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-col-id="__st_selection__"] {
     grid-column: sel;
     grid-row: 1;
     margin-inline-end: 8px;
   }
 
-  .st-grid.st-card-layout .st-body-viewport .st-cell[data-st-col-id="__st_detail__"] {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-col-id="__st_detail__"] {
     grid-column: tail;
     grid-row: 1;
   }
@@ -2849,34 +2945,77 @@
   }
 
   /* Next to a picture there is less room: narrower labels */
-  .st-grid.st-card-has-image .st-card-label {
+  .st-grid.st-card-has-image
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-label {
     flex-basis: min(30%, 80px);
   }
 
   /* A tone dot goes between the label and the value */
-  .st-grid.st-card-layout .st-cell .st-card-label {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell
+    .st-card-label {
     order: -2;
   }
 
-  .st-grid.st-card-layout .st-cell[data-st-tone][data-st-tone-style="dot"]::before {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-tone][data-st-tone-style="dot"]::before {
     order: -1;
     margin-inline-end: -3px;
   }
 
   /* Cards read left to right: right-aligned (number) columns too */
-  .st-grid.st-card-layout .st-cell.st-cell-align-right,
-  .st-grid.st-card-layout .st-cell.st-cell-align-center {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-right,
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-center {
     justify-content: flex-start;
     text-align: start;
   }
 
-  .st-grid.st-card-layout .st-cell.st-cell-align-right .st-cell-value,
-  .st-grid.st-card-layout .st-cell.st-cell-align-center .st-cell-value {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-right
+    .st-cell-value,
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-center
+    .st-cell-value {
     text-align: start;
   }
 
   /* layout: 'gallery': cards side by side, picture on top */
-  .st-grid.st-card-gallery .st-body-center-inner {
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(.st-body-center)
+    > .st-body-center-inner {
     display: grid;
     grid-template-columns: repeat(var(--st-gallery-cols, 1), minmax(0, 1fr));
     align-content: start;
@@ -2885,7 +3024,12 @@
     box-sizing: border-box;
   }
 
-  .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-row {
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-row {
     position: relative;
     display: flex;
     flex-direction: column;
@@ -2899,24 +3043,45 @@
     --st-row-even: var(--st-row-odd);
   }
 
-  .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-cell {
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell {
     flex: 0 0 auto;
     height: 22px;
     padding: 0 12px;
   }
 
-  .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-cell.st-card-two-line {
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-two-line {
     height: 38px;
   }
 
-  .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-cell.st-card-image {
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-image {
     order: -1;
     height: var(--st-gallery-image-height, 150px);
     margin: 0 0 10px;
     padding: 0;
   }
 
-  .st-grid.st-card-gallery .st-card-image .st-image {
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-image
+    .st-image {
     /* biome-ignore lint/complexity/noImportantStyles: the picture fills the card's width */
     width: 100% !important;
     /* biome-ignore lint/complexity/noImportantStyles: the picture fills the card's width */
@@ -2924,20 +3089,33 @@
     border-radius: 0;
   }
 
-  .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-cell.st-card-title {
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-title {
     height: 24px;
     font-size: calc(var(--st-font-size) + 1px);
   }
 
   .st-grid.st-card-layout.st-card-gallery
-    .st-body-viewport
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
     .st-cell.st-card-title.st-card-two-line {
     height: 42px;
   }
 
   /* Labels stay for screen readers; the card shows the values */
   /* biome-ignore lint/style/noDescendingSpecificity: gallery labels; specificity, not order, decides */
-  .st-grid.st-card-gallery .st-card-label {
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2946,14 +3124,22 @@
     white-space: nowrap;
   }
 
-  .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-cell.st-card-actions {
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-actions {
     margin-top: auto;
     height: 36px;
     padding-top: 6px;
   }
 
   .st-grid.st-card-layout.st-card-gallery
-    .st-body-viewport
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
     .st-cell[data-st-col-id="__st_selection__"] {
     position: absolute;
     top: 8px;
@@ -2966,14 +3152,28 @@
   }
 
   /* Pinned top/bottom rows are table rows: cards leave them out */
-  .st-grid.st-card-layout .st-pinned-top-root,
-  .st-grid.st-card-layout .st-pinned-bottom-root {
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack)
+    > .st-pinned-top-root,
+  .st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > .st-pinned-bottom-root {
     display: none;
   }
 
   /* biome-ignore lint/style/noDescendingSpecificity: the gallery hides these; specificity, not order, decides */
-  .st-grid.st-card-gallery .st-cell[data-st-col-id="__st_detail__"],
-  .st-grid.st-card-gallery .st-row-drag-handle {
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-col-id="__st_detail__"],
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-row-drag-handle {
     display: none;
   }
 
@@ -3014,6 +3214,8 @@
     opacity: 0.4;
   }
 
+  /* Unlike the other grid-state rules this one reaches nested grids too: the pointer keeps the
+     grabbing cursor wherever it goes during the drag */
   .st-grid.st-row-dragging-active,
   .st-grid.st-row-dragging-active *,
   .st-grid.st-column-dragging-active,
@@ -3286,35 +3488,39 @@
   /* Narrow grids (600px or less). The renderer sets .st-narrow from the grid's measured width;
      a CSS container query would need inline-size containment on .st-grid, which makes the grid
      collapse to zero width inside shrink-to-fit parents (inline-block, unsized flex items). */
-  .st-grid.st-narrow .st-toolbar {
+  .st-grid.st-narrow > .st-toolbar {
     padding: 8px 10px;
     gap: 8px;
   }
 
-  .st-grid.st-narrow .st-search-box,
-  .st-grid.st-narrow .st-find-box {
+  .st-grid.st-narrow > :where(.st-toolbar) .st-search-box,
+  .st-grid.st-narrow > :where(.st-toolbar) .st-find-box {
     flex: 1 1 100%;
     max-width: none;
   }
 
-  .st-grid.st-narrow .st-toolbar-meta {
+  .st-grid.st-narrow > :where(.st-toolbar) .st-toolbar-meta {
     width: 100%;
     margin-inline-start: 0;
     justify-content: space-between;
   }
 
-  .st-grid.st-narrow .st-pagination {
+  .st-grid.st-narrow > .st-pagination {
     padding: 8px 10px;
     gap: 8px;
   }
 
-  .st-grid.st-narrow .st-detail-row {
+  .st-grid.st-narrow
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > .st-detail-row {
     padding: 12px 14px;
   }
 
   /* The group/pivot bar is one row that scrolls sideways (C146), instead of a line per zone.
      The 4px block padding keeps the chip buttons' focus ring inside the scroll box. */
-  .st-grid.st-narrow .st-group-bar {
+  .st-grid.st-narrow > .st-group-bar {
     flex-wrap: nowrap;
     gap: 6px 14px;
     padding: 4px 10px;
@@ -3325,23 +3531,23 @@
     scrollbar-width: thin;
   }
 
-  .st-grid.st-narrow .st-group-bar-zone {
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-zone {
     flex-wrap: nowrap;
     flex-shrink: 0;
     scroll-snap-align: start;
   }
 
-  .st-grid.st-narrow .st-group-bar-label {
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-label {
     font-size: calc(var(--st-ui-font-size) - 2px);
     white-space: nowrap;
   }
 
-  .st-grid.st-narrow .st-group-bar-empty {
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-empty {
     white-space: nowrap;
   }
 
-  .st-grid.st-narrow .st-group-chip,
-  .st-grid.st-narrow .st-group-bar-switch {
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-chip,
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-switch {
     flex-shrink: 0;
     white-space: nowrap;
     scroll-snap-align: start;
@@ -3953,12 +4159,32 @@
     color: var(--st-on-danger);
   }
 
-  .st-grid[data-st-density="compact"] .st-action-btn {
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-action-btn,
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-action-btn {
     height: 22px;
     padding: 0 6px;
   }
 
-  .st-grid[data-st-density="compact"] .st-action-btn-icon-only {
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-action-btn-icon-only,
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-action-btn-icon-only {
     width: 22px;
     padding: 0;
   }
@@ -4123,17 +4349,27 @@
     line-height: 1;
   }
 
-  .st-grid[data-st-density="compact"] .st-pagination {
+  .st-grid[data-st-density="compact"] > .st-pagination {
     padding: 5px 10px;
   }
 
-  .st-grid[data-st-density="compact"] .st-page-btn,
-  .st-grid[data-st-density="compact"] .st-page-size-select {
+  .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-btn,
+  .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-size-select {
     height: 24px;
     min-width: 24px;
   }
 
-  .st-grid[data-st-density="compact"] .st-tree-count {
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-tree-count,
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-tree-count {
     height: 16px;
     min-inline-size: 18px;
     padding: 0 5px;
@@ -4158,7 +4394,7 @@
     overflow: clip;
   }
 
-  .st-grid[data-st-page-scroll] .st-body-viewport {
+  .st-grid[data-st-page-scroll] > :where(.st-main) > :where(.st-grid-surface) > .st-body-viewport {
     flex: none;
     overflow-x: clip;
     overflow-y: visible;
@@ -4167,31 +4403,33 @@
   }
 
   /* An empty grid still has room for its "no rows" / loading overlay */
-  .st-grid[data-st-height="content"] .st-body-viewport:has(> .st-overlay:not([hidden])) {
+  .st-grid[data-st-height="content"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport:has(> .st-overlay:not([hidden])) {
     min-height: 120px;
   }
 
   /* No vertical scrollbar in the body, so no gutter to line the other rows up with */
   .st-grid[data-st-page-scroll]
-    :is(
-      .st-body-viewport,
-      .st-header-root,
-      .st-floating-root,
-      .st-header-groups-root,
-      .st-pinned-top-root,
-      .st-pinned-bottom-root,
-      .st-hscroll
-    ) {
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :is(.st-body-viewport, .st-pinned-bottom-root, .st-hscroll),
+  .st-grid[data-st-page-scroll]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack)
+    > :is(.st-header-root, .st-floating-root, .st-header-groups-root, .st-pinned-top-root) {
     scrollbar-gutter: auto;
   }
 
-  .st-grid[data-st-page-scroll] .st-hscroll {
+  .st-grid[data-st-page-scroll] > :where(.st-main) > :where(.st-grid-surface) > .st-hscroll {
     position: sticky;
     bottom: 0;
     z-index: 6;
   }
 
-  .st-grid[data-st-sticky] .st-header-stack {
+  .st-grid[data-st-sticky] > :where(.st-main) > :where(.st-grid-surface) > .st-header-stack {
     display: flex;
     flex-direction: column;
     flex-shrink: 0;
@@ -4205,7 +4443,23 @@
 
   /* Keyboard navigation scrolls focused cells clear of the sticky header and scrollbar */
   /* biome-ignore lint/style/noDescendingSpecificity: sticky scroll margins; specificity, not order, decides */
-  .st-grid[data-st-sticky] .st-cell {
+  .st-grid[data-st-sticky]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell {
+    scroll-margin-top: calc(var(--st-sticky-top, 0px) + var(--st-header-stack-height, 0px));
+    scroll-margin-bottom: 16px;
+  }
+
+  /* The same for the cells of the pinned rows */
+  /* biome-ignore lint/style/noDescendingSpecificity: sticky scroll margins; specificity, not order, decides */
+  .st-grid[data-st-sticky]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-cell {
     scroll-margin-top: calc(var(--st-sticky-top, 0px) + var(--st-header-stack-height, 0px));
     scroll-margin-bottom: 16px;
   }
@@ -4274,7 +4528,7 @@
     }
 
     /* The header prints once above the rows, not at its sticky offset from the page scroll */
-    .st-grid[data-st-sticky] .st-header-stack {
+    .st-grid[data-st-sticky] > :where(.st-main) > :where(.st-grid-surface) > .st-header-stack {
       position: static;
     }
   }
@@ -4293,7 +4547,7 @@
     .st-popover-input,
     .st-popover-select,
     .st-page-size-select,
-    .st-grid[data-st-density="compact"] .st-page-size-select {
+    .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-size-select {
       min-height: 40px;
       font-size: 16px;
     }
@@ -4315,7 +4569,7 @@
 
     .st-find-btn,
     .st-page-btn,
-    .st-grid[data-st-density="compact"] .st-page-btn,
+    .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-btn,
     .st-filter-panel-close {
       min-width: 40px;
       min-height: 40px;

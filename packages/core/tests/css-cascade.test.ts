@@ -88,19 +88,23 @@ describe('overridable !important rules (C112)', () => {
   const structural: { selector: string; decl: string }[] = [
     { selector: '.st-grid [hidden]', decl: 'display: none !important' },
     {
-      selector: '.st-grid.st-card-layout .st-body-center-inner',
+      selector:
+        '.st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > :where(.st-body-viewport) > :where(.st-body-center) > .st-body-center-inner',
       decl: 'width: 100% !important',
     },
     {
-      selector: '.st-grid.st-card-layout .st-body-viewport .st-cell',
+      selector:
+        '.st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > .st-body-viewport > :where(:not(.st-detail-row)) .st-cell',
       decl: 'width: auto !important',
     },
     {
-      selector: '.st-grid.st-card-gallery .st-card-image .st-image',
+      selector:
+        '.st-grid.st-card-gallery > :where(.st-main) > :where(.st-grid-surface) > :where(.st-body-viewport) > :where(:not(.st-detail-row)) .st-card-image .st-image',
       decl: 'width: 100% !important',
     },
     {
-      selector: '.st-grid.st-card-gallery .st-card-image .st-image',
+      selector:
+        '.st-grid.st-card-gallery > :where(.st-main) > :where(.st-grid-surface) > :where(.st-body-viewport) > :where(:not(.st-detail-row)) .st-card-image .st-image',
       decl: 'height: 100% !important',
     },
     { selector: '.st-grid.st-row-dragging-active', decl: 'cursor: grabbing !important' },
@@ -137,7 +141,9 @@ describe('overridable !important rules (C112)', () => {
 
   it('sizes list-card pictures from --st-card-image-size', () => {
     const decls = importantDeclarations().filter(
-      (d) => d.selector === '.st-grid.st-card-layout .st-card-image .st-image',
+      (d) =>
+        d.selector ===
+        '.st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > :where(.st-body-viewport) > :where(:not(.st-detail-row)) .st-card-image .st-image',
     );
     expect(decls.map((d) => d.decl)).toEqual([
       'width: var(--st-card-image-size, 76px) !important',
