@@ -830,7 +830,9 @@ export interface ColumnStateItem {
   colId: string;
   /**
    * Left out with `fitColumns` for columns the grid sizes itself, so restoring the state
-   * keeps only the widths the user chose.
+   * keeps only the widths the user chose. The automatic group column of row grouping
+   * (`__st_auto_group__`) has an entry only once the user resizes it, and only its width
+   * is restored.
    */
   width?: number;
   pinned: PinnedDirection;

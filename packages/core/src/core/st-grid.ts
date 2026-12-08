@@ -1025,7 +1025,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (this.columnController.getDataColumns().length === 0) return;
     if (this.columnController.isPivotActive() || this.options.pivotMode) return;
     const ids: string[] = [];
-    if (stateColumns) for (const c of stateColumns) ids.push(c.colId);
+    // The automatic group column's width waits for the column when it is not there yet
+    if (stateColumns) {
+      for (const c of stateColumns) if (c.colId !== AUTO_GROUP_COL_ID) ids.push(c.colId);
+    }
     if (sort) for (const s of this.sortModel) ids.push(s.colId);
     if (filter) ids.push(...Object.keys(this.filterModel));
     validateColumnIds(ids, source, (colId) => this.columnController.getColumn(colId) !== undefined);

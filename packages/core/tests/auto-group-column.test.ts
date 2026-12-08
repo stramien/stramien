@@ -245,11 +245,92 @@ describe('automatic group column (C140)', () => {
     expect(headers()[0]!.text).toBe('Region');
   });
 
-  it('is left out of the column state', () => {
+  it('is left out of the column state until the user resizes it', () => {
     const { api } = setup();
     api.setRowGroupColumns(['region']);
     const ids = api.getState().columns.map((s) => s.colId);
     expect(ids).toEqual(['region', 'country', 'product', 'quarter', 'revenue']);
+  });
+});
+
+describe('the width of a resized automatic group column in the state', () => {
+  const autoWidth = (api: { getColumns(): { colId: string; width: number }[] }) =>
+    api.getColumns().find((c) => c.colId === AUTO)?.width;
+  const headerWidth = (el: HTMLElement) =>
+    el.querySelector<HTMLElement>(`.st-header-cell[data-st-col-id="${AUTO}"]`)?.style.width;
+  const grouped = () => cols().map((c) => (c.field === 'region' ? { ...c, rowGroup: true } : c));
+
+  function resizedState() {
+    const { api } = setup({ columnDefs: grouped() });
+    const fresh = autoWidth(api);
+    api.setColumnWidth(AUTO, 333, true);
+    api.setSortModel([{ colId: AUTO, sort: 'desc' }]);
+    return { fresh, state: api.getState() };
+  }
+
+  it('saves only the width, next to the data columns', () => {
+    const { fresh, state } = resizedState();
+    expect(fresh).not.toBe(333);
+    const entry = state.columns.find((c) => c.colId === AUTO);
+    expect(entry?.width).toBe(333);
+    expect(state.columns.filter((c) => c.colId !== AUTO).map((c) => c.colId)).toEqual([
+      'region',
+      'country',
+      'product',
+      'quarter',
+      'revenue',
+    ]);
+  });
+
+  it('restores it through initialState with grouping in the definitions', () => {
+    const { state } = resizedState();
+    const { el, api } = setup({ columnDefs: grouped(), initialState: state });
+    expect(autoWidth(api)).toBe(333);
+    expect(headerWidth(el)).toBe('333px');
+    expect(api.getSortModel()).toEqual([{ colId: AUTO, sort: 'desc' }]);
+    // Saved again, and kept through new definitions
+    expect(api.getState().columns.find((c) => c.colId === AUTO)?.width).toBe(333);
+    api.updateOptions({ columnDefs: grouped() });
+    expect(autoWidth(api)).toBe(333);
+  });
+
+  it('restores it through initialState with grouping only in the state', () => {
+    const { state } = resizedState();
+    const { el, api } = setup({ initialState: state });
+    expect(autoWidth(api)).toBe(333);
+    expect(headerWidth(el)).toBe('333px');
+  });
+
+  it('restores it through applyState on an ungrouped grid', () => {
+    const { state } = resizedState();
+    const { el, api } = setup();
+    api.applyState(state);
+    expect(autoWidth(api)).toBe(333);
+    expect(headerWidth(el)).toBe('333px');
+  });
+
+  it('restores it through applyState after another resize, and resetState undoes it', () => {
+    const { el, api } = setup({ columnDefs: grouped() });
+    const fitted = autoWidth(api);
+    api.setColumnWidth(AUTO, 333, true);
+    const state = api.getState();
+    api.setColumnWidth(AUTO, 200, true);
+    expect(autoWidth(api)).toBe(200);
+    api.applyState(state);
+    expect(autoWidth(api)).toBe(333);
+    expect(headerWidth(el)).toBe('333px');
+    api.resetState();
+    expect(autoWidth(api)).toBe(fitted);
+    expect(api.getState().columns.some((c) => c.colId === AUTO)).toBe(false);
+  });
+
+  it('a state without the width leaves a pending one unused', () => {
+    const { state } = resizedState();
+    const { api } = setup();
+    api.applyState({ ...state, rowGroupColumns: [] });
+    api.applyState({ columns: state.columns.filter((c) => c.colId !== AUTO) });
+    api.setRowGroupColumns(['region']);
+    expect(autoWidth(api)).not.toBe(333);
   });
 });
 

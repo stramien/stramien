@@ -313,6 +313,18 @@ describe('option validation: correct configs are quiet', () => {
     expect(messages()).toEqual([]);
   });
 
+  it('row grouping: a saved group column width stays quiet where that column is absent', () => {
+    const grouped = grid({
+      columnDefs: [...columnDefs, { field: 'team', colId: 'teamGroup', rowGroup: true }],
+    });
+    grouped.setColumnWidth('__st_auto_group__', 300, true);
+    const columns = grouped.getState().columns.filter((c) => c.colId !== 'teamGroup');
+    expect(columns.some((c) => c.colId === '__st_auto_group__')).toBe(true);
+    grid({ autoGroupColumn: false, initialState: { columns } });
+    grid({}).applyState({ columns });
+    expect(messages()).toEqual([]);
+  });
+
   it('tree data: sorting, filtering and restoring the state stays quiet', () => {
     const api = grid({
       treeData: true,

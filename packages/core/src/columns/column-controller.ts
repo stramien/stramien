@@ -207,6 +207,11 @@ export class ColumnController<TData = Record<string, unknown>> {
   private autoGroupCol: ResolvedColDef<TData, unknown> | null = null;
   /** The width that fits the group keys (setAutoGroupContentWidth), `0` before it is known. */
   private autoGroupContentWidth = 0;
+  /**
+   * A width for the automatic group column restored from column state before the column
+   * exists (state is applied before its grouping); used when the column is created.
+   */
+  private pendingAutoGroupWidth: number | null = null;
 
   /**
    * Configures the automatic group column of row grouping: `autoGroupColumn`, `treeColumnId`
@@ -257,6 +262,10 @@ export class ColumnController<TData = Record<string, unknown>> {
 
   private applyAutoGroupWidth(col: ResolvedColDef<TData, unknown>): void {
     const fixed = this.autoGroupConfig?.width;
+    if (this.pendingAutoGroupWidth !== null) {
+      this.setUserAutoGroupWidth(col, this.pendingAutoGroupWidth);
+      return;
+    }
     if (this.userWidths.has(col.colId) || this.manualWidths.has(col.colId)) return;
     const width =
       typeof fixed === 'number' && Number.isFinite(fixed) && fixed > 0
@@ -264,6 +273,14 @@ export class ColumnController<TData = Record<string, unknown>> {
         : this.autoGroupContentWidth || col.width;
     col.width = Math.round(Math.min(col.maxWidth, Math.max(col.minWidth, width)));
     this.baseWidths.set(col.colId, col.width);
+  }
+
+  /** Gives the automatic group column a width the user chose, as `setColumnWidth` does. */
+  private setUserAutoGroupWidth(col: ResolvedColDef<TData, unknown>, width: number): void {
+    this.pendingAutoGroupWidth = null;
+    col.width = Math.round(Math.min(col.maxWidth, Math.max(col.minWidth, width)));
+    this.manualWidths.add(col.colId);
+    this.userWidths.add(col.colId);
   }
 
   /**
@@ -324,6 +341,7 @@ export class ColumnController<TData = Record<string, unknown>> {
   resetUserState(): void {
     this.userOverrides.clear();
     this.userWidths.clear();
+    this.pendingAutoGroupWidth = null;
     this.userOrder = null;
     this.userRowGroup = null;
     this.userPivot = null;
@@ -1258,7 +1276,13 @@ export class ColumnController<TData = Record<string, unknown>> {
   }
 
   getColumnState(): ColumnStateItem[] {
-    return this.columns
+    // The automatic group column is saved only with a width the user chose (and only that)
+    const group = this.autoGroupCol;
+    const groupItem: ColumnStateItem[] =
+      group && this.userWidths.has(group.colId)
+        ? [{ colId: group.colId, width: group.width, pinned: group.pinned, hide: group.hide }]
+        : [];
+    const data = this.columns
       .filter((c) => !this.isSystemColumn(c))
       .map((c) => ({
         colId: c.colId,
@@ -1271,10 +1295,13 @@ export class ColumnController<TData = Record<string, unknown>> {
           ? { aggFunc: this.userAggFunc.get(c.colId) as BuiltInAggFunc | null }
           : {}),
       }));
+    return [...groupItem, ...data];
   }
 
   applyColumnState(state: ColumnStateItem[]): boolean {
     if (!Array.isArray(state) || state.length === 0) return false;
+    // A state without the automatic group column's width leaves it as it is
+    this.pendingAutoGroupWidth = null;
     const systemCols = this.columns.filter((c) => this.isSystemColumn(c));
     const byId = new Map<string, ResolvedColDef<TData, unknown>>();
     for (const col of this.columns) {
@@ -1284,6 +1311,13 @@ export class ColumnController<TData = Record<string, unknown>> {
     const ordered: ResolvedColDef<TData, unknown>[] = [...systemCols];
     const seen = new Set<string>();
     for (const item of state) {
+      if (item.colId === AUTO_GROUP_COL_ID) {
+        // Only its width is state; a column created later by the grouping takes it then
+        if (typeof item.width !== 'number' || !Number.isFinite(item.width)) continue;
+        if (this.autoGroupCol) this.setUserAutoGroupWidth(this.autoGroupCol, item.width);
+        else this.pendingAutoGroupWidth = item.width;
+        continue;
+      }
       const col = byId.get(item.colId);
       if (!col || seen.has(item.colId)) continue;
       seen.add(item.colId);
