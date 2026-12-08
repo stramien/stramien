@@ -173,6 +173,29 @@ describe("a real category called 'Other'", () => {
     expect(api.getFilterModel()).toEqual({ cat: { filterType: 'set', values: ['Other'] } });
   });
 
+  it('highlights the real slice, not the rollup with the same text', async () => {
+    const api = setup(['Ant', 'Bee', 'Cat', 'Dog', 'Eel', 'Other']);
+    const host = mountHost();
+    createChart(host, {
+      api,
+      type: 'pie',
+      category: 'cat',
+      values: ['v'],
+      maxSlices: 3,
+      clickAction: 'filter',
+    });
+    api.setFilterModel({ cat: { filterType: 'set', values: ['Other'] } });
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    const slices = [...host.querySelectorAll<SVGElement>('.st-chart-slice')];
+    expect(slices[0]!.classList.contains('is-active')).toBe(true);
+    expect(slices[2]!.classList.contains('is-active')).toBe(false);
+    expect(slices[2]!.classList.contains('is-dimmed')).toBe(true);
+    const items = [...host.querySelectorAll<HTMLButtonElement>('.st-chart-legend-item')];
+    expect(items.map((b) => b.classList.contains('is-active'))).toEqual([true, false, false]);
+    // Each slice has its own key, so focus returns to the right one after a new drawing
+    expect(slices[0]!.dataset.stKey).not.toBe(slices[2]!.dataset.stKey);
+  });
+
   it('filters by the legend item of the real slice, not the rollup with the same text', () => {
     const api = setup(['Ant', 'Bee', 'Cat', 'Dog', 'Eel', 'Other']);
     const host = mountHost();

@@ -33,7 +33,8 @@ export function bindDatumInteraction<TData>(
   el.setAttribute('role', 'graphics-symbol');
   el.setAttribute('aria-label', ariaLabel);
   // Tells the points apart across drawings, so that focus can return to the same one
-  el.dataset.stKey = `${datum.seriesId}|${datum.category}|${datum.xValue ?? ''}|${datum.yValue ?? ''}`;
+  // (The "Other" slice of a pie apart from a real category with the same text)
+  el.dataset.stKey = `${datum.seriesId}|${datum.category}|${datum.xValue ?? ''}|${datum.yValue ?? ''}${datum.isOther ? '|other' : ''}`;
   el.classList.add('st-chart-datum');
   if (ctx.interactive) el.classList.add('st-chart-datum-clickable');
 
