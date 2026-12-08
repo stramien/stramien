@@ -572,6 +572,12 @@ api.setScrollPosition(position);
 
 These move to the row's page first when the grid is paginated, and return `false` when the row is not displayed: filtered out, inside a collapsed group, or (server-side) not on the loaded page. In page-scroll mode (`heightMode: 'content'`) they scroll the page or the scrolling ancestor, and keep the row clear of the sticky header. `top` is then how far the page has scrolled past the top of the grid's rows.
 
+### Very many rows
+
+Browsers cap how tall an element can be (about 17.9 million px in Firefox, 33.5 million px in Chrome and Safari), so a body as tall as all its rows would stop scrolling somewhere around half a million rows. When the rows add up to more than 15 million px (375,000 rows at 40 px), the grid caps the body's height at 15 million px and stretches the scroll: the scrollbar's whole range covers all the rows, and the last scroll position shows the last row. The first and last 10,000 px scroll at the normal speed. In between, a pixel of scrolling moves more than a pixel of rows, so a mouse wheel goes through rows faster. The arrow keys, Ctrl+End and the scroll methods still move to exact rows. `getScrollPosition().top` and `setScrollPosition` keep counting in row pixels, so a saved position works whatever the row count.
+
+Stretching needs the grid to scroll its own body, so it does not apply in page-scroll mode (`heightMode: 'content'` without `maxHeight`). There the browser's limit applies: give a grid with that many rows a height, or page the rows.
+
 For your own event handling, body rows carry `data-st-row-id` (the row id, for `api.getRowNode(id)`) and `data-st-row-index` (the displayed position on the page, from 0). Cells carry `data-st-row-index`, `data-st-col-id` and `data-st-col-index`.
 
 ## 14. Row Links
