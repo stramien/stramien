@@ -67,7 +67,8 @@ import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import { RowAnimator } from './row-animator.js';
 import { RowDragController } from './row-drag.js';
-import { CHEVRON_ICON, FILTER_ICON, MENU_ICON, SEARCH_ICON, svgIcon } from './svg-icon.js';
+import { CHEVRON_ICON, FILTER_ICON, MENU_ICON, svgIcon } from './svg-icon.js';
+import { ToolbarView } from './toolbar-view.js';
 import {
   computeScrollStretch,
   contentToScrollOffset,
@@ -474,7 +475,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private liveRegionEl!: HTMLDivElement;
   /** What the views share (see RendererContext); built right after the shell. */
   private ctx!: RendererContext<TData>;
+  /** The toolbar. Created with the shell, then handed to toolbarView, which owns it. */
   private toolbarEl!: HTMLDivElement;
+  /** The search box, result count and toolbar buttons, in `toolbarEl`. */
+  private toolbarView!: ToolbarView<TData>;
   /**
    * rowGroupPanelShow / pivotPanelShow: the Rows, Columns and Values chips. Created with the
    * shell, then handed to groupBarView, which owns it.
@@ -497,17 +501,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private fillHandle!: FillHandleView<TData>;
   /** `ColDef.rowDrag`: the row grips, their pointer drag and Alt+Arrow moves. */
   private rowDrag!: RowDragController<TData>;
-  private searchBoxEl: HTMLDivElement | null = null;
-  private searchInputEl: HTMLInputElement | null = null;
-  private searchClearBtn: HTMLButtonElement | null = null;
-  private resultCountEl: HTMLSpanElement | null = null;
-  private clearFiltersBtn: HTMLButtonElement | null = null;
-  private columnChooserBtn: HTMLButtonElement | null = null;
-  private expandAllTreeBtn: HTMLButtonElement | null = null;
-  private collapseAllTreeBtn: HTMLButtonElement | null = null;
-  private pluginToolbarEl: HTMLDivElement | null = null;
-  private pluginToolbarButtons = new Map<string, { btn: HTMLButtonElement; onClick: () => void }>();
-  private toolbarBuilt = false;
 
   private surfaceEl!: HTMLDivElement;
   private loadingBarEl!: HTMLDivElement;
@@ -616,7 +609,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private headerStackEl!: HTMLDivElement;
   private rowHeightProbeEl: HTMLDivElement | null = null;
   private lastViewportHeight = 0;
-  private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   /** The pagination footer inside `paginationEl`; built right after the shell. */
   private paginationView!: PaginationView;
   /** The column a header drag is moving, while it runs. */
@@ -822,6 +814,32 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getPivotColumnIds: () => this.callbacks.getPivotColumnIds(),
       onSetPivotColumns: (colIds) => this.callbacks.onSetPivotColumns(colIds),
       onSetPivotMode: (pivotMode) => this.callbacks.onSetPivotMode(pivotMode),
+    });
+    this.toolbarView = new ToolbarView<TData>(this.ctx, {
+      el: this.toolbarEl,
+      groupBar: this.groupBarView,
+      findView: this.findView,
+      cardLayout: this.card,
+      columnMenus: this.columnMenus,
+      exportControls: this.exportControls,
+      filterPanelHost: this.filterPanelHost,
+      getGlobalSearchConfig: () => this.callbacks.getGlobalSearchConfig(),
+      getColumnChooserEnabled: () => this.callbacks.getColumnChooserEnabled(),
+      getCsvExportEnabled: () => this.callbacks.getCsvExportEnabled(),
+      getExcelExportEnabled: () => this.callbacks.getExcelExportEnabled(),
+      getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
+      getLayoutToggle: () => this.callbacks.getLayoutToggle(),
+      getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
+      getPluginToolbarItems: () => this.callbacks.getPluginToolbarItems(),
+      getFindBarConfig: () => this.callbacks.getFindBarConfig(),
+      onQuickFilterInput: (text) => this.callbacks.onQuickFilterInput(text),
+      onClearAllFilters: () => this.callbacks.onClearAllFilters(),
+      onExpandAllTreeNodes: () => this.callbacks.onExpandAllTreeNodes(),
+      onCollapseAllTreeNodes: () => this.callbacks.onCollapseAllTreeNodes(),
+      getQuickFilterText: () => this.callbacks.getQuickFilterText(),
+      getFilteredRowCount: () => this.callbacks.getFilteredRowCount(),
+      getTotalRowCount: () => this.callbacks.getTotalRowCount(),
+      getFilterModel: () => this.callbacks.getFilterModel(),
     });
     this.filterPopover = new FilterPopover<TData>(this.ctx, {
       popoverHost: this.popoverHost,
@@ -1373,10 +1391,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * sections) on the next render, e.g. after the `localeText` changed.
    */
   resetStaticChrome(): void {
-    this.toolbarBuilt = false;
+    this.toolbarView.reset();
     this.paginationView.reset();
-    this.pluginToolbarEl = null;
-    this.pluginToolbarButtons.clear();
     this.filterPanelHost.relabel();
   }
 
@@ -2523,256 +2539,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderToolbar(): void {
-    this.groupBarView.render();
-    const config = this.callbacks.getGlobalSearchConfig();
-    const showSearch = Boolean(config?.enabled);
-    const showChooser = this.callbacks.getColumnChooserEnabled();
-    const showExport = this.callbacks.getCsvExportEnabled();
-    const showExcel = this.callbacks.getExcelExportEnabled();
-    const showTreeButtons = Boolean(this.callbacks.getTreeExpandAllControl()?.toolbar);
-    const layouts = this.callbacks.getLayoutToggle();
-    const showLayouts = layouts !== null && layouts.length > 1;
-    const showFilterToggle = this.callbacks.getFilterPanelConfig() !== null;
-    const pluginToolbarItems = this.callbacks.getPluginToolbarItems();
-    const findBar = this.callbacks.getFindBarConfig();
-
-    if (
-      !findBar &&
-      !showSearch &&
-      !showChooser &&
-      !showExport &&
-      !showExcel &&
-      !showTreeButtons &&
-      !showLayouts &&
-      !showFilterToggle &&
-      pluginToolbarItems.length === 0
-    ) {
-      this.toolbarEl.hidden = true;
-      this.syncPluginToolbarItems(pluginToolbarItems);
-      return;
-    }
-    this.toolbarEl.hidden = false;
-
-    if (!this.toolbarBuilt) {
-      this.toolbarEl.replaceChildren();
-
-      const box = document.createElement('div');
-      box.className = 'st-search-box';
-      box.replaceChildren(svgIcon(SEARCH_ICON));
-
-      const input = document.createElement('input');
-      input.type = 'search';
-      input.className = 'st-search-input';
-      input.autocomplete = 'off';
-      input.spellcheck = false;
-      input.addEventListener('input', () => {
-        const val = input.value;
-        this.updateSearchClearVisibility(val);
-        if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
-        const delay = this.callbacks.getGlobalSearchConfig()?.debounceMs ?? 150;
-        if (delay <= 0) {
-          this.callbacks.onQuickFilterInput(val);
-        } else {
-          this.searchDebounceTimer = setTimeout(() => {
-            this.callbacks.onQuickFilterInput(val);
-          }, delay);
-        }
-      });
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && input.value) {
-          e.preventDefault();
-          input.value = '';
-          this.updateSearchClearVisibility('');
-          if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
-          this.callbacks.onQuickFilterInput('');
-        }
-      });
-
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.className = 'st-search-clear';
-      clearBtn.setAttribute('aria-label', this.t('clearSearch'));
-      clearBtn.textContent = '×';
-      clearBtn.hidden = true;
-      clearBtn.addEventListener('click', () => {
-        input.value = '';
-        this.updateSearchClearVisibility('');
-        if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
-        this.callbacks.onQuickFilterInput('');
-        input.focus();
-      });
-
-      box.append(input, clearBtn);
-
-      const meta = document.createElement('div');
-      meta.className = 'st-toolbar-meta';
-
-      const countSpan = document.createElement('span');
-      countSpan.className = 'st-result-count';
-
-      const clearFiltersBtn = document.createElement('button');
-      clearFiltersBtn.type = 'button';
-      clearFiltersBtn.className = 'st-clear-filters-btn';
-      clearFiltersBtn.textContent = this.t('clearFilters');
-      clearFiltersBtn.hidden = true;
-      clearFiltersBtn.addEventListener('click', () => {
-        this.callbacks.onClearAllFilters();
-      });
-
-      const chooserBtn = document.createElement('button');
-      chooserBtn.type = 'button';
-      chooserBtn.className = 'st-toolbar-btn st-column-chooser-btn';
-      chooserBtn.textContent = this.t('columns');
-      chooserBtn.setAttribute('aria-haspopup', 'dialog');
-      chooserBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.columnMenus.openChooser(chooserBtn);
-      });
-
-      const exportEls = this.exportControls.buttons();
-
-      const expandAllBtn = document.createElement('button');
-      expandAllBtn.type = 'button';
-      expandAllBtn.className = 'st-toolbar-btn st-expand-all-btn';
-      expandAllBtn.textContent = this.t('expandAll');
-      expandAllBtn.addEventListener('click', () => this.callbacks.onExpandAllTreeNodes());
-
-      const collapseAllBtn = document.createElement('button');
-      collapseAllBtn.type = 'button';
-      collapseAllBtn.className = 'st-toolbar-btn st-collapse-all-btn';
-      collapseAllBtn.textContent = this.t('collapseAll');
-      collapseAllBtn.addEventListener('click', () => this.callbacks.onCollapseAllTreeNodes());
-
-      const layoutGroup = this.card.createLayoutToggle();
-
-      const filtersBtn = this.filterPanelHost.createToggleButton();
-
-      const pluginToolbarEl = document.createElement('div');
-      pluginToolbarEl.className = 'st-plugin-toolbar-items';
-      pluginToolbarEl.style.display = 'contents';
-
-      meta.append(
-        countSpan,
-        clearFiltersBtn,
-        expandAllBtn,
-        collapseAllBtn,
-        filtersBtn,
-        layoutGroup,
-        pluginToolbarEl,
-        chooserBtn,
-        ...exportEls,
-      );
-      this.pluginToolbarEl = pluginToolbarEl;
-      const findBox = this.findView?.createFindBox();
-      this.toolbarEl.append(box, ...(findBox ? [findBox] : []), meta);
-
-      this.searchBoxEl = box;
-      this.searchInputEl = input;
-      this.searchClearBtn = clearBtn;
-      this.resultCountEl = countSpan;
-      this.clearFiltersBtn = clearFiltersBtn;
-      this.columnChooserBtn = chooserBtn;
-      this.expandAllTreeBtn = expandAllBtn;
-      this.collapseAllTreeBtn = collapseAllBtn;
-      this.toolbarBuilt = true;
-    }
-
-    if (this.searchBoxEl) {
-      this.searchBoxEl.hidden = !showSearch;
-    }
-    this.findView?.syncFindBox(findBar);
-    this.card.renderLayoutToggle(showLayouts ? layouts : null);
-    this.filterPanelHost.syncFilterPanelButton(showFilterToggle);
-    if (this.searchInputEl && config) {
-      this.searchInputEl.placeholder = config.placeholder;
-      this.searchInputEl.setAttribute('aria-label', config.ariaLabel);
-    }
-
-    const currentQuery = this.callbacks.getQuickFilterText();
-    if (
-      this.searchInputEl &&
-      document.activeElement !== this.searchInputEl &&
-      this.searchInputEl.value !== currentQuery
-    ) {
-      this.searchInputEl.value = currentQuery;
-    }
-    if (this.searchInputEl) {
-      this.updateSearchClearVisibility(this.searchInputEl.value);
-    }
-
-    const filtered = this.callbacks.getFilteredRowCount();
-    const total = this.callbacks.getTotalRowCount();
-    const hasColumnFilters = Object.keys(this.callbacks.getFilterModel()).length > 0;
-    const hasSearch = currentQuery.trim().length > 0;
-
-    if (this.resultCountEl) {
-      this.resultCountEl.hidden = !(config ? config.showResultCount : true);
-      // Filtered wording whenever rows are hidden, by an external filter too
-      this.resultCountEl.textContent =
-        hasColumnFilters || hasSearch || filtered !== total
-          ? this.t('rowCountFiltered', {
-              filtered: filtered.toLocaleString(),
-              total: total.toLocaleString(),
-            })
-          : this.t('rowCount', { count: total.toLocaleString() });
-    }
-
-    if (this.clearFiltersBtn) {
-      this.clearFiltersBtn.hidden = !(hasColumnFilters || hasSearch);
-    }
-    if (this.columnChooserBtn) {
-      this.columnChooserBtn.hidden = !showChooser;
-    }
-    this.exportControls.sync();
-    if (this.expandAllTreeBtn) this.expandAllTreeBtn.hidden = !showTreeButtons;
-    if (this.collapseAllTreeBtn) this.collapseAllTreeBtn.hidden = !showTreeButtons;
-    this.syncPluginToolbarItems(pluginToolbarItems);
-  }
-
-  private syncPluginToolbarItems(items: GridPluginToolbarItem[]): void {
-    const host = this.pluginToolbarEl;
-    if (!host) return;
-    const nextIds = new Set(items.map((item) => item.id));
-    for (const [id, entry] of [...this.pluginToolbarButtons]) {
-      if (!nextIds.has(id)) {
-        entry.btn.remove();
-        this.pluginToolbarButtons.delete(id);
-      }
-    }
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i]!;
-      let entry = this.pluginToolbarButtons.get(item.id);
-      if (!entry) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'st-toolbar-btn st-plugin-toolbar-btn';
-        btn.dataset.stPluginItem = item.id;
-        const created = { btn, onClick: item.onClick };
-        btn.addEventListener('click', () => created.onClick());
-        this.pluginToolbarButtons.set(item.id, created);
-        entry = created;
-      } else {
-        entry.onClick = item.onClick;
-      }
-      const btn = entry.btn;
-      if (btn.textContent !== item.label) btn.textContent = item.label;
-      btn.disabled = Boolean(item.disabled);
-      if (item.active !== undefined) {
-        btn.setAttribute('aria-pressed', String(Boolean(item.active)));
-        btn.classList.toggle('is-active', Boolean(item.active));
-      } else {
-        btn.removeAttribute('aria-pressed');
-        btn.classList.remove('is-active');
-      }
-      // Only a button that is new or out of order moves: moving one drops its keyboard focus
-      if (host.children[i] !== btn) host.insertBefore(btn, host.children[i] ?? null);
-    }
-  }
-
-  private updateSearchClearVisibility(val: string): void {
-    if (this.searchClearBtn) {
-      this.searchClearBtn.hidden = val.length === 0;
-    }
+    this.toolbarView.render();
   }
 
   renderHeader(): void {
@@ -6128,7 +5895,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.nearEndRafId !== null) cancelAnimationFrame(this.nearEndRafId);
     this.cellRange.cancelRangeSummary();
     if (this.hScrollLeaderTimer !== null) clearTimeout(this.hScrollLeaderTimer);
-    if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+    this.toolbarView.destroy();
     this.exportControls.destroy();
     this.floatingFilterRow.destroy();
     // Gestures in progress stop their frame loops and timers and fire no callback

@@ -31,7 +31,7 @@ export interface GroupBarDeps<TData>
 /**
  * The group bar (`rowGroupPanelShow`, `pivotPanelShow`): the row group columns, and in pivot
  * mode the pivot columns and the values, as chips to add and remove, with the aggregation
- * menu of a value chip. DomRenderer renders it from renderToolbar.
+ * menu of a value chip. ToolbarView renders it with the toolbar.
  */
 export class GroupBarView<TData> {
   /** rowGroupPanelShow / pivotPanelShow: the Rows, Columns and Values chips. */
