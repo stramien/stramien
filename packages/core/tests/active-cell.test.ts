@@ -109,6 +109,9 @@ describe('active cell indicator', () => {
     expect(active()).toHaveLength(1);
     expect(active()[0]!.contains(document.activeElement)).toBe(true);
     expect(active()[0]!.classList.contains('st-cell-range')).toBe(true);
+    // The active cell is the moving end, not the range's anchor
+    expect(active()).toEqual([cell(1, 'name')]);
+    expect(cell(0, 'name')!.classList.contains('st-cell-active')).toBe(false);
   });
 
   it('keeps the mark when the focused cell is patched in place', () => {

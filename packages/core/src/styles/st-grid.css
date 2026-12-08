@@ -1661,7 +1661,8 @@
     background-color: var(--st-range-bg, var(--st-accent-subtle));
   }
 
-  /* The range's anchor (the active cell) on the plain background, as in a spreadsheet */
+  /* The range's active (focused) cell, where typing acts, on the plain background as in a
+     spreadsheet. After a drag it is the anchor; after Shift+Arrow it is the moving end. */
   .st-cell.st-cell-range.st-cell-active {
     background-color: var(--st-bg);
   }
