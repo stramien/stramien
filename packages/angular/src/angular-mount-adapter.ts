@@ -235,17 +235,24 @@ export class AngularMountAdapter implements ComponentMountAdapter {
       }
       viewRef.detectChanges();
 
+      const colId = params.colDef.colId;
+      const update = (next: CellRendererParams<any, any>) => {
+        Object.assign(viewRef.context, {
+          $implicit: next.value,
+          value: next.value,
+          formattedValue: next.formattedValue,
+          subtitle: next.subtitle ?? '',
+          data: next.data,
+          node: next.node,
+        });
+        viewRef.detectChanges();
+      };
+      const isCurrent = () => this.templateMap.get(colId) === templateRef;
       return {
-        update: (next) => {
-          Object.assign(viewRef.context, {
-            $implicit: next.value,
-            value: next.value,
-            formattedValue: next.formattedValue,
-            subtitle: next.subtitle ?? '',
-            data: next.data,
-            node: next.node,
-          });
-          viewRef.detectChanges();
+        // Only while the column's template is current: without `update` the grid destroys
+        // this view on refresh and renders the cell again (another template, or no template)
+        get update() {
+          return isCurrent() ? update : undefined;
         },
         destroy: () => {
           this.appRef.detachView(viewRef);
