@@ -252,6 +252,45 @@ describe('quick-filter haystack cache (C87)', () => {
     expect(searchText).toHaveBeenCalledTimes(100);
   });
 
+  it('config objects passed again with the same contents keep the cached text', () => {
+    const searchText = vi.fn(({ data }: { data: Row }) => data.name);
+    // Compared one level deep, as the grid compares them
+    const wide = { width: 300 };
+    const config = () =>
+      ({
+        rowSelection: { mode: 'multiple' },
+        defaultColDef: { sortable: true },
+        columnTypes: { wide },
+        localeText: { blankValue: '(leeg)' },
+        rowNumbers: { width: 40 },
+        autoGroupColumn: { headerName: 'Group' },
+        pinnedTopRowData: [{ id: -1, name: 'top', city: 'c' }],
+        pinnedBottomSummary: { name: 'count' },
+      }) satisfies Partial<GridOptions<Row>>;
+    const { api } = setup({
+      rowData: makeRows(100),
+      columnDefs: [{ field: 'name', getQuickFilterText: searchText }, { field: 'city' }],
+      ...config(),
+    });
+    api.setQuickFilter('name');
+    expect(searchText).toHaveBeenCalledTimes(100);
+    // An adapter re-render with inline objects: new identities, same contents
+    api.updateOptions({ ...config(), quickFilterText: 'name 1' });
+    api.updateOptions({ ...config(), quickFilterText: 'name 2' });
+    expect(searchText).toHaveBeenCalledTimes(100);
+  });
+
+  it('a new rowData array of rows changed in place is searched afresh', () => {
+    const { api } = searchGrid(10);
+    const rows = api.getAllRows().map((n) => n.data);
+    api.setQuickFilter('name 3');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['3']);
+    rows[3]!.name = 'other';
+    rows[4]!.name = 'name 3b';
+    api.updateOptions({ rowData: [...rows] });
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['4']);
+  });
+
   it('localeText, a new defaultColDef and new column types rebuild the search text', () => {
     const { api, searchText } = searchGrid(100);
     api.setQuickFilter('name');

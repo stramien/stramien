@@ -332,12 +332,14 @@ function optionKeys<E extends OptionEffect>(
 const RENDER_OPTION_KEYS = optionKeys('render');
 
 /**
- * The `recompute` options that leave the text of every cell as it is: the search input, the
- * app's external filter, paging and layout. They change which rows show, not what a row reads.
+ * The `data` and `recompute` options that leave the text of every cell as it is: the pinned
+ * rows (shown above and below the rows, never searched), the search input, the app's external
+ * filter, paging and layout. They change which rows show, not what a row reads.
  */
-const KEEPS_CELL_TEXT: ReadonlySet<string> = new Set<
-  { [K in OptionKey]: (typeof OPTION_EFFECT)[K] extends 'recompute' ? K : never }[OptionKey]
->([
+const KEEPS_CELL_TEXT: ReadonlySet<string> = new Set<OptionKey>([
+  'pinnedTopRowData',
+  'pinnedBottomRowData',
+  'pinnedBottomSummary',
   'quickFilterText',
   'findSearchValue',
   'searchSyntax',
@@ -354,17 +356,32 @@ const KEEPS_CELL_TEXT: ReadonlySet<string> = new Set<
 ]);
 
 /**
+ * The config objects updateOptions compares by their contents, as their handlers do: a fresh
+ * equal object (an inline prop) changes nothing. Other options compare by identity, so a new
+ * rowData array of rows changed in place is still read again.
+ */
+const COMPARED_BY_CONTENTS: ReadonlySet<string> = new Set<OptionKey>([
+  'defaultColDef',
+  'columnTypes',
+  'rowSelection',
+  'rowNumbers',
+  'autoGroupColumn',
+  'localeText',
+]);
+
+/**
  * Whether a new value of option `key` can change what cells read (data, columns, the locale
  * and its texts, grouping and pivoting), so each row's cached quick-filter text and the
  * columns' distinct values must be built again. `render`, `appearance` and `lazy` options
  * (row classes, theme, cellSelection, event handlers) never do.
  */
-function changesCellText(key: string): boolean {
+function changesCellText(key: string, next: unknown, prev: unknown): boolean {
   const effect: OptionEffect | undefined = (OPTION_EFFECT as Record<string, OptionEffect>)[key];
-  return (
-    (effect === 'data' || effect === 'columns' || effect === 'recompute') &&
-    !KEEPS_CELL_TEXT.has(key)
-  );
+  if (effect !== 'data' && effect !== 'columns' && effect !== 'recompute') return false;
+  if (KEEPS_CELL_TEXT.has(key) || Object.is(next, prev)) return false;
+  // false, null and undefined all mean "not set" (no selection, no row numbers)
+  if (COMPARED_BY_CONTENTS.has(key)) return !(!next && !prev) && !shallowEqual(next, prev);
+  return true;
 }
 
 /** Every option name, for the development-time check of unknown options. */
@@ -4537,8 +4554,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // that do not (theme, row classes, cellSelection, event handlers, the search text) keep
         // the cached text, as adapters pass every option whose identity changed on a re-render.
         if (
-          (Object.keys(partial) as (keyof GridOptions<TData>)[]).some(
-            (key) => changesCellText(key) && changed(key),
+          (Object.keys(partial) as (keyof GridOptions<TData>)[]).some((key) =>
+            changesCellText(key, partial[key], prev[key]),
           )
         ) {
           this.rowModel.quickFilterCache.clear();
