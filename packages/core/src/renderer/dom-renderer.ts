@@ -161,6 +161,12 @@ function isRowChanged(cellChanges: Map<string, CellChangePatch>, rowId: string):
   return cellChanges.has(ALL_ROWS_CHANGED) || cellChanges.has(`${rowId}\u0001`);
 }
 
+/** What an export from the toolbar or context menu wrote: shown and announced afterwards. */
+export interface ExportOutcome {
+  rowCount: number;
+  fileName: string;
+}
+
 export interface PinnedRenderRow<TData> {
   id: string;
   data?: TData;
@@ -284,8 +290,10 @@ export interface RendererCallbacks<TData> {
   onToggleSort: (colId: string, multiSort: boolean) => void;
   onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
   onClearAllFilters: () => void;
-  onExportCsv: () => void;
-  onExportExcel: () => void;
+  /** Downloads the grid as CSV; returns what was written, for the confirmation. */
+  onExportCsv: () => ExportOutcome | null;
+  /** Starts the Excel download; settles once the workbook is built and handed to the browser. */
+  onExportExcel: () => Promise<ExportOutcome | null>;
   onResetState: () => void;
   onRetryServerSide: () => void;
   /**
@@ -408,6 +416,8 @@ const FILTER_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="n
 const MENU_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="3.5" r="1.25" fill="currentColor"/><circle cx="8" cy="8" r="1.25" fill="currentColor"/><circle cx="8" cy="12.5" r="1.25" fill="currentColor"/></svg>`;
 /** Space between gallery cards (px), across and down. */
 const GALLERY_GAP = 14;
+/** How long the toolbar shows the confirmation of an export. */
+const EXPORT_STATUS_MS = 4000;
 
 const DRAG_ICON_SVG = `<svg width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true"><circle cx="4" cy="3" r="1.2" fill="currentColor"/><circle cx="8" cy="3" r="1.2" fill="currentColor"/><circle cx="4" cy="7" r="1.2" fill="currentColor"/><circle cx="8" cy="7" r="1.2" fill="currentColor"/><circle cx="4" cy="11" r="1.2" fill="currentColor"/><circle cx="8" cy="11" r="1.2" fill="currentColor"/></svg>`;
 const CHEVRON_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.75 10.25 8 6 12.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -619,6 +629,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private columnChooserBtn: HTMLButtonElement | null = null;
   private exportCsvBtn: HTMLButtonElement | null = null;
   private exportExcelBtn: HTMLButtonElement | null = null;
+  /** Toolbar text confirming the last export; clears itself after a few seconds. */
+  private exportStatusEl: HTMLSpanElement | null = null;
+  private exportStatusTimer: ReturnType<typeof setTimeout> | null = null;
+  /** An Excel workbook is being built: further Excel exports wait for it. */
+  private excelExportPending = false;
   private expandAllTreeBtn: HTMLButtonElement | null = null;
   private collapseAllTreeBtn: HTMLButtonElement | null = null;
   private pluginToolbarEl: HTMLDivElement | null = null;
@@ -2337,15 +2352,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
       exportBtn.type = 'button';
       exportBtn.className = 'st-toolbar-btn st-export-csv-btn';
       exportBtn.textContent = this.t('exportCsv');
-      exportBtn.addEventListener('click', () => {
-        this.callbacks.onExportCsv();
-      });
+      exportBtn.addEventListener('click', () => this.exportCsv());
 
       const excelBtn = document.createElement('button');
       excelBtn.type = 'button';
       excelBtn.className = 'st-toolbar-btn st-export-excel-btn';
       excelBtn.textContent = this.t('exportExcel');
-      excelBtn.addEventListener('click', () => this.callbacks.onExportExcel());
+      excelBtn.addEventListener('click', () => this.exportExcel());
+
+      const exportStatus = document.createElement('span');
+      exportStatus.className = 'st-export-status';
+      // Read out through the grid's live region; this is the visible copy
+      exportStatus.setAttribute('aria-hidden', 'true');
+      exportStatus.hidden = true;
 
       const expandAllBtn = document.createElement('button');
       expandAllBtn.type = 'button';
@@ -2384,6 +2403,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         chooserBtn,
         exportBtn,
         excelBtn,
+        exportStatus,
       );
       this.layoutToggleEl = layoutGroup;
       this.filterPanelBtn = filtersBtn;
@@ -2399,6 +2419,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.columnChooserBtn = chooserBtn;
       this.exportCsvBtn = exportBtn;
       this.exportExcelBtn = excelBtn;
+      this.exportStatusEl = exportStatus;
       this.expandAllTreeBtn = expandAllBtn;
       this.collapseAllTreeBtn = collapseAllBtn;
       this.toolbarBuilt = true;
@@ -2440,8 +2461,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     if (this.resultCountEl) {
       this.resultCountEl.hidden = !(config ? config.showResultCount : true);
+      // Filtered wording whenever rows are hidden, by an external filter too
       this.resultCountEl.textContent =
-        hasColumnFilters || hasSearch
+        hasColumnFilters || hasSearch || filtered !== total
           ? this.t('rowCountFiltered', {
               filtered: filtered.toLocaleString(),
               total: total.toLocaleString(),
@@ -2462,6 +2484,50 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.expandAllTreeBtn) this.expandAllTreeBtn.hidden = !showTreeButtons;
     if (this.collapseAllTreeBtn) this.collapseAllTreeBtn.hidden = !showTreeButtons;
     this.syncPluginToolbarItems(pluginToolbarItems);
+  }
+
+  /** Downloads the CSV export and confirms it. */
+  private exportCsv(): void {
+    this.confirmExport(this.callbacks.onExportCsv());
+  }
+
+  /**
+   * Starts the Excel export: the toolbar button is `aria-busy` until the workbook is built,
+   * and the download is confirmed then. A second request while one is building is ignored.
+   */
+  private exportExcel(): void {
+    if (this.excelExportPending) return;
+    this.excelExportPending = true;
+    this.exportExcelBtn?.setAttribute('aria-busy', 'true');
+    void this.callbacks
+      .onExportExcel()
+      .then((outcome) => {
+        if (!this.destroyed) this.confirmExport(outcome);
+      })
+      .finally(() => {
+        this.excelExportPending = false;
+        this.exportExcelBtn?.removeAttribute('aria-busy');
+      });
+  }
+
+  /** Announces a finished export and shows it in the toolbar for a few seconds. */
+  private confirmExport(outcome: ExportOutcome | null): void {
+    if (!outcome) return;
+    const message = this.t('exportDone', {
+      count: outcome.rowCount.toLocaleString(),
+      fileName: outcome.fileName,
+    });
+    this.announce(message);
+    const status = this.exportStatusEl;
+    if (!status) return;
+    status.textContent = message;
+    status.hidden = false;
+    if (this.exportStatusTimer) clearTimeout(this.exportStatusTimer);
+    this.exportStatusTimer = setTimeout(() => {
+      this.exportStatusTimer = null;
+      status.hidden = true;
+      status.textContent = '';
+    }, EXPORT_STATUS_MS);
   }
 
   private syncPluginToolbarItems(items: GridPluginToolbarItem[]): void {
@@ -4867,10 +4933,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
         };
       } else if (item === 'exportCsv') {
         label = this.t('contextMenuExportCsv');
-        run = () => this.callbacks.onExportCsv();
+        run = () => this.exportCsv();
       } else if (item === 'exportExcel') {
         label = this.t('contextMenuExportExcel');
-        run = () => this.callbacks.onExportExcel();
+        run = () => this.exportExcel();
       } else if (typeof item === 'object' && item) {
         label = item.label;
         disabled = Boolean(item.disabled);
@@ -9539,6 +9605,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.rangeSummaryRafId !== null) cancelAnimationFrame(this.rangeSummaryRafId);
     if (this.hScrollLeaderTimer !== null) clearTimeout(this.hScrollLeaderTimer);
     if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
+    if (this.exportStatusTimer) clearTimeout(this.exportStatusTimer);
     for (const timer of this.floatingDebounceTimers.values()) clearTimeout(timer);
     this.floatingDebounceTimers.clear();
     // Gestures in progress stop their frame loops and timers and fire no callback

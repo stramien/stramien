@@ -1568,7 +1568,8 @@ export interface GridOptions<TData = Record<string, unknown>> {
   columnMenuInsights?: boolean;
   csvExport?: boolean | CsvExportParams;
   /**
-   * An Export Excel button in the toolbar and an Export Excel item in the context menu.
+   * An Export Excel button in the toolbar and an "Export all rows to Excel" item in the
+   * context menu.
    * Pass `ExcelExportParams` to set the file name, sheet name and columns. Default: `false`.
    */
   excelExport?: boolean | ExcelExportParams;
@@ -1729,7 +1730,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
   copyHtml?: boolean;
   /**
    * Opens the grid's own menu on a right-click on a body cell (and with the context menu key
-   * or Shift+F10 on the focused cell): Copy, Copy with headers and Export CSV (client-side
+   * or Shift+F10 on the focused cell): Copy, Copy with headers and Export all rows as CSV (client-side
    * rows, or with `csvExport`), or the items from `getContextMenuItems`. Cells being edited and detail panels keep the browser's
    * menu. Default: `false`, or `true` when `getContextMenuItems` is set.
    */

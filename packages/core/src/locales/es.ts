@@ -20,6 +20,10 @@ export const es: CompleteLocaleText = {
   columns: 'Columnas',
   exportCsv: 'Exportar CSV',
   exportExcel: 'Exportar Excel',
+  exportDone: plural(
+    '{count} fila exportada a {fileName}',
+    '{count} filas exportadas a {fileName}',
+  ),
   expandAll: 'Expandir todo',
   collapseAll: 'Contraer todo',
   rowCount: plural('{count} fila', '{count} filas'),
@@ -213,8 +217,8 @@ export const es: CompleteLocaleText = {
   contextMenu: 'Acciones de la celda',
   contextMenuCopy: 'Copiar',
   contextMenuCopyWithHeaders: 'Copiar con encabezados',
-  contextMenuExportCsv: 'Exportar CSV',
-  contextMenuExportExcel: 'Exportar Excel',
+  contextMenuExportCsv: 'Exportar todas las filas a CSV',
+  contextMenuExportExcel: 'Exportar todas las filas a Excel',
 
   // Screen reader announcements
   copied: 'Copiado al portapapeles',

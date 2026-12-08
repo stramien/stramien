@@ -229,7 +229,7 @@ A **Combine rows** select says how the rows of a category are combined: Sum, Ave
 
 ### Context menu
 
-`gridCharts()` adds "Chart selection" after the grid's own menu items, or after the items of your `getContextMenuItems`. On a grid without `contextMenu` this turns the menu on, with Copy, Copy with headers and Export CSV above the chart item. To keep the grid without a menu, pass `gridCharts({ contextMenu: false, toolbarButton: true })`. The grid's `contextMenu: false` also keeps the item out, and so does a `getContextMenuItems` that returns no items for a cell.
+`gridCharts()` adds "Chart selection" after the grid's own menu items, or after the items of your `getContextMenuItems`. On a grid without `contextMenu` this turns the menu on, with Copy, Copy with headers and Export all rows as CSV above the chart item. To keep the grid without a menu, pass `gridCharts({ contextMenu: false, toolbarButton: true })`. The grid's `contextMenu: false` also keeps the item out, and so does a `getContextMenuItems` that returns no items for a cell.
 
 ### Server-side rows
 

@@ -20,6 +20,10 @@ export const nl: CompleteLocaleText = {
   columns: 'Kolommen',
   exportCsv: 'CSV exporteren',
   exportExcel: 'Excel exporteren',
+  exportDone: plural(
+    '{count} rij geëxporteerd naar {fileName}',
+    '{count} rijen geëxporteerd naar {fileName}',
+  ),
   expandAll: 'Alles uitklappen',
   collapseAll: 'Alles inklappen',
   rowCount: plural('{count} rij', '{count} rijen'),
@@ -214,8 +218,8 @@ export const nl: CompleteLocaleText = {
   contextMenu: 'Celacties',
   contextMenuCopy: 'Kopiëren',
   contextMenuCopyWithHeaders: 'Kopiëren met kolomnamen',
-  contextMenuExportCsv: 'CSV exporteren',
-  contextMenuExportExcel: 'Excel exporteren',
+  contextMenuExportCsv: 'Alle rijen als CSV exporteren',
+  contextMenuExportExcel: 'Alle rijen naar Excel exporteren',
 
   // Screen reader announcements
   copied: 'Gekopieerd naar het klembord',

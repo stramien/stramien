@@ -422,6 +422,8 @@ In pivot mode the column chooser shows "Not available in pivot mode" instead of 
 
 Reset back to defaults at any time with `api.resetState()`, or trigger programmatic CSV exports with `api.exportDataAsCsv({ onlySelected: true })`.
 
+An export from the toolbar or the context menu is confirmed: screen readers hear "Exported 120 rows to employees.csv" (`exportDone` in `localeText`), and the toolbar shows the same text for a few seconds. While an Excel workbook is being built, the **Export Excel** button has `aria-busy="true"` and ignores further clicks. Exports through the API are not announced.
+
 `initialState` is applied while the grid is created, before `gridReady`, and does not fire `stateChanged`. Neither do new `columnDefs` or `rowData`, nor columns resizing with the grid. `stateChanged` fires when the user changes the state (sorting, filtering, searching, resizing or moving a column, changing page) and when you call an API method that changes it, `applyState` and `resetState` included. Saving the state in `onStateChanged` from the start is therefore safe: it never writes back the state the grid was restored from.
 
 ---
@@ -648,7 +650,7 @@ A function that returns nothing gives that cell no tooltip of its own (cut-off t
 
 ## 18. Context Menu
 
-`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export CSV** (Export CSV not with server-side rows, unless `csvExport` is set), and **Export Excel** with `excelExport`. Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
+`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export all rows as CSV** (not with server-side rows, unless `csvExport` is set), and **Export all rows to Excel** with `excelExport`. The export items act on the whole grid (the rows that pass the filters), not on the selected cells. Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
 
 To add your own items, use `getContextMenuItems`. It gets the cell (`data`, `node`, `colDef`, `value`, `rowIndex`, `api`) and the default items, and turns the menu on by itself:
 
@@ -862,7 +864,7 @@ The header row is one stop in the Tab order and the body is another; the buttons
 
 ## 34. Excel Export
 
-`excelExport: true` adds an **Export Excel** button to the toolbar and an **Export Excel** item to the context menu. Both download an .xlsx file of the rows that pass the filters, in the grid's sort order, with the columns in on-screen order:
+`excelExport: true` adds an **Export Excel** button to the toolbar and an **Export all rows to Excel** item to the context menu. Both download an .xlsx file of the rows that pass the filters, in the grid's sort order, with the columns in on-screen order:
 
 ```ts
 excelExport: { fileName: 'orders', sheetName: 'Orders' },
@@ -929,7 +931,7 @@ ageInput.addEventListener('change', () => {
 });
 ```
 
-The grid asks `isExternalFilterPresent()` every time it filters; while it returns `true`, a row must pass `doesExternalFilterPass(node)` as well as the column filters and the search. After your filter changes, call `api.onFilterChanged()`: it filters again, goes back to the first page and fires `filterChanged`. With row grouping and tree data, groups without passing rows are left out, as with column filters; the filter panel counts and chart cross-filtering take it into account. "Clear filters" leaves it alone, as it is yours. With server-side rows, filter on the server instead.
+The grid asks `isExternalFilterPresent()` every time it filters; while it returns `true`, a row must pass `doesExternalFilterPass(node)` as well as the column filters and the search. After your filter changes, call `api.onFilterChanged()`: it filters again, goes back to the first page and fires `filterChanged`. With row grouping and tree data, groups without passing rows are left out, as with column filters; the toolbar row count ("Showing 2 of 3 rows"), the filter panel counts and chart cross-filtering take it into account. "Clear filters" leaves it alone, as it is yours. With server-side rows, filter on the server instead.
 
 In React, Vue and Angular, pass the two functions as props. When a prop gets a new function while the external filter is on (or turns it on or off), the grid filters again by itself, so a function that reads your state needs no `api.onFilterChanged()`. Such a refilter does not fire `filterChanged`. In React, wrap the functions in `useCallback` with your filter state as dependency, so other renders don't filter again:
 

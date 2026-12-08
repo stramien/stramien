@@ -57,6 +57,8 @@ export const DEFAULT_LOCALE_TEXT = {
   columns: 'Columns',
   exportCsv: 'Export CSV',
   exportExcel: 'Export Excel',
+  /** Confirmation after an export. Placeholders: `{count}`, `{fileName}`. */
+  exportDone: plural('Exported {count} row to {fileName}', 'Exported {count} rows to {fileName}'),
   expandAll: 'Expand all',
   collapseAll: 'Collapse all',
   /** Result count without filters. Placeholders: `{count}`. */
@@ -298,8 +300,8 @@ export const DEFAULT_LOCALE_TEXT = {
   contextMenu: 'Cell actions',
   contextMenuCopy: 'Copy',
   contextMenuCopyWithHeaders: 'Copy with headers',
-  contextMenuExportCsv: 'Export CSV',
-  contextMenuExportExcel: 'Export Excel',
+  contextMenuExportCsv: 'Export all rows as CSV',
+  contextMenuExportExcel: 'Export all rows to Excel',
 
   // Screen reader announcements
   copied: 'Copied to clipboard',

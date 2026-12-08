@@ -83,6 +83,7 @@ import {
   type CellChangePatch,
   type CellFlashDirection,
   DomRenderer,
+  type ExportOutcome,
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
@@ -542,12 +543,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onClearAllFilters: () => this.api.clearAllFilters(),
       onExportCsv: () => {
         const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
-        this.api.exportDataAsCsv(cfg);
+        return this.exportCsv(cfg);
       },
       onExportExcel: () => {
         const cfg =
           typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
-        this.api.exportDataAsExcel(cfg);
+        return this.exportExcel(cfg);
       },
       onResetState: () => this.api.resetState(),
       onRetryServerSide: () => this.api.refreshServerSide(),
@@ -737,6 +738,41 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * collapsed groups included, and no group rows (the grouped columns, exported even while
    * hidden by grouping, carry the keys); with server-side rows the loaded ones.
    */
+  /** Downloads the export rows as CSV; returns the file name and how many rows it holds. */
+  private exportCsv(params?: CsvExportParams): ExportOutcome | null {
+    if (typeof document === 'undefined' || typeof Blob === 'undefined') return null;
+    const name = params?.fileName ?? 'export.csv';
+    const fileName = name.endsWith('.csv') ? name : `${name}.csv`;
+    downloadCsvFile(this.api.getDataAsCsv(params), fileName);
+    return { rowCount: this.countExportRows(params?.onlySelected), fileName };
+  }
+
+  /**
+   * Builds the workbook of the export rows and downloads it. The rows are read at once; the
+   * deflating runs in the background and the promise settles when the download starts.
+   */
+  private exportExcel(params?: ExcelExportParams): Promise<ExportOutcome | null> {
+    if (typeof Blob === 'undefined') return Promise.resolve(null);
+    const name = params?.fileName ?? 'export.xlsx';
+    const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
+    const rowCount = this.countExportRows(params?.onlySelected);
+    return buildExcelFileCompressed(
+      this.getExportRows(),
+      this.getExportColumns(),
+      this.api,
+      params,
+    ).then((bytes) => {
+      downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
+      return { rowCount, fileName };
+    });
+  }
+
+  /** How many rows an export writes, not counting the header. */
+  private countExportRows(onlySelected?: boolean): number {
+    const rows = this.getExportRows();
+    return onlySelected ? rows.filter((r) => r.selected).length : rows.length;
+  }
+
   private getExportRows(): RowNode<TData>[] {
     if (this.rowModel.getMode() === 'serverSide') return this.rowModel.getDisplayedNodes();
     // Pivot mode: the pivot table, every group row in order (the data rows are not in it)
@@ -4246,8 +4282,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         buildCsvString(this.getExportRows(), this.getExportColumns(), this.api, params),
 
       exportDataAsCsv: (params?: CsvExportParams) => {
-        const csv = this.api.getDataAsCsv(params);
-        downloadCsvFile(csv, params?.fileName ?? 'export.csv');
+        this.exportCsv(params);
       },
 
       getDataAsExcel: (params?: ExcelExportParams) => {
@@ -4261,18 +4296,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       exportDataAsExcel: (params?: ExcelExportParams) => {
-        if (typeof Blob === 'undefined') return;
-        const name = params?.fileName ?? 'export.xlsx';
-        const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
-        // The rows as they are now; the deflating that follows runs in the background
-        buildExcelFileCompressed(
-          this.getExportRows(),
-          this.getExportColumns(),
-          this.api,
-          params,
-        ).then((bytes) => {
-          downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
-        });
+        void this.exportExcel(params);
       },
 
       setServerSideDatasource: (

@@ -271,7 +271,7 @@ describe('Excel export', () => {
     const labels = [...el.querySelectorAll('.st-context-menu [role="menuitem"]')].map(
       (b) => b.textContent,
     );
-    expect(labels).toContain('Export Excel');
+    expect(labels).toContain('Export all rows to Excel');
   });
 });
 

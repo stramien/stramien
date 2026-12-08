@@ -186,11 +186,11 @@ describe('context menu', () => {
     expect(seen).toEqual(['Bram:name']);
   });
 
-  it('opens with Copy, Copy with headers and Export CSV, focused on the first item', () => {
+  it('opens with Copy, Copy with headers and Export all rows as CSV, focused on the first item', () => {
     const { el, cell } = setup({ contextMenu: true });
     const event = rightClick(cell(2, 'name'));
     expect(event.defaultPrevented).toBe(true);
-    expect(menuItems(el)).toEqual(['Copy', 'Copy with headers', 'Export CSV']);
+    expect(menuItems(el)).toEqual(['Copy', 'Copy with headers', 'Export all rows as CSV']);
     const menu = el.querySelector<HTMLElement>('.st-context-menu [role="menu"]')!;
     expect(menu.getAttribute('aria-label')).toBe('Cell actions');
     expect(document.activeElement).toBe(menu.querySelector('.st-menu-item'));
@@ -230,7 +230,7 @@ describe('context menu', () => {
       'Delete',
       'Copy',
       'Copy with headers',
-      'Export CSV',
+      'Export all rows as CSV',
     ]);
     const buttons = el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item');
     expect(buttons[1]!.disabled).toBe(true);

@@ -20,6 +20,10 @@ export const de: CompleteLocaleText = {
   columns: 'Spalten',
   exportCsv: 'CSV exportieren',
   exportExcel: 'Excel exportieren',
+  exportDone: plural(
+    '{count} Zeile nach {fileName} exportiert',
+    '{count} Zeilen nach {fileName} exportiert',
+  ),
   expandAll: 'Alle aufklappen',
   collapseAll: 'Alle zuklappen',
   rowCount: plural('{count} Zeile', '{count} Zeilen'),
@@ -217,8 +221,8 @@ export const de: CompleteLocaleText = {
   contextMenu: 'Zellaktionen',
   contextMenuCopy: 'Kopieren',
   contextMenuCopyWithHeaders: 'Mit Spaltenüberschriften kopieren',
-  contextMenuExportCsv: 'CSV exportieren',
-  contextMenuExportExcel: 'Excel exportieren',
+  contextMenuExportCsv: 'Alle Zeilen als CSV exportieren',
+  contextMenuExportExcel: 'Alle Zeilen nach Excel exportieren',
 
   // Screen reader announcements
   copied: 'In die Zwischenablage kopiert',

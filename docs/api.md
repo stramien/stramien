@@ -93,7 +93,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `isExternalFilterPresent` / `doesExternalFilterPass` | `() => boolean` / `(node) => boolean` | `undefined` | Your own filter, next to the column filters and the search: while `isExternalFilterPresent()` returns `true`, rows must pass `doesExternalFilterPass(node)`. Call `api.onFilterChanged()` after your filter changes. Client-side rows. See the [guide](./guides.md#36-your-own-filter). |
 | `columnMenuInsights` | `boolean` | `true` | The column menu starts with what the column holds: counts, and lowest / highest / average. See [Column summaries](./guides.md#21-column-summaries-in-the-column-menu). |
 | `csvExport` | `boolean \| CsvExportParams` | `false` | Adds an **Export CSV** button in the toolbar with optional default export settings. |
-| `excelExport` | `boolean \| ExcelExportParams` | `false` | Adds an **Export Excel** button in the toolbar and an **Export Excel** item to the context menu, with optional default export settings. See the [guide](./guides.md#34-excel-export). |
+| `excelExport` | `boolean \| ExcelExportParams` | `false` | Adds an **Export Excel** button in the toolbar and an **Export all rows to Excel** item to the context menu, with optional default export settings. See the [guide](./guides.md#34-excel-export). |
 
 ### Selection, Pagination & Virtualization
 
@@ -141,7 +141,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `getRowClass` | `({ data, node, rowIndex, api }) => string \| string[] \| undefined` | `undefined` | CSS class(es) for a body row, from its data, in every zone. Updated when the row's data changes. See [Row styles](./guides.md#16-row-styles-from-data). |
 | `rowClassRules` | `Record<string, (params) => boolean>` | `undefined` | Classes that body rows get while their rule returns true. Combined with `getRowClass`. |
 | `truncatedTextTooltip` | `boolean` | `true` | Shows the full text on hover for cell and header text cut off with an ellipsis. See [Tooltips](./guides.md#17-tooltips). |
-| `contextMenu` | `boolean` | `false` (`true` with `getContextMenuItems`) | The grid's own menu on a right-click on a body cell, or Shift+F10 / the context menu key: Copy, Copy with headers, Export CSV. See [Context menu](./guides.md#18-context-menu). |
+| `contextMenu` | `boolean` | `false` (`true` with `getContextMenuItems`) | The grid's own menu on a right-click on a body cell, or Shift+F10 / the context menu key: Copy, Copy with headers, Export all rows as CSV. See [Context menu](./guides.md#18-context-menu). |
 | `getContextMenuItems` | `({ data, node, colDef, value, rowIndex, api, defaultItems }) => ContextMenuItemDef[]` | `undefined` | The menu's items: `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'` and `{ label, action, disabled?, danger?, shortcut? }`. An empty array shows the browser's menu. |
 | `getRowHeight` | `({ data, node, api }) => number \| undefined` | `undefined` | Height of one row from its data, for rows whose height is known before they render. `undefined` means `rowHeight`; with `autoHeight` columns it is the minimum. See [Row heights and scrolling](./guides.md#13-row-heights-and-scrolling). |
 | `headerHeight` | `number` | `42` | Leaf header row height in pixels. |

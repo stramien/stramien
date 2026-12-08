@@ -650,6 +650,15 @@
     white-space: nowrap;
   }
 
+  .st-export-status {
+    white-space: nowrap;
+  }
+
+  .st-toolbar-btn[aria-busy="true"] {
+    cursor: progress;
+    opacity: 0.6;
+  }
+
   .st-toolbar-btn,
   .st-clear-filters-btn {
     display: inline-flex;
