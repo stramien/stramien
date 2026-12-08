@@ -142,6 +142,11 @@ describe('print styles (C121)', () => {
     }
   });
 
+  it('hides the open filter drawer, which is fixed to the viewport in a page-scrolling grid', () => {
+    // A fixed element repeats on every printed page, over the rows
+    expect(printValue('.st-grid .st-filter-panel-drawer', 'display')).toBe('none');
+  });
+
   it('lets the grid and the body grow to their rows instead of clipping them', () => {
     for (const sel of ['.st-grid', '.st-grid[data-st-page-scroll]']) {
       expect(printValue(sel, 'overflow'), sel).toBe('visible');

@@ -4205,7 +4205,8 @@
     .st-grid .st-resize-handle,
     .st-grid .st-loading-bar,
     .st-grid .st-status-strip,
-    .st-grid .st-filter-scrim {
+    .st-grid .st-filter-scrim,
+    .st-grid .st-filter-panel-drawer {
       display: none;
     }
 
