@@ -273,6 +273,31 @@ describe('touch screens: small icons get 24px or larger hit areas (C114)', () =>
     // The fill handle is already absolutely positioned; the checkbox needs to be positioned
     expect(touch('.st-checkbox').get('position')).toBe('relative');
   });
+
+  it('the aggregation button of a pivot value chip is at least 24px tall', () => {
+    expect(atLeastPx(touch('.st-group-chip-agg').get('min-height'))).toBeGreaterThanOrEqual(24);
+    // and fits inside the chip
+    expect(atLeastPx(touch('.st-group-chip-agg').get('min-height'))).toBeLessThan(
+      atLeastPx(touch('.st-group-chip').get('height')),
+    );
+  });
+
+  it('the column resize handle is at least 24px wide, centred on the column edge', () => {
+    const d = touch('.st-resize-handle');
+    const width = atLeastPx(d.get('width'));
+    expect(width).toBeGreaterThanOrEqual(24);
+    expect(atLeastPx(d.get('right'))).toBe(-width / 2);
+    // The 2px line it draws stays on the edge
+    const line = touch('.st-resize-handle::after');
+    expect(atLeastPx(line.get('left')) + atLeastPx(line.get('width')) / 2).toBe(width / 2);
+  });
+
+  it('header filter and menu buttons sit above the wider resize handle', () => {
+    const handle = Number(touch('.st-resize-handle').get('z-index'));
+    const button = touch('.st-header-icon-btn');
+    expect(button.get('position')).toBe('relative');
+    expect(Number(button.get('z-index'))).toBeGreaterThan(handle);
+  });
 });
 
 describe('the cascade model these tests rely on', () => {

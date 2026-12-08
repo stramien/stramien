@@ -137,12 +137,23 @@ describe('focus indicators (C110, C111, U34)', () => {
     '.st-find-input:focus-visible',
     '.st-floating-input:focus-visible',
     '.st-floating-select:focus-visible',
+    '.st-popover-input:focus-visible',
     '.st-popover-select:focus-visible',
     '.st-page-size-select:focus-visible',
   ])('%s shows the shared focus ring, not only a border change', (selector) => {
     const d = decls(selector);
     expect(d.get('outline')).toBe('var(--st-focus-ring)');
     expect(d.get('outline-offset')).toBe('-1px');
+  });
+
+  it('action buttons show the shared focus ring, not a faint accent-subtle halo', () => {
+    const d = decls('.st-action-btn:focus-visible');
+    expect(d.get('outline')).toBe('var(--st-focus-ring)');
+    expect(d.get('box-shadow') ?? '').not.toContain('--st-accent-subtle');
+    // Forced colors still recolours the same outline
+    expect(decls('.st-action-btn:focus-visible', isForcedColors).get('outline-color')).toBe(
+      'Highlight',
+    );
   });
 });
 

@@ -145,7 +145,7 @@ Colours come in pairs. `--st-accent-light` and `--st-accent-dark` hold the two v
 | `--st-row-even-light` / `--st-row-even-dark` | `#fafbfc` | `#141a24` | Even row background |
 | `--st-row-hover-light` / `--st-row-hover-dark` | `#f1f5f9` | `#1e293b` | Row hover highlight |
 | `--st-row-selected-light` / `--st-row-selected-dark` | `#eff6ff` | `#172554` | Selected row background |
-| `--st-row-selected-hover-light` / `--st-row-selected-hover-dark` | `#dbeafe` | `#1e3a8a` | Selected + hovered row background |
+| `--st-row-selected-hover-light` / `--st-row-selected-hover-dark` | `#dbeafe` | `#1d3178` | Selected + hovered row background |
 | `--st-border-light` / `--st-border-dark` | `#e2e8f0` | `#2a3444` | Cell and row borders |
 | `--st-border-strong-light` / `--st-border-strong-dark` | `#cbd5e1` | `#3b475c` | Pinned zone dividers and inputs |
 | `--st-text-primary-light` / `--st-text-primary-dark` | `#0f172a` | `#f1f5f9` | Primary cell & header text |
@@ -171,7 +171,9 @@ Checkboxes (the selection column, editable checkbox cells, the filter panel and 
 | Token | Default | Usage |
 | --- | --- | --- |
 | `--st-control-bg` | `var(--st-surface-elevated)` | Fill of toolbar buttons, group chips, page buttons and popover buttons. It follows the elevated surface, so in dark mode buttons sit raised above the toolbar while inputs stay on `--st-bg`. |
+| `--st-accent-text` | `color-mix(in srgb, var(--st-accent) 80%, var(--st-text-primary))` | Accent text on the `--st-accent-subtle` tint: the multi-sort order bubble, the floating filter summary chip, pressed toolbar and layout buttons and the checked option in a select. It follows `--st-accent`, moved a fifth of the way to the text colour, so it reaches 4.5:1 on the tint in both themes. |
 | `--st-find-active` / `--st-find-active-text` | unset (`#ea580c` / `#0f172a`) | The active find match |
+| `--st-find-ring` | unset (`--st-find-active` mixed 20% toward `--st-text-primary`) | Ring around the cell of the active find match. The default reaches 3:1 on every row state in both themes. |
 | `--st-find-match` / `--st-find-match-text` | unset (`#fde68a` / `#0f172a`) | Other find matches |
 | `--st-range-bg` / `--st-range-border` | unset (`--st-accent-subtle` / `--st-accent`) | Selected cell range fill and outline, and the fill handle |
 | `--st-active-cell-ring` | unset (`1px solid var(--st-accent)`) | Outline of the active cell (`.st-cell-active`) when it does not have keyboard focus. Keyboard focus draws `--st-focus-ring` instead. |

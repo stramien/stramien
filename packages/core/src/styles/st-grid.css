@@ -18,7 +18,7 @@
     --st-row-selected-light: #eff6ff;
     --st-row-selected-dark: #172554;
     --st-row-selected-hover-light: #dbeafe;
-    --st-row-selected-hover-dark: #1e3a8a;
+    --st-row-selected-hover-dark: #1d3178;
     --st-border-light: #e2e8f0;
     --st-border-dark: #2a3444;
     --st-border-strong-light: #cbd5e1;
@@ -81,6 +81,10 @@
     --st-scrollbar-thumb: var(--st-scrollbar-thumb-light);
     /* Buttons and chips sit raised on the elevated surface; inputs stay on --st-bg */
     --st-control-bg: var(--st-surface-elevated);
+    /* Accent text on the --st-accent-subtle tint (multi-sort bubble, filter summary chip, pressed
+       buttons): the accent moved a fifth of the way to the text colour, darker in light mode and
+       lighter in dark mode, so it reaches 4.5:1 on the tint and still follows --st-accent */
+    --st-accent-text: color-mix(in srgb, var(--st-accent) 80%, var(--st-text-primary));
 
     /* Typography & sizing tokens */
     /* --st-font-family is unset by default: the grid uses the host page's font */
@@ -702,9 +706,15 @@
     color: var(--st-find-active-text, #0f172a);
   }
 
-  /* The cell of the active match; without the Highlight API, every matching cell */
+  /* The cell of the active match; without the Highlight API, every matching cell. The ring is
+     the match colour moved a fifth of the way to the text colour, so it reaches 3:1 on every
+     row state in both themes, including a selected row under the mouse. */
   .st-cell.st-find-active {
-    box-shadow: inset 0 0 0 2px var(--st-find-active, #ea580c);
+    box-shadow: inset 0 0 0 2px
+      var(
+        --st-find-ring,
+        color-mix(in srgb, var(--st-find-active, #ea580c) 80%, var(--st-text-primary))
+      );
   }
 
   @supports not selector(::highlight(x)) {
@@ -771,7 +781,7 @@
   .st-plugin-toolbar-btn[aria-pressed="true"] {
     border-color: var(--st-accent);
     background-color: var(--st-accent-subtle);
-    color: var(--st-accent);
+    color: var(--st-accent-text);
   }
 
   /* Subtle top loading progress bar for non-disruptive async/server-side reloads */
@@ -1106,7 +1116,7 @@
     padding: 1px 4px;
     border-radius: 999px;
     background-color: var(--st-accent-subtle);
-    color: var(--st-accent);
+    color: var(--st-accent-text);
   }
 
   /* Right-aligned (numeric) headers: indicator and badge go before the text, so the text keeps
@@ -1252,7 +1262,7 @@
     padding-inline: 8px 2px;
     border-radius: 11px;
     background-color: var(--st-accent-subtle);
-    color: var(--st-accent);
+    color: var(--st-accent-text);
     font-size: calc(var(--st-ui-font-size) - 1px);
     font-weight: 500;
   }
@@ -2666,7 +2676,7 @@
   .st-filter-panel-btn[aria-expanded="true"] {
     border-color: var(--st-accent);
     background-color: var(--st-accent-subtle);
-    color: var(--st-accent);
+    color: var(--st-accent-text);
   }
 
   /* cardLayout: rows as cards on narrow screens */
@@ -3335,6 +3345,7 @@
   }
 
   .st-floating-select:focus-visible,
+  .st-popover-input:focus-visible,
   .st-popover-select:focus-visible,
   .st-page-size-select:focus-visible {
     outline: var(--st-focus-ring);
@@ -3425,7 +3436,7 @@
       .st-floating-select option:checked,
       .st-popover-select option:checked,
       .st-page-size-select option:checked {
-        color: var(--st-accent);
+        color: var(--st-accent-text);
         background-color: var(--st-accent-subtle);
       }
 
@@ -3801,12 +3812,10 @@
     color: var(--st-danger);
   }
 
+  /* The shared focus ring (U34); forced colors repaints it in Highlight */
   .st-action-btn:focus-visible {
-    /* Transparent outline: invisible normally, but forced-colors mode (which drops
-       box-shadow) paints it in the system color so the focus ring stays visible */
-    outline: 2px solid transparent;
+    outline: var(--st-focus-ring);
     outline-offset: 1px;
-    box-shadow: 0 0 0 2px var(--st-accent-subtle);
     border-color: var(--st-accent);
   }
 
@@ -4288,6 +4297,24 @@
 
     .st-header-icon-btn {
       min-width: 28px;
+      min-height: 28px;
+      /* Above the wider resize handle, so a tap on a button never starts a resize */
+      z-index: 4;
+    }
+
+    /* The column resize handle: 24px wide, centred on the column edge, with the 2px line still
+       on the edge */
+    .st-resize-handle {
+      right: -12px;
+      width: 24px;
+    }
+
+    .st-resize-handle::after {
+      left: 11px;
+    }
+
+    /* The aggregation button of a pivot value chip fills the 32px chip's height */
+    .st-group-chip-agg {
       min-height: 28px;
     }
 

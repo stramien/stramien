@@ -297,12 +297,66 @@ describe('find highlights (C117)', () => {
       ).toBeGreaterThanOrEqual(4.5);
     });
 
-    it(`the active-match ring reaches 3:1 against the row (${mode})`, () => {
+    it(`the active-match ring reaches 3:1 against every row state (${mode})`, () => {
       const shadow = prop('.st-cell.st-find-active', 'box-shadow');
-      const ring = /var\(--st-find-active, (#[0-9a-f]+)\)/i.exec(shadow);
+      const ring = /^inset 0 0 0 2px (.+)$/.exec(shadow);
       expect(ring).not.toBeNull();
-      const ringColor = color(`var(--st-find-active, ${ring?.[1]})`, mode);
-      expect(contrast(ringColor, token('--st-row-odd', mode))).toBeGreaterThanOrEqual(3);
+      // The ring follows --st-find-active, so a theme that sets it recolours both
+      expect(ring?.[1]).toContain('var(--st-find-active, #ea580c)');
+      const ringColor = color(ring?.[1] ?? '', mode);
+      for (const row of rows) {
+        const ratio = contrast(ringColor, token(row, mode));
+        expect({ row, ratio: ratio >= 3 ? 'ok' : ratio }).toEqual({ row, ratio: 'ok' });
+      }
+    });
+  }
+});
+
+describe('accent text on the accent tint (C113)', () => {
+  // The multi-sort bubble, the floating filter summary chip and pressed or expanded toolbar
+  // buttons: accent text on --st-accent-subtle, over the surfaces those controls sit on.
+  const pills = [
+    '.st-sort-order',
+    '.st-floating-summary',
+    '.st-plugin-toolbar-btn[aria-pressed="true"]',
+    '.st-layout-toggle .st-layout-btn[aria-pressed="true"]',
+    '.st-filter-panel-btn[aria-expanded="true"]',
+  ];
+  const surfaces = ['--st-bg', '--st-surface', '--st-surface-elevated', '--st-row-hover'];
+
+  it('takes the text from --st-accent-text, derived from --st-accent', () => {
+    for (const selector of pills) {
+      expect({ selector, text: prop(selector, 'color') }).toEqual({
+        selector,
+        text: 'var(--st-accent-text)',
+      });
+      expect(prop(selector, 'background-color')).toBe('var(--st-accent-subtle)');
+    }
+    expect(baseTokens.get('--st-accent-text')).toContain('var(--st-accent)');
+  });
+
+  for (const mode of modes) {
+    for (const selector of pills) {
+      it(`${selector} reaches 4.5:1 (${mode})`, () => {
+        for (const surface of surfaces) {
+          const ratio = pairOnFill(selector, mode, token(surface, mode));
+          expect({ surface, ratio: ratio >= 4.5 ? 'ok' : ratio }).toEqual({
+            surface,
+            ratio: 'ok',
+          });
+        }
+      });
+    }
+  }
+});
+
+describe('secondary text on every row state (C113)', () => {
+  for (const mode of modes) {
+    it(`--st-text-secondary reaches 4.5:1 (${mode})`, () => {
+      for (const row of rows) {
+        const ratio = contrast(token('--st-text-secondary', mode), token(row, mode));
+        expect({ row, ratio: ratio >= 4.5 ? 'ok' : ratio }).toEqual({ row, ratio: 'ok' });
+      }
     });
   }
 });
