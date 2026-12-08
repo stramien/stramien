@@ -643,17 +643,22 @@ const PRODUCT_NAMES: Record<string, string[]> = {
 };
 const BRANDS = ['Northwind', 'Lumen & Co', 'Fjord', 'Kestrel', 'Oakline'];
 
-/** A product thumbnail drawn as SVG: a tinted tile with a shape per category. */
+/**
+ * A product thumbnail drawn as SVG: a tinted tile with a shape per category. The tile is
+ * translucent, so it mixes with the grid behind it: pale in a light theme, deep in a dark
+ * one. (Page CSS variables don't reach into an `<img>`, so `var(--st-bg)` can't be used.)
+ */
 function productThumb(hue: number, shape: string, variant: number): string {
-  const bg = `hsl(${hue} 70% ${88 - variant * 4}%)`;
-  const fg = `hsl(${hue} 60% ${42 + variant * 3}%)`;
+  const bg = `hsl(${hue} 70% 60%)`;
+  const bgOpacity = (0.24 + variant * 0.05).toFixed(2);
+  const fg = `hsl(${hue} 62% ${48 + variant * 3}%)`;
   const shapes: Record<string, string> = {
     circle: `<circle cx="32" cy="32" r="16" fill="${fg}"/>`,
     square: `<rect x="17" y="17" width="30" height="30" rx="6" fill="${fg}"/>`,
     triangle: `<path d="M32 14 L50 48 L14 48 Z" fill="${fg}"/>`,
     ring: `<circle cx="32" cy="32" r="15" fill="none" stroke="${fg}" stroke-width="7"/>`,
   };
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${bg}"/>${shapes[shape]}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="${bg}" fill-opacity="${bgOpacity}"/>${shapes[shape]}</svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 

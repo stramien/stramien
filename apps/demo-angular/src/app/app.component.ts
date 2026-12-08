@@ -13,6 +13,7 @@ import {
 } from '@angular/core';
 import {
   actionsColumn,
+  type BadgeTone,
   badgeColumn,
   barColumn,
   booleanColumn,
@@ -45,6 +46,7 @@ import {
   DEPARTMENTS,
   type DemoThemeId,
   type Employee,
+  type EmployeeStatus,
   fetchEmployeeBatch,
   formatCompactSalary,
   formatPercent,
@@ -60,6 +62,7 @@ import {
   REGIONS,
   revealDemoTab,
   SAMPLE_EMPLOYEES,
+  STATUS_TONES,
   STATUSES,
   saveGridState,
   TEAMS,
@@ -260,7 +263,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           [loading]="firstBatchLoading()"
         >
           <ng-template stCell="status" let-status>
-            <span class="status-pill" [attr.data-status]="status">{{ status }}</span>
+            <span class="st-badge" [attr.data-tone]="statusTone(status)">{{ status }}</span>
           </ng-template>
 
           <ng-template [stDetail]="employees()" let-emp>
@@ -272,7 +275,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
                     · {{ emp.role }} ({{ emp.department }} / {{ emp.team }} · {{ emp.level }})
                   </span>
                 </div>
-                <span class="status-pill" [attr.data-status]="emp.status">{{ emp.status }}</span>
+                <span class="st-badge" [attr.data-tone]="statusTone(emp.status)">{{ emp.status }}</span>
               </div>
               <p class="detail-notes">{{ emp.notes }}</p>
               <div class="detail-metrics">
@@ -477,29 +480,6 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
       font-weight: 600;
       color: var(--demo-accent);
     }
-    .status-pill {
-      display: inline-flex;
-      padding: 2px 9px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-    }
-    .status-pill[data-status='Active'] {
-      background: #dcfce7;
-      color: #166534;
-    }
-    .status-pill[data-status='Remote'] {
-      background: #dbeafe;
-      color: #1e40af;
-    }
-    .status-pill[data-status='Onboarding'] {
-      background: #f3e8ff;
-      color: #6b21a8;
-    }
-    .status-pill[data-status='On Leave'] {
-      background: #fef3c7;
-      color: #92400e;
-    }
     .detail-card {
       display: flex;
       flex-direction: column;
@@ -559,6 +539,11 @@ export class AppComponent {
     this.tab.set(tabFromHash(window.location.hash));
     if (this.tab() !== 'employees') this.stopLiveUpdates();
   };
+
+  /** The built-in badge tone of a status, so the pill takes its colours from the theme. */
+  statusTone(status: unknown): BadgeTone {
+    return STATUS_TONES[status as EmployeeStatus] ?? 'neutral';
+  }
 
   readonly datasetMode = signal<DatasetMode>('standard');
   readonly employees = signal<Employee[]>(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));

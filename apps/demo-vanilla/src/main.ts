@@ -43,6 +43,7 @@ import {
   REGIONS,
   revealDemoTab,
   SAMPLE_EMPLOYEES,
+  STATUS_TONES,
   STATUSES,
   saveGridState,
   TEAMS,
@@ -173,13 +174,6 @@ app.innerHTML = `
     </div>
   </main>
 `;
-
-const statusColors: Record<Employee['status'], { bg: string; fg: string }> = {
-  Active: { bg: '#dcfce7', fg: '#166534' },
-  Remote: { bg: '#dbeafe', fg: '#1e40af' },
-  Onboarding: { bg: '#f3e8ff', fg: '#6b21a8' },
-  'On Leave': { bg: '#fef3c7', fg: '#92400e' },
-};
 
 let wrapText = true;
 let datasetMode: DatasetMode = 'standard';
@@ -338,10 +332,11 @@ function buildColumnDefs(): ColumnDefItem<Employee>[] {
           cellEditorParams: { values: STATUSES },
           cellRenderer: ({ value }) => {
             const status = value as Employee['status'];
+            // The built-in badge takes its colours from the theme tokens
             const pill = document.createElement('span');
-            const colors = statusColors[status] ?? { bg: '#e2e8f0', fg: '#334155' };
+            pill.className = 'st-badge';
+            pill.dataset.tone = STATUS_TONES[status] ?? 'neutral';
             pill.textContent = status;
-            pill.style.cssText = `display:inline-flex;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:${colors.bg};color:${colors.fg};`;
             return pill;
           },
         },
@@ -600,8 +595,7 @@ const api = createGrid<Employee>(document.getElementById('grid')!, {
   treeExpandAllControl: 'header',
   cellSelection: true,
   detailCellRenderer: ({ data: emp }) => {
-    const colors = statusColors[emp.status] ?? { bg: '#e2e8f0', fg: '#334155' };
-    const card = buildDetailCard(emp, colors);
+    const card = buildDetailCard(emp);
     const trendHost = document.createElement('div');
     trendHost.className = 'demo-detail-chart';
     card.appendChild(trendHost);

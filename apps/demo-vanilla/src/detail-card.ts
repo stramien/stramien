@@ -1,10 +1,11 @@
-import { type Employee, formatPercent, formatRating, formatSalary } from './demo-data';
-
-/** Background and text color of a status badge. */
-export interface StatusColors {
-  bg: string;
-  fg: string;
-}
+import type { BadgeTone } from '@stramien/core';
+import {
+  type Employee,
+  formatPercent,
+  formatRating,
+  formatSalary,
+  STATUS_TONES,
+} from './demo-data';
 
 /**
  * Creates an element with inline styles and optional text. Row values only
@@ -38,8 +39,12 @@ function stat(label: string, value: string): HTMLDivElement {
  * Builds the master-detail card for one employee (without the trend chart,
  * which the caller appends). Built with `createElement` and `textContent`
  * so it is a safe pattern to copy into your own detail renderers.
+ * @param tone Badge tone of the status pill; defaults to the status's `STATUS_TONES` entry.
  */
-export function buildDetailCard(emp: Employee, colors: StatusColors): HTMLDivElement {
+export function buildDetailCard(
+  emp: Employee,
+  tone: BadgeTone = STATUS_TONES[emp.status] ?? 'neutral',
+): HTMLDivElement {
   const totalComp = Math.round(emp.salary * (1 + emp.bonusPct / 100));
   const card = el('div', 'display:flex;flex-direction:column;gap:8px;');
 
@@ -56,13 +61,10 @@ export function buildDetailCard(emp: Employee, colors: StatusColors): HTMLDivEle
       ` · ${emp.role} (${emp.department} / ${emp.team} · ${emp.level})`,
     ),
   );
-  const badge = el(
-    'span',
-    'display:inline-flex;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;',
-    emp.status,
-  );
-  badge.style.background = colors.bg;
-  badge.style.color = colors.fg;
+  // The built-in badge takes its colours from the theme, so it works in dark themes too
+  const badge = el('span', '', emp.status);
+  badge.className = 'st-badge';
+  badge.dataset.tone = tone;
   header.append(title, badge);
 
   const notes = el(

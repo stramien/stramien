@@ -34,11 +34,9 @@ function employee(overrides: Partial<Employee> = {}): Employee {
   } as Employee;
 }
 
-const COLORS = { bg: '#dcfce7', fg: '#166534' };
-
 describe('vanilla demo detail card (C8)', () => {
   it('renders the employee fields', () => {
-    const card = buildDetailCard(employee(), COLORS);
+    const card = buildDetailCard(employee());
     const text = card.textContent ?? '';
     expect(card.querySelector('strong')?.textContent).toBe('Ada Lovelace');
     for (const part of [
@@ -64,7 +62,6 @@ describe('vanilla demo detail card (C8)', () => {
   it('shows markup typed into editable fields as literal text', () => {
     const card = buildDetailCard(
       employee({ name: PAYLOAD, notes: PAYLOAD, role: PAYLOAD, manager: PAYLOAD, email: PAYLOAD }),
-      COLORS,
     );
     expect(card.querySelector('img')).toBeNull();
     expect(card.querySelector('[onerror]')).toBeNull();
@@ -73,10 +70,10 @@ describe('vanilla demo detail card (C8)', () => {
     expect(card.textContent?.split(PAYLOAD).length).toBe(6);
   });
 
-  it('applies the status colors as styles', () => {
-    const card = buildDetailCard(employee({ status: 'Remote' }), { bg: '#dbeafe', fg: '#1e40af' });
-    const badge = Array.from(card.querySelectorAll('span')).find((s) => s.textContent === 'Remote');
-    expect(badge?.style.background).toBe('rgb(219, 234, 254)');
-    expect(badge?.style.color).toBe('rgb(30, 64, 175)');
+  it('shows the status as a theme-toned .st-badge', () => {
+    const card = buildDetailCard(employee({ status: 'Remote' }));
+    const badge = card.querySelector<HTMLElement>('.st-badge');
+    expect(badge?.textContent).toBe('Remote');
+    expect(badge?.dataset.tone).toBe('info');
   });
 });

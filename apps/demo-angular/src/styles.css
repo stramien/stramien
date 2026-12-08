@@ -159,7 +159,7 @@ body {
   --st-shadow-color: rgba(0, 0, 0, 0.55);
   --st-success: #34d399;
   --st-info: #38bdf8;
-  --st-warning: #fbbf24;
+  --st-warning: #fb923c;
   --st-danger: #fb7185;
   --st-purple: #c084fc;
   --st-border-radius: 3px;
@@ -186,6 +186,34 @@ body {
   text-transform: uppercase;
   font-size: 11px;
   color: var(--st-accent);
+}
+
+/* The signature: amber column titles over an amber rule, amber group chips and on-target bars */
+.st-theme-terminal .st-header-root {
+  border-bottom: 2px solid var(--st-accent);
+}
+
+.st-theme-terminal .st-header-cell {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11.5px;
+  color: var(--st-accent);
+}
+
+.st-theme-terminal .st-header-cell[aria-sort="ascending"],
+.st-theme-terminal .st-header-cell[aria-sort="descending"] {
+  color: var(--st-text-primary);
+  box-shadow: inset 0 -2px 0 var(--st-accent);
+}
+
+.st-theme-terminal .st-group-chip {
+  border-color: var(--st-accent);
+  background-color: var(--st-accent-subtle);
+}
+
+/* Bars that meet their threshold take the accent; warning is orange so it stays apart */
+.st-theme-terminal .st-bar-fill[data-tone="success"] {
+  background-color: var(--st-accent);
 }
 
 /* 4. Midnight Plum (Dark) — plush violet-indigo developer dashboard */
@@ -217,6 +245,30 @@ body {
   color: var(--st-text-primary);
   accent-color: var(--st-accent);
   box-shadow: 0 12px 32px rgba(18, 16, 29, 0.35);
+}
+
+/* The signature: lavender column titles over a violet rule, violet group chips and on-target bars */
+.st-theme-plum .st-header-root {
+  border-bottom: 2px solid var(--st-accent);
+}
+
+.st-theme-plum .st-header-cell {
+  color: color-mix(in srgb, var(--st-accent) 45%, var(--st-text-primary));
+}
+
+.st-theme-plum .st-header-cell[aria-sort="ascending"],
+.st-theme-plum .st-header-cell[aria-sort="descending"] {
+  color: var(--st-text-primary);
+  box-shadow: inset 0 -2px 0 var(--st-accent);
+}
+
+.st-theme-plum .st-group-chip {
+  border-color: var(--st-accent);
+  background-color: var(--st-accent-subtle);
+}
+
+.st-theme-plum .st-bar-fill[data-tone="success"] {
+  background-color: var(--st-accent);
 }
 
 /* rowClassRules: people on leave. Setting the row tokens keeps hover and selection colors. */

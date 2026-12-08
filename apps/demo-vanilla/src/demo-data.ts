@@ -1,4 +1,5 @@
 import type {
+  BadgeTone,
   GridState,
   GridThemeMode,
   ServerSideDatasource,
@@ -115,6 +116,18 @@ export const DEPARTMENTS: Department[] = [
 export const LEVELS: EmployeeLevel[] = ['L3', 'L4', 'L5', 'L6', 'L7', 'VP'];
 export const REGIONS: Region[] = ['EMEA', 'AMER', 'APAC'];
 export const STATUSES: EmployeeStatus[] = ['Active', 'Remote', 'On Leave', 'Onboarding'];
+
+/**
+ * The badge tone of each status. Render the pill as `<span class="st-badge" data-tone="…">`
+ * so its colours come from the theme tokens and work in light and dark themes alike.
+ */
+export const STATUS_TONES: Record<EmployeeStatus, BadgeTone> = {
+  Active: 'success',
+  Remote: 'info',
+  Onboarding: 'purple',
+  'On Leave': 'warning',
+};
+
 export const WORK_MODES: WorkMode[] = ['Hybrid', 'Remote', 'On-site'];
 
 const OFFICES_BY_REGION: Record<Region, string[]> = {

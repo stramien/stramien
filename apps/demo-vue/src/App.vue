@@ -2,6 +2,7 @@
 import { gridCharts, StramienChart } from '@stramien/charts/vue';
 import {
   actionsColumn,
+  type BadgeTone,
   badgeColumn,
   barColumn,
   booleanColumn,
@@ -31,6 +32,7 @@ import {
   DEPARTMENTS,
   type DemoThemeId,
   type Employee,
+  type EmployeeStatus,
   fetchEmployeeBatch,
   formatCompactSalary,
   formatPercent,
@@ -46,6 +48,7 @@ import {
   REGIONS,
   revealDemoTab,
   SAMPLE_EMPLOYEES,
+  STATUS_TONES,
   STATUSES,
   saveGridState,
   TEAMS,
@@ -173,6 +176,11 @@ function deleteRow(data: Employee): void {
 }
 
 // Rows of people on leave get a tinted background (see styles.css)
+/** The built-in badge tone of a status, so the pill takes its colours from the theme. */
+function statusTone(status: unknown): BadgeTone {
+  return STATUS_TONES[status as EmployeeStatus] ?? 'neutral';
+}
+
 const ROW_CLASS_RULES: Record<string, (p: RowClassParams<Employee>) => boolean> = {
   'demo-row-on-leave': ({ data }) => data.status === 'On Leave',
 };
@@ -804,7 +812,7 @@ onBeforeUnmount(() => {
         :loading="firstBatchLoading"
       >
         <template #cell-status="{ value }">
-          <span class="status-pill" :data-status="String(value)">{{ value }}</span>
+          <span class="st-badge" :data-tone="statusTone(value)">{{ value }}</span>
         </template>
 
         <template #detail="{ data }">
@@ -816,7 +824,7 @@ onBeforeUnmount(() => {
                   · {{ data.role }} ({{ data.department }} / {{ data.team }} · {{ data.level }})
                 </span>
               </div>
-              <span class="status-pill" :data-status="data.status">{{ data.status }}</span>
+              <span class="st-badge" :data-tone="statusTone(data.status)">{{ data.status }}</span>
             </div>
             <p class="detail-notes">{{ data.notes }}</p>
             <div class="detail-metrics">
@@ -1020,29 +1028,6 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 600;
   color: var(--demo-accent);
-}
-.status-pill {
-  display: inline-flex;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-}
-.status-pill[data-status='Active'] {
-  background: #dcfce7;
-  color: #166534;
-}
-.status-pill[data-status='Remote'] {
-  background: #dbeafe;
-  color: #1e40af;
-}
-.status-pill[data-status='Onboarding'] {
-  background: #f3e8ff;
-  color: #6b21a8;
-}
-.status-pill[data-status='On Leave'] {
-  background: #fef3c7;
-  color: #92400e;
 }
 .detail-card {
   display: flex;

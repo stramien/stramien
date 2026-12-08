@@ -43,6 +43,7 @@ import {
   loadSavedGridState,
   REGIONS,
   SAMPLE_EMPLOYEES,
+  STATUS_TONES,
   STATUSES,
   saveGridState,
   TEAMS,
@@ -98,27 +99,10 @@ const PINNED_SUMMARY_CONFIG = { label: 'Summary', labelColId: 'name' };
 const PAGE_SIZE_SELECTOR = [10, 25, 50, 100];
 const EMPLOYEES_PLUGINS = [gridCharts<Employee>()];
 
-const STATUS_PALETTE: Record<Employee['status'], { bg: string; color: string }> = {
-  Active: { bg: '#dcfce7', color: '#166534' },
-  Remote: { bg: '#dbeafe', color: '#1e40af' },
-  Onboarding: { bg: '#f3e8ff', color: '#6b21a8' },
-  'On Leave': { bg: '#fef3c7', color: '#92400e' },
-};
-
+/** The built-in badge, so the pill takes its colours from the theme (light and dark). */
 function StatusBadge({ value }: CellRendererParams<Employee, Employee['status']>) {
-  const style = STATUS_PALETTE[value] ?? { bg: '#e2e8f0', color: '#334155' };
   return (
-    <span
-      style={{
-        display: 'inline-flex',
-        padding: '2px 9px',
-        borderRadius: 999,
-        fontSize: 12,
-        fontWeight: 600,
-        backgroundColor: style.bg,
-        color: style.color,
-      }}
-    >
+    <span className="st-badge" data-tone={STATUS_TONES[value] ?? 'neutral'}>
       {value}
     </span>
   );
@@ -153,7 +137,6 @@ function SalaryBar({ value, formattedValue }: CellRendererParams<Employee, numbe
 }
 
 function EmployeeDetailPanel({ data: emp }: DetailCellRendererParams<Employee>) {
-  const badgeStyle = STATUS_PALETTE[emp.status] ?? { bg: '#e2e8f0', color: '#334155' };
   const totalComp = Math.round(emp.salary * (1 + emp.bonusPct / 100));
   const metricLabel = {
     fontSize: 11,
@@ -179,17 +162,7 @@ function EmployeeDetailPanel({ data: emp }: DetailCellRendererParams<Employee>) 
             · {emp.role} ({emp.department} / {emp.team} · {emp.level})
           </span>
         </div>
-        <span
-          style={{
-            display: 'inline-flex',
-            padding: '2px 9px',
-            borderRadius: 999,
-            fontSize: 12,
-            fontWeight: 600,
-            backgroundColor: badgeStyle.bg,
-            color: badgeStyle.color,
-          }}
-        >
+        <span className="st-badge" data-tone={STATUS_TONES[emp.status] ?? 'neutral'}>
           {emp.status}
         </span>
       </div>
