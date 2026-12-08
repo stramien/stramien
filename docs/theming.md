@@ -99,6 +99,12 @@ Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'
 - **`script-src`**: the grid uses no `eval`, `new Function` or inline scripts.
 - **Trusted Types**: the grid and the charts build their DOM with `createElement`, `textContent` and `replaceChildren`, never by assigning HTML strings, so they run under `require-trusted-types-for 'script'` without a policy. A string returned by a `cellRenderer` is shown as text, not parsed as HTML.
 
+Three things outside the core grid need more than the policy above:
+
+- **Chart PNG export** (`exportPng`) draws the chart's SVG into a canvas through a `blob:` URL, so it needs `img-src 'self' blob:`. SVG and CSV export only download a file and need nothing.
+- **Angular** adds the `<stramien-grid>` component's few host styles as a `<style>` element, like every Angular component. Give Angular your nonce (`ngCspNonce` on the root element or the `CSP_NONCE` provider) as its CSP guide describes.
+- **Server-side rendering**: the React and Vue wrappers set a `style` on their own wrapper element. In the browser that goes through the CSSOM, but server-rendered HTML carries it as a `style` attribute, which a policy without `'unsafe-inline'` (or a `style-src-attr` that allows it) ignores.
+
 ## CSS Custom Properties
 
 Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your brand palette. Light/dark pairs resolve automatically via CSS `light-dark()` with a `@media (prefers-color-scheme: dark)` fallback.
@@ -213,7 +219,7 @@ See the four live playgrounds (`Nordic Teal`, `Blueprint`, `Trading Desk`, and `
 
 Stramien implements the WAI-ARIA `grid` pattern (`role="grid"`, `row`, `columnheader`, `gridcell`, `aria-rowcount`, `aria-colcount`, `aria-sort`, `aria-selected`, `aria-expanded`, and roving `tabindex`).
 
-Every focusable part of the grid (cells, headers, buttons, menu items, inputs, selects and checkboxes) shows the `--st-focus-ring` outline on keyboard focus. In forced colors mode (Windows high contrast) the focus outlines take the system colors, selected rows get a `Highlight` outline because their background is painted away, and checkboxes fall back to the native control.
+Every focusable part of the grid (cells, headers, buttons, menu items, inputs, selects and checkboxes) shows the `--st-focus-ring` outline on keyboard focus. In forced colors mode (Windows high contrast) the focus outlines take the system colors, selected rows get a `Highlight` outline because their background is painted away, and checkboxes fall back to the native control. So do the selects that draw their own chevron (the CSS gradients would be painted away too); where the browser shows the branded picker, its text icon stays.
 
 | Shortcut | Action |
 | --- | --- |
