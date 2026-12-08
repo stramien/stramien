@@ -95,6 +95,7 @@ import {
             [pinnedBottomSummary]="o.pinnedBottomSummary"
             [getContextMenuItems]="o.getContextMenuItems"
             [treeColumnId]="o.treeColumnId"
+            [autoGroupColumn]="o.autoGroupColumn"
             [groupDefaultExpanded]="o.groupDefaultExpanded"
             [cellSelection]="o.cellSelection"
             [rowNumbers]="o.rowNumbers"

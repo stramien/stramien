@@ -400,6 +400,7 @@ const OPTION_KEYS = [
   'expandOnRowClick',
   'treeData',
   'treeColumnId',
+  'autoGroupColumn',
   'groupDefaultExpanded',
   'treeShowChildCount',
   'treeIndentPx',
@@ -522,6 +523,11 @@ export const StramienGrid = defineComponent({
       default: undefined,
     },
     treeColumnId: { type: String, default: undefined },
+    // An explicit undefined default: Vue would cast an absent Boolean prop to false (off)
+    autoGroupColumn: {
+      type: [Boolean, Object] as PropType<GridOptions<any>['autoGroupColumn']>,
+      default: undefined,
+    },
     groupDefaultExpanded: { type: Number, default: undefined },
     treeShowChildCount: { type: Boolean as PropType<boolean | undefined>, default: undefined },
     treeIndentPx: { type: Number, default: undefined },

@@ -43,7 +43,7 @@ Passed as the second argument to `createGrid(container, options)`, as Signal inp
 | --- | --- | --- | --- |
 | `treeData` | `boolean` | `false` | Shows rows as a hierarchy (client-side row model). |
 | `getDataPath` | `(data) => string[]` | `undefined` | Path segments of each row, e.g. `['VP Engineering', 'Platform', 'Alice']`. Required for tree data. |
-| `treeColumnId` | `string` | first data column | Column that shows the indentation, expand/collapse buttons and child counts. |
+| `treeColumnId` | `string` | first data column | Column that shows the indentation, expand/collapse buttons and child counts. With row grouping, the automatic group column takes over while it is unset, hidden or itself grouped (`autoGroupColumn`). |
 | `groupDefaultExpanded` | `number` | `0` | Levels expanded by default (`0` = all collapsed, `-1` = all expanded). |
 | `treeShowChildCount` | `boolean` | `true` | Shows a descendant count badge next to parent rows. |
 | `treeIndentPx` | `number` | `22` | Indentation per level in pixels. |
@@ -58,6 +58,7 @@ Group the rows by column values with `ColDef.rowGroup` / `rowGroupIndex` or `api
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
+| `autoGroupColumn` | `boolean \| { headerName?, width?, minWidth? }` | `true` | An automatic group column for the group keys, child counts and toggles, placed first and pinned left. It is used while `treeColumnId` is unset, not displayed or itself grouped, so the keys never show under another column's header. Its header joins the grouped columns' headers (`Region › Product`), its width is estimated from the longest key (at most 400px) when the grouping changes, and data rows leave it blank. It is not part of the column state or the CSV and Excel exports (the grouped columns carry the keys there). `false` puts the keys in `treeColumnId` or the first displayed column that is not grouped. An object sets the header, a fixed width and the minimum width. Not used in pivot mode, which has its own group column. |
 | `groupHideGroupedColumns` | `boolean` | `true` | Hides the grouped columns, as their values show in the group rows. They return when ungrouped, are still exported to CSV, and are not saved as hidden in the column state. |
 | `rowGroupPanelShow` | `'always' \| 'onlyWhenGrouping' \| 'never'` | `'never'` | The group bar above the header: the row group columns (**Rows**) as chips with **×** to remove them, and **+** to add columns that have `enableRowGroup`. `'onlyWhenGrouping'` shows it while the rows are grouped. Not with `treeData`, server-side rows or the card layouts. While it shows, column menus leave out the **Ungroup** items of other columns. |
 

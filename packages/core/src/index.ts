@@ -1,6 +1,7 @@
 export type {
   AggFunc,
   AggFuncParams,
+  AutoGroupColumnDef,
   BuiltInAggFunc,
   CardLayoutConfig,
   CellClassParams,

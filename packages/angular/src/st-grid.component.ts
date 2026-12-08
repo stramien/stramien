@@ -135,6 +135,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly treeData = input<boolean | undefined>(undefined);
   readonly getDataPath = input<((data: TData) => string[]) | undefined>(undefined);
   readonly treeColumnId = input<string | undefined>(undefined);
+  readonly autoGroupColumn = input<GridOptions<TData>['autoGroupColumn']>(undefined);
   readonly groupDefaultExpanded = input<number | undefined>(undefined);
   readonly treeShowChildCount = input<boolean | undefined>(undefined);
   readonly treeIndentPx = input<number | undefined>(undefined);
@@ -379,6 +380,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       treeData: this.treeData(),
       getDataPath: this.getDataPath(),
       treeColumnId: this.treeColumnId(),
+      autoGroupColumn: this.autoGroupColumn(),
       groupDefaultExpanded: this.groupDefaultExpanded(),
       treeShowChildCount: this.treeShowChildCount(),
       treeIndentPx: this.treeIndentPx(),

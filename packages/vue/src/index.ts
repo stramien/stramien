@@ -6,6 +6,7 @@ export type {
   ActionsColumnOptions,
   AggFunc,
   AggFuncParams,
+  AutoGroupColumnDef,
   BadgeColumnOptions,
   BadgeStyleConfig,
   BadgeTone,

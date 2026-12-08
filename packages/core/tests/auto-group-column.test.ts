@@ -1,0 +1,267 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { ColumnController } from '../src/columns/column-controller.js';
+import { type ColDef, createGrid, DEFAULT_LOCALE_TEXT, type GridOptions } from '../src/index.js';
+import { de, es, fr, nl } from '../src/locales.js';
+
+interface Sale {
+  id: number;
+  region: string;
+  country: string;
+  product: string;
+  quarter: string;
+  revenue: number;
+}
+
+function data(): Sale[] {
+  const rows: Sale[] = [];
+  let id = 0;
+  for (const region of ['EMEA', 'North America'])
+    for (const country of ['Germany', 'France'])
+      for (const product of ['Laptop', 'Phone'])
+        for (const quarter of ['Q1', 'Q2'])
+          rows.push({ id: id++, region, country, product, quarter, revenue: 100 });
+  return rows;
+}
+
+const dim = { enableRowGroup: true, enablePivot: true };
+
+function cols(): ColDef<Sale>[] {
+  return [
+    { field: 'region', headerName: 'Region', width: 115, ...dim },
+    { field: 'country', headerName: 'Country', width: 140, ...dim },
+    { field: 'product', headerName: 'Product', width: 120, ...dim },
+    { field: 'quarter', headerName: 'Quarter', width: 110, ...dim },
+    { field: 'revenue', headerName: 'Revenue', aggFunc: 'sum', enableValue: true },
+  ];
+}
+
+const AUTO = '__st_auto_group__';
+
+let hosts: HTMLElement[] = [];
+
+afterEach(() => {
+  for (const h of hosts) h.remove();
+  hosts = [];
+});
+
+function setup(options: Partial<GridOptions<Sale>> = {}) {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  const api = createGrid<Sale>(el, {
+    rowData: data(),
+    columnDefs: cols(),
+    getRowId: ({ data }) => String(data.id),
+    ...options,
+  });
+  const headers = () =>
+    [...el.querySelectorAll<HTMLElement>('.st-header-cell[data-st-col-id]')].map((h) => ({
+      id: h.dataset.stColId!,
+      text: h.querySelector('.st-header-label')?.textContent ?? '',
+    }));
+  /** The column id of the cell that shows the hierarchy in the first group row. */
+  const treeCellColId = () =>
+    el.querySelector<HTMLElement>('.st-row-tree-group .st-tree-cell')?.dataset.stColId;
+  const treeCellText = () =>
+    el.querySelector<HTMLElement>('.st-row-tree-group .st-tree-cell')?.textContent ?? '';
+  return { el, api, headers, treeCellColId, treeCellText };
+}
+
+describe('automatic group column (C140)', () => {
+  it('adds a first column headed by the grouped column when there is no treeColumnId', () => {
+    const { api, headers, treeCellColId, treeCellText } = setup();
+    api.setRowGroupColumns(['region']);
+    const first = headers()[0]!;
+    expect(first.text).toBe('Region');
+    expect(treeCellColId()).toBe(first.id);
+    expect(treeCellText()).toContain('EMEA');
+    // The keys no longer go into the Product column, and Product keeps its own header
+    expect(headers().map((h) => h.text)).toContain('Product');
+    expect(treeCellColId()).not.toBe('product');
+  });
+
+  it('composes the header from every grouped column and drops the column without grouping', () => {
+    const { api, headers } = setup();
+    api.setRowGroupColumns(['region', 'product']);
+    expect(headers()[0]!.text).toBe('Region › Product');
+    api.setRowGroupColumns([]);
+    expect(headers().map((h) => h.text)).toEqual([
+      'Region',
+      'Country',
+      'Product',
+      'Quarter',
+      'Revenue',
+    ]);
+  });
+
+  it('shows the region keys in their own column after pivot mode is turned off', () => {
+    const { api, headers, treeCellColId } = setup({
+      columnDefs: cols().map((c) =>
+        c.field === 'region' || c.field === 'country'
+          ? { ...c, rowGroup: true }
+          : c.field === 'quarter'
+            ? { ...c, pivot: true }
+            : c,
+      ),
+      pivotMode: true,
+      groupDefaultExpanded: 1,
+    });
+    expect(headers()[0]!.text).toBe('Region › Country');
+    api.setPivotMode(false);
+    expect(headers()[0]!.text).toBe('Region › Country');
+    expect(treeCellColId()).toBe(headers()[0]!.id);
+    expect(treeCellColId()).not.toBe('product');
+  });
+
+  it('keeps the keys in a suitable treeColumnId', () => {
+    const { api, treeCellColId, headers } = setup({ treeColumnId: 'country' });
+    api.setRowGroupColumns(['product']);
+    expect(treeCellColId()).toBe('country');
+    expect(headers()[0]!.text).toBe('Region');
+  });
+
+  it('uses the automatic column when treeColumnId is itself grouped or hidden', () => {
+    const { api, treeCellColId, headers } = setup({ treeColumnId: 'country' });
+    api.setRowGroupColumns(['country']);
+    expect(headers()[0]!.text).toBe('Country');
+    expect(treeCellColId()).toBe(headers()[0]!.id);
+    expect(treeCellColId()).not.toBe('region');
+
+    api.setRowGroupColumns(['product']);
+    expect(treeCellColId()).toBe('country');
+    api.setColumnVisible('country', false);
+    expect(headers()[0]!.text).toBe('Product');
+    expect(treeCellColId()).toBe(headers()[0]!.id);
+  });
+
+  it('leaves leaf rows blank in the automatic column', () => {
+    const { el, api, headers } = setup({ groupDefaultExpanded: -1 });
+    api.setRowGroupColumns(['region']);
+    const id = headers()[0]!.id;
+    const leafCells = [
+      ...el.querySelectorAll<HTMLElement>(
+        `.st-row:not(.st-row-tree-group) [data-st-col-id="${id}"]`,
+      ),
+    ];
+    expect(leafCells.length).toBeGreaterThan(0);
+    for (const cell of leafCells) expect(cell.textContent?.trim()).toBe('');
+  });
+
+  it('sizes the column to the longest key, keeping a width the user chose', () => {
+    const { api } = setup();
+    const width = () => api.getColumns().find((c) => c.colId === AUTO)?.width ?? 0;
+    api.setRowGroupColumns(['quarter']);
+    const short = width();
+    api.setRowGroupColumns(['region']);
+    const long = width();
+    // "North America" needs more room than "Q1"; neither is the factory default
+    expect(long).toBeGreaterThan(short);
+    expect(short).not.toBe(220);
+    expect(long).not.toBe(220);
+    expect(long).toBeLessThanOrEqual(400);
+    // A second level adds its indent
+    api.setRowGroupColumns(['quarter', 'region']);
+    expect(width()).toBeGreaterThan(long);
+
+    api.setColumnWidth(AUTO, 300);
+    api.setRowGroupColumns(['region', 'country']);
+    expect(width()).toBe(300);
+  });
+
+  it('sizes the column for grouping declared at creation', () => {
+    const { api } = setup({
+      columnDefs: cols().map((c) => (c.field === 'region' ? { ...c, rowGroup: true } : c)),
+    });
+    const col = api.getColumns().find((c) => c.colId === AUTO);
+    expect(col?.width).toBeGreaterThan(150);
+    expect(col?.width).not.toBe(220);
+  });
+
+  it('holds the summary label and is found by group key', () => {
+    const { el, api } = setup({ pinnedBottomSummary: true });
+    api.setRowGroupColumns(['region']);
+    const summary = el.querySelector(
+      `.st-pinned-bottom-root .st-row-pinned-summary [data-st-col-id="${AUTO}"]`,
+    );
+    expect(summary?.textContent).toBe('Summary');
+    api.updateOptions({ findSearchValue: 'North America' });
+    expect(api.findGetTotalMatches()).toBe(1);
+    expect(api.findGetActiveMatch()?.colId).toBe(AUTO);
+  });
+
+  it('links data rows in their first data column with getRowHref', () => {
+    const { el, api } = setup({
+      groupDefaultExpanded: -1,
+      getRowHref: ({ data }) => `/sales/${data.id}`,
+    });
+    api.setRowGroupColumns(['region']);
+    expect(el.querySelector(`[data-st-col-id="${AUTO}"] a.st-row-link`)).toBeNull();
+    expect(el.querySelector('[data-st-col-id="country"] a.st-row-link')).not.toBeNull();
+  });
+
+  it('fits the other columns again when treeColumnId brings it in or out', () => {
+    const cc = new ColumnController<Sale>();
+    cc.setFitColumns(true);
+    cc.setColumnDefs(cols());
+    cc.setViewportWidth(1000);
+    cc.setAutoGroupConfig(undefined, 'country', () => '');
+    cc.setRowGroupColumns(['product']);
+    const widthOf = (id: string) => cc.getColumn(id)?.width ?? 0;
+    const before = widthOf('quarter');
+    expect(cc.isAutoGroupInEffect()).toBe(false);
+    cc.setAutoGroupConfig(undefined, undefined, () => '');
+    expect(cc.isAutoGroupInEffect()).toBe(true);
+    // The automatic column takes room, so the fitted columns get narrower
+    expect(widthOf('quarter')).toBeLessThan(before);
+    cc.setAutoGroupConfig(undefined, 'country', () => '');
+    expect(widthOf('quarter')).toBe(before);
+  });
+
+  it('autoGroupColumn: false keeps the keys in the first column that is not grouped', () => {
+    const { api, headers, treeCellColId } = setup({ autoGroupColumn: false });
+    api.setRowGroupColumns(['region']);
+    expect(headers()[0]!.text).toBe('Country');
+    expect(treeCellColId()).toBe('country');
+  });
+
+  it('autoGroupColumn as an object sets the header and the width', () => {
+    const { api, headers } = setup({ autoGroupColumn: { headerName: 'Group', width: 260 } });
+    api.setRowGroupColumns(['region']);
+    const first = headers()[0]!;
+    expect(first.text).toBe('Group');
+    const cell = document.querySelector<HTMLElement>(
+      `.st-header-cell[data-st-col-id="${first.id}"]`,
+    );
+    expect(cell?.style.width).toBe('260px');
+  });
+
+  it('follows autoGroupColumn through updateOptions', () => {
+    const { api, headers, treeCellColId } = setup();
+    api.setRowGroupColumns(['region']);
+    expect(headers()[0]!.text).toBe('Region');
+    api.updateOptions({ autoGroupColumn: false });
+    expect(treeCellColId()).toBe('country');
+    api.updateOptions({ autoGroupColumn: true });
+    expect(headers()[0]!.text).toBe('Region');
+  });
+
+  it('is left out of the column state', () => {
+    const { api } = setup();
+    api.setRowGroupColumns(['region']);
+    const ids = api.getState().columns.map((s) => s.colId);
+    expect(ids).toEqual(['region', 'country', 'product', 'quarter', 'revenue']);
+  });
+});
+
+describe('group bar add-menu text (U26)', () => {
+  it('says what the chosen field does, in every locale', () => {
+    expect(DEFAULT_LOCALE_TEXT.groupBarAddRows).toBe('Group rows by…');
+    expect(DEFAULT_LOCALE_TEXT.groupBarAddColumns).toBe('Split columns by…');
+    expect([nl, de, fr, es].map((l) => [l.groupBarAddRows, l.groupBarAddColumns])).toEqual([
+      ['Rijen groeperen op…', 'Kolommen splitsen op…'],
+      ['Zeilen gruppieren nach…', 'Spalten aufteilen nach…'],
+      ['Grouper les lignes par…', 'Répartir les colonnes par…'],
+      ['Agrupar filas por…', 'Dividir columnas por…'],
+    ]);
+  });
+});

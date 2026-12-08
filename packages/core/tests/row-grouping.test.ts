@@ -41,6 +41,9 @@ function cols(overrides: Partial<Record<keyof Emp, Partial<ColDef<Emp>>>> = {}):
   ];
 }
 
+/** The automatic group column (`autoGroupColumn`). */
+const AUTO = '__st_auto_group__';
+
 let hosts: HTMLElement[] = [];
 
 afterEach(() => {
@@ -102,12 +105,16 @@ describe('row grouping', () => {
     expect(eng.treeLevel).toBe(0);
     expect(eng.data.salary).toBe(300);
 
-    // The grouped column is hidden; the first other column shows the hierarchy
-    expect(headerIds()).toEqual(['name', 'team', 'salary']);
-    const nameCell = cell(eng.id, 'name')!;
-    expect(nameCell.classList.contains('st-tree-cell')).toBe(true);
-    expect(nameCell.querySelector('.st-tree-content')?.textContent).toBe('Eng');
-    expect(nameCell.querySelector('.st-tree-count')?.textContent).toBe('3');
+    // The grouped column is hidden; the automatic group column shows the hierarchy
+    expect(headerIds()).toEqual([AUTO, 'name', 'team', 'salary']);
+    expect(el.querySelector(`.st-header-cell[data-st-col-id="${AUTO}"]`)?.textContent).toContain(
+      'Department',
+    );
+    const groupCell = cell(eng.id, AUTO)!;
+    expect(groupCell.classList.contains('st-tree-cell')).toBe(true);
+    expect(groupCell.querySelector('.st-tree-content')?.textContent).toBe('Eng');
+    expect(groupCell.querySelector('.st-tree-count')?.textContent).toBe('3');
+    expect(cell(eng.id, 'name')?.classList.contains('st-tree-cell')).toBe(false);
     expect(cell(eng.id, 'salary')?.textContent).toContain('300');
     expect(el.querySelector('.st-grid-surface')?.getAttribute('role')).toBe('treegrid');
     expect(rowEls(eng.id)[0]?.getAttribute('aria-level')).toBe('1');
@@ -127,7 +134,7 @@ describe('row grouping', () => {
     expect(keys()).toEqual(['[Eng]', '[Sales]', '[(Blank)]']);
 
     const btn = el.querySelector<HTMLButtonElement>('.st-tree-expand-all-btn')!;
-    expect(btn.closest<HTMLElement>('.st-header-cell')?.dataset.stColId).toBe('name');
+    expect(btn.closest<HTMLElement>('.st-header-cell')?.dataset.stColId).toBe(AUTO);
     btn.click();
     expect(keys()).toEqual(['[Eng]', 'Ann', 'Bob', 'Dee', '[Sales]', 'Cid', '[(Blank)]', 'Eve']);
     expect(events.at(-1)).toMatchObject({ source: 'expandAll', expanded: true });
@@ -296,6 +303,11 @@ describe('row grouping', () => {
     // Groups by their sum (300, 60, 50), rows within each group by salary
     expect(keys()).toEqual(['[Eng]', 'Dee', 'Ann', 'Bob', '[Sales]', 'Cid', '[(Blank)]', 'Eve']);
     // The hierarchy column holds the group key, so sorting by it sorts the groups by key
+    api.setSortModel([{ colId: AUTO, sort: 'desc' }]);
+    expect(keys().filter((k) => k.startsWith('['))).toEqual(['[Sales]', '[Eng]', '[(Blank)]']);
+    // Without the automatic column the first other column holds the key, and its sort also
+    // orders the rows within each group
+    api.updateOptions({ autoGroupColumn: false });
     api.setSortModel([{ colId: 'name', sort: 'desc' }]);
     expect(keys()).toEqual(['[Sales]', 'Cid', '[Eng]', 'Dee', 'Bob', 'Ann', '[(Blank)]', 'Eve']);
     // Sorting by the (hidden) grouped column orders the groups by its value
@@ -322,6 +334,7 @@ describe('row grouping', () => {
 
   it('can keep the grouped columns visible', () => {
     const { api, cell, headerIds, groupId } = setup({
+      autoGroupColumn: false,
       groupHideGroupedColumns: false,
       columnDefs: [
         { field: 'dept', headerName: 'Department', rowGroup: true },
@@ -377,14 +390,19 @@ describe('row grouping', () => {
       ],
     });
     api.setRowGroupColumns(['dept']);
-    expect(headerIds()).toEqual(['team']);
+    expect(headerIds()).toEqual([AUTO, 'team']);
+    api.setRowGroupColumns(['dept', 'team']);
+    expect(headerIds()).toEqual([AUTO, 'dept', 'team']);
+    expect(cell(groupId('Eng'), AUTO)?.querySelector('.st-tree-content')?.textContent).toBe('Eng');
+    api.setRowGroupColumns(['dept']);
+    expect(headerIds()).toEqual([AUTO, 'team']);
+    // Without the automatic column the first grouped column shows the hierarchy
+    api.updateOptions({ autoGroupColumn: false });
     api.setRowGroupColumns(['dept', 'team']);
     expect(headerIds()).toEqual(['dept', 'team']);
     expect(cell(groupId('Eng'), 'dept')?.querySelector('.st-tree-content')?.textContent).toBe(
       'Eng',
     );
-    api.setRowGroupColumns(['dept']);
-    expect(headerIds()).toEqual(['team']);
   });
 
   it('turns grouping on and off at runtime through columnDefs and the API', () => {
@@ -401,7 +419,7 @@ describe('row grouping', () => {
     api.setRowGroupColumns(['team', 'nope', 'team']);
     expect(api.getRowGroupColumns()).toEqual(['team']);
     expect(keys()).toEqual(['[Platform]', '[Web]', '[EMEA]', '[Ops]']);
-    expect(headerIds()).toEqual(['name', 'dept', 'salary']);
+    expect(headerIds()).toEqual([AUTO, 'name', 'dept', 'salary']);
     expect(api.getColumns().find((c) => c.colId === 'team')?.rowGroup).toBe(true);
     expect(api.getColumns().find((c) => c.colId === 'dept')?.rowGroup).toBe(false);
 
@@ -471,7 +489,7 @@ describe('row grouping', () => {
     api.setQuickFilter('');
     api.updateOptions({ treeData: false });
     expect(rows().map((n) => n.treeGroupKey)).toEqual(['Platform', 'Web', 'EMEA', 'Ops']);
-    expect(headerIds()).toEqual(['name', 'dept', 'salary']);
+    expect(headerIds()).toEqual([AUTO, 'name', 'dept', 'salary']);
     expect(api.getRowGroupColumns()).toEqual(['team']);
   });
 

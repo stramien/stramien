@@ -49,7 +49,7 @@ import type {
   VirtualizationConfig,
 } from '../api/types.js';
 import { spanOwnerIndex } from '../columns/col-span.js';
-import { ColumnController } from '../columns/column-controller.js';
+import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
 import { parseClipboardTable, parsePastedNumber } from '../editing/clipboard.js';
@@ -208,6 +208,7 @@ export const OPTION_EFFECT = {
   rowSelection: 'columns',
   masterDetail: 'columns',
   rowNumbers: 'columns',
+  autoGroupColumn: 'columns',
 
   rowModelType: 'recompute',
   serverSideDatasource: 'recompute',
@@ -624,6 +625,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
     this.columnController.setResponsivePinning(options.responsivePinning);
     this.columnController.setFitColumns(Boolean(options.fitColumns));
+    this.syncAutoGroupConfig();
     this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       this.resolveColumnDefs(),
@@ -1413,13 +1415,68 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return (node) => doesExternalFilterPass(node);
   }
 
+  /** Hands `autoGroupColumn` and `treeColumnId` to the column controller. */
+  private syncAutoGroupConfig(): void {
+    this.columnController.setAutoGroupConfig(
+      this.options.autoGroupColumn,
+      this.options.treeColumnId,
+      () => this.t('blankValue'),
+    );
+  }
+
+  /** The grouping and row count the automatic group column was last sized for. */
+  private autoGroupSizedFor = '';
+
   /**
-   * The column that shows the hierarchy: `treeColumnId` when it is displayed, otherwise the
-   * first displayed data column (with row grouping, the first one that is not grouped).
+   * Sizes the automatic group column to its longest key: the key text at its level's indent,
+   * plus the toggle, the child count and the padding, and at least its header. Only when the
+   * grouping changes (or the first rows arrive), so data updates and filters do not move it.
+   * jsdom and SSR cannot measure text, so this estimates about 7.5px a character at the default
+   * font size. Returns true when the width changed.
+   */
+  private syncAutoGroupWidth(): boolean {
+    const cc = this.columnController;
+    const col = cc.getColumn(AUTO_GROUP_COL_ID);
+    if (!col || this.rowModel.getMode() !== 'clientSide') return false;
+    const nodes = this.rowModel.getAllNodes();
+    const groupCols = cc
+      .getActiveRowGroupColumnIds()
+      .map((id) => cc.getColumn(id))
+      .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
+    const key = `${groupCols.map((c) => c.colId).join('\u0001')}\u0002${col.headerName}\u0002${nodes.length > 0}`;
+    if (key === this.autoGroupSizedFor) return false;
+    this.autoGroupSizedFor = key;
+    const charPx = 7.5;
+    const indent = this.options.treeIndentPx ?? 22;
+    const showCount = this.options.treeShowChildCount !== false;
+    const digits = String(nodes.length).length;
+    // Toggle and its gap, cell padding; the count badge when shown
+    const chrome = 24 + 24 + (showCount ? 16 + digits * 8 : 0);
+    let widest = col.headerName.length * charPx + 48;
+    const blank = this.t('blankValue');
+    groupCols.forEach((group, level) => {
+      let longest = 0;
+      for (const node of nodes) {
+        const raw = getRawCellValue(node, group, this.api);
+        const label = setFilterKey(raw, getFormattedCellValue(node, group, raw, this.api));
+        const len = label === BLANK_SET_KEY ? blank.length : label.length;
+        if (len > longest) longest = len;
+      }
+      widest = Math.max(widest, level * indent + longest * charPx + chrome);
+    });
+    return cc.setAutoGroupContentWidth(Math.min(400, Math.ceil(widest)));
+  }
+
+  /**
+   * The column that shows the hierarchy: in pivot mode its group column; with row grouping the
+   * automatic group column while it is in effect (`autoGroupColumn`); otherwise `treeColumnId`
+   * when it is displayed, or the first displayed data column (with row grouping, the first one
+   * that is not grouped).
    */
   private resolveTreeColumnId(): string | null {
     if (!this.isHierarchyActive()) return null;
     if (this.columnController.isPivotActive()) return PIVOT_GROUP_COL_ID;
+    if (this.columnController.isAutoGroupInEffect()) return AUTO_GROUP_COL_ID;
     const displayed = this.columnController
       .getDisplayedColumnsFlat()
       .filter((c) => !isUtilityColumn(c));
@@ -3303,6 +3360,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (this.destroyed) return;
     this.syncInferredColumns();
     this.syncRowGroupState();
+    this.syncAutoGroupWidth();
     this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
@@ -3477,7 +3535,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     this.syncRowGroupState();
     const aggBefore = cellChanges ? this.snapshotTreeAggregates() : null;
-    this.pivotColumnsChanged = false;
+    // The first rows of a grouped grid size its automatic group column
+    this.pivotColumnsChanged = this.syncAutoGroupWidth();
     this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
@@ -3489,7 +3548,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
     const selectionPruned = this.syncSelectionAndExpansion();
     if (this.pivotColumnsChanged) {
-      // New pivot keys (data or filter changed them): the columns and header change
+      // New pivot keys (data or filter changed them), or a resized automatic group column:
+      // the columns and header change
       this.pivotColumnsChanged = false;
       if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
       this.renderer.renderAll();
@@ -3615,15 +3675,26 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     window.open(href, '_blank', 'noopener');
   }
 
-  /** The column whose cells show the row link: the hierarchy column, else the first one. */
+  /**
+   * The column whose cells show the row link: the hierarchy column, else the first one. The
+   * automatic group column is blank on data rows, so with it they link in the first other one.
+   */
   private rowLinkColumnId(): string | undefined {
     if (!this.options.getRowHref) return undefined;
-    if (this.isHierarchyActive()) return this.resolveTreeColumnId() ?? undefined;
+    if (this.isHierarchyActive()) {
+      const treeColId = this.resolveTreeColumnId();
+      if (treeColId !== AUTO_GROUP_COL_ID) return treeColId ?? undefined;
+    }
     // The first column with text: not a picture (imageColumn) or buttons (actionsColumn)
     return this.columnController
       .getDisplayedColumnsFlat()
-      .find((c) => !isUtilityColumn(c) && c.cardRole !== 'image' && c.cardRole !== 'actions')
-      ?.colId;
+      .find(
+        (c) =>
+          !isUtilityColumn(c) &&
+          c.pivotRole === undefined &&
+          c.cardRole !== 'image' &&
+          c.cardRole !== 'actions',
+      )?.colId;
   }
 
   /**
@@ -4147,6 +4218,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             structuralChange = true;
           }
         }
+        if (changed('treeColumnId') || changed('autoGroupColumn', shallowEqual)) {
+          this.syncAutoGroupConfig();
+          if (this.isRowGroupingActive()) structuralChange = true;
+        }
 
         // treeData, the row model type and groupHideGroupedColumns decide whether row grouping
         // applies and which columns it hides
@@ -4518,7 +4593,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       getPaginationState: () => this.rowModel.getPaginationState(),
 
-      getColumns: () => [...this.columnController.getAllColumns()],
+      // The automatic group column only while it shows the hierarchy
+      getColumns: () =>
+        this.columnController
+          .getAllColumns()
+          .filter(
+            (c) => c.colId !== AUTO_GROUP_COL_ID || this.columnController.isAutoGroupInEffect(),
+          ),
 
       setColumnWidth: (colId: string, width: number, finished = true) => {
         const clamped = this.columnController.setColumnWidth(colId, width);

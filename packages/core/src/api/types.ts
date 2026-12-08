@@ -1248,14 +1248,25 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
   /** The row number column of `rowNumbers`. */
   isRowNumberColumn?: boolean;
   /**
-   * Set on the columns pivot mode generates: `'group'` (the row keys), `'result'` (one value
-   * column under one pivot key) or `'total'` (a value column over all pivot keys).
+   * Set on the columns the grid generates: `'group'` (the row keys: pivot mode's group column,
+   * or the automatic group column of row grouping), `'result'` (one value column under one
+   * pivot key) or `'total'` (a value column over all pivot keys).
    */
   pivotRole?: 'group' | 'result' | 'total';
   /** On a `'result'` column: the pivot key path it shows, outermost first (display text). */
   pivotKeys?: string[];
   /** On `'result'` and `'total'` columns: the value column they aggregate. */
   pivotValueColId?: string;
+}
+
+/** Settings of the automatic group column (`GridOptions.autoGroupColumn`). */
+export interface AutoGroupColumnDef {
+  /** The header text. Defaults to the grouped columns' headers joined by ` › `. */
+  headerName?: string;
+  /** A fixed width in pixels. Defaults to a width estimated from the longest group key. */
+  width?: number;
+  /** The narrowest the user can make the column. Defaults to `80`. */
+  minWidth?: number;
 }
 
 export interface GlobalSearchConfig {
@@ -1510,9 +1521,23 @@ export interface GridOptions<TData = Record<string, unknown>> {
   getDataPath?: (data: TData) => string[];
   /**
    * Column ID that renders tree indentation, expand/collapse toggles, and child counts.
-   * Defaults to the first visible non-utility column.
+   * Defaults to the first visible non-utility column. With row grouping, the automatic group
+   * column (`autoGroupColumn`) takes over while this column is unset, hidden or itself grouped.
    */
   treeColumnId?: string;
+  /**
+   * Row grouping: an automatic group column for the group keys, child counts and toggles,
+   * placed first (pinned left). It is used while `treeColumnId` is unset, not displayed, or
+   * itself one of the grouped columns, so the keys never show under an unrelated column's
+   * header. Its header joins the grouped columns' headers (`Region › Product`). Its width is
+   * estimated from the longest key (at most 400px) when the grouping changes or the first rows
+   * arrive; a width the user drags stays. Leaf rows leave it blank, and it is left out of the
+   * column state and of CSV and Excel exports (the grouped columns carry the keys there). `false` puts the keys in `treeColumnId` or
+   * the first displayed column that is not grouped, as before. An object keeps the column and
+   * sets its `headerName`, `width` and `minWidth`. Not used in pivot mode, which has its own
+   * group column, nor with tree data. Defaults to `true`.
+   */
+  autoGroupColumn?: boolean | AutoGroupColumnDef;
   /**
    * Number of tree levels expanded by default (`0` = all collapsed, `1` = root level expanded,
    * `-1` = all levels expanded). Defaults to `0`.
