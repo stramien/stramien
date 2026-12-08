@@ -98,7 +98,7 @@ describe('demo page theme (page follows the grid theme)', () => {
           '.demo-page-header p',
           '.demo-tab',
           '.demo-tab:hover',
-          '.demo-showcase-intro p',
+          '.demo-try > summary',
           '.demo-showcase-intro ul',
           '.demo-instant textarea',
         ]) {

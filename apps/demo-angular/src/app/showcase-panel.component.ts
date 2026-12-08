@@ -14,6 +14,7 @@ import {
   INSTANT_SAMPLE,
   parseInstantJson,
   SHOWCASES,
+  showcaseHeightMode,
   showcaseOptions,
 } from './showcases';
 
@@ -27,12 +28,14 @@ import {
     <div role="region" [attr.aria-labelledby]="'tab-btn-' + id()">
       <div class="demo-showcase-intro">
         <h2>{{ sc().title }}</h2>
-        <p>{{ sc().tagline }}</p>
-        <ul>
-          @for (tip of sc().tryThis; track tip) {
-            <li>{{ tip }}</li>
-          }
-        </ul>
+        <details class="demo-try" [open]="!narrow()">
+          <summary>{{ sc().tagline }}</summary>
+          <ul>
+            @for (tip of sc().tryThis; track tip) {
+              <li>{{ tip }}</li>
+            }
+          </ul>
+        </details>
       </div>
       @if (id() === 'instant') {
         <div class="demo-instant">
@@ -107,7 +110,7 @@ import {
             [rowModelType]="o.rowModelType"
             [serverSideDatasource]="o.serverSideDatasource"
             [paginationPageSize]="o.paginationPageSize"
-            [heightMode]="o.heightMode"
+            [heightMode]="heightMode()"
             [rowHeight]="o.rowHeight"
             [enableCellChangeFlash]="o.enableCellChangeFlash"
             [layoutToggle]="o.layoutToggle"
@@ -129,9 +132,12 @@ export class ShowcasePanelComponent implements OnDestroy {
   /** From the pickers next to the tabs. */
   readonly theme = input<DemoThemeId>('auto');
   readonly density = input<GridDensity>('default');
+  /** Phone layout: the "try this" list starts closed and the grid takes its rows' height. */
+  readonly narrow = input(false);
   readonly baseTheme = computed(() => DEMO_THEME_BASE[this.theme()]);
   readonly themeClass = computed(() => getDemoThemeClass(this.theme()));
   readonly sc = computed(() => SHOWCASES.find((s) => s.id === this.id())!);
+  readonly heightMode = computed(() => showcaseHeightMode(this.sc(), this.narrow()));
   readonly rows = signal<Record<string, unknown>[] | null>(null);
   readonly version = signal(0);
   readonly error = signal('');

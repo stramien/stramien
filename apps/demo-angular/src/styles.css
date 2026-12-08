@@ -337,10 +337,12 @@ body {
   font-size: 18px;
 }
 
-.demo-showcase-intro p {
+/* The tagline is the summary of the "try this" list (closed on narrow screens) */
+.demo-try > summary {
   margin: 4px 0 8px;
   color: var(--demo-text-secondary);
   font-size: 14px;
+  cursor: pointer;
 }
 
 .demo-showcase-intro ul {
@@ -359,6 +361,10 @@ body {
 
 .demo-showcase-grid.demo-showcase-grid-fit {
   height: auto;
+}
+
+.demo-employees-grid {
+  height: clamp(520px, calc(100dvh - 165px), 960px);
 }
 
 .demo-instant {
@@ -444,6 +450,26 @@ body {
   padding-bottom: 6px;
 }
 
+/* On wide screens the Theme and Density popover is a plain row of selects, and the button
+   that opens it is hidden; the phone layout below turns it into a menu */
+.demo-view-menu-button {
+  display: none;
+}
+
+.demo-view-controls[popover] {
+  display: flex;
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  padding: 0 0 6px;
+  overflow: visible;
+  background: none;
+  color: inherit;
+}
+
 .demo-charts-deck {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -459,4 +485,129 @@ body {
 .demo-row-milestone .st-cell[data-st-col-id="title"] {
   font-weight: 600;
   color: var(--st-accent);
+}
+
+/* ---------------------------------------------------------------- Phone layout
+   Same query as DEMO_NARROW_QUERY in demo-data.ts, which also gives the grids
+   heightMode 'content' and drops the floating filters: the page is the only thing that
+   scrolls, and the first rows show near the top of the screen. */
+@media (max-width: 640px) {
+  /* Still read by screen readers; the tabs say where you are */
+  .demo-page-header,
+  .demo-showcase-intro h2,
+  .demo-feature-list {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .demo-tabbar {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .demo-tab {
+    padding: 9px 12px;
+  }
+
+  .demo-view-menu-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--demo-control-border);
+    border-radius: 7px;
+    background: var(--demo-control-bg);
+    color: var(--demo-text);
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    anchor-name: --demo-view-menu;
+  }
+
+  .demo-view-menu-button:focus-visible {
+    outline: 2px solid var(--demo-accent);
+    outline-offset: 2px;
+  }
+
+  .demo-view-controls[popover]:not(:popover-open) {
+    display: none;
+  }
+
+  /* Below the button where anchor positioning works, near the top right otherwise */
+  .demo-view-controls[popover]:popover-open {
+    position: fixed;
+    inset: 52px 12px auto auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--demo-control-border);
+    border-radius: 10px;
+    background: var(--demo-control-bg);
+    box-shadow: 0 10px 28px var(--demo-picker-shadow);
+  }
+
+  @supports (position-anchor: --demo-view-menu) {
+    .demo-view-controls[popover]:popover-open {
+      position-anchor: --demo-view-menu;
+      inset: auto;
+      top: anchor(bottom);
+      right: anchor(right);
+      margin-top: 6px;
+    }
+  }
+
+  .demo-showcase-intro {
+    margin-bottom: 10px;
+  }
+
+  .demo-try > summary {
+    margin: 0;
+  }
+
+  .demo-try[open] > summary {
+    margin-bottom: 8px;
+  }
+
+  /* Closed: the tagline on one line; open it for the whole tagline and the tips */
+  .demo-try:not([open]) > summary {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .demo-employees-head {
+    margin-bottom: 10px;
+  }
+
+  /* Dataset, Wrap and Live on one row: the select takes what is left */
+  .demo-controls {
+    flex: 1 1 100%;
+  }
+
+  .demo-controls select {
+    flex: 1 1 0;
+    min-width: 9rem;
+  }
+
+  .demo-label-long,
+  .demo-selected-badge {
+    display: none;
+  }
+
+  /* The grids take the height of their rows (heightMode 'content'), so the page scrolls them */
+  .demo-employees-grid,
+  .demo-showcase-grid {
+    height: auto;
+  }
 }

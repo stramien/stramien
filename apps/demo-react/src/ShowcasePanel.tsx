@@ -5,7 +5,9 @@ import {
   DEMO_THEME_BASE,
   type DemoThemeId,
   getDemoThemeClass,
+  isDemoNarrow,
   revealDemoTab,
+  watchDemoNarrow,
   watchDemoTabOverflow,
 } from './demo-data';
 import {
@@ -13,6 +15,7 @@ import {
   INSTANT_SAMPLE,
   parseInstantJson,
   SHOWCASES,
+  showcaseHeightMode,
   showcaseOptions,
   tabFromHash,
 } from './showcases';
@@ -31,6 +34,16 @@ export function useHashTab(): string {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   return tab;
+}
+
+/** Whether the phone layout applies (see `DEMO_NARROW_QUERY`), following screen changes. */
+export function useDemoNarrow(): boolean {
+  const [narrow, setNarrow] = useState(isDemoNarrow);
+  useEffect(() => {
+    setNarrow(isDemoNarrow());
+    return watchDemoNarrow(setNarrow);
+  }, []);
+  return narrow;
 }
 
 /** The demo links; the current one is scrolled into view on narrow screens. */
@@ -60,10 +73,13 @@ export function ShowcasePanel({
   id,
   theme,
   density,
+  narrow,
 }: {
   id: string;
   theme: DemoThemeId;
   density: GridDensity;
+  /** Phone layout: the "try this" list starts closed and the grid takes its rows' height. */
+  narrow: boolean;
 }) {
   const sc = SHOWCASES.find((s) => s.id === id)!;
   const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
@@ -95,12 +111,14 @@ export function ShowcasePanel({
     <section aria-labelledby={`tab-btn-${id}`}>
       <div className="demo-showcase-intro">
         <h2>{sc.title}</h2>
-        <p>{sc.tagline}</p>
-        <ul>
-          {sc.tryThis.map((tip) => (
-            <li key={tip}>{tip}</li>
-          ))}
-        </ul>
+        <details className="demo-try" open={!narrow}>
+          <summary>{sc.tagline}</summary>
+          <ul>
+            {sc.tryThis.map((tip) => (
+              <li key={tip}>{tip}</li>
+            ))}
+          </ul>
+        </details>
       </div>
       {id === 'instant' && (
         <div className="demo-instant">
@@ -157,7 +175,13 @@ export function ShowcasePanel({
         className={`demo-showcase-grid${sc.fitContent ? ' demo-showcase-grid-fit' : ''} ${getDemoThemeClass(theme)}`}
       >
         {/* A new key mounts a fresh grid for new instant rows (columns are picked again) */}
-        <StramienGrid key={version} {...options} {...look} onGridReady={onGridReady} />
+        <StramienGrid
+          key={version}
+          {...options}
+          {...look}
+          heightMode={showcaseHeightMode(sc, narrow)}
+          onGridReady={onGridReady}
+        />
       </section>
     </section>
   );

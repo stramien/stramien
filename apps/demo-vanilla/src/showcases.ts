@@ -1108,6 +1108,14 @@ export function showcaseOptions(
   };
 }
 
+/**
+ * The height mode of a showcase grid: `'content'` for few-row showcases and on narrow
+ * screens (the page then scrolls the rows, under a sticky header), `'fill'` otherwise.
+ */
+export function showcaseHeightMode(sc: Showcase, narrow: boolean): 'fill' | 'content' {
+  return sc.fitContent || narrow ? 'content' : 'fill';
+}
+
 /** The tab in the URL hash (`#devices`, `#devices/1003`), or `employees`. */
 export function tabFromHash(hash: string): string {
   const id = hash.replace(/^#/, '').split('/')[0] ?? '';

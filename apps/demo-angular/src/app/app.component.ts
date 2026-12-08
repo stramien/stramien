@@ -53,6 +53,7 @@ import {
   generateLargeEmployees,
   generateOrgTreeEmployees,
   getDemoThemeClass,
+  isDemoNarrow,
   LEVELS,
   LOCATIONS,
   loadSavedGridState,
@@ -63,6 +64,7 @@ import {
   saveGridState,
   TEAMS,
   WORK_MODES,
+  watchDemoNarrow,
   watchDemoTabOverflow,
 } from './demo-data';
 import { SalaryBarComponent } from './salary-bar.component';
@@ -130,8 +132,16 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           >
         }
       </nav>
-        <!-- Theme and density apply to every tab's grid -->
-        <div class="demo-view-controls controls">
+        <!-- Theme and density apply to every tab's grid; on phones they sit in a menu -->
+        <button
+          type="button"
+          class="demo-view-menu-button"
+          popovertarget="demo-view-controls"
+          aria-label="Theme and density"
+        >
+          ⋯
+        </button>
+        <div id="demo-view-controls" class="demo-view-controls controls" popover>
           <select [value]="theme()" (change)="onThemeChange($event)" aria-label="Grid theme">
             <optgroup label="Built-in">
               <option value="auto">Theme: Auto</option>
@@ -156,19 +166,22 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
 
       @if (tab() !== 'employees') {
         @for (t of [tab()]; track t) {
-          <app-showcase-panel [id]="t" [theme]="theme()" [density]="density()" />
+          <app-showcase-panel
+            [id]="t"
+            [theme]="theme()"
+            [density]="density()"
+            [narrow]="narrow()"
+          />
         }
       } @else {
       <div role="region" aria-labelledby="tab-btn-employees">
       <header class="header">
-        <div>
-          <p class="demo-feature-list">
-            25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
-            actions · Infinite scroll · 500–50k rows · Server-side 100k
-          </p>
-        </div>
+        <p class="demo-feature-list">
+          25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
+          actions · Infinite scroll · 500–50k rows · Server-side 100k
+        </p>
 
-        <div class="controls">
+        <div class="controls demo-controls">
           <select [value]="datasetMode()" (change)="onDatasetChange($event)" aria-label="Dataset mode">
             <option value="standard">Data: 500 rows (Paginated)</option>
             <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
@@ -189,7 +202,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
             [class.active]="wrapText()"
             (click)="toggleWrapText()"
           >
-            {{ wrapText() ? 'Wrap Text: On' : 'Wrap Text: Off' }}
+            Wrap<span class="demo-label-long"> Text</span>: {{ wrapText() ? 'On' : 'Off' }}
           </button>
 
           <button
@@ -199,14 +212,15 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
             [disabled]="datasetMode() === 'serverSide'"
             (click)="toggleLiveUpdates()"
           >
-            {{ liveUpdates() ? '⏸ Pause Live' : '▶ Live Updates' }}
+            {{ liveUpdates() ? '⏸ Pause' : '▶ Live'
+            }}<span class="demo-label-long">{{ liveUpdates() ? ' Live' : ' Updates' }}</span>
           </button>
 
-          <span class="badge">{{ selectedCount() }} selected</span>
+          <span class="badge demo-selected-badge">{{ selectedCount() }} selected</span>
         </div>
       </header>
 
-      <section [class]="'grid-container ' + themeClass()">
+      <section [class]="'demo-employees-grid ' + themeClass()">
         <stramien-grid
           [rowData]="employees()"
           [columnDefs]="columnDefs()"
@@ -232,6 +246,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           [pagination]="paginationEnabled()"
           [paginationPageSize]="25"
           [paginationPageSizeSelector]="pageSizeSelector"
+          [heightMode]="narrow() ? 'content' : 'fill'"
           [initialState]="savedState"
           [enableCellChangeFlash]="true"
           [theme]="baseTheme()"
@@ -330,6 +345,11 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
       flex-wrap: wrap;
       gap: 12px;
       margin-bottom: 16px;
+    }
+    @media (max-width: 640px) {
+      .header {
+        margin-bottom: 10px;
+      }
     }
     .header h1 {
       margin: 0;
@@ -457,9 +477,6 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
       font-weight: 600;
       color: var(--demo-accent);
     }
-    .grid-container {
-      height: clamp(520px, calc(100dvh - 165px), 960px);
-    }
     .status-pill {
       display: inline-flex;
       padding: 2px 9px;
@@ -546,6 +563,11 @@ export class AppComponent {
   readonly datasetMode = signal<DatasetMode>('standard');
   readonly employees = signal<Employee[]>(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));
   readonly wrapText = signal(true);
+  /**
+   * Phone layout (see DEMO_NARROW_QUERY): the grids take the height of their rows, so the
+   * page is the only thing that scrolls, and the employees grid drops its floating filters.
+   */
+  readonly narrow = signal(isDemoNarrow());
   readonly theme = signal<DemoThemeId>('auto');
   readonly baseTheme = computed(() => DEMO_THEME_BASE[this.theme()]);
   readonly themeClass = computed(() => getDemoThemeClass(this.theme()));
@@ -652,6 +674,7 @@ export class AppComponent {
 
   readonly columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
     const wrap = this.wrapText();
+    const narrow = this.narrow();
     return [
       {
         groupId: 'identity',
@@ -673,7 +696,7 @@ export class AppComponent {
             width: 172,
             pinned: 'left',
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             validator: ({ value }) => (!String(value ?? '').trim() ? 'Name is required' : null),
           },
@@ -701,7 +724,7 @@ export class AppComponent {
             headerName: 'Department',
             width: 136,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: DEPARTMENTS },
@@ -711,7 +734,7 @@ export class AppComponent {
             headerName: 'Team',
             width: 146,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: TEAMS },
@@ -721,7 +744,7 @@ export class AppComponent {
             headerName: 'Role',
             width: 205,
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
           },
           {
@@ -729,7 +752,7 @@ export class AppComponent {
             headerName: 'Level',
             width: 92,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: LEVELS },
@@ -739,7 +762,7 @@ export class AppComponent {
             headerName: 'Manager',
             width: 158,
             filter: 'text',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
           },
         ],
@@ -753,7 +776,7 @@ export class AppComponent {
             headerName: 'Region',
             width: 102,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: REGIONS },
@@ -763,7 +786,7 @@ export class AppComponent {
             headerName: 'Office',
             width: 134,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: LOCATIONS },
@@ -773,7 +796,7 @@ export class AppComponent {
             headerName: 'Status',
             width: 122,
             filter: 'set',
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: STATUSES },
@@ -783,7 +806,7 @@ export class AppComponent {
             headerName: 'Work Mode',
             type: 'workModeBadge',
             width: 118,
-            floatingFilter: true,
+            floatingFilter: !narrow,
             editable: true,
             cellEditor: 'select',
             cellEditorParams: { values: WORK_MODES },
@@ -976,6 +999,7 @@ export class AppComponent {
     // The page follows the grid theme (Auto follows the OS, Dark forces a dark page)
     effect(() => applyDemoPageTheme(this.theme()));
     window.addEventListener('hashchange', this.onHashChange);
+    const stopNarrow = watchDemoNarrow((next) => this.narrow.set(next));
     // On narrow screens the tab strip scrolls: fade the hidden edges, keep the current tab in view
     let stopTabOverflow: (() => void) | null = null;
     afterNextRender(() => {
@@ -985,6 +1009,7 @@ export class AppComponent {
     this.destroyRef.onDestroy(() => {
       this.stopLiveUpdates();
       stopTabOverflow?.();
+      stopNarrow();
       window.removeEventListener('hashchange', this.onHashChange);
     });
   }

@@ -8,10 +8,17 @@ import {
   INSTANT_SAMPLE,
   parseInstantJson,
   SHOWCASES,
+  showcaseHeightMode,
   showcaseOptions,
 } from './showcases';
 
-const props = defineProps<{ id: string; theme: DemoThemeId; density: GridDensity }>();
+const props = defineProps<{
+  id: string;
+  theme: DemoThemeId;
+  density: GridDensity;
+  /** Phone layout: the "try this" list starts closed and the grid takes its rows' height. */
+  narrow: boolean;
+}>();
 const sc = SHOWCASES.find((s) => s.id === props.id)!;
 
 const rows = ref<Record<string, unknown>[] | null>(null);
@@ -48,10 +55,12 @@ function showJson(): void {
   <div role="region" :aria-labelledby="`tab-btn-${id}`">
     <div class="demo-showcase-intro">
       <h2>{{ sc.title }}</h2>
-      <p>{{ sc.tagline }}</p>
-      <ul>
-        <li v-for="tip in sc.tryThis" :key="tip">{{ tip }}</li>
-      </ul>
+      <details class="demo-try" :open="!narrow">
+        <summary>{{ sc.tagline }}</summary>
+        <ul>
+          <li v-for="tip in sc.tryThis" :key="tip">{{ tip }}</li>
+        </ul>
+      </details>
     </div>
     <div v-if="id === 'instant'" class="demo-instant">
       <textarea v-model="json" spellcheck="false" aria-label="JSON rows" />
@@ -91,6 +100,7 @@ function showJson(): void {
       <StramienGrid
         :key="version"
         v-bind="options"
+        :height-mode="showcaseHeightMode(sc, narrow)"
         :theme="DEMO_THEME_BASE[theme]"
         :density="density"
         @grid-ready="onGridReady"

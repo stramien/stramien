@@ -39,6 +39,7 @@ import {
   generateLargeEmployees,
   generateOrgTreeEmployees,
   getDemoThemeClass,
+  isDemoNarrow,
   LEVELS,
   LOCATIONS,
   loadSavedGridState,
@@ -49,6 +50,7 @@ import {
   saveGridState,
   TEAMS,
   WORK_MODES,
+  watchDemoNarrow,
   watchDemoTabOverflow,
 } from './demo-data';
 import SalaryBar from './SalaryBar.vue';
@@ -123,6 +125,12 @@ const density = ref<GridDensity>('default');
 const selectedCount = ref(0);
 const liveUpdates = ref(false);
 const wrapText = ref(true);
+// Phone layout (see DEMO_NARROW_QUERY): the grids take the height of their rows, so the page
+// is the only thing that scrolls, and the employees grid drops its floating filters
+const narrow = ref(isDemoNarrow());
+const stopNarrow = watchDemoNarrow((next) => {
+  narrow.value = next;
+});
 
 const savedState = loadSavedGridState(STATE_KEY);
 const serverDatasource = createMockServerDatasource(100000);
@@ -219,7 +227,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           width: 172,
           pinned: 'left',
           filter: 'text',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           validator: ({ value }) => (!String(value ?? '').trim() ? 'Name is required' : null),
         },
@@ -247,7 +255,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Department',
           width: 136,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: DEPARTMENTS },
@@ -257,7 +265,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Team',
           width: 146,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: TEAMS },
@@ -267,7 +275,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Role',
           width: 205,
           filter: 'text',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
         },
         {
@@ -275,7 +283,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Level',
           width: 92,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: LEVELS },
@@ -285,7 +293,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Manager',
           width: 158,
           filter: 'text',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
         },
       ],
@@ -299,7 +307,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Region',
           width: 102,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: REGIONS },
@@ -309,7 +317,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Office',
           width: 134,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: LOCATIONS },
@@ -319,7 +327,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Status',
           width: 122,
           filter: 'set',
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: STATUSES },
@@ -329,7 +337,7 @@ const columnDefs = computed<ColumnDefItem<Employee>[]>(() => {
           headerName: 'Work Mode',
           type: 'workModeBadge',
           width: 118,
-          floatingFilter: true,
+          floatingFilter: !narrow.value,
           editable: true,
           cellEditor: 'select',
           cellEditorParams: { values: WORK_MODES },
@@ -645,6 +653,7 @@ watch(
 onBeforeUnmount(() => {
   stopLiveUpdates();
   stopTabOverflow?.();
+  stopNarrow();
   window.removeEventListener('hashchange', onHashChange);
 });
 </script>
@@ -667,8 +676,16 @@ onBeforeUnmount(() => {
         >{{ t.title }}</a
       >
     </nav>
-      <!-- Theme and density apply to every tab's grid -->
-      <div class="demo-view-controls controls">
+      <!-- Theme and density apply to every tab's grid; on phones they sit in a menu -->
+      <button
+        type="button"
+        class="demo-view-menu-button"
+        popovertarget="demo-view-controls"
+        aria-label="Theme and density"
+      >
+        ⋯
+      </button>
+      <div id="demo-view-controls" class="demo-view-controls controls" popover>
         <select :value="theme" aria-label="Grid theme" @change="onThemeChange">
           <optgroup label="Built-in">
             <option value="auto">Theme: Auto</option>
@@ -697,17 +714,16 @@ onBeforeUnmount(() => {
       :key="tab"
       :theme="theme"
       :density="density"
+      :narrow="narrow"
     />
     <div v-else role="region" aria-labelledby="tab-btn-employees">
     <header class="header">
-      <div>
-        <p class="demo-feature-list">
-          25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
-          actions · Infinite scroll · 500–50k rows · Server-side 100k
-        </p>
-      </div>
+      <p class="demo-feature-list">
+        25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
+        actions · Infinite scroll · 500–50k rows · Server-side 100k
+      </p>
 
-      <div class="controls">
+      <div class="controls demo-controls">
         <select :value="datasetMode" aria-label="Dataset mode" @change="onDatasetChange">
           <option value="standard">Data: 500 rows (Paginated)</option>
           <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
@@ -730,7 +746,7 @@ onBeforeUnmount(() => {
           :class="{ active: wrapText }"
           @click="wrapText = !wrapText"
         >
-          {{ wrapText ? 'Wrap Text: On' : 'Wrap Text: Off' }}
+          Wrap<span class="demo-label-long"> Text</span>: {{ wrapText ? 'On' : 'Off' }}
         </button>
 
         <button
@@ -740,14 +756,15 @@ onBeforeUnmount(() => {
           :disabled="datasetMode === 'serverSide'"
           @click="toggleLiveUpdates"
         >
-          {{ liveUpdates ? '⏸ Pause Live' : '▶ Live Updates' }}
+          {{ liveUpdates ? '⏸ Pause' : '▶ Live'
+          }}<span class="demo-label-long">{{ liveUpdates ? ' Live' : ' Updates' }}</span>
         </button>
 
-        <span class="badge">{{ selectedCount }} selected</span>
+        <span class="badge demo-selected-badge">{{ selectedCount }} selected</span>
       </div>
     </header>
 
-    <section class="grid-container" :class="themeClass">
+    <section class="demo-employees-grid" :class="themeClass">
       <StramienGrid
         :row-data="employees"
         :column-defs="columnDefs"
@@ -773,6 +790,7 @@ onBeforeUnmount(() => {
         :pagination="paginationEnabled"
         :pagination-page-size="25"
         :pagination-page-size-selector="PAGE_SIZE_SELECTOR"
+        :height-mode="narrow ? 'content' : 'fill'"
         :initial-state="savedState"
         :enable-cell-change-flash="true"
         :theme="baseTheme"
@@ -880,6 +898,11 @@ onBeforeUnmount(() => {
   margin: 4px 0 0;
   font-size: 13.5px;
   color: var(--demo-text-muted);
+}
+@media (max-width: 640px) {
+  .header {
+    margin-bottom: 10px;
+  }
 }
 .controls {
   display: flex;
@@ -997,9 +1020,6 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 600;
   color: var(--demo-accent);
-}
-.grid-container {
-  height: clamp(520px, calc(100dvh - 165px), 960px);
 }
 .status-pill {
   display: inline-flex;

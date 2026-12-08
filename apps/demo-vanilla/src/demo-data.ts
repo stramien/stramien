@@ -1217,3 +1217,31 @@ export function watchDemoTabOverflow(list: HTMLElement): () => void {
     observer.disconnect();
   };
 }
+
+// ---------------------------------------------------------------- Phone layout
+
+/**
+ * Media query for the phone layout. The demo stylesheets use the same query: on a
+ * narrow screen the page header is hidden visually, Theme and Density move into a
+ * menu, the "try this" list collapses, and the grids take the height of their rows
+ * (`heightMode: 'content'`), so the page is the only thing that scrolls.
+ */
+export const DEMO_NARROW_QUERY = '(max-width: 640px)';
+
+/** Whether the screen is narrow enough for the phone layout ({@link DEMO_NARROW_QUERY}). */
+export function isDemoNarrow(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia(DEMO_NARROW_QUERY).matches;
+}
+
+/**
+ * Calls `onChange` each time the screen switches between the phone layout and the
+ * wide one (say, when a tablet is turned). Returns a function that stops watching.
+ */
+export function watchDemoNarrow(onChange: (narrow: boolean) => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const query = window.matchMedia(DEMO_NARROW_QUERY);
+  const listener = (e: { matches: boolean }) => onChange(e.matches);
+  query.addEventListener('change', listener);
+  return () => query.removeEventListener('change', listener);
+}
