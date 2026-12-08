@@ -110,8 +110,10 @@ class CellErrorBoundary extends Component<CellBoundaryProps, { failed: boolean }
     return { failed: true };
   }
 
-  override componentDidUpdate(prev: CellBoundaryProps): void {
-    if (this.state.failed && prev.params !== this.props.params) {
+  override componentDidUpdate(prev: CellBoundaryProps, prevState: { failed: boolean }): void {
+    // prevState.failed: the commit that caught the error (often from a params update) also
+    // sees new params, and resetting then would run the renderer and log the error twice
+    if (prevState.failed && this.state.failed && prev.params !== this.props.params) {
       this.setState({ failed: false });
     }
   }
