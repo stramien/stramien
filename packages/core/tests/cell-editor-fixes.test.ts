@@ -145,7 +145,8 @@ describe('number editor with input the browser cannot parse', () => {
     const validity = input.validity;
     Object.defineProperty(input, 'validity', {
       configurable: true,
-      get: () => new Proxy(validity, { get: (t, k) => (k === 'badInput' ? true : Reflect.get(t, k)) }),
+      get: () =>
+        new Proxy(validity, { get: (t, k) => (k === 'badInput' ? true : Reflect.get(t, k)) }),
     });
     input.value = '12,5'; // sanitised to ''
   };
