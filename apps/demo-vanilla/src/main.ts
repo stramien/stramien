@@ -20,6 +20,7 @@ import {
   sparklineColumn,
 } from '@stramien/core';
 import {
+  applyDemoPageTheme,
   applyRandomLiveTick,
   createMockServerDatasource,
   type DatasetMode,
@@ -88,8 +89,8 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
   }),
 };
 
-document.body.style.cssText =
-  "margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;color:#0f172a;";
+// The page follows the grid theme; styles.css styles the body (Auto follows the OS)
+applyDemoPageTheme('auto');
 
 const app = document.getElementById('app')!;
 app.innerHTML = `
@@ -135,9 +136,9 @@ app.innerHTML = `
           <option value="infinite">Data: Infinite scroll (50 at a time)</option>
           <option value="serverSide">Data: Server-Side (100k async)</option>
         </select>
-        <button id="wrapBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid #2563eb; background:#2563eb; color:#fff; font-size:13px; font-weight:600; cursor:pointer;">Wrap Text: On</button>
-        <button id="liveBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; color:#0f172a; font-size:13px; font-weight:600; cursor:pointer;">▶ Live Updates</button>
-        <span id="selectedBadge" style="font-size:13px; color:#2563eb; font-weight:600;">0 selected</span>
+        <button id="wrapBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid var(--demo-primary); background:var(--demo-primary); color:var(--demo-on-primary); font-size:13px; font-weight:600; cursor:pointer;">Wrap Text: On</button>
+        <button id="liveBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid var(--demo-control-border); background:var(--demo-control-bg); color:var(--demo-text); font-size:13px; font-weight:600; cursor:pointer;">▶ Live Updates</button>
+        <span id="selectedBadge" style="font-size:13px; color:var(--demo-accent); font-weight:600;">0 selected</span>
       </div>
       </div>
       <section id="grid" style="height: clamp(520px, calc(100dvh - 220px), 960px);"></section>
@@ -654,9 +655,9 @@ const wrapBtn = document.getElementById('wrapBtn') as HTMLButtonElement;
 wrapBtn.addEventListener('click', () => {
   wrapText = !wrapText;
   wrapBtn.textContent = wrapText ? 'Wrap Text: On' : 'Wrap Text: Off';
-  wrapBtn.style.background = wrapText ? '#2563eb' : '#fff';
-  wrapBtn.style.borderColor = wrapText ? '#2563eb' : '#cbd5e1';
-  wrapBtn.style.color = wrapText ? '#fff' : '#0f172a';
+  wrapBtn.style.background = wrapText ? 'var(--demo-primary)' : 'var(--demo-control-bg)';
+  wrapBtn.style.borderColor = wrapText ? 'var(--demo-primary)' : 'var(--demo-control-border)';
+  wrapBtn.style.color = wrapText ? 'var(--demo-on-primary)' : 'var(--demo-text)';
   api.setColumnDefs(buildColumnDefs());
 });
 
@@ -668,9 +669,9 @@ const stopLive = () => {
     liveTimer = null;
   }
   liveBtn.textContent = '▶ Live Updates';
-  liveBtn.style.background = '#fff';
-  liveBtn.style.borderColor = '#cbd5e1';
-  liveBtn.style.color = '#0f172a';
+  liveBtn.style.background = 'var(--demo-control-bg)';
+  liveBtn.style.borderColor = 'var(--demo-control-border)';
+  liveBtn.style.color = 'var(--demo-text)';
 };
 
 liveBtn.addEventListener('click', () => {
@@ -678,9 +679,9 @@ liveBtn.addEventListener('click', () => {
     stopLive();
   } else {
     liveBtn.textContent = '⏸ Pause Live';
-    liveBtn.style.background = '#2563eb';
-    liveBtn.style.borderColor = '#2563eb';
-    liveBtn.style.color = '#fff';
+    liveBtn.style.background = 'var(--demo-primary)';
+    liveBtn.style.borderColor = 'var(--demo-primary)';
+    liveBtn.style.color = 'var(--demo-on-primary)';
     liveTimer = setInterval(() => {
       const tick = applyRandomLiveTick(rows);
       rows = tick.nextRows;
@@ -758,6 +759,7 @@ let density: GridDensity = 'default';
 document.getElementById('themeSelect')!.addEventListener('change', (e) => {
   themeId = (e.target as HTMLSelectElement).value as DemoThemeId;
   gridHost.className = getDemoThemeClass(themeId);
+  applyDemoPageTheme(themeId);
   api.setTheme(DEMO_THEME_BASE[themeId]);
   requestAnimationFrame(() => api.refreshCells());
   applyShowcaseLook();

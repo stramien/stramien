@@ -23,6 +23,30 @@ export function getDemoThemeClass(themeId: DemoThemeId): string {
     : `st-theme-${themeId}`;
 }
 
+/**
+ * The page class for a theme choice: `page-theme-auto`, `-light` or `-dark`, from the
+ * choice's base mode (so Terminal gives a dark page and Nordic a light one).
+ */
+export function getDemoPageThemeClass(themeId: DemoThemeId): string {
+  return `page-theme-${DEMO_THEME_BASE[themeId]}`;
+}
+
+/**
+ * Lets the demo page follow the grid theme: puts the page class of `themeId` on `root`
+ * (the `<html>` element by default) and removes any other `page-theme-*` class.
+ * styles.css switches the page's `color-scheme`, and so its colours, on that class.
+ */
+export function applyDemoPageTheme(
+  themeId: DemoThemeId,
+  root: HTMLElement = document.documentElement,
+): void {
+  const next = getDemoPageThemeClass(themeId);
+  for (const cls of [...root.classList]) {
+    if (cls.startsWith('page-theme-') && cls !== next) root.classList.remove(cls);
+  }
+  root.classList.add(next);
+}
+
 export type Department =
   | 'Engineering'
   | 'Design'

@@ -22,6 +22,7 @@ import {
 } from '@stramien/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyDemoPageTheme,
   applyRandomLiveTick,
   createMockServerDatasource,
   type DatasetMode,
@@ -304,6 +305,9 @@ export function App() {
 
   const serverDatasource = useMemo(() => createMockServerDatasource(100000), []);
   const savedState = useMemo(() => loadSavedGridState(STATE_KEY), []);
+
+  // The page follows the grid theme (Auto follows the OS, Dark forces a dark page)
+  useEffect(() => applyDemoPageTheme(theme), [theme]);
 
   // Live updates of the employees grid pause on the other tabs
   useEffect(() => {
@@ -723,9 +727,9 @@ export function App() {
     height: 32,
     padding: '0 11px',
     borderRadius: 6,
-    border: `1px solid ${active ? '#2563eb' : '#cbd5e1'}`,
-    background: active ? '#2563eb' : '#ffffff',
-    color: active ? '#ffffff' : '#0f172a',
+    border: `1px solid ${active ? 'var(--demo-primary)' : 'var(--demo-control-border)'}`,
+    background: active ? 'var(--demo-primary)' : 'var(--demo-control-bg)',
+    color: active ? 'var(--demo-on-primary)' : 'var(--demo-text)',
     fontSize: 13,
     fontWeight: 600,
     cursor: disabled ? 'not-allowed' : 'pointer',
@@ -846,7 +850,7 @@ export function App() {
                 {liveUpdates ? '⏸ Pause Live' : '▶ Live Updates'}
               </button>
 
-              <span style={{ fontSize: 13, fontWeight: 600, color: '#2563eb' }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--demo-accent)' }}>
                 {selectedCount} selected
               </span>
             </div>

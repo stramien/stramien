@@ -21,8 +21,9 @@ import {
   StramienGrid,
   sparklineColumn,
 } from '@stramien/vue';
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watchEffect } from 'vue';
 import {
+  applyDemoPageTheme,
   applyRandomLiveTick,
   createMockServerDatasource,
   type DatasetMode,
@@ -114,6 +115,8 @@ const employees = ref<Employee[]>(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));
 const theme = ref<DemoThemeId>('auto');
 const baseTheme = computed(() => DEMO_THEME_BASE[theme.value]);
 const themeClass = computed(() => getDemoThemeClass(theme.value));
+// The page follows the grid theme (Auto follows the OS, Dark forces a dark page)
+watchEffect(() => applyDemoPageTheme(theme.value));
 const density = ref<GridDensity>('default');
 const selectedCount = ref(0);
 const liveUpdates = ref(false);
@@ -859,7 +862,7 @@ onBeforeUnmount(() => {
 .header p {
   margin: 4px 0 0;
   font-size: 13.5px;
-  color: #64748b;
+  color: var(--demo-text-muted);
 }
 .controls {
   display: flex;
@@ -872,32 +875,32 @@ onBeforeUnmount(() => {
   height: 32px;
   padding: 0 30px 0 10px;
   border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background-color: #ffffff;
+  border: 1px solid var(--demo-control-border);
+  background-color: var(--demo-control-bg);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6.25 8 10.25 12 6.25' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
   background-size: 14px 14px;
-  color: #0f172a;
+  color: var(--demo-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px var(--demo-control-shadow);
   transition:
     border-color 120ms ease,
     box-shadow 120ms ease,
     background-color 120ms ease;
 }
 .controls select:hover {
-  border-color: #94a3b8;
-  background-color: #f8fafc;
+  border-color: var(--demo-control-border-hover);
+  background-color: var(--demo-control-bg-hover);
 }
 .controls select:focus-visible {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  border-color: var(--demo-accent);
+  box-shadow: 0 0 0 3px var(--demo-focus-ring);
 }
 @media (hover: hover) {
   @supports (appearance: base-select) {
@@ -913,7 +916,7 @@ onBeforeUnmount(() => {
       background-image: none;
     }
     .controls select::picker-icon {
-      color: #64748b;
+      color: var(--demo-text-muted);
       font-size: 11px;
       margin-inline-start: auto;
       transition: transform 140ms ease;
@@ -927,29 +930,29 @@ onBeforeUnmount(() => {
       scrollbar-gutter: stable;
       margin-top: 4px;
       padding: 4px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid var(--demo-control-border);
       border-radius: 9px;
-      background: #ffffff;
-      color: #0f172a;
-      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+      background: var(--demo-control-bg);
+      color: var(--demo-text);
+      box-shadow: 0 10px 28px var(--demo-picker-shadow);
     }
     .controls select option {
       padding: 6px 10px;
       border-radius: 6px;
       font-size: 13px;
       font-weight: 500;
-      color: #0f172a;
+      color: var(--demo-text);
       cursor: pointer;
     }
     .controls select option:hover {
-      background: #f1f5f9;
+      background: var(--demo-option-hover);
     }
     .controls select option:checked {
-      color: #2563eb;
-      background: #eff6ff;
+      color: var(--demo-accent);
+      background: var(--demo-accent-subtle);
     }
     .controls select option::checkmark {
-      color: #2563eb;
+      color: var(--demo-accent);
     }
   }
 }
@@ -957,9 +960,9 @@ onBeforeUnmount(() => {
   height: 32px;
   padding: 0 11px;
   border-radius: 6px;
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
+  border: 1px solid var(--demo-control-border);
+  background: var(--demo-control-bg);
+  color: var(--demo-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -969,14 +972,14 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 .toggle-btn.active {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
+  background: var(--demo-primary);
+  border-color: var(--demo-primary);
+  color: var(--demo-on-primary);
 }
 .badge {
   font-size: 13px;
   font-weight: 600;
-  color: #2563eb;
+  color: var(--demo-accent);
 }
 .grid-container {
   height: clamp(520px, calc(100dvh - 165px), 960px);

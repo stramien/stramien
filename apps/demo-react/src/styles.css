@@ -3,11 +3,46 @@ html {
   scrollbar-gutter: stable;
 }
 
+/* Page colours. With no class (or page-theme-auto) the page follows the OS, like the grid's
+   'auto' theme; the Theme select puts page-theme-light or page-theme-dark on <html>
+   (applyDemoPageTheme in demo-data.ts), so the page always matches the grids on it. */
+:root {
+  color-scheme: light dark;
+  --demo-page-bg: light-dark(#f8fafc, #0b1120);
+  --demo-text: light-dark(#0f172a, #e2e8f0);
+  --demo-text-soft: light-dark(#334155, #cbd5e1);
+  --demo-text-secondary: light-dark(#475569, #a3b1c6);
+  --demo-text-muted: light-dark(#64748b, #8b9ab0);
+  --demo-border: light-dark(#e2e8f0, #263246);
+  --demo-control-bg: light-dark(#ffffff, #131c2e);
+  --demo-control-bg-hover: light-dark(#f8fafc, #1a2438);
+  --demo-control-border: light-dark(#cbd5e1, #334155);
+  --demo-control-border-hover: light-dark(#94a3b8, #4b5b73);
+  --demo-option-hover: light-dark(#f1f5f9, #1e293b);
+  --demo-accent: light-dark(#2563eb, #60a5fa);
+  --demo-accent-subtle: light-dark(#eff6ff, rgba(96, 165, 250, 0.14));
+  --demo-focus-ring: light-dark(rgba(37, 99, 235, 0.14), rgba(96, 165, 250, 0.3));
+  --demo-danger: light-dark(#b91c1c, #f87171);
+  --demo-control-shadow: light-dark(rgba(15, 23, 42, 0.04), rgba(0, 0, 0, 0.3));
+  --demo-picker-shadow: light-dark(rgba(15, 23, 42, 0.12), rgba(0, 0, 0, 0.5));
+  /* Filled (primary or switched-on) buttons look the same on both pages */
+  --demo-primary: #2563eb;
+  --demo-on-primary: #ffffff;
+}
+
+:root.page-theme-light {
+  color-scheme: light;
+}
+
+:root.page-theme-dark {
+  color-scheme: dark;
+}
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--demo-page-bg);
+  color: var(--demo-text);
 }
 
 .demo-select {
@@ -15,19 +50,19 @@ body {
   height: 32px;
   padding: 0 30px 0 10px;
   border-radius: 7px;
-  border: 1px solid #cbd5e1;
-  background-color: #ffffff;
+  border: 1px solid var(--demo-control-border);
+  background-color: var(--demo-control-bg);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6.25 8 10.25 12 6.25' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
   background-size: 14px 14px;
-  color: #0f172a;
+  color: var(--demo-text);
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 2px var(--demo-control-shadow);
   transition:
     border-color 120ms ease,
     box-shadow 120ms ease,
@@ -35,14 +70,14 @@ body {
 }
 
 .demo-select:hover {
-  border-color: #94a3b8;
-  background-color: #f8fafc;
+  border-color: var(--demo-control-border-hover);
+  background-color: var(--demo-control-bg-hover);
 }
 
 .demo-select:focus-visible {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  border-color: var(--demo-accent);
+  box-shadow: 0 0 0 3px var(--demo-focus-ring);
 }
 
 @media (hover: hover) {
@@ -59,7 +94,7 @@ body {
       background-image: none;
     }
     .demo-select::picker-icon {
-      color: #64748b;
+      color: var(--demo-text-muted);
       font-size: 11px;
       margin-inline-start: auto;
       transition: transform 140ms ease;
@@ -73,29 +108,29 @@ body {
       scrollbar-gutter: stable;
       margin-top: 4px;
       padding: 4px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid var(--demo-control-border);
       border-radius: 9px;
-      background: #ffffff;
-      color: #0f172a;
-      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+      background: var(--demo-control-bg);
+      color: var(--demo-text);
+      box-shadow: 0 10px 28px var(--demo-picker-shadow);
     }
     .demo-select option {
       padding: 6px 10px;
       border-radius: 6px;
       font-size: 13px;
       font-weight: 500;
-      color: #0f172a;
+      color: var(--demo-text);
       cursor: pointer;
     }
     .demo-select option:hover {
-      background: #f1f5f9;
+      background: var(--demo-option-hover);
     }
     .demo-select option:checked {
-      color: #2563eb;
-      background: #eff6ff;
+      color: var(--demo-accent);
+      background: var(--demo-accent-subtle);
     }
     .demo-select option::checkmark {
-      color: #2563eb;
+      color: var(--demo-accent);
     }
   }
 }
@@ -289,7 +324,7 @@ body {
 
 .demo-page-header p {
   margin: 4px 0 0;
-  color: #64748b;
+  color: var(--demo-text-muted);
   font-size: 13.5px;
 }
 
@@ -300,7 +335,7 @@ body {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--demo-border);
 }
 
 .demo-tab {
@@ -314,7 +349,7 @@ body {
   padding: 9px 14px;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
-  color: #475569;
+  color: var(--demo-text-secondary);
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
@@ -322,12 +357,12 @@ body {
 }
 
 .demo-tab:hover {
-  color: #0f172a;
+  color: var(--demo-text);
 }
 
 .demo-tab[aria-selected="true"] {
-  border-bottom-color: #2563eb;
-  color: #2563eb;
+  border-bottom-color: var(--demo-accent);
+  color: var(--demo-accent);
 }
 
 .demo-employees-head {
@@ -341,7 +376,7 @@ body {
 
 .demo-feature-list {
   margin: 0;
-  color: #64748b;
+  color: var(--demo-text-muted);
   font-size: 13.5px;
 }
 
@@ -363,7 +398,7 @@ body {
 
 .demo-showcase-intro p {
   margin: 4px 0 8px;
-  color: #475569;
+  color: var(--demo-text-secondary);
   font-size: 14px;
 }
 
@@ -373,7 +408,7 @@ body {
   gap: 4px 24px;
   margin: 0;
   padding-left: 18px;
-  color: #334155;
+  color: var(--demo-text-soft);
   font-size: 13px;
 }
 
@@ -399,8 +434,10 @@ body {
 .demo-instant textarea {
   height: 150px;
   padding: 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--demo-control-border);
   border-radius: 8px;
+  background: var(--demo-control-bg);
+  color: var(--demo-text);
   font:
     12.5px / 1.45 ui-monospace,
     SFMono-Regular,
@@ -413,17 +450,17 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #b91c1c;
+  color: var(--demo-danger);
   font-size: 13px;
 }
 
 .demo-btn-primary {
   height: 32px;
   padding: 0 14px;
-  border: 1px solid #2563eb;
+  border: 1px solid var(--demo-primary);
   border-radius: 6px;
-  background: #2563eb;
-  color: #fff;
+  background: var(--demo-primary);
+  color: var(--demo-on-primary);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -443,12 +480,6 @@ body {
   text-decoration: line-through;
 }
 
-@media (prefers-color-scheme: dark) {
-  .demo-tabs {
-    border-bottom-color: #2a3444;
-  }
-}
-
 /* Tabs with the theme and density pickers beside them (they apply to every tab) */
 .demo-tabbar {
   display: flex;
@@ -456,7 +487,7 @@ body {
   align-items: flex-end;
   gap: 8px 16px;
   margin: 0 0 16px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--demo-border);
 }
 
 .demo-tabbar .demo-tabs {
@@ -470,12 +501,6 @@ body {
   display: flex;
   gap: 8px;
   padding-bottom: 6px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .demo-tabbar {
-    border-bottom-color: #2a3444;
-  }
 }
 
 .demo-charts-deck {
