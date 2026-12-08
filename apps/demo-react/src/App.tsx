@@ -894,8 +894,12 @@ export function App() {
               density={density}
               onGridReady={({ api }) => {
                 gridApiRef.current = api;
-                // The grid is new after a visit to another tab: group it again
+                // The grid is new after a visit to another tab: group it again and give Name,
+                // which holds the tree or group keys, its wider width again
                 if (datasetMode === 'grouped') api.setRowGroupColumns(DATASET_GROUP_BY);
+                if (datasetMode === 'orgTree' || datasetMode === 'grouped') {
+                  api.setColumnWidth('name', 256);
+                }
               }}
               onSelectionChanged={({ selectedRows }) => setSelectedCount(selectedRows.length)}
               onStateChanged={({ state }) => saveGridState(STATE_KEY, state)}

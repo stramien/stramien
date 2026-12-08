@@ -1020,8 +1020,11 @@ export class AppComponent {
 
   onGridReady(api: GridApi<Employee>): void {
     this.gridApi = api;
-    // The grid is new after a visit to another tab: group it again
-    if (this.datasetMode() === 'grouped') api.setRowGroupColumns(DATASET_GROUP_BY);
+    // The grid is new after a visit to another tab: group it again and give Name, which holds
+    // the tree or group keys, its wider width again
+    const mode = this.datasetMode();
+    if (mode === 'grouped') api.setRowGroupColumns(DATASET_GROUP_BY);
+    if (mode === 'orgTree' || mode === 'grouped') api.setColumnWidth('name', 256);
   }
 
   toggleWrapText(): void {

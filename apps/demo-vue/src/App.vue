@@ -637,8 +637,12 @@ function onThemeChange(e: Event): void {
 
 function onGridReady(e: { api: GridApi<Employee> }): void {
   gridApi = e.api;
-  // The grid is new after a visit to another tab: group it again
+  // The grid is new after a visit to another tab: group it again and give Name, which holds
+  // the tree or group keys, its wider width again
   if (datasetMode.value === 'grouped') gridApi.setRowGroupColumns(DATASET_GROUP_BY);
+  if (datasetMode.value === 'orgTree' || datasetMode.value === 'grouped') {
+    gridApi.setColumnWidth('name', 256);
+  }
 }
 
 function onSelectionChanged(e: SelectionChangedEvent<Employee>): void {
