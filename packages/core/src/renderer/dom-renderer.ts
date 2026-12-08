@@ -9,12 +9,9 @@ import type {
   ColumnInsights,
   ComponentMountAdapter,
   ContextMenuItemDef,
-  DateFilterCondition,
-  DateFilterModel,
   DetailCellRenderer,
   DetailCellRendererParams,
   FilterModel,
-  FilterType,
   GlobalSearchConfig,
   GridApi,
   GridDensity,
@@ -22,8 +19,6 @@ import type {
   GridPluginToolbarItem,
   GridThemeMode,
   MountedComponentHandle,
-  NumberFilterCondition,
-  NumberFilterModel,
   PaginationState,
   PinnedDirection,
   ResolvedColDef,
@@ -31,8 +26,6 @@ import type {
   RowSelectionConfig,
   ScrollAlign,
   SortModelItem,
-  TextFilterCondition,
-  TextFilterModel,
   TreeToggleLabelParams,
   VanillaCellEditorInstance,
   VirtualizationConfig,
@@ -134,25 +127,14 @@ import {
   getRawCellValue,
   resolveColumnFilterType,
   sameCellValue,
-  secondFilterCondition,
 } from '../pipeline/filter-engine.js';
-import {
-  describeFilterModel,
-  formatNumberFilterText,
-  parseNumberFilterText,
-} from '../pipeline/filter-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { ColumnMenus } from './column-menus.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
-import {
-  capEditorValues,
-  escapeAttr,
-  SET_FILTER_LIST_CAP,
-  SET_FILTER_SEARCH_DEBOUNCE_MS,
-  toEditorInputValue,
-} from './dom-utils.js';
-import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
+import { capEditorValues, escapeAttr, toEditorInputValue } from './dom-utils.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
+import { FilterPopover } from './filter-popover.js';
+import { FloatingFilterRow } from './floating-filter-row.js';
 import { GroupBarView } from './group-bar-view.js';
 import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
 import { PaginationView } from './pagination-view.js';
@@ -579,12 +561,6 @@ export function dependsOnRowData<TData>(col: ResolvedColDef<TData, unknown>): bo
 /** Grids at most this wide (px) get the compact `.st-narrow` toolbar and pagination layout. */
 const NARROW_GRID_WIDTH = 600;
 
-/** Value of the floating set filter's "N selected" placeholder option. */
-const FLOATING_MULTI_VALUE = '\u0001st-multi';
-
-/** Value of the floating set filter's "More…" option, which opens the column's filter. */
-const FLOATING_MORE_VALUE = '\u0001st-more';
-
 export class DomRenderer<TData = Record<string, unknown>> {
   private readonly host: HTMLElement;
   private readonly callbacks: RendererCallbacks<TData>;
@@ -603,6 +579,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private groupBarView!: GroupBarView<TData>;
   /** The column chooser and the column menus; they open in the shared popover. */
   private columnMenus!: ColumnMenus<TData>;
+  /** The filter of a column; it opens in the shared popover. */
+  private filterPopover!: FilterPopover<TData>;
+  /** The floating filter row, in the floating* elements created with the shell. */
+  private floatingFilterRow!: FloatingFilterRow<TData>;
   private searchBoxEl: HTMLDivElement | null = null;
   private searchInputEl: HTMLInputElement | null = null;
   private searchClearBtn: HTMLButtonElement | null = null;
@@ -750,11 +730,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     suspend: () => SuspendedEdit | null;
   } | null = null;
   private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private floatingDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private floatingLayoutSignature = '';
-  /** Floating row cells of filterable columns without a floating control. */
-  private floatingSummaryCells = new Map<string, HTMLElement>();
-  private floatingControls = new Map<string, HTMLInputElement | HTMLSelectElement>();
   /** The pagination footer inside `paginationEl`; built right after the shell. */
   private paginationView!: PaginationView;
   /** The column a header drag is moving, while it runs. */
@@ -771,11 +746,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private readonly activeGestures = new Set<() => void>();
   /**
-   * Row counts used for aria-rowindex / aria-rowcount (header group rows, the floating
-   * filter row when shown, pinned rows).
+   * Row counts used for aria-rowindex / aria-rowcount (header group rows, pinned rows; the
+   * floating filter row's is floatingFilterRow.rowCount).
    */
   private headerGroupRowCount = 0;
-  private floatingFilterRowCount = 0;
   private pinnedTopRowCount = 0;
   private pinnedBottomRowCount = 0;
   private ariaCellIdCounter = 0;
@@ -898,7 +872,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.columnMenus = new ColumnMenus<TData>(this.ctx, {
       popoverHost: this.popoverHost,
       headerCellFor: (colId) => this.headerCellFor(colId),
-      openFilterPopover: (col, trigger, returnTo) => this.openFilterPopover(col, trigger, returnTo),
+      openFilterPopover: (col, trigger, returnTo) =>
+        this.filterPopover.open(col, trigger, returnTo),
       groupBarView: this.groupBarView,
       onResetState: () => this.callbacks.onResetState(),
       isPivotMode: () => this.callbacks.isPivotMode(),
@@ -931,6 +906,31 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getPivotColumnIds: () => this.callbacks.getPivotColumnIds(),
       onSetPivotColumns: (colIds) => this.callbacks.onSetPivotColumns(colIds),
       onSetPivotMode: (pivotMode) => this.callbacks.onSetPivotMode(pivotMode),
+    });
+    this.filterPopover = new FilterPopover<TData>(this.ctx, {
+      popoverHost: this.popoverHost,
+      restoreHeaderFocus: (colId, role) => this.restoreHeaderFocus(colId, role),
+      floatingControlFor: (colId) => this.floatingFilterRow.controlFor(colId),
+      getFilterModel: () => this.callbacks.getFilterModel(),
+      getDistinctValues: (colId) => this.callbacks.getDistinctValues(colId),
+      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
+    });
+    this.floatingFilterRow = new FloatingFilterRow<TData>(this.ctx, {
+      rootEl: this.floatingRootEl,
+      leftEl: this.floatingLeftEl,
+      centerInnerEl: this.floatingCenterInnerEl,
+      rightEl: this.floatingRightEl,
+      getHeaderGroupRowCount: () => this.headerGroupRowCount,
+      updateAriaRowCount: () => this.updateAriaRowCount(),
+      openFilterPopover: (col, trigger) => this.filterPopover.open(col, trigger),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getColumnsByZone: () => this.callbacks.getColumnsByZone(),
+      getFilterModel: () => this.callbacks.getFilterModel(),
+      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
+      getLocale: () => this.callbacks.getLocale(),
+      translate: (key, params) => this.callbacks.translate(key, params),
+      getAllColumns: () => this.callbacks.getAllColumns(),
+      getDistinctValues: (colId) => this.callbacks.getDistinctValues(colId),
     });
     this.attachCellRangeListeners();
   }
@@ -1702,7 +1702,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /** Rows above the pinned top rows: header group rows, the header row, floating filters. */
   private headerAriaRowCount(): number {
-    return this.headerGroupRowCount + 1 + this.floatingFilterRowCount;
+    return this.headerGroupRowCount + 1 + this.floatingFilterRow.rowCount;
   }
 
   private updateAriaRowCount(): void {
@@ -3126,7 +3126,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
       filterBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.openFilterPopover(col, filterBtn);
+        this.filterPopover.open(col, filterBtn);
       });
       actions.appendChild(filterBtn);
     }
@@ -3487,309 +3487,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderFloatingFilters(): void {
-    const flatCols = this.callbacks.getDisplayedColumnsFlat();
-    const hasFloating = flatCols.some((c) => c.floatingFilter && resolveColumnFilterType(c));
-    this.floatingRootEl.hidden = !hasFloating;
-    // A hidden row is out of the accessibility tree: count it only while it shows
-    const rowCount = hasFloating ? 1 : 0;
-    if (rowCount !== this.floatingFilterRowCount) {
-      this.floatingFilterRowCount = rowCount;
-      this.updateAriaRowCount();
-    }
-    this.floatingRootEl.setAttribute('aria-rowindex', String(this.headerGroupRowCount + 2));
-    if (!hasFloating) {
-      this.floatingLayoutSignature = '';
-      this.floatingControls.clear();
-      return;
-    }
-
-    const zones = this.callbacks.getColumnsByZone();
-    const filterModel = this.callbacks.getFilterModel();
-
-    const zoneSig = (cols: ResolvedColDef<TData, unknown>[]) =>
-      cols
-        .map((c) => {
-          const ft = c.floatingFilter ? resolveColumnFilterType(c) : null;
-          return `${c.colId}:${ft ?? ''}`;
-        })
-        .join('|');
-    const signature = `${zoneSig(zones.left)}||${zoneSig(zones.center)}||${zoneSig(zones.right)}`;
-
-    // Reuse existing floating filter inputs when columns haven't changed so typing/filtering never loses focus
-    if (signature === this.floatingLayoutSignature) {
-      const syncZone = (cols: ResolvedColDef<TData, unknown>[], container: HTMLElement) => {
-        Array.from(container.children).forEach((child, idx) => {
-          const col = cols[idx];
-          if (col && child instanceof HTMLElement) {
-            child.style.width = `${col.width}px`;
-          }
-        });
-      };
-      syncZone(zones.left, this.floatingLeftEl);
-      syncZone(zones.center, this.floatingCenterInnerEl);
-      syncZone(zones.right, this.floatingRightEl);
-      this.floatingCenterInnerEl.style.width = `${zones.center.reduce((sum, c) => sum + c.width, 0)}px`;
-
-      this.syncFloatingFilterValues(filterModel);
-      return;
-    }
-
-    this.floatingLayoutSignature = signature;
-    this.floatingControls.clear();
-    this.floatingLeftEl.replaceChildren();
-    this.floatingCenterInnerEl.replaceChildren();
-    this.floatingRightEl.replaceChildren();
-
-    this.floatingSummaryCells.clear();
-    const buildZone = (
-      cols: ResolvedColDef<TData, unknown>[],
-      container: HTMLElement,
-      zoneStartIndex: number,
-    ) => {
-      cols.forEach((col, i) => {
-        const cell = document.createElement('div');
-        cell.className = 'st-floating-cell';
-        cell.setAttribute('role', 'gridcell');
-        cell.setAttribute('aria-colindex', String(zoneStartIndex + i + 1));
-        cell.style.width = `${col.width}px`;
-
-        const filterType = col.floatingFilter ? resolveColumnFilterType(col) : null;
-        if (filterType === 'set') {
-          const select = document.createElement('select');
-          select.className = 'st-floating-select';
-          select.setAttribute(
-            'aria-label',
-            this.t('filterColumn', { column: columnAccessibleName(col) }),
-          );
-          select.addEventListener('change', () => {
-            if (select.value === FLOATING_MULTI_VALUE) return;
-            if (select.value === FLOATING_MORE_VALUE) {
-              // Not a filter: back to what the filter is, and the column's filter (with its
-              // search) for the values past the list cap
-              this.fillFloatingSelect(
-                select,
-                col.colId,
-                this.callbacks.getFilterModel()[col.colId],
-              );
-              this.openFilterPopover(col, select);
-              return;
-            }
-            this.callbacks.onColumnFilterChange(
-              col.colId,
-              select.value ? { filterType: 'set', values: [select.value] } : null,
-            );
-          });
-          this.floatingControls.set(col.colId, select);
-          cell.appendChild(select);
-        } else if (filterType) {
-          const input = document.createElement('input');
-          input.className = 'st-floating-input';
-          input.dataset.stFilterType = filterType;
-          // Number filters take text so comparisons like "<20" or "10-20" can be typed
-          input.type = filterType === 'date' ? 'date' : 'text';
-          if (filterType === 'number') {
-            input.inputMode = 'decimal';
-            input.title = this.t('floatingNumberFilterHint');
-          }
-          input.placeholder = this.t('floatingFilterPlaceholder', { column: col.headerName });
-          input.setAttribute(
-            'aria-label',
-            this.t('filterColumn', { column: columnAccessibleName(col) }),
-          );
-          input.addEventListener('input', () => {
-            const existingTimer = this.floatingDebounceTimers.get(col.colId);
-            if (existingTimer) clearTimeout(existingTimer);
-            const timer = setTimeout(() => this.applyFloatingInput(col, filterType, input), 150);
-            this.floatingDebounceTimers.set(col.colId, timer);
-          });
-          this.floatingControls.set(col.colId, input);
-          cell.appendChild(input);
-        } else if (resolveColumnFilterType(col)) {
-          // No floating control: show the active filter (set in the column menu) instead
-          this.floatingSummaryCells.set(col.colId, cell);
-        }
-        container.appendChild(cell);
-      });
-    };
-
-    buildZone(zones.left, this.floatingLeftEl, 0);
-    buildZone(zones.center, this.floatingCenterInnerEl, zones.left.length);
-    buildZone(zones.right, this.floatingRightEl, zones.left.length + zones.center.length);
-
-    const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
-    this.floatingCenterInnerEl.style.width = `${centerWidth}px`;
-    this.syncFloatingFilterValues(filterModel);
-  }
-
-  /** Commits the text of a floating text, number or date filter input. */
-  private applyFloatingInput(
-    col: ResolvedColDef<TData, unknown>,
-    filterType: Exclude<FilterType, 'set'>,
-    input: HTMLInputElement,
-  ): void {
-    const raw = input.value.trim();
-    if (!raw) {
-      this.callbacks.onColumnFilterChange(col.colId, null);
-      return;
-    }
-    if (filterType === 'number') {
-      const model = parseNumberFilterText(raw, this.callbacks.getLocale());
-      // Incomplete text (e.g. just "<") leaves the current filter alone
-      if (model !== undefined) this.callbacks.onColumnFilterChange(col.colId, model);
-      return;
-    }
-    // Keep an operator chosen in the filter popover (e.g. "starts with"); only blank and
-    // notBlank, which take no value, fall back to the default
-    const existing = this.callbacks.getFilterModel()[col.colId];
-    const reuse =
-      existing &&
-      existing.filterType === filterType &&
-      'operator' in existing &&
-      existing.operator !== 'blank' &&
-      existing.operator !== 'notBlank'
-        ? (({ condition2: _c, join: _j, ...first }) => first)(existing)
-        : null;
-    if (filterType === 'date') {
-      this.callbacks.onColumnFilterChange(
-        col.colId,
-        reuse?.filterType === 'date'
-          ? { ...reuse, value: raw }
-          : { filterType: 'date', operator: 'equals', value: raw },
-      );
-    } else {
-      this.callbacks.onColumnFilterChange(
-        col.colId,
-        reuse?.filterType === 'text'
-          ? { ...reuse, value: raw }
-          : { filterType: 'text', operator: 'contains', value: raw },
-      );
-    }
-  }
-
-  /**
-   * Shows the filter model in the floating row: control values (except the focused one),
-   * set filter options, and summaries for columns without a floating control.
-   */
-  private syncFloatingFilterValues(filterModel: FilterModel): void {
-    for (const [colId, control] of this.floatingControls.entries()) {
-      const current = filterModel[colId];
-      if (control instanceof HTMLSelectElement) {
-        this.fillFloatingSelect(control, colId, current);
-        continue;
-      }
-      if (document.activeElement === control) continue;
-      // Two conditions don't fit one input: show them read-only (the column menu edits them)
-      const combined = current ? secondFilterCondition(current) !== null : false;
-      if (control.readOnly !== combined) {
-        control.readOnly = combined;
-        control.classList.toggle('st-floating-input-combined', combined);
-        if (control.dataset.stFilterType === 'date') control.type = combined ? 'text' : 'date';
-        // Back to one condition: the input's own hint again
-        if (!combined) {
-          control.title =
-            control.dataset.stFilterType === 'number' ? this.t('floatingNumberFilterHint') : '';
-        }
-      }
-      if (combined && current) {
-        control.value = describeFilterModel(
-          current,
-          this.callbacks.translate,
-          this.callbacks.getLocale(),
-          this.callbacks.getAllColumns().find((c) => c.colId === colId),
-        );
-        control.title = control.value;
-        continue;
-      }
-      if (current?.filterType === 'number') {
-        control.value = formatNumberFilterText(current, this.callbacks.getLocale());
-      } else {
-        control.value =
-          current && 'value' in current && current.value != null ? String(current.value) : '';
-      }
-    }
-
-    for (const [colId, cell] of this.floatingSummaryCells.entries()) {
-      const model = filterModel[colId];
-      const text = model
-        ? describeFilterModel(
-            model,
-            this.callbacks.translate,
-            this.callbacks.getLocale(),
-            this.callbacks.getAllColumns().find((c) => c.colId === colId),
-          )
-        : '';
-      const existing = cell.querySelector<HTMLElement>(':scope > .st-floating-summary');
-      if (!model) {
-        existing?.remove();
-        continue;
-      }
-      if (existing?.dataset.stSummary === text) continue;
-      existing?.remove();
-      const col = this.callbacks.getAllColumns().find((c) => c.colId === colId);
-      const header = col?.headerName ?? colId;
-      const chip = document.createElement('span');
-      chip.className = 'st-floating-summary';
-      chip.dataset.stSummary = text;
-      const label = document.createElement('span');
-      label.className = 'st-floating-summary-text';
-      label.textContent = text;
-      label.title = `${header}: ${text}`;
-      const clear = document.createElement('button');
-      clear.type = 'button';
-      clear.className = 'st-floating-summary-clear';
-      clear.setAttribute('aria-label', this.t('clearColumnFilter', { column: header }));
-      clear.textContent = '×';
-      clear.addEventListener('click', () => this.callbacks.onColumnFilterChange(colId, null));
-      chip.append(label, clear);
-      cell.appendChild(chip);
-    }
-  }
-
-  /**
-   * Options of a floating set filter: All, the first SET_FILTER_LIST_CAP values (and the
-   * chosen value when it is past them), "More…" to open the column's filter for the rest,
-   * and "N selected" for multi-value filters. Runs on every data update, so the options are
-   * rebuilt only when what they show changes.
-   */
-  private fillFloatingSelect(
-    select: HTMLSelectElement,
-    colId: string,
-    current: ColumnFilterModel | undefined,
-  ): void {
-    const distinct = this.callbacks.getDistinctValues(colId);
-    const setValues = current?.filterType === 'set' ? current.values : null;
-    const multi =
-      setValues && setValues.length !== 1
-        ? this.t('selectedCount', { count: setValues.length })
-        : null;
-    const single = setValues?.length === 1 ? setValues[0]! : null;
-    const capped =
-      distinct.length > SET_FILTER_LIST_CAP ? distinct.slice(0, SET_FILTER_LIST_CAP) : distinct;
-    const more = capped.length < distinct.length;
-    const values = single !== null && !capped.includes(single) ? [single, ...capped] : capped;
-    const col = this.callbacks.getAllColumns().find((c) => c.colId === colId);
-    const labels = values.map((v) => this.setValueLabel(col, v));
-    // What the options show, so at most a few hundred keys: never every distinct value. The
-    // labels too, which a language switch changes while the keys stay.
-    const signature = `${multi ?? ''}\u0001${more ? 'more' : ''}\u0001${values.join('\u0001')}\u0002${labels.join('\u0001')}`;
-    if (select.dataset.stOptions !== signature) {
-      select.dataset.stOptions = signature;
-      select.replaceChildren();
-      const add = (value: string, text: string, hidden = false) => {
-        const opt = document.createElement('option');
-        opt.value = value;
-        opt.textContent = text;
-        opt.hidden = hidden;
-        select.appendChild(opt);
-      };
-      add('', this.t('floatingSetAll'));
-      // Several values chosen in the column menu: shown, but not offered as a choice
-      if (multi) add(FLOATING_MULTI_VALUE, multi, true);
-      for (let i = 0; i < values.length; i++) add(values[i]!, labels[i]!);
-      if (more) add(FLOATING_MORE_VALUE, this.t('setFilterMoreValues'));
-    }
-    select.value = multi ? FLOATING_MULTI_VALUE : (single ?? '');
-    select.classList.toggle('st-floating-active', Boolean(setValues));
+    this.floatingFilterRow.render();
   }
 
   renderBody(cellChanges?: Map<string, CellChangePatch>, mode: RenderBodyMode = 'full'): void {
@@ -8454,349 +8152,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return false;
   }
 
-  /**
-   * One condition of a text, number or date filter: an operator and its value(s). `read`
-   * gives the condition, or `null` while it is incomplete.
-   */
-  private createFilterConditionRow(
-    filterType: 'text' | 'number' | 'date',
-    columnName: string,
-    initial: TextFilterCondition | NumberFilterCondition | DateFilterCondition | undefined,
-    isSecond: boolean,
-  ): {
-    el: HTMLElement;
-    read: () => TextFilterCondition | NumberFilterCondition | DateFilterCondition | null;
-  } {
-    const el = document.createElement('div');
-    el.className = 'st-filter-condition';
-    el.setAttribute('role', 'group');
-    el.setAttribute(
-      'aria-label',
-      isSecond ? this.t('filterSecondCondition') : this.t('filterTitle', { column: columnName }),
-    );
-    const operators: Array<[string, string]> =
-      filterType === 'text'
-        ? [
-            ['contains', this.t('filterContains')],
-            ['notContains', this.t('filterNotContains')],
-            ['equals', this.t('filterEquals')],
-            ['notEqual', this.t('filterTextNotEqual')],
-            ['startsWith', this.t('filterStartsWith')],
-            ['endsWith', this.t('filterEndsWith')],
-            ['blank', this.t('filterBlank')],
-            ['notBlank', this.t('filterNotBlank')],
-          ]
-        : filterType === 'number'
-          ? [
-              ['equals', this.t('filterEquals')],
-              ['notEqual', this.t('filterNotEqual')],
-              ['lessThan', this.t('filterLessThan')],
-              ['lessThanOrEqual', this.t('filterLessThanOrEqual')],
-              ['greaterThan', this.t('filterGreaterThan')],
-              ['greaterThanOrEqual', this.t('filterGreaterThanOrEqual')],
-              ['inRange', this.t('filterInRange')],
-              ['blank', this.t('filterBlank')],
-              ['notBlank', this.t('filterNotBlank')],
-            ]
-          : [
-              ['equals', this.t('filterEquals')],
-              ['before', this.t('filterBefore')],
-              ['after', this.t('filterAfter')],
-              ['inRange', this.t('filterInRange')],
-              ['blank', this.t('filterBlank')],
-              ['notBlank', this.t('filterNotBlank')],
-            ];
-    const select = document.createElement('select');
-    select.className = 'st-popover-select';
-    for (const [op, lbl] of operators) {
-      const opt = document.createElement('option');
-      opt.value = op;
-      opt.textContent = lbl;
-      select.appendChild(opt);
-    }
-    select.value = initial?.operator ?? operators[0]![0];
-
-    const makeInput = (placeholder: string, value: string) => {
-      const input = document.createElement('input');
-      input.className = 'st-popover-input';
-      input.type = filterType === 'text' ? 'text' : filterType;
-      if (filterType === 'number') input.step = 'any';
-      if (placeholder) input.placeholder = placeholder;
-      if (value) input.value = value;
-      return input;
-    };
-    const [value1, value2] = conditionInputValues(filterType, initial);
-    const input1 = makeInput(
-      filterType === 'text'
-        ? this.t('filterValuePlaceholder')
-        : filterType === 'number'
-          ? this.t('filterFromPlaceholder')
-          : '',
-      value1,
-    );
-    const input2 =
-      filterType === 'text'
-        ? null
-        : makeInput(filterType === 'number' ? this.t('filterToPlaceholder') : '', value2);
-
-    const sync = () => {
-      const blank = select.value === 'blank' || select.value === 'notBlank';
-      input1.hidden = blank;
-      if (input2) input2.hidden = select.value !== 'inRange';
-    };
-    select.addEventListener('change', sync);
-    sync();
-    el.append(select, input1, ...(input2 ? [input2] : []));
-
-    const read = () =>
-      readFilterCondition(filterType, select.value, input1.value, input2?.value ?? '');
-    return { el, read };
-  }
-
-  private openFilterPopover(
-    col: ResolvedColDef<TData, unknown>,
-    trigger: HTMLElement,
-    returnTo?: HeaderControlRole,
-  ): void {
-    const filterType = resolveColumnFilterType(col);
-    if (!filterType) return;
-
-    const current = this.callbacks.getFilterModel()[col.colId];
-    const form = document.createElement('form');
-    form.className = 'st-popover-stack';
-
-    const title = document.createElement('div');
-    title.className = 'st-popover-title';
-    title.textContent = this.t('filterTitle', { column: col.headerName });
-    form.appendChild(title);
-
-    let buildModel: () => ColumnFilterModel | null = () => null;
-
-    if (filterType !== 'set') {
-      // Two condition rows of the same kind, joined by AND / OR; the second shows once the
-      // first is complete (or when the filter already has one)
-      const prior =
-        current && current.filterType === filterType
-          ? (current as TextFilterModel | NumberFilterModel | DateFilterModel)
-          : undefined;
-      const first = this.createFilterConditionRow(filterType, col.headerName, prior, false);
-      const second = this.createFilterConditionRow(
-        filterType,
-        col.headerName,
-        prior?.condition2,
-        true,
-      );
-
-      const joinGroup = document.createElement('div');
-      joinGroup.className = 'st-filter-join';
-      joinGroup.setAttribute('role', 'radiogroup');
-      joinGroup.setAttribute('aria-label', this.t('filterJoinLabel'));
-      const joinName = `st-filter-join-${col.colId}-${Math.random().toString(36).slice(2, 8)}`;
-      const joinRadios = (['and', 'or'] as const).map((join) => {
-        const label = document.createElement('label');
-        label.className = 'st-filter-join-option';
-        const radio = document.createElement('input');
-        radio.type = 'radio';
-        radio.name = joinName;
-        radio.value = join;
-        radio.checked = (prior?.join === 'or' ? 'or' : 'and') === join;
-        const text = document.createElement('span');
-        text.textContent = this.t(join === 'or' ? 'filterOr' : 'filterAnd');
-        label.append(radio, text);
-        joinGroup.appendChild(label);
-        return radio;
-      });
-
-      const syncSecond = () => {
-        const show = first.read() !== null || second.read() !== null;
-        joinGroup.hidden = !show;
-        second.el.hidden = !show;
-      };
-      first.el.addEventListener('input', syncSecond);
-      first.el.addEventListener('change', syncSecond);
-      syncSecond();
-
-      form.append(first.el, joinGroup, second.el);
-      buildModel = () => {
-        const a = first.read();
-        const b = second.el.hidden ? null : second.read();
-        if (!a && !b) return null;
-        if (!a || !b) return { ...(a ?? b)!, filterType } as ColumnFilterModel;
-        const join = joinRadios[1]!.checked ? 'or' : 'and';
-        return { ...a, filterType, join, condition2: b } as ColumnFilterModel;
-      };
-    } else if (filterType === 'set') {
-      const distinct = this.callbacks.getDistinctValues(col.colId);
-      const distinctSet = new Set(distinct);
-      // Values that no longer occur in the data cannot be shown or toggled; ignore them
-      const selectedSet = new Set<string>(
-        current?.filterType === 'set' ? current.values.filter((v) => distinctSet.has(v)) : distinct,
-      );
-      const allSelected = () => distinct.every((v) => selectedSet.has(v));
-
-      const searchInput = document.createElement('input');
-      searchInput.type = 'search';
-      searchInput.className = 'st-popover-input';
-      searchInput.placeholder = this.t('searchValues');
-
-      // Select all works on the values matching the search (all of them, also those past
-      // the list cap); its checked and mixed state is computed over those values too
-      const selectAllLabel = document.createElement('label');
-      selectAllLabel.className = 'st-set-option';
-      const selectAllCb = document.createElement('input');
-      selectAllCb.type = 'checkbox';
-      const selectAllText = document.createElement('span');
-      selectAllText.textContent = this.t('selectAll');
-      selectAllLabel.append(selectAllCb, selectAllText);
-
-      const listEl = document.createElement('div');
-      listEl.className = 'st-set-list';
-      // The list shows SET_FILTER_LIST_CAP values at most; this says how many more match
-      const moreNote = document.createElement('div');
-      moreNote.className = 'st-popover-note st-set-more';
-      moreNote.hidden = true;
-
-      let matching: readonly string[] = distinct;
-      let matchingQuery = '';
-      const syncSelectAll = () => {
-        let selected = 0;
-        for (const v of matching) if (selectedSet.has(v)) selected++;
-        selectAllCb.disabled = matching.length === 0;
-        selectAllCb.checked = matching.length > 0 && selected === matching.length;
-        selectAllCb.indeterminate = selected > 0 && selected < matching.length;
-      };
-      const matchesFor = (query: string) => {
-        const q = query.trim().toLowerCase();
-        if (q !== matchingQuery) {
-          // By the text the value shows (a translated boolean or blank label), not its key
-          matching = q
-            ? distinct.filter((v) => this.setValueLabel(col, v).toLowerCase().includes(q))
-            : distinct;
-          matchingQuery = q;
-        }
-        return matching;
-      };
-
-      const renderOptions = (query: string) => {
-        listEl.replaceChildren();
-        const matches = matchesFor(query);
-        const shown = Math.min(matches.length, SET_FILTER_LIST_CAP);
-        for (let i = 0; i < shown; i++) {
-          const val = matches[i]!;
-          const lbl = document.createElement('label');
-          lbl.className = 'st-set-option';
-          const cb = document.createElement('input');
-          cb.type = 'checkbox';
-          cb.checked = selectedSet.has(val);
-          cb.addEventListener('change', () => {
-            if (cb.checked) selectedSet.add(val);
-            else selectedSet.delete(val);
-            syncSelectAll();
-          });
-          const txt = document.createElement('span');
-          txt.textContent = this.setValueLabel(col, val);
-          lbl.append(cb, txt);
-          listEl.appendChild(lbl);
-        }
-        const hiddenCount = matches.length - shown;
-        moreNote.hidden = hiddenCount === 0;
-        moreNote.textContent =
-          hiddenCount > 0
-            ? this.t('setFilterRefineSearch', { count: hiddenCount.toLocaleString() })
-            : '';
-        syncSelectAll();
-      };
-
-      // Typing rebuilds the list once it pauses, not on every keystroke
-      let searchTimer: ReturnType<typeof setTimeout> | null = null;
-      const cancelSearch = () => {
-        if (searchTimer !== null) clearTimeout(searchTimer);
-        searchTimer = null;
-      };
-
-      selectAllCb.addEventListener('change', () => {
-        // The search as typed, also when its list has not caught up yet
-        cancelSearch();
-        const matches = matchesFor(searchInput.value);
-        for (const v of matches) {
-          if (selectAllCb.checked) selectedSet.add(v);
-          else selectedSet.delete(v);
-        }
-        renderOptions(searchInput.value);
-      });
-
-      searchInput.addEventListener('input', () => {
-        cancelSearch();
-        searchTimer = setTimeout(() => {
-          searchTimer = null;
-          // The popover was closed (Clear, Escape) or the grid destroyed meanwhile
-          if (!listEl.isConnected) return;
-          renderOptions(searchInput.value);
-        }, SET_FILTER_SEARCH_DEBOUNCE_MS);
-      });
-      form.addEventListener('submit', cancelSearch);
-      renderOptions('');
-
-      form.append(searchInput, selectAllLabel, listEl, moreNote);
-      buildModel = () => {
-        if (allSelected()) return null;
-        return { filterType: 'set', values: distinct.filter((v) => selectedSet.has(v)) };
-      };
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'st-popover-actions';
-
-    const clearBtn = document.createElement('button');
-    clearBtn.type = 'button';
-    clearBtn.className = 'st-btn';
-    clearBtn.textContent = this.t('clearFilter');
-    // Apply and Clear render the header again, which replaces the filter button: focus goes
-    // to the new one (after the popover closed), so a keyboard user keeps their place. Opened
-    // from the floating set select (its More… option), focus goes back to that select.
-    const fromFloating = trigger.classList.contains('st-floating-select');
-    const restoreFocus = () => {
-      const floating = fromFloating ? this.floatingControls.get(col.colId) : undefined;
-      if (floating?.isConnected) floating.focus({ preventScroll: true });
-      else this.restoreHeaderFocus(col.colId, returnTo ?? 'filter');
-    };
-    clearBtn.addEventListener('click', () => {
-      this.callbacks.onColumnFilterChange(col.colId, null);
-      this.popoverHost.close();
-      restoreFocus();
-    });
-
-    const applyBtn = document.createElement('button');
-    applyBtn.type = 'submit';
-    applyBtn.className = 'st-btn st-btn-primary';
-    applyBtn.textContent = this.t('applyFilter');
-
-    actions.append(clearBtn, applyBtn);
-    form.appendChild(actions);
-
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      this.callbacks.onColumnFilterChange(col.colId, buildModel());
-      this.popoverHost.close();
-      restoreFocus();
-    });
-
-    this.popoverHost.open(
-      trigger,
-      form,
-      { role: 'dialog', label: title.textContent ?? '' },
-      returnTo,
-    );
-    // The first condition's value box (a set filter's search), so typing filters at once;
-    // its operator while the value box is hidden (blank, not blank)
-    const firstBox = form.querySelector<HTMLElement>('.st-filter-condition') ?? form;
-    this.popoverHost.focusInside(
-      [...firstBox.querySelectorAll<HTMLInputElement>('input.st-popover-input')].find(
-        (input) => !input.closest('[hidden]'),
-      ) ?? firstBox.querySelector<HTMLSelectElement>('select'),
-    );
-  }
-
   /** See RendererContext.safeDestroy. */
   private safeDestroy(
     handle: { destroy(): void },
@@ -8842,8 +8197,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.hScrollLeaderTimer !== null) clearTimeout(this.hScrollLeaderTimer);
     if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
     if (this.exportStatusTimer) clearTimeout(this.exportStatusTimer);
-    for (const timer of this.floatingDebounceTimers.values()) clearTimeout(timer);
-    this.floatingDebounceTimers.clear();
+    this.floatingFilterRow.destroy();
     // Gestures in progress stop their frame loops and timers and fire no callback
     for (const cancelGesture of [...this.activeGestures]) cancelGesture();
     this.activeGestures.clear();
