@@ -112,8 +112,8 @@ export function buildQuickFilterHaystack<TData>(
  * Rows are keyed by node and the data object it holds: new row data is searched afresh.
  * Entries also drop when the columns (by identity) or the locale differ from the last run. The
  * grid calls `invalidate` for rows it changes in place (cell edits) and `clear` when
- * anything else the text depends on may have changed (options, `refreshCells`). Not part of
- * the public API.
+ * anything else the text depends on may have changed (an option that changes what cells read,
+ * `refreshCells`). Not part of the public API.
  */
 export class QuickFilterCache<TData = unknown> {
   private haystacks = new WeakMap<RowNode<TData>, { data: TData; text: string }>();

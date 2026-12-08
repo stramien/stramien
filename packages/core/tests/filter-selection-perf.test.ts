@@ -9,7 +9,7 @@ import {
   type RowNode,
   type SetFilterModel,
 } from '../src/index.js';
-import { SelectionController } from '../src/internal.js';
+import { RowModel, SelectionController } from '../src/internal.js';
 import { QuickFilterCache } from '../src/pipeline/filter-engine.js';
 
 type Row = { id: number; name: string; city: string };
@@ -223,6 +223,62 @@ describe('quick-filter haystack cache (C87)', () => {
     api.updateOptions({ onSelectionChanged: () => {}, quickFilterText: 'name 1' });
     expect(searchText).toHaveBeenCalledTimes(100);
     expect(api.getFilteredRowCount()).toBe(19);
+  });
+
+  it('options that leave the cell text alone keep the cached text', () => {
+    // Adapters pass every prop whose identity changed: inline functions and config objects
+    // come along with each keystroke in a search box the parent owns
+    const { api, searchText } = searchGrid(100);
+    api.setQuickFilter('name');
+    expect(searchText).toHaveBeenCalledTimes(100);
+    const rerenders: Partial<GridOptions<Row>>[] = [
+      { getRowClass: () => undefined },
+      { rowClassRules: { odd: ({ data }) => (data?.id ?? 0) % 2 === 1 } },
+      { cellSelection: { suppressMultiRanges: true } },
+      { theme: 'dark' },
+      { density: 'compact' },
+      { loading: false },
+      { rowHeight: 40 },
+      { getRowHeight: () => 40 },
+      { noRowsMessage: 'Nothing here' },
+      { findSearchValue: 'name 2' },
+      { pagination: true, paginationPageSize: 50 },
+      { isExternalFilterPresent: () => false, doesExternalFilterPass: () => true },
+      { cardLayout: {} },
+    ];
+    rerenders.forEach((partial, i) => {
+      api.updateOptions({ ...partial, quickFilterText: `name ${i % 2 === 0 ? '1' : ''}` });
+    });
+    expect(searchText).toHaveBeenCalledTimes(100);
+  });
+
+  it('localeText, a new defaultColDef and new column types rebuild the search text', () => {
+    const { api, searchText } = searchGrid(100);
+    api.setQuickFilter('name');
+    expect(searchText).toHaveBeenCalledTimes(100);
+    api.updateOptions({ localeText: { blankValue: '(leeg)' }, quickFilterText: 'name 1' });
+    expect(searchText).toHaveBeenCalledTimes(200);
+    api.updateOptions({ defaultColDef: { sortable: true }, quickFilterText: 'name 2' });
+    expect(searchText).toHaveBeenCalledTimes(300);
+    api.updateOptions({ columnTypes: { wide: { width: 300 } }, quickFilterText: 'name 3' });
+    expect(searchText).toHaveBeenCalledTimes(400);
+  });
+});
+
+describe('distinct values across option updates', () => {
+  it('are kept for options that leave the cell text alone and dropped for localeText', () => {
+    const invalidate = vi.spyOn(RowModel.prototype, 'invalidateDistinctValues');
+    const { api } = setup();
+    invalidate.mockClear();
+    api.updateOptions({
+      getRowClass: () => undefined,
+      cellSelection: {},
+      theme: 'dark',
+      onRowClicked: () => {},
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+    api.updateOptions({ localeText: { blankValue: '(leeg)' } });
+    expect(invalidate).toHaveBeenCalled();
   });
 });
 

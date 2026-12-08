@@ -331,6 +331,42 @@ function optionKeys<E extends OptionEffect>(
 /** Options the renderer reads on every render: a change re-renders without recomputing. */
 const RENDER_OPTION_KEYS = optionKeys('render');
 
+/**
+ * The `recompute` options that leave the text of every cell as it is: the search input, the
+ * app's external filter, paging and layout. They change which rows show, not what a row reads.
+ */
+const KEEPS_CELL_TEXT: ReadonlySet<string> = new Set<
+  { [K in OptionKey]: (typeof OPTION_EFFECT)[K] extends 'recompute' ? K : never }[OptionKey]
+>([
+  'quickFilterText',
+  'findSearchValue',
+  'searchSyntax',
+  'isExternalFilterPresent',
+  'doesExternalFilterPass',
+  'groupDefaultExpanded',
+  'pagination',
+  'paginationPageSize',
+  'responsivePinning',
+  'fitColumns',
+  'layout',
+  'galleryLayout',
+  'cardLayout',
+]);
+
+/**
+ * Whether a new value of option `key` can change what cells read (data, columns, the locale
+ * and its texts, grouping and pivoting), so each row's cached quick-filter text and the
+ * columns' distinct values must be built again. `render`, `appearance` and `lazy` options
+ * (row classes, theme, cellSelection, event handlers) never do.
+ */
+function changesCellText(key: string): boolean {
+  const effect: OptionEffect | undefined = (OPTION_EFFECT as Record<string, OptionEffect>)[key];
+  return (
+    (effect === 'data' || effect === 'columns' || effect === 'recompute') &&
+    !KEEPS_CELL_TEXT.has(key)
+  );
+}
+
 /** Every option name, for the development-time check of unknown options. */
 const KNOWN_OPTION_KEYS: ReadonlySet<string> = new Set(Object.keys(OPTION_EFFECT));
 
@@ -4481,18 +4517,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (optionValidationEnabled()) {
           validateGridOptions(partial, { ...this.options, ...partial }, KNOWN_OPTION_KEYS);
         }
-        // Locale, column types and the like change how cells read: search rows afresh. Event
-        // handlers (adapters pass new ones on a re-render) and the search text itself do not.
-        const options = this.options as Record<string, unknown>;
-        if (
-          Object.entries(partial).some(
-            ([key, value]) =>
-              key !== 'quickFilterText' && !/^on[A-Z]/.test(key) && value !== options[key],
-          )
-        ) {
-          this.rowModel.quickFilterCache.clear();
-          this.rowModel.invalidateDistinctValues();
-        }
         // Any option can change how cells read (formats, locale texts): the next transaction
         // counts every find match again
         this.findCacheKey = '';
@@ -4508,6 +4532,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         /** Whether `key` is passed as undefined while it was set before. */
         const unset = (key: keyof GridOptions<TData>): boolean =>
           key in partial && partial[key] === undefined && prev[key] !== undefined;
+
+        // Locale, column types and the like change how cells read: search rows afresh. Options
+        // that do not (theme, row classes, cellSelection, event handlers, the search text) keep
+        // the cached text, as adapters pass every option whose identity changed on a re-render.
+        if (
+          (Object.keys(partial) as (keyof GridOptions<TData>)[]).some(
+            (key) => changesCellText(key) && changed(key),
+          )
+        ) {
+          this.rowModel.quickFilterCache.clear();
+          this.rowModel.invalidateDistinctValues();
+        }
 
         const prevRowData = prev.rowData;
         const prevQuickFilter = this.quickFilterText;
