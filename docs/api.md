@@ -101,7 +101,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | --- | --- | --- | --- |
 | `rowSelection` | `'single' \| 'multiple' \| RowSelectionConfig<TData> \| false` | `undefined` | Enables row selection; `false` turns it off. Config: `{ mode, checkboxes?, headerCheckbox?, selectAll?: 'all' \| 'filtered' \| 'currentPage', enableClickSelection?, isRowSelectable? }`. |
 | `pagination` | `boolean` | `false` | Enables client-side or server-side pagination bar. |
-| `paginationPageSize` | `number` | `25` | Rows per page. |
+| `paginationPageSize` | `number` | `25` | Rows per page. The page size from `initialState` or picked by the user stays when `pagination` is toggled or the datasource is swapped; changing `paginationPageSize` itself applies it. |
 | `paginationPageSizeSelector` | `number[] \| false` | `[10, 25, 50, 100]` | Page size dropdown options, or `false` to hide. |
 | `onRowsNearEnd` | `(event: RowsNearEndEvent) => void` | `undefined` | Called when the user scrolls within `rowsNearEndThreshold` rows of the last row, to load more (infinite scroll with client-side rows). Once per row count, and again after the user scrolls away and back. Not called with pagination or the server-side row model. See [Loading more rows as the user scrolls](./guides.md#loading-more-rows-as-the-user-scrolls). |
 | `rowsNearEndThreshold` | `number` | `10` | How many rows before the end `onRowsNearEnd` fires. |
@@ -297,7 +297,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 ### Master–Detail, Pinned Summary & Server-Side
 - `setRowExpanded(rowId, expanded)` / `toggleRowExpanded(rowId)` / `expandAllRows()` / `collapseAllRows()` / `getExpandedRowIds()`
 - `setPinnedTopRowData(rows)` / `setPinnedBottomRowData(rows)`
-- `setServerSideDatasource(datasource)` / `refreshServerSide()`
+- `setServerSideDatasource(datasource)` / `refreshServerSide()` — Swapping or removing (`null`) the datasource aborts the requests in flight (their `signal`) and ignores their responses, as does changing `rowModelType` or destroying the grid. The current page size stays.
 
 ### Theme, Events & Lifecycle
 - `setTheme(theme)` / `getTheme()` / `setDensity(density)` / `setLoading(loading)`

@@ -2867,12 +2867,45 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.renderer.setLoadingMore(false);
     }
     this.syncSelectionAndExpansion();
-    if (this.syncInferredColumns()) this.renderer.renderAll();
-    else this.renderer.renderDataUpdate();
+    this.renderServerRows();
     // A page shorter than the viewport: check again whether the end is still in view
     this.rowsNearEndFiredCount = -1;
     this.renderer.scheduleVisibleEndCheck();
     this.emitModelUpdated();
+  }
+
+  /**
+   * Ends the server requests in flight: aborts their signals and makes any late response
+   * stale, so rows from a datasource or row model that is no longer in use never land. The
+   * loading state of those requests (the overlay, the loading bar) is cleared with them.
+   */
+  private invalidateServerRequests(): void {
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
+    this.cursorMoreController?.abort();
+    this.cursorMoreController = null;
+    this.serverRequestSeq++;
+    if (this.destroyed) return;
+    if (this.cursorLoadingMore) {
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+    }
+    // The loading option of the app stays; only the loading of the requests ends
+    const loading = Boolean(this.options.loading);
+    if (this.loading !== loading) {
+      this.loading = loading;
+      this.renderer.setLoadingState(loading);
+    }
+  }
+
+  /**
+   * The page size to keep when pagination is configured again: the current one (from
+   * initialState or picked by the user), unless `paginationPageSize` itself changed.
+   */
+  private currentPageSize(pageSizeOptionChanged = false): number {
+    return pageSizeOptionChanged
+      ? (this.options.paginationPageSize ?? 25)
+      : this.rowModel.getPaginationState().pageSize;
   }
 
   private async fetchServerSideRows(): Promise<void> {
@@ -2936,9 +2969,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.loading = false;
     this.errorMessage = null;
     this.syncSelectionAndExpansion();
-    if (this.syncInferredColumns()) this.renderer.renderAll();
-    else this.renderer.renderDataUpdate();
+    this.renderServerRows();
     this.emitModelUpdated();
+  }
+
+  /**
+   * Renders rows taken in from the server. New inferred columns, or a row number column that
+   * widens with the row count, move every column, so those render everything.
+   */
+  private renderServerRows(): void {
+    const columnsChanged = this.syncInferredColumns();
+    const rowNumbersWidened = this.syncRowNumberWidth();
+    if (columnsChanged || rowNumbersWidened) this.renderer.renderAll();
+    else this.renderer.renderDataUpdate();
   }
 
   private getSelectionScopeNodes(): RowNode<TData>[] {
@@ -3701,6 +3744,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           (partial.rowModelType !== undefined || unset('rowModelType')) &&
           nextRowModelType !== prevRowModelType
         ) {
+          // A response for the old row model must not replace the rows of the new one
+          this.invalidateServerRequests();
           this.rowModel.setMode(nextRowModelType);
           this.selectionController.setRetainMissing(nextRowModelType === 'serverSide');
           this.resetPage();
@@ -3715,10 +3760,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           (partial.serverSideDatasource !== undefined || unset('serverSideDatasource')) &&
           (partial.serverSideDatasource ?? null) !== prevDatasource
         ) {
+          this.invalidateServerRequests();
           this.serverDatasource = partial.serverSideDatasource ?? null;
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
+            this.currentPageSize(changed('paginationPageSize')),
           );
           this.resetPage();
           this.errorMessage = null;
@@ -3763,7 +3809,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ) {
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
+            this.currentPageSize(changed('paginationPageSize')),
           );
           structuralChange = true;
           if (this.rowModel.getMode() === 'serverSide') {
@@ -4506,6 +4552,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setServerSideDatasource: (
         datasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null,
       ) => {
+        // Rows of the previous datasource must not land after this one took over
+        this.invalidateServerRequests();
         this.serverDatasource = datasource;
         this.options.serverSideDatasource = datasource;
         this.errorMessage = null;
@@ -4514,7 +4562,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.rowModel.setMode('serverSide');
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
+            this.currentPageSize(),
           );
           this.selectionController.setRetainMissing(true);
           this.options.rowModelType = 'serverSide';
@@ -4742,7 +4790,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.pluginEntries.clear();
         this.stopRefreshTimers();
         this.clearAsyncQueue();
-        this.activeAbortController?.abort();
+        this.invalidateServerRequests();
         this.eventBus.clear();
         this.renderer.destroy();
       },

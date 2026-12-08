@@ -208,7 +208,7 @@ const serverDatasource: ServerSideDatasource<Employee> = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ startRow, endRow, sortModel, filterModel, quickFilterText }),
-      signal, // automatically aborted if a newer sort/filter/page request starts
+      signal, // aborted when a newer request starts, the datasource or rowModelType changes, or the grid is destroyed
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
