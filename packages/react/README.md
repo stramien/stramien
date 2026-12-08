@@ -94,6 +94,12 @@ const flagCell = vanillaRenderer(({ value }) => {
 });
 ```
 
+Each cell is rendered on its own, so a cell re-renders only when its own params change (or
+a context it reads changes). Scrolling, edits in other rows and re-renders of the component
+that renders `<StramienGrid>` do not re-run the renderers of cells that stay visible, so you
+don't need to wrap cell components in `memo` for that. Keep `columnDefs` stable (a module
+constant, `useMemo` or state): a new `columnDefs` array re-renders every cell.
+
 An error thrown by one cell renderer is logged and leaves that cell empty instead of
 unmounting your app.
 

@@ -61,8 +61,11 @@ import {
 } from '@stramien/core';
 import {
   type Component,
+  type ComponentOptionsMixin,
+  type CreateComponentPublicInstance,
   camelize,
   defineComponent,
+  type EmitsToProps,
   Fragment,
   h,
   isProxy,
@@ -71,8 +74,10 @@ import {
   onErrorCaptured,
   onMounted,
   type PropType,
+  type PublicProps,
   ref,
   type Slot,
+  type SlotsType,
   shallowRef,
   Teleport,
   toRaw,
@@ -306,8 +311,9 @@ const RendererHost = defineComponent({
 
 /**
  * Keeps an error thrown by one cell or detail renderer from breaking the other cells: the
- * failed cell renders empty. Props are compared by Vue, so unchanged cells skip re-rendering
- * when other portals change.
+ * failed cell renders empty until its params change (for example after a transaction fixes
+ * the value), then it tries to render again. Props are compared by Vue, so unchanged cells
+ * skip re-rendering when other portals change.
  */
 const CellErrorBoundary = defineComponent({
   name: 'StCellErrorBoundary',
@@ -319,6 +325,13 @@ const CellErrorBoundary = defineComponent({
       console.error('[stramien] A cell renderer threw an error', err, info);
       return false;
     });
+    // New params (the core's update-in-place keeps this instance) give the renderer another try
+    watch(
+      () => props.params,
+      () => {
+        failed.value = false;
+      },
+    );
     return () =>
       failed.value
         ? null
@@ -477,7 +490,11 @@ const OPTION_KEYS = [
   'plugins',
 ] as const;
 
-export const StramienGrid = defineComponent({
+/**
+ * The runtime component. Its props and emits are typed with `any` rows; the generic public type
+ * is {@link StramienGridComponent} (see `StramienGrid` below).
+ */
+const StramienGridImpl = defineComponent({
   name: 'StramienGrid',
   // class/style/id/data-* go to the host element (see the render function)
   inheritAttrs: false,
@@ -976,3 +993,96 @@ export const StramienGrid = defineComponent({
       ]);
   },
 });
+
+/** Props of the runtime component, including the `onXxx` handlers its emits add. */
+type ImplProps = InstanceType<typeof StramienGridImpl>['$props'];
+
+/** Names of the grid option props (`rowData`, `columnDefs`, ...), taken from the props table. */
+type GridPropKey = Exclude<keyof ImplProps, keyof PublicProps | `on${string}`>;
+
+/** Event handler props (`onGridReady`, `onCellClicked`, ...), taken from the emits table. */
+type GridEventPropKey = Exclude<Extract<keyof ImplProps, `on${string}`>, keyof PublicProps>;
+
+/**
+ * Props of {@link StramienGrid} for rows of type `TData`: the grid options it binds, typed like
+ * {@link GridOptions}. All of them are optional (`rowData` defaults to `[]`).
+ */
+export type StramienGridProps<TData = Record<string, unknown>> = Partial<
+  Pick<GridOptions<TData>, GridPropKey>
+>;
+
+/**
+ * Events of {@link StramienGrid}, keyed by emit name (`gridReady`, `cellClicked`, ...). Each
+ * payload is the matching {@link GridOptions} event for rows of type `TData`, so
+ * `@cell-clicked="(e) => e.data.name"` is checked against the row type.
+ */
+export type StramienGridEmits<TData = Record<string, unknown>> = {
+  [K in GridEventPropKey as K extends `on${infer Name}` ? Uncapitalize<Name> : never]: (
+    event: Parameters<NonNullable<GridOptions<TData>[K & keyof GridOptions<TData>]>>[0],
+  ) => void;
+};
+
+/**
+ * Scoped slots of {@link StramienGrid} for rows of type `TData`:
+ * - `#cell-<colId>`: renders the cells of that column, with the cell renderer params.
+ * - `#editor-<name>`: a custom cell editor (a `cellEditors` name or `cellEditor` string), with
+ *   the editor params (`value`, `setValue`, `stopEditing`, ...).
+ * - `#detail`: the master/detail panel, with the detail renderer params.
+ *
+ * The cell value is typed `any`, because a column id does not tell the value's type.
+ */
+export type StramienGridSlots<TData = Record<string, unknown>> = {
+  [K in `cell-${string}`]?: (params: CellRendererParams<TData, any>) => VNodeChild;
+} & {
+  [K in `editor-${string}`]?: (params: CellEditorComponentParams<TData, any>) => VNodeChild;
+} & {
+  detail?: (params: DetailCellRendererParams<TData>) => VNodeChild;
+};
+
+/**
+ * A mounted {@link StramienGrid} for rows of type `TData`, as a template ref gives it: typed
+ * `$props`, `$emit` and `$slots`, plus `getApi()`. For a ref, name the row type with an
+ * instantiation expression: `ref<InstanceType<typeof StramienGrid<Row>>>()`.
+ */
+export type StramienGridInstance<TData = Record<string, unknown>> = CreateComponentPublicInstance<
+  StramienGridProps<TData> & EmitsToProps<StramienGridEmits<TData>>,
+  StramienGridExpose<TData>,
+  EmptyObject,
+  EmptyObject,
+  EmptyObject,
+  ComponentOptionsMixin,
+  ComponentOptionsMixin,
+  StramienGridEmits<TData>,
+  PublicProps,
+  EmptyObject,
+  false,
+  EmptyObject,
+  SlotsType<StramienGridSlots<TData>>
+>;
+
+// biome-ignore lint/complexity/noBannedTypes: the "nothing" value Vue's instance type expects
+type EmptyObject = {};
+
+/**
+ * The type of {@link StramienGrid}: a component generic over the row type. `TData` is inferred
+ * from the bound props (usually `rowData` or `columnDefs`), in templates (vue-tsc / Volar) as
+ * well as in `new`-style type checks.
+ *
+ * The second signature cannot be called (its props are `never`); it is what `h()` and a bare
+ * `InstanceType<typeof StramienGrid>` resolve to, so render functions and untyped refs keep
+ * the loose `any` row type. A mistake in template props still fails the first signature and
+ * is reported.
+ */
+export interface StramienGridComponent {
+  new <TData = Record<string, unknown>>(
+    props: StramienGridProps<TData> & EmitsToProps<StramienGridEmits<TData>> & PublicProps,
+  ): StramienGridInstance<TData>;
+  new (props: never): StramienGridInstance<any>;
+}
+
+/**
+ * The Stramien data grid as a Vue 3 component, generic over the row type: with
+ * `:row-data="rows"` (a `Row[]`), the column definitions, callbacks such as `getRowId`, the
+ * event payloads and the `#cell-*`, `#editor-*` and `#detail` slot params are typed for `Row`.
+ */
+export const StramienGrid = StramienGridImpl as unknown as StramienGridComponent;

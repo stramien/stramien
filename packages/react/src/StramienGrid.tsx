@@ -15,11 +15,12 @@ import {
   type ComponentType,
   type CSSProperties,
   type ErrorInfo,
+  memo,
   type ReactNode,
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
+  useSyncExternalStore,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
@@ -94,14 +95,28 @@ function FunctionRendererHost({
 
 interface CellBoundaryProps {
   children: ReactNode;
+  /** The cell's current params: a new object resets a failed boundary. */
+  params: AnyParams;
 }
 
-/** Keeps an error in one cell renderer from unmounting the whole React tree. */
+/**
+ * Keeps an error in one cell renderer from unmounting the whole React tree. The failed cell
+ * renders empty until its params change (for example after a transaction fixes the value),
+ * then it tries to render again.
+ */
 class CellErrorBoundary extends Component<CellBoundaryProps, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
+  }
+
+  override componentDidUpdate(prev: CellBoundaryProps, prevState: { failed: boolean }): void {
+    // prevState.failed: the commit that caught the error (often from a params update) also
+    // sees new params, and resetting then would run the renderer and log the error twice
+    if (prevState.failed && this.state.failed && prev.params !== this.props.params) {
+      this.setState({ failed: false });
+    }
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -128,7 +143,86 @@ interface PortalEntry {
   container: HTMLElement;
   renderer: unknown;
   params: AnyParams;
+  /**
+   * The renderer is the stable detailCellRenderer wrapper, which calls the latest prop: the
+   * portal also re-renders when that prop changes (an inline renderer reading parent state).
+   */
+  followsDetailProp: boolean;
 }
+
+/**
+ * The mounted portals, kept outside StramienGrid's state so a portal change re-renders only
+ * the PortalLayer, not the grid component (and not its options-diff effect).
+ */
+interface PortalStore {
+  /** Current entries; replaced (never mutated) on every change, so it is a stable snapshot. */
+  entries: PortalEntry[];
+  listeners: Set<() => void>;
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => PortalEntry[];
+  /** Publishes new entries and notifies the PortalLayer. */
+  set: (entries: PortalEntry[]) => void;
+}
+
+const NO_PORTALS: PortalEntry[] = [];
+
+function createPortalStore(): PortalStore {
+  const store: PortalStore = {
+    entries: NO_PORTALS,
+    listeners: new Set(),
+    subscribe: (listener) => {
+      store.listeners.add(listener);
+      return () => store.listeners.delete(listener);
+    },
+    getSnapshot: () => store.entries,
+    set: (entries) => {
+      store.entries = entries;
+      for (const listener of store.listeners) listener();
+    },
+  };
+  return store;
+}
+
+/**
+ * One cell's portal. Memoised on the entry object: update() replaces the entry when the
+ * params change, so an unchanged cell is skipped when other cells mount, update or unmount.
+ */
+const PortalCell = memo(
+  function PortalCell({ entry }: { entry: PortalEntry; detailRenderer: unknown }) {
+    return createPortal(
+      <CellErrorBoundary params={entry.params}>
+        {renderCellContent(entry.renderer, entry.params)}
+      </CellErrorBoundary>,
+      entry.container,
+    );
+  },
+  (prev, next) => prev.entry === next.entry && prev.detailRenderer === next.detailRenderer,
+);
+
+/**
+ * Renders all cell portals. Memoised on a stable store and the detailCellRenderer prop, so a
+ * render of StramienGrid (for example a parent state change) does not reach the cells.
+ */
+const PortalLayer = memo(function PortalLayer({
+  store,
+  detailRenderer,
+}: {
+  store: PortalStore;
+  detailRenderer: unknown;
+}) {
+  const entries = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  return (
+    <>
+      {entries.map((entry) => (
+        <PortalCell
+          key={entry.id}
+          entry={entry}
+          detailRenderer={entry.followsDetailProp ? detailRenderer : undefined}
+        />
+      ))}
+    </>
+  );
+});
 
 export interface StramienGridProps<TData = Record<string, unknown>>
   extends Omit<GridOptions<TData>, 'componentMountAdapter'> {
@@ -198,7 +292,9 @@ export function StramienGrid<TData = Record<string, unknown>>(props: StramienGri
   const portalCounterRef = useRef(0);
   const flushScheduledRef = useRef(false);
   const mountedRef = useRef(false);
-  const [portals, setPortals] = useState<PortalEntry[]>([]);
+  const portalStoreRef = useRef<PortalStore | null>(null);
+  if (!portalStoreRef.current) portalStoreRef.current = createPortalStore();
+  const portalStore = portalStoreRef.current;
 
   const wrappersRef = useRef<Record<string, (...args: never[]) => unknown> | null>(null);
   if (!wrappersRef.current) {
@@ -252,7 +348,7 @@ export function StramienGrid<TData = Record<string, unknown>>(props: StramienGri
       if (!mountedRef.current) return;
       // Commit portal changes before the browser paints, so recycled cells never show
       // a blank frame (a plain state update could be rendered in a later task)
-      flushSync(() => setPortals([...portalMapRef.current.values()]));
+      flushSync(() => portalStore.set([...portalMapRef.current.values()]));
     });
   };
 
@@ -270,7 +366,14 @@ export function StramienGrid<TData = Record<string, unknown>>(props: StramienGri
     portalHost.className = 'st-react-cell';
     portalHost.style.display = 'contents';
     container.appendChild(portalHost);
-    portalMapRef.current.set(id, { id, container: portalHost, renderer, params });
+    const followsDetailProp = renderer === wrappersRef.current!.detailCellRenderer;
+    portalMapRef.current.set(id, {
+      id,
+      container: portalHost,
+      renderer,
+      params,
+      followsDetailProp,
+    });
     schedulePortalSync();
     return {
       // New params for the same component (another field of the row changed): re-render
@@ -324,7 +427,7 @@ export function StramienGrid<TData = Record<string, unknown>>(props: StramienGri
       api.destroy();
       apiRef.current = null;
       portalMapRef.current.clear();
-      setPortals([]);
+      portalStore.set(NO_PORTALS);
     };
   }, []);
 
@@ -361,13 +464,7 @@ export function StramienGrid<TData = Record<string, unknown>>(props: StramienGri
           ...style,
         }}
       />
-      {portals.map((entry) =>
-        createPortal(
-          <CellErrorBoundary>{renderCellContent(entry.renderer, entry.params)}</CellErrorBoundary>,
-          entry.container,
-          entry.id,
-        ),
-      )}
+      <PortalLayer store={portalStore} detailRenderer={gridOptions.detailCellRenderer} />
     </>
   );
 }
