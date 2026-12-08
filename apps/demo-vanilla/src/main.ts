@@ -45,6 +45,7 @@ import {
   TEAMS,
   WORK_MODES,
 } from './demo-data';
+import { buildDetailCard } from './detail-card';
 import {
   type AnyRow,
   INSTANT_SAMPLE,
@@ -587,26 +588,7 @@ const api = createGrid<Employee>(document.getElementById('grid')!, {
   cellSelection: true,
   detailCellRenderer: ({ data: emp }) => {
     const colors = statusColors[emp.status] ?? { bg: '#e2e8f0', fg: '#334155' };
-    const totalComp = Math.round(emp.salary * (1 + emp.bonusPct / 100));
-    const card = document.createElement('div');
-    card.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
-    card.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <div><strong>${emp.name}</strong><span style="color:var(--st-text-secondary,#64748b);font-size:13px;"> · ${emp.role} (${emp.department} / ${emp.team} · ${emp.level})</span></div>
-        <span style="display:inline-flex;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;background:${colors.bg};color:${colors.fg};">${emp.status}</span>
-      </div>
-      <p style="margin:0;font-size:13px;color:var(--st-text-secondary,#475569);">${emp.notes}</p>
-      <div style="display:flex;flex-wrap:wrap;gap:20px;padding-top:6px;border-top:1px solid var(--st-border-color,#e2e8f0);">
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Base Salary</span><span style="font-size:13.5px;font-weight:600;">${formatSalary(emp.salary)}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Bonus (${emp.bonusPct}%)</span><span style="font-size:13.5px;font-weight:600;">${formatSalary(Math.round((emp.salary * emp.bonusPct) / 100))}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Total Comp</span><span style="font-size:13.5px;font-weight:600;">${formatSalary(totalComp)}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Rating / Capacity</span><span style="font-size:13.5px;font-weight:600;">${formatRating(emp.performance)} · ${formatPercent(emp.utilization)}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Manager</span><span style="font-size:13.5px;font-weight:600;">${emp.manager}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Office</span><span style="font-size:13.5px;font-weight:600;">${emp.location} (${emp.region} · ${emp.workMode})</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Hired</span><span style="font-size:13.5px;font-weight:600;">${emp.hiredAt}</span></div>
-        <div style="display:flex;flex-direction:column;gap:2px;"><span style="font-size:11px;text-transform:uppercase;color:var(--st-text-secondary,#64748b);">Email</span><span style="font-size:13.5px;font-weight:600;">${emp.email}</span></div>
-      </div>
-    `;
+    const card = buildDetailCard(emp, colors);
     const trendHost = document.createElement('div');
     trendHost.className = 'demo-detail-chart';
     card.appendChild(trendHost);
