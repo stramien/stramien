@@ -1021,7 +1021,7 @@ api.findGetActiveMatch(); // { node, colId, numInMatch: 1, matchNumber: 2 }
 ```
 
 - Matching ignores case and accents ("arhus" finds "Århus") and looks at the text a cell shows, formatted values and group names included. Row numbers, the selection column and cells hidden by a column span are skipped.
-- Every row that is displayed counts, over all pages; rows under a collapsed group don't. Moving to a match changes the page when needed and scrolls the row and column into view.
+- Every row that passes the filters counts, over all pages and inside collapsed groups (row grouping, pivot mode and tree data). Moving to a match expands the groups it is in, changes the page when needed and scrolls the row and column into view. Typing only counts and marks: when the first match sits in a collapsed group, the next `findNext()` / `findPrevious()` (or Enter) opens it before moving on.
 - The matches follow the data: sorting, filtering, editing and new rows count them again, and the active match stays where it is while it still exists.
 - `findChanged` (`onFindChanged`) fires with `{ findSearchValue, activeMatch, totalMatches }`, so you can build your own find box.
 - In the toolbar box, Enter goes to the next match, Shift+Enter to the previous one, and Escape clears it. Ctrl/Cmd+F inside the grid jumps to the box instead of the browser's own find.

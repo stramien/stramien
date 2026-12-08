@@ -1899,8 +1899,9 @@ export interface GridOptions<TData = Record<string, unknown>> {
 
   // Find
   /**
-   * Text to find in the displayed cells: matches are highlighted (ignoring case and accents)
-   * without filtering any row. Step through them with `api.findNext()` / `findPrevious()`.
+   * Text to find in the displayed columns: matches are highlighted (ignoring case and accents)
+   * without filtering any row. Rows inside collapsed groups count too. Step through them with
+   * `api.findNext()` / `findPrevious()`, which expand the groups a match is in.
    */
   findSearchValue?: string;
   /**
@@ -2194,11 +2195,18 @@ export interface GridApi<TData = Record<string, unknown>> {
   getPivotResultColumns: () => ResolvedColDef<TData, unknown>[];
 
   // Find (findSearchValue)
-  /** Makes the next match active (after the last, the first) and scrolls to it. */
+  /**
+   * Makes the next match active (after the last, the first), expands the collapsed groups it
+   * is in and scrolls to it. When the active match is hidden in a collapsed group (typing made
+   * it active), shows that one first.
+   */
   findNext: () => void;
-  /** Makes the previous match active (before the first, the last) and scrolls to it. */
+  /**
+   * Makes the previous match active (before the first, the last), expands the collapsed groups
+   * it is in and scrolls to it. A hidden active match is shown first, as with `findNext`.
+   */
   findPrevious: () => void;
-  /** Makes match number `matchNumber` (from 1) active and scrolls to it. */
+  /** Makes match number `matchNumber` (from 1) active, expands its groups and scrolls to it. */
   findGoTo: (matchNumber: number) => void;
   /** No active match; the matches stay highlighted. */
   findClearActive: () => void;

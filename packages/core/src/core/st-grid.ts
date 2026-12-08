@@ -1134,10 +1134,30 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private findRowsRef: readonly RowNode<TData>[] | null = null;
   private findColsKey = '';
 
+  /**
+   * The rows find looks at: every client-side row that passes the filters, over all pages,
+   * with grouping and tree data the rows inside collapsed groups too; server-side, the loaded
+   * rows.
+   */
   private findRows(): readonly RowNode<TData>[] {
-    return this.rowModel.getMode() === 'clientSide'
-      ? this.rowModel.getSortedNodes()
-      : this.rowModel.getDisplayedNodes();
+    if (this.rowModel.getMode() !== 'clientSide') return this.rowModel.getDisplayedNodes();
+    return this.isHierarchyActive()
+      ? this.rowModel.getTreeOrderedNodes()
+      : this.rowModel.getSortedNodes();
+  }
+
+  /** The collapsed groups (tree data parents) above a row, outermost first. */
+  private collapsedAncestorIds(rowId: string): string[] {
+    if (this.rowModel.getMode() !== 'clientSide' || !this.isHierarchyActive()) return [];
+    const ids: string[] = [];
+    let parentId = this.rowModel.getNodeById(rowId)?.parentId;
+    while (parentId) {
+      const parent = this.rowModel.getNodeById(parentId);
+      if (!parent) break;
+      if (!parent.expanded) ids.push(parent.id);
+      parentId = parent.parentId;
+    }
+    return ids.reverse();
   }
 
   private findColumnsKey(): string {
@@ -1168,7 +1188,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api);
   }
 
-  /** Finds the matches again: every displayed cell over all pages, in display order. */
+  /**
+   * Finds the matches again: every cell of the displayed columns over all pages and inside
+   * collapsed groups, in display order.
+   */
   private computeFind(): void {
     const q = normalizeForSearch(this.findQuery.trim());
     this.findCells = [];
@@ -1241,18 +1264,33 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.revealFindMatch();
   }
 
-  /** Makes the match at `index` (0-based, wrapping) active and scrolls to it. */
+  /**
+   * Makes the match at `index` (0-based, wrapping) active, expands the collapsed groups it is
+   * in, and scrolls to it.
+   */
   private goToFindMatch(index: number): void {
     if (this.findTotal === 0) return;
     const wrapped = ((index % this.findTotal) + this.findTotal) % this.findTotal;
     this.findActive = findMatchAt(this.findCells, wrapped);
+    if (this.findActive) {
+      // Outermost first, as a user would open them; each one counts the matches again
+      for (const id of this.collapsedAncestorIds(this.findActive.rowId)) {
+        this.api.setTreeNodeExpanded(id, true);
+      }
+    }
     this.pushFindState();
     this.revealFindMatch();
   }
 
   private stepFind(delta: 1 | -1): void {
     if (this.findTotal === 0) return;
-    const current = this.findActive ? findIndexOf(this.findCells, this.findActive) : -1;
+    const active = this.findActive;
+    const current = active ? findIndexOf(this.findCells, active) : -1;
+    // An active match inside a collapsed group (made active by typing) is shown first
+    if (active && current !== -1 && this.collapsedAncestorIds(active.rowId).length > 0) {
+      this.goToFindMatch(current);
+      return;
+    }
     this.goToFindMatch(current === -1 ? (delta > 0 ? 0 : this.findTotal - 1) : current + delta);
   }
 
