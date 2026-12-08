@@ -1,3 +1,5 @@
+import { parseLocaleNumber } from '../values/value-semantics.js';
+
 /**
  * Parses clipboard text as a table: rows separated by line breaks, cells by tabs. Cells in
  * double quotes may contain tabs, line breaks and doubled quotes (`""`), as spreadsheets
@@ -69,35 +71,21 @@ export function parseClipboardTable(text: string): string[][] {
 
 /**
  * Reads a pasted number, also as copied from formatted cells: currency symbols, spaces,
- * thousands separators, `%`, and accounting negatives such as `(1,250)`. A single comma
- * followed by other than three digits is taken as a decimal comma. Returns `null` when the
- * text is not a number.
+ * thousands separators, `%`, and accounting negatives such as `(1,250)`. Separators are
+ * read in `locale` (the grid's `locale`; `undefined` means the runtime default) by
+ * `parseLocaleNumber`: in `en-US` `1,250` is 1250 and `3,5` is 3.5, in `de-DE` `1.250` is
+ * 1250. Returns `null` when the text is not a number.
  */
-export function parsePastedNumber(text: string): number | null {
-  const direct = Number(text);
-  if (text.trim() !== '' && Number.isFinite(direct)) return direct;
+export function parsePastedNumber(text: string, locale?: string): number | null {
   let s = text.trim();
   let negative = false;
   if (/^\(.*\)$/.test(s)) {
     negative = true;
     s = s.slice(1, -1);
   }
-  s = s.replace(/[\s  ]/g, '').replace(/[^\d.,\-+eE]/g, '');
+  s = s.replace(/[\s\u00a0\u202f]/g, '').replace(/[^\d.,\-+eE]/g, '');
   if (!/\d/.test(s)) return null;
-  const commas = (s.match(/,/g) ?? []).length;
-  const dots = (s.match(/\./g) ?? []).length;
-  if (commas > 0 && dots > 0) {
-    // The last separator is the decimal one
-    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
-    else s = s.replace(/,/g, '');
-  } else if (commas === 1 && !/,\d{3}$/.test(s)) {
-    s = s.replace(',', '.');
-  } else if (commas > 0) {
-    s = s.replace(/,/g, '');
-  } else if (dots > 1) {
-    s = s.replace(/\./g, '');
-  }
-  const num = Number(s);
-  if (!Number.isFinite(num)) return null;
+  const num = parseLocaleNumber(s, locale);
+  if (num === null) return null;
   return negative ? -Math.abs(num) : num;
 }

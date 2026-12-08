@@ -38,6 +38,8 @@ export class RowModel<TData = Record<string, unknown>> {
   private paginationEnabled = false;
   /** `searchSyntax`: column-scoped terms in the global search. */
   private searchSyntax = true;
+  /** `locale`: how numbers typed in the global search read. */
+  private locale: string | undefined = undefined;
   private externalFilter: ((node: RowNode<TData>) => boolean) | null = null;
 
   /**
@@ -183,6 +185,11 @@ export class RowModel<TData = Record<string, unknown>> {
     this.searchSyntax = enabled;
   }
 
+  /** The grid's `locale` for the next recompute. */
+  setLocale(locale: string | undefined): void {
+    this.locale = locale;
+  }
+
   /** The app's own filter for the next recompute, or `null` when none is present. */
   setExternalFilter(filter: ((node: RowNode<TData>) => boolean) | null): void {
     this.externalFilter = filter;
@@ -286,6 +293,7 @@ export class RowModel<TData = Record<string, unknown>> {
         treeConfig,
         this.searchSyntax,
         this.externalFilter,
+        this.locale,
       );
       this.filteredNodes = res.flattenedNodes;
       this.realFilteredNodes = res.realFilteredNodes;
@@ -310,6 +318,7 @@ export class RowModel<TData = Record<string, unknown>> {
         api,
         this.searchSyntax,
         this.externalFilter,
+        this.locale,
       );
       this.realFilteredNodes = this.filteredNodes;
       this.sortedNodes = sortRowNodes(this.filteredNodes, sortModel, columns, api);

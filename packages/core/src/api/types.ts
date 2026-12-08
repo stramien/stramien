@@ -1568,6 +1568,15 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * server-side datasource gets the text as typed. Default: `true`.
    */
   searchSyntax?: boolean;
+  /**
+   * BCP 47 locale for numbers that people type: the floating number filter, number terms in
+   * the global search and pasted numbers. Its decimal separator is always decimal; the other
+   * separator followed by exactly three digits is a thousands separator, so `1,500` is 1500
+   * in `'en-US'` and `1.500` is 1500 in `'de-DE'` (where `1,5` is 1.5). Default: `undefined`,
+   * the runtime's default locale (the browser language). Column presets such as
+   * `currencyColumn` take their own `locale` for display.
+   */
+  locale?: string;
   columnChooser?: boolean;
   /**
    * Shows what is in a column at the top of its column menu: how many values, distinct and

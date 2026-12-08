@@ -23,25 +23,20 @@ import {
   isPlainNumberText,
   setFieldValue,
 } from '../values/cell-value.js';
+import { isBlankValue, parseLocalDate, toLocalDayMs } from '../values/value-semantics.js';
 import { matchesSearchTerms, normalizeForSearch, parseSearchQuery } from './search-query.js';
 
 // The cell getters and setter live in values/cell-value.ts; re-exported here so the renderer,
 // exporters, editors and adapters keep importing them from the filter engine.
+// parseLocalDate lives in values/value-semantics.ts.
 export {
   formatLocalDate,
   getFormattedCellValue,
   getRawCellValue,
   isPlainNumberText,
+  parseLocalDate,
   setFieldValue,
 };
-
-/** Parses `YYYY-MM-DD` into a local-midnight Date, or returns null. */
-export function parseLocalDate(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return Number.isNaN(date.getTime()) ? null : date;
-}
 
 /** The column's `cellSubtitle` for a cell, or `''`. */
 export function getCellSubtitle<TData>(
@@ -115,10 +110,6 @@ export function parseQuickFilterTokens(query: string): string[] {
     .filter((token) => token.length > 0);
 }
 
-function isBlankValue(value: unknown): boolean {
-  return value === null || value === undefined || String(value).trim() === '';
-}
-
 function matchesTextTarget(target: string, needle: string, operator: TextFilterOperator): boolean {
   switch (operator) {
     case 'contains':
@@ -164,9 +155,10 @@ function matchesTextFilter(
     : main || sub;
 }
 
+/** A cell's number for the number filter; blank cells (also whitespace-only text) are null. */
 function toNumericValue(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  if (typeof value === 'number') return Number.isNaN(value) ? null : value;
+  if (isBlankValue(value)) return null;
+  if (typeof value === 'number') return value;
   const parsed = Number(value);
   return Number.isNaN(parsed) ? null : parsed;
 }
@@ -208,37 +200,12 @@ function matchesNumberFilter(value: unknown, model: NumberFilterModel): boolean 
   }
 }
 
-/** Local calendar day of a Date, as a comparable day number (UTC ms of that y/m/d). */
-function localDayMs(d: Date): number | null {
-  if (Number.isNaN(d.getTime())) return null;
-  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
-/**
- * Normalises a cell or filter value to a calendar day. Date objects and timestamps use
- * their local calendar day (matching how they are displayed); `YYYY-MM-DD…` strings keep
- * their literal day in every time zone.
- */
-function toDateDayMs(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  if (value instanceof Date) return localDayMs(value);
-  if (typeof value === 'number') return localDayMs(new Date(value));
-  const str = String(value).trim();
-  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
-  if (isoMatch) {
-    return Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
-  }
-  const parsed = Date.parse(str);
-  if (Number.isNaN(parsed)) return null;
-  return localDayMs(new Date(parsed));
-}
-
 function matchesDateFilter(value: unknown, model: DateFilterModel): boolean {
-  const dayMs = toDateDayMs(value);
+  const dayMs = toLocalDayMs(value);
   if (model.operator === 'blank') return dayMs === null;
   if (model.operator === 'notBlank') return dayMs !== null;
 
-  const targetMs = toDateDayMs(model.value);
+  const targetMs = toLocalDayMs(model.value);
   if (targetMs === null) return true;
   if (dayMs === null) return false;
 
@@ -250,7 +217,7 @@ function matchesDateFilter(value: unknown, model: DateFilterModel): boolean {
     case 'after':
       return dayMs > targetMs;
     case 'inRange': {
-      const toMs = toDateDayMs(model.valueTo);
+      const toMs = toLocalDayMs(model.valueTo);
       if (toMs === null) return dayMs >= targetMs;
       const lo = Math.min(targetMs, toMs);
       const hi = Math.max(targetMs, toMs);
@@ -271,7 +238,7 @@ export function isFilterConditionComplete(
   if (filterType === 'number') {
     return typeof cond.value === 'number' && Number.isFinite(cond.value);
   }
-  return toDateDayMs(cond.value) !== null;
+  return toLocalDayMs(cond.value) !== null;
 }
 
 /**
@@ -368,8 +335,10 @@ export function filterRowNodes<TData>(
   searchSyntax = true,
   /** The app's own filter (`doesExternalFilterPass`), applied with the others. */
   externalFilter?: ((node: RowNode<TData>) => boolean) | null,
+  /** The grid's `locale`: how numbers typed in the search read (`1,500` or `1.500`). */
+  locale?: string,
 ): RowNode<TData>[] {
-  const { words: tokens, terms } = parseSearchQuery(quickFilterText, columns, searchSyntax);
+  const { words: tokens, terms } = parseSearchQuery(quickFilterText, columns, searchSyntax, locale);
   const activeFilterEntries: Array<{
     colDef: ResolvedColDef<TData, unknown>;
     model: ColumnFilterModel;

@@ -246,6 +246,8 @@ export interface RendererCallbacks<TData> {
   getSortModel: () => SortModelItem[];
   getFilterModel: () => FilterModel;
   getQuickFilterText: () => string;
+  /** The grid's `locale`, for numbers typed in the floating number filter. */
+  getLocale: () => string | undefined;
   getGlobalSearchConfig: () => Required<GlobalSearchConfig> | null;
   getColumnChooserEnabled: () => boolean;
   getCsvExportEnabled: () => boolean;
@@ -2942,7 +2944,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return;
     }
     if (filterType === 'number') {
-      const model = parseNumberFilterText(raw);
+      const model = parseNumberFilterText(raw, this.callbacks.getLocale());
       // Incomplete text (e.g. just "<") leaves the current filter alone
       if (model !== undefined) this.callbacks.onColumnFilterChange(col.colId, model);
       return;
@@ -3005,7 +3007,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         continue;
       }
       if (current?.filterType === 'number') {
-        control.value = formatNumberFilterText(current);
+        control.value = formatNumberFilterText(current, this.callbacks.getLocale());
       } else {
         control.value =
           current && 'value' in current && current.value != null ? String(current.value) : '';

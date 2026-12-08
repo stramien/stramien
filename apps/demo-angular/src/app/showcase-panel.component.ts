@@ -114,6 +114,7 @@ import {
             [galleryLayout]="o.galleryLayout"
             [filterPanel]="o.filterPanel"
             [layout]="o.layout"
+            [locale]="o.locale"
             [plugins]="o.plugins"
             [theme]="baseTheme()"
             [density]="density()"

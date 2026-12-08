@@ -352,6 +352,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     this.rowModel.setMode(options.rowModelType ?? 'clientSide');
     this.rowModel.setSearchSyntax(options.searchSyntax !== false);
+    this.rowModel.setLocale(options.locale);
     this.syncRowGroupEnv();
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
@@ -449,6 +450,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getSortModel: () => this.sortModel,
       getFilterModel: () => this.filterModel,
       getQuickFilterText: () => this.quickFilterText,
+      getLocale: () => this.options.locale,
       getGlobalSearchConfig: () => normalizeGlobalSearch(this.options.globalSearch, this.t),
       getColumnChooserEnabled: () => Boolean(this.options.columnChooser),
       getCsvExportEnabled: () => Boolean(this.options.csvExport),
@@ -1893,7 +1895,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const trimmed = text.trim();
     if (type === 'number' || col.dataType === 'number') {
       if (trimmed === '') return { ok: true, value: null };
-      const num = parsePastedNumber(trimmed);
+      const num = parsePastedNumber(trimmed, this.options.locale);
       return num === null ? { ok: false } : { ok: true, value: num };
     }
     if (type === 'checkbox' || col.dataType === 'boolean') {
@@ -1979,6 +1981,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.quickFilterText,
           this.api,
           this.options.searchSyntax !== false,
+          null,
+          this.options.locale,
         )
       : nodes;
     const active = Object.entries(this.filterModel)
@@ -3296,6 +3300,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const prevPagination = this.options.pagination;
         const prevPageSize = this.options.paginationPageSize;
         const prevQuickFilter = this.quickFilterText;
+        const prevLocale = this.options.locale;
         const prevTheme = this.theme;
         const prevDensity = this.density;
         const prevRowHeight = this.options.rowHeight;
@@ -3477,6 +3482,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           const next = partial.searchSyntax !== false;
           this.rowModel.setSearchSyntax(next);
           if (this.quickFilterText.trim()) structuralChange = true;
+        }
+        // Numbers typed in the search read in the locale: filter again with the new one
+        if ('locale' in partial && partial.locale !== prevLocale) {
+          this.rowModel.setLocale(this.options.locale);
+          structuralChange = true;
         }
         // A new external filter function filters again while one is (or was) on, so React and
         // Vue props that close over the app's state need no api.onFilterChanged(). Inline

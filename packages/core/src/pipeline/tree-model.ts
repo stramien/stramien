@@ -101,6 +101,8 @@ export function buildTreeResult<TData>(
   config: TreeBuildConfig<TData>,
   searchSyntax = true,
   externalFilter: ((node: RowNode<TData>) => boolean) | null = null,
+  /** The grid's `locale`, for numbers typed in the global search. */
+  locale?: string,
 ): TreeBuildResult<TData> {
   const hasFilter =
     Object.keys(filterModel).length > 0 ||
@@ -115,6 +117,7 @@ export function buildTreeResult<TData>(
         api,
         searchSyntax,
         externalFilter,
+        locale,
       )
     : allNodes;
   const matchedIds = hasFilter ? new Set(realFilteredNodes.map((n) => n.id)) : null;

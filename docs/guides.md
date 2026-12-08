@@ -712,12 +712,14 @@ The global search understands column terms next to plain words:
 | `status:active` | Status contains "active" (for number columns: equals) |
 | `status=done`, `status="on hold"` | Status is exactly that (ignoring case) |
 | `battery<20`, `amount>=1000`, `amount!=0` | the number compares so |
-| `hired>2024-01-01`, `due<2025-06` | the date compares so |
+| `hired>2024-01-01`, `due<2025-06` | the date compares so, by calendar day |
 | `city:"new york"` | quotes keep spaces in a value |
 | `-status:done` | excludes those rows |
 | `"door sensor"` | the exact phrase appears anywhere |
 
 A term names a column by its id, field or header name, ignoring case and spaces (`unitprice:` finds "Unit price"). Text with a colon that isn't a column, such as `10:30` or a URL, is searched as typed, and so is a plain `-500`. The terms work with tree data and grouping too. They apply to client-side rows; a server-side datasource gets the text as typed in `quickFilterText`. `searchSyntax: false` treats every word as plain text again.
+
+Numbers read in the grid's `locale` (default: the browser's language): `price>1,000` is a thousand in English and `price>1.000` in German, while `1,5` stays one and a half. A date without a time compares calendar days as the date filter does, so a row hired at 14:00 on 31 January matches `hired<=2024-01-31`; a date with a time (`hired>2024-01-31T12:00`) compares the moment.
 
 ## 24. Moving Rows by Dragging
 
