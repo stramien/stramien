@@ -171,13 +171,19 @@ describe('gridCharts(): redraws only on a real option change', () => {
         gridCharts(
           declared({
             onOpenChange: () => {},
-            chartOptions: { category: 'region', values: [{ field: 'revenue' }], title: 'New' },
+            chartOptions: {
+              category: 'region',
+              values: [{ field: 'revenue' }],
+              title: 'New',
+              subtitle: 'By region',
+            },
           }),
         ),
       ],
     });
     expect(update).toHaveBeenCalledTimes(1);
     expect(el.querySelector('.st-chart-panel')!.textContent).toContain('New');
+    expect(el.querySelector('.st-chart-panel')!.textContent).toContain('By region');
   });
 });
 
