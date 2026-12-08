@@ -2092,15 +2092,19 @@
 
   /* Column chooser: why the column list is missing (pivot mode) */
   .st-popover-note {
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     color: var(--st-text-secondary);
     margin: 0;
     max-width: 240px;
   }
 
-  /* Focused only so screen readers read it; it does nothing on a key */
-  .st-popover-note:focus {
-    outline: none;
+  /*
+   * Focused so screen readers read it. A keyboard user still sees where focus is: the shared
+   * ring shows only for keyboard focus, so a mouse click on the toolbar button shows none.
+   */
+  .st-popover-note:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 2px;
   }
 
   .st-popover-stack {
