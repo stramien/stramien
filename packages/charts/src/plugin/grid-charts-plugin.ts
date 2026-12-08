@@ -1019,7 +1019,7 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     if (!this.panelEl) return;
     const w = this.host.rootEl.clientWidth;
     const h = this.host.rootEl.clientHeight;
-    const contentMode = this.host.rootEl.dataset.stHeightMode === 'content';
+    const contentMode = this.isContentHeight();
     const isDrawer =
       (this.getPosition() === 'right' && w > 0 && w < DRAWER_WIDTH_BREAKPOINT) ||
       (this.getPosition() === 'bottom' && !contentMode && h > 0 && h < DRAWER_HEIGHT_BREAKPOINT);
