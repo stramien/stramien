@@ -10,6 +10,12 @@ import { BLANK_SET_KEY, secondFilterCondition } from './filter-engine.js';
 
 const englishText: Translate = createTranslator(() => undefined);
 
+/**
+ * Lower bound of a date range with only an end date. The filter engine has no open lower
+ * bound for dates; the inputs show this sentinel as empty and the summaries as `≤ end`.
+ */
+export const EARLIEST_DAY = '0001-01-01';
+
 // Digits with `.` or `,` separators (grouping or decimal, decided by parseLocaleNumber)
 const NUM = String.raw`[-+]?(?:\d+(?:[.,]\d+)*(?:[.,]\d*)?|[.,]\d+)`;
 const COMPARISON = new RegExp(String.raw`^(<=|>=|!=|<>|≠|≤|≥|<|>|=)?\s*(${NUM})$`);
@@ -93,8 +99,16 @@ export function formatNumberFilterText(model: NumberFilterModel, locale?: string
   return `${symbol}${formatLocaleNumber(model.value, locale)}`;
 }
 
-/** A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`. */
-export function describeFilterModel(model: ColumnFilterModel, t: Translate = englishText): string {
+/**
+ * A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`.
+ * Numbers use the decimal separator of `locale` (the grid's `locale`; `undefined` means the
+ * runtime default).
+ */
+export function describeFilterModel(
+  model: ColumnFilterModel,
+  t: Translate = englishText,
+  locale?: string,
+): string {
   const second = secondFilterCondition(model);
   if (second) {
     const {
@@ -103,16 +117,30 @@ export function describeFilterModel(model: ColumnFilterModel, t: Translate = eng
       ...first
     } = model as Exclude<ColumnFilterModel, SetFilterModel>;
     const join = t(model.filterType !== 'set' && model.join === 'or' ? 'filterOr' : 'filterAnd');
-    return `${describeCondition(first as ColumnFilterModel, t)} ${join} ${describeCondition(second, t)}`;
+    return `${describeCondition(first as ColumnFilterModel, t, locale)} ${join} ${describeCondition(second, t, locale)}`;
   }
-  return describeCondition(model, t);
+  return describeCondition(model, t, locale);
 }
 
-function describeCondition(model: ColumnFilterModel, t: Translate): string {
+const SUMMARY_SYMBOL_BY_OPERATOR: Partial<Record<NumberFilterOperator, string>> = {
+  ...SYMBOL_BY_OPERATOR,
+  equals: '=',
+  notEqual: '≠',
+  lessThanOrEqual: '≤',
+  greaterThanOrEqual: '≥',
+};
+
+function describeCondition(
+  model: ColumnFilterModel,
+  t: Translate,
+  locale: string | undefined,
+): string {
   if ('operator' in model) {
     if (model.operator === 'blank') return t('filterBlank');
     if (model.operator === 'notBlank') return t('filterNotBlank');
   }
+  const num = (value: number | null | undefined) =>
+    value == null ? '' : formatLocaleNumber(value, locale);
   switch (model.filterType) {
     case 'set': {
       if (model.values.length !== 1) return t('selectedCount', { count: model.values.length });
@@ -120,22 +148,20 @@ function describeCondition(model: ColumnFilterModel, t: Translate): string {
       return only === BLANK_SET_KEY ? t('blankValue') : only;
     }
     case 'number': {
-      if (model.operator === 'inRange') return `${model.value ?? ''}–${model.valueTo ?? ''}`;
-      const symbol =
-        model.operator === 'equals'
-          ? '='
-          : model.operator === 'notEqual'
-            ? '≠'
-            : model.operator === 'lessThanOrEqual'
-              ? '≤'
-              : model.operator === 'greaterThanOrEqual'
-                ? '≥'
-                : (SYMBOL_BY_OPERATOR[model.operator] ?? '');
-      return `${symbol} ${model.value ?? ''}`.trim();
+      if (model.operator === 'inRange') return `${num(model.value)}–${num(model.valueTo)}`;
+      const symbol = SUMMARY_SYMBOL_BY_OPERATOR[model.operator] ?? '';
+      return `${symbol} ${num(model.value)}`.trim();
     }
     case 'date': {
       const v = model.value ?? '';
-      if (model.operator === 'inRange') return `${v}–${model.valueTo ?? ''}`;
+      if (model.operator === 'inRange') {
+        // An open start (the popover's EARLIEST_DAY) or end reads as one bound, not a range
+        const from = v === EARLIEST_DAY ? '' : v;
+        const to = model.valueTo ?? '';
+        if (!from && to) return `≤ ${to}`;
+        if (from && !to) return `≥ ${from}`;
+        return `${from}–${to}`;
+      }
       if (model.operator === 'before') return t('summaryBefore', { value: v });
       if (model.operator === 'after') return t('summaryAfter', { value: v });
       return v;

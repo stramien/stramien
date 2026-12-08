@@ -3,17 +3,14 @@ import type {
   NumberFilterCondition,
   TextFilterCondition,
 } from '../api/types.js';
+import { EARLIEST_DAY } from '../pipeline/filter-text.js';
 
 /**
  * Turns filter inputs into filter conditions and back, for both the column filter popover
  * and the filter panel, so the two build the same models and show each other's filters.
  */
 
-/**
- * Lower bound of a date range with only an end date. The filter engine has no open lower
- * bound for dates; the inputs show this sentinel as empty.
- */
-export const EARLIEST_DAY = '0001-01-01';
+export { EARLIEST_DAY };
 
 export type FilterConditionKind = 'text' | 'number' | 'date';
 export type AnyFilterCondition = TextFilterCondition | NumberFilterCondition | DateFilterCondition;

@@ -277,7 +277,7 @@ export interface RendererCallbacks<TData> {
   getSortModel: () => SortModelItem[];
   getFilterModel: () => FilterModel;
   getQuickFilterText: () => string;
-  /** The grid's `locale`, for numbers typed in the floating number filter. */
+  /** The grid's `locale`, for numbers in the floating number filter and filter summaries. */
   getLocale: () => string | undefined;
   getGlobalSearchConfig: () => Required<GlobalSearchConfig> | null;
   getColumnChooserEnabled: () => boolean;
@@ -3688,7 +3688,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
         }
       }
       if (combined && current) {
-        control.value = describeFilterModel(current, this.callbacks.translate);
+        control.value = describeFilterModel(
+          current,
+          this.callbacks.translate,
+          this.callbacks.getLocale(),
+        );
         control.title = control.value;
         continue;
       }
@@ -3702,7 +3706,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     for (const [colId, cell] of this.floatingSummaryCells.entries()) {
       const model = filterModel[colId];
-      const text = model ? describeFilterModel(model, this.callbacks.translate) : '';
+      const text = model
+        ? describeFilterModel(model, this.callbacks.translate, this.callbacks.getLocale())
+        : '';
       const existing = cell.querySelector<HTMLElement>(':scope > .st-floating-summary');
       if (!model) {
         existing?.remove();

@@ -48,10 +48,20 @@ export function parseLocalDate(value: string): Date | null {
   return localDate(Number(match[1]), Number(match[2]), Number(match[3]));
 }
 
+/**
+ * UTC milliseconds of a year, month (0-11) and day. Unlike `Date.UTC`, years 0-99 stay those
+ * years instead of becoming 1900-1999, so `0001-01-01` comes before `1850-06-01`.
+ */
+function utcDayMs(year: number, month: number, day: number): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, day);
+  return date.getTime();
+}
+
 /** Local calendar day of a Date, as a comparable day number (UTC ms of that y/m/d). */
 function dayOf(d: Date): number | null {
   if (Number.isNaN(d.getTime())) return null;
-  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return utcDayMs(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
 /** A date-time with a time zone: `Z` or an offset such as `+05:00` after the time. */
@@ -81,7 +91,7 @@ export function toLocalDayMs(value: unknown): number | null {
     const y = Number(dateOnly[1]);
     const m = Number(dateOnly[2]);
     const d = Number(dateOnly[3]);
-    return localDate(y, m, d) ? Date.UTC(y, m - 1, d) : null;
+    return localDate(y, m, d) ? utcDayMs(y, m - 1, d) : null;
   }
   if (ZONED_DATE_TIME.test(str)) return dayOf(new Date(Date.parse(str.replace(' ', 'T'))));
   const parsed = Date.parse(str);
