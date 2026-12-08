@@ -1308,11 +1308,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * changed (`'data'`: the active match stays when it still exists).
    */
   private refreshFind(reason: 'query' | 'data'): void {
+    const dirty = reason === 'data' ? this.findDirtyRows : null;
+    this.findDirtyRows = null;
     if (!this.findQuery.trim() && this.findTotal === 0 && !this.findActive) {
       this.renderer?.setFindState(null);
       return;
     }
-    this.computeFind(reason === 'data' ? this.findDirtyRows : null);
+    this.computeFind(dirty);
     if (reason === 'query') {
       this.findActive = findMatchAt(this.findCells, 0);
     } else if (this.findActive && findIndexOf(this.findCells, this.findActive) === -1) {
@@ -3542,6 +3544,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.refreshTimers.push(
         setInterval(() => {
           if (this.destroyed || document.visibilityState === 'hidden') return;
+          // The cells read the clock: cached find counts are stale
+          this.findCacheKey = '';
           this.renderer.refreshCells(undefined, ids);
         }, interval),
       );
@@ -4036,6 +4040,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     try {
       this.recomputeDataOnly(changes);
     } finally {
+      // Not counted (a recompute path without find): these rows' cached counts are stale
+      if (this.findDirtyRows !== null) this.findCacheKey = '';
       this.findDirtyRows = null;
     }
 
@@ -5349,6 +5355,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       refreshCells: (params?: RefreshCellsParams) => {
         if (this.destroyed) return;
+        // The cells read something the grid does not see: cached find counts are stale
+        this.findCacheKey = '';
         this.renderer.refreshCells(
           params?.rowIds ? new Set(params.rowIds.map(String)) : undefined,
           params?.columns ? new Set(params.columns) : undefined,

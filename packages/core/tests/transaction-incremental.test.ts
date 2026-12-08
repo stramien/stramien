@@ -399,6 +399,40 @@ describe('applyTransaction matches setRowData', () => {
   });
 });
 
+describe('find counts after paths that skip the transaction recount', () => {
+  it('counts every match again after refreshCells', () => {
+    let prefix = 'a';
+    const api = mount<Row>({
+      columnDefs: [{ field: 'name', valueFormatter: ({ value }) => `${prefix}${value as string}` }],
+      rowData: makeRows(5),
+      getRowId: ({ data }) => String(data.id),
+      findSearchValue: 'bname',
+    });
+    prefix = 'b';
+    api.refreshCells();
+    api.applyTransaction({ update: [{ id: 0, name: 'x', city: 'x', score: 0 }] });
+    expect(api.findGetTotalMatches()).toBe(4);
+  });
+
+  it('matches setRowData when a transaction re-renders everything (first rows of a grouped grid)', () => {
+    const opts = (): GridOptions<Row> => ({
+      columnDefs: [{ field: 'team', rowGroup: true }, { field: 'name' }],
+      rowData: [],
+      getRowId: ({ data }) => String(data.id),
+      findSearchValue: 'name 1',
+    });
+    const viaTx = mount(opts());
+    const viaSet = mount(opts());
+    const rows = makeRows(30);
+    viaTx.applyTransaction({ add: rows.slice(0, 20) });
+    viaTx.applyTransaction({ add: rows.slice(20) });
+    viaTx.applyTransaction({ update: [{ ...rows[3]!, name: 'name 1 three' }] });
+    viaSet.setRowData(rows.map((r) => (r.id === 3 ? { ...r, name: 'name 1 three' } : r)));
+    expect(view(viaTx)).toEqual(view(viaSet));
+    expect(viaTx.findGetTotalMatches()).toBe(12);
+  });
+});
+
 describe('applyTransaction works on the rows it names', () => {
   it('reads the cells of only the updated row, also while find is active', () => {
     let getterCalls = 0;
