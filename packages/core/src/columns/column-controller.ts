@@ -599,11 +599,12 @@ export class ColumnController<TData = Record<string, unknown>> {
     // derived from a field (or generated) take a suffix around them instead.
     const explicitIds = new Set<string>();
     for (const { merged } of leaves) {
-      if (merged.colId !== undefined && !usedIds.has(merged.colId)) explicitIds.add(merged.colId);
+      if (merged.colId != null && !usedIds.has(merged.colId)) explicitIds.add(merged.colId);
     }
 
     for (const { merged, groupPath } of leaves) {
-      const explicit = merged.colId;
+      // A null colId (from JS or a framework binding) counts as not given
+      const explicit = merged.colId ?? undefined;
       const baseId = explicit ?? merged.field ?? `col_${leafIdx}`;
       leafIdx++;
       let colId = baseId;

@@ -106,6 +106,11 @@ describe('explicit colIds win over derived ones (C65)', () => {
     expect(colIds([{ field: 'a' }, { field: 'a' }, { colId: 'a_1' }])).toEqual(['a', 'a_2', 'a_1']);
   });
 
+  it('treats a null colId as not given', () => {
+    const defs = [{ field: 'a' }, { colId: null, field: 'a' }] as unknown as ColumnDefItem<Row>[];
+    expect(colIds(defs)).toEqual(['a', 'a_1']);
+  });
+
   it('keeps the first of two equal explicit colIds and warns once', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const columnDefs: ColumnDefItem<Row>[] = [
