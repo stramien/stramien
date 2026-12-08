@@ -135,6 +135,14 @@ describe('detail panel ResizeObserver', () => {
     api.setRowExpanded('5', false);
     expect(observer.unobserveCalls).toContain(panel5);
     expect(observer.observed.has(panel5)).toBe(false);
+
+    // A full render builds the panels again and keeps the observer
+    api.updateOptions({ columnDefs: [{ field: 'name', width: 220 }] });
+    expect(observers.length).toBe(constructed);
+    const panel1 = panel('1')!;
+    expect(panel1).not.toBeNull();
+    expect(observer.observed.has(panel1)).toBe(true);
+    for (const target of observer.observed) expect(target.isConnected).toBe(true);
     api.destroy();
   });
 
@@ -221,6 +229,16 @@ describe('autoHeight measuring', () => {
     api.applyTransaction({ update: [{ id: Number(id), name: 'Changed', notes: 'Longer notes' }] });
     expect([...measuredIds()]).toEqual([id]);
     expect(measured).toHaveLength(2);
+  });
+
+  it('measures every rendered row again when widths changed during a resize drag', () => {
+    const { viewport, api, measured, renderedIds, measuredIds } = setup();
+    syncFrames();
+    // Mid-drag width updates skip measuring; a scroll render meanwhile measures every row
+    api.setColumnWidth('notes', 300, false);
+    measured.length = 0;
+    scrollBody(viewport, 72 * 8);
+    expect([...measuredIds()].sort()).toEqual([...renderedIds()].sort());
   });
 
   it('measures every rendered row again after a column resize', () => {

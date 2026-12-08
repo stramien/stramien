@@ -739,6 +739,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private readonly heightIndex = new VirtualHeightIndex();
   private readonly measuredRowHeights = new Map<string, number>();
   private readonly measuredDetailHeights = new Map<string, number>();
+  /** Column widths `measuredRowHeights` were measured at (see `columnWidthKey`). */
+  private measuredColumnWidthKey = '';
   private lastMeasuredRowHeightPx = 40;
   private renderedVirtualRange: { start: number; end: number; virtualized: boolean } = {
     start: 0,
@@ -5608,6 +5610,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const hasAutoHeight = this.callbacks.hasAutoHeightColumns() && !this.cardMode;
     const minHeight = this.rowHeightPx;
 
+    if (hasAutoHeight) {
+      // Wrapped text is as tall as its column is narrow: other widths, other heights
+      const widthKey = this.columnWidthKey();
+      if (widthKey !== this.measuredColumnWidthKey) {
+        this.measuredRowHeights.clear();
+        this.measuredColumnWidthKey = widthKey;
+      }
+    }
+
     if (hasAutoHeight && this.renderedRowIds.length > 0) {
       // Batched clear -> read -> write across the rows to measure (avoids per-row layout
       // thrash). A pooled row whose content and height inputs did not change since it was
@@ -5648,6 +5659,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.renderedDetailEls.length > 0) this.positionDetailPanels();
 
     this.syncMeasuredHeightsToIndex(anchorScrollTop);
+  }
+
+  /** The displayed columns' widths, one key. */
+  private columnWidthKey(): string {
+    const zones = this.callbacks.getColumnsByZone();
+    let key = '';
+    for (const col of [...zones.left, ...zones.center, ...zones.right]) {
+      key += `${col.colId}:${col.width},`;
+    }
+    return key;
   }
 
   private positionDetailPanels(): void {
