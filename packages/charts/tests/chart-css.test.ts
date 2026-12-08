@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createChart } from '../src/chart.js';
 
 /** The stylesheet without its comments, which may name light-dark() or tokens. */
 const read = (p: string) =>
@@ -152,5 +153,91 @@ describe('chart CSS cleanup', () => {
   it('has no [hidden] rules beyond the global one', () => {
     const hiddenRules = chartsCss.match(/[\w-]\[hidden\]/g) ?? [];
     expect(hiddenRules).toEqual([]);
+  });
+});
+
+describe('touch-sized chart panel selects', () => {
+  it('gives the panel selects 16px text and a 40px height on a coarse pointer', () => {
+    // Under 16px, iOS Safari zooms the page when the select gets focus
+    const media = blockBody(chartsCss, '@media (pointer: coarse)');
+    const rule = blockBody(media, '.st-chart-panel-select');
+    expect(declarations(rule, 'font-size')).toEqual(['16px']);
+    expect(declarations(rule, 'min-height')).toEqual(['40px']);
+  });
+});
+
+describe('reset-guard.css reaches every HTML element of a rendered chart', () => {
+  const guardCss = read('packages/core/src/styles/reset-guard.css');
+  /** The guard's selectors for elements (not pseudo-elements), split at top-level commas. */
+  const guardSelector = (() => {
+    const list = guardCss.slice(0, guardCss.indexOf('{'));
+    const out: string[] = [];
+    let depth = 0;
+    let cur = '';
+    for (const ch of list) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) {
+        out.push(cur.trim());
+        cur = '';
+      } else cur += ch;
+    }
+    out.push(cur.trim());
+    return out.filter((s) => !s.includes('::')).join(',');
+  })();
+
+  const hosts: HTMLElement[] = [];
+  afterEach(() => {
+    for (const h of hosts) h.remove();
+    hosts.length = 0;
+  });
+
+  const rows = [
+    { region: 'EMEA', revenue: 420, profit: 140 },
+    { region: 'Americas', revenue: 310, profit: 95 },
+  ];
+
+  /** HTML elements in the chart that an unlayered reset (Tailwind 3's preflight) would still reach. */
+  function unguarded(host: HTMLElement): string[] {
+    // The table's rows and cells are left out: the table sits in the clipped, guarded
+    // .st-chart-data box, so what a reset does to them is never seen
+    return [...host.querySelectorAll('.st-chart, .st-chart *')]
+      .filter((el) => el instanceof HTMLElement && !el.matches(guardSelector))
+      .filter((el) => !el.closest('.st-chart-data-table') || el.matches('.st-chart-data-table'))
+      .map((el) => `${el.tagName.toLowerCase()}.${el.className || '(no class)'}`);
+  }
+
+  it.each(['column', 'line', 'pie'] as const)(
+    '%s chart: legend, tooltip and data table',
+    (type) => {
+      const host = document.createElement('div');
+      host.className = 'user-page';
+      document.body.appendChild(host);
+      hosts.push(host);
+      const chart = createChart(host, {
+        data: rows,
+        type,
+        title: 'Sales',
+        category: 'region',
+        values: type === 'pie' ? ['revenue'] : ['revenue', 'profit'],
+      });
+      // The tooltip is built on focus
+      host.querySelector<SVGElement>('[role="graphics-symbol"]')!.focus();
+      expect(host.querySelector<HTMLElement>('.st-chart-tooltip')!.hidden).toBe(false);
+      expect(host.querySelector('.st-chart-legend-item')).not.toBeNull();
+      expect(host.querySelector('.st-chart-data table')).not.toBeNull();
+
+      expect(unguarded(host)).toEqual([]);
+      chart.destroy();
+    },
+  );
+
+  it('styles the tooltip value by class, not by tag', () => {
+    // Tailwind 3's preflight sets strong { font-weight: bolder }: the value's st- class lets
+    // reset-guard.css undo it, and the weight is set on that class
+    expect(chartsCss).not.toMatch(/\.st-chart-tooltip-row strong\b/);
+    expect(declarations(blockBody(chartsCss, '.st-chart-tooltip-value'), 'font-weight')).toEqual([
+      '600',
+    ]);
   });
 });

@@ -432,7 +432,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .st-chart-tooltip-row strong {
+  /* By class: the st- class lets reset-guard.css undo a reset's strong { font-weight: bolder } */
+  .st-chart-tooltip-value {
     color: var(--st-text-primary);
     font-weight: 600;
   }
@@ -621,6 +622,14 @@
   .st-chart-panel-select:focus-visible {
     outline: var(--st-focus-ring, 2px solid var(--st-accent));
     outline-offset: 1px;
+  }
+
+  /* Touch: 16px text so iOS Safari does not zoom on focus, and a 40px target, as the grid's popover selects */
+  @media (pointer: coarse) {
+    .st-chart-panel-select {
+      min-height: 40px;
+      font-size: 16px;
+    }
   }
 
   .st-chart-values {

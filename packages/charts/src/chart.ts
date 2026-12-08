@@ -668,7 +668,9 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     const total = isScatter ? model.scatterPoints.length : model.categories.length;
     const shown = Math.min(total, MAX_TABLE_ROWS);
 
+    // st- classes put the table in reset-guard.css's reach, with the legend and tooltip parts
     const table = document.createElement('table');
+    table.className = 'st-chart-data-table';
     const caption = table.createCaption();
     caption.textContent =
       shown < total
@@ -805,6 +807,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
       }
 
       const lbl = document.createElement('span');
+      lbl.className = 'st-chart-legend-label';
       lbl.textContent = item.label;
 
       btn.append(swatch, lbl);
@@ -853,8 +856,10 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
       const row = document.createElement('div');
       row.className = 'st-chart-tooltip-row';
       const nameSpan = document.createElement('span');
+      nameSpan.className = 'st-chart-tooltip-name';
       nameSpan.textContent = datum.seriesLabel;
       const valSpan = document.createElement('strong');
+      valSpan.className = 'st-chart-tooltip-value';
       valSpan.textContent =
         datum.percentage !== undefined
           ? `${datum.formattedValue} (${datum.percentage.toFixed(1)}%)`
