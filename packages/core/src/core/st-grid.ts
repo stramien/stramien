@@ -65,6 +65,9 @@ import {
   buildHtmlTable,
   downloadBlob,
   downloadCsvFile,
+  neutraliseFormula,
+  stripFormulaGuard,
+  toTsvField,
 } from '../export/csv-exporter.js';
 import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
@@ -1635,8 +1638,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private handlePaste(text: string, focused: GridFocusPosition | null): void {
     const cfg = this.options.cellSelection;
     if (!cfg || (typeof cfg === 'object' && cfg.paste === false)) return;
-    const table = parseClipboardTable(text);
+    let table = parseClipboardTable(text);
     if (table.length === 0) return;
+    // Undo the `'` that copy puts before formula-like text, so a copy within the grid
+    // pastes back unchanged
+    if (this.options.clipboardSanitizeFormulas !== false) {
+      table = table.map((row) => row.map(stripFormulaGuard));
+    }
     const bounds =
       this.getCellRangeBounds() ??
       (focused
@@ -2465,7 +2473,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /**
    * Copies cells as tab-separated text. Ctrl/Cmd+C copies the selected block of cells, else
    * the selected rows, else the focused cell. From the context menu: the block or the
-   * selected rows only when the clicked cell is part of them, else just that cell.
+   * selected rows only when the clicked cell is part of them, else just that cell. A cell
+   * with a tab or line break is quoted, as spreadsheets do; formula-like text gets a `'`
+   * unless `clipboardSanitizeFormulas` is `false`.
    */
   private handleCopy(
     rowIndex: number,
@@ -2484,7 +2494,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       colIndex <= range.right;
     // The block to copy: formatted cell text by row and column, and its columns
     let block: { rows: RowNode<TData>[]; cols: ResolvedColDef<TData, unknown>[] } | null = null;
-    let single: { col: ResolvedColDef<TData, unknown>; text: string } | null = null;
+    let single: { col: ResolvedColDef<TData, unknown>; text: string; raw?: unknown } | null = null;
     if (range && (range.bottom > range.top || range.right > range.left) && (!fromMenu || inRange)) {
       block = {
         rows: this.rowModel.getDisplayedNodes().slice(range.top, range.bottom + 1),
@@ -2513,25 +2523,30 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         single = {
           col,
           text: getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+          raw,
         };
       }
     }
 
-    const tsvCell = (text: string) => text.replace(/[\t\r\n]+/g, ' ');
+    // Formula-like text gets a `'` (as in CSV export) so a spreadsheet shows it as text
+    const sanitize = this.options.clipboardSanitizeFormulas !== false;
+    const safe = (text: string, raw?: unknown) => (sanitize ? neutraliseFormula(text, raw) : text);
     let text: string;
     let html: string | null = null;
     if (block) {
       const cols = block.cols.filter((c) => !isUtilityColumn(c) && !c.hide);
       const body = block.rows.map((node) =>
-        cols.map((col) =>
-          getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api, {
-            implicitFormat: false,
-          }),
-        ),
+        cols.map((col) => {
+          const raw = getRawCellValue(node, col, this.api);
+          return safe(
+            getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+            raw,
+          );
+        }),
       );
-      const header = withHeaders ? cols.map((c) => c.headerName) : null;
+      const header = withHeaders ? cols.map((c) => safe(c.headerName)) : null;
       text = [...(header ? [header] : []), ...body]
-        .map((r) => r.map(tsvCell).join('\t'))
+        .map((r) => r.map(toTsvField).join('\t'))
         .join('\n');
       if (this.options.copyHtml !== false) {
         html = buildHtmlTable(
@@ -2541,9 +2556,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         );
       }
     } else if (single) {
-      text = withHeaders
-        ? `${tsvCell(single.col.headerName)}\n${tsvCell(single.text)}`
-        : single.text;
+      const value = toTsvField(safe(single.text, single.raw));
+      text = withHeaders ? `${toTsvField(safe(single.col.headerName))}\n${value}` : value;
     } else {
       return;
     }

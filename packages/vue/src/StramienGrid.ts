@@ -446,6 +446,7 @@ const OPTION_KEYS = [
   'truncatedTextTooltip',
   'columnMenuInsights',
   'copyHtml',
+  'clipboardSanitizeFormulas',
   'searchSyntax',
   'locale',
   'cellSelectionSummary',
@@ -638,6 +639,10 @@ export const StramienGrid = defineComponent({
     contextMenu: { type: Boolean as PropType<boolean | undefined>, default: undefined },
     columnMenuInsights: { type: Boolean as PropType<boolean | undefined>, default: undefined },
     copyHtml: { type: Boolean as PropType<boolean | undefined>, default: undefined },
+    clipboardSanitizeFormulas: {
+      type: Boolean as PropType<boolean | undefined>,
+      default: undefined,
+    },
     searchSyntax: { type: Boolean as PropType<boolean | undefined>, default: undefined },
     locale: { type: String as PropType<string | undefined>, default: undefined },
     cellSelectionSummary: { type: Boolean as PropType<boolean | undefined>, default: undefined },

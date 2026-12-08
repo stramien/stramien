@@ -1791,6 +1791,16 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   copyHtml?: boolean;
   /**
+   * Copying cells prefixes text a spreadsheet would run as a formula (starting with `=`, `+`,
+   * `-`, `@`, tab or carriage return) with `'`, by the same rule as
+   * `CsvExportParams.sanitizeFormulas`: numbers such as `-5` are left as they are. Applies to
+   * the text and the HTML table on the clipboard. Pasting into the grid drops that `'` again,
+   * so a copy within the grid round-trips; an apostrophe typed on purpose before one of those
+   * characters is dropped too (`'abc` keeps it). `false` copies and pastes text unchanged.
+   * Default: `true`.
+   */
+  clipboardSanitizeFormulas?: boolean;
+  /**
    * Opens the grid's own menu on a right-click on a body cell (and with the context menu key
    * or Shift+F10 on the focused cell): Copy, Copy with headers and Export CSV (client-side
    * rows, or with `csvExport`), or the items from `getContextMenuItems`. Cells being edited and detail panels keep the browser's
