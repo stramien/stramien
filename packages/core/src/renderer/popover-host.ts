@@ -3,8 +3,8 @@ import type { HeaderControlRole } from './header-controls.js';
 import type { RendererContext } from './renderer-context.js';
 
 /**
- * What the popover needs from the header while the header still lives in DomRenderer: which
- * header control a trigger is, and how to put focus back on one after a header rebuild.
+ * What the popover needs from the header (HeaderView): which header control a trigger is,
+ * and how to put focus back on one after a header rebuild.
  */
 export interface PopoverHeaderHooks {
   /** The header's root element: triggers inside it may be header controls. */
@@ -203,7 +203,7 @@ export class PopoverHost {
 
   /**
    * Moves the open popover to `next`, the new button of a header rebuild for the same column
-   * and role as the replaced one (see DomRenderer.reanchorHeaderPopover).
+   * and role as the replaced one (see HeaderView.reanchorHeaderPopover).
    */
   moveTo(next: HTMLElement): void {
     const trigger = this.activePopoverTrigger;

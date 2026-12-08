@@ -35,7 +35,7 @@ export { fillTarget } from './fill-handle-view.js';
 export type { FindRenderState } from './find-view.js';
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
-import { columnAccessibleName, ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
+import { ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
@@ -43,7 +43,6 @@ import {
   getCellSubtitle,
   getFormattedCellValue,
   getRawCellValue,
-  resolveColumnFilterType,
 } from '../pipeline/filter-engine.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { CardLayout } from './card-layout.js';
@@ -62,13 +61,13 @@ import { FilterPopover } from './filter-popover.js';
 import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
 import { GroupBarView } from './group-bar-view.js';
-import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
+import { HeaderView, setHeaderCellWidth } from './header-view.js';
 import { PaginationView } from './pagination-view.js';
 import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import { RowAnimator } from './row-animator.js';
 import { RowDragController } from './row-drag.js';
-import { CHEVRON_ICON, FILTER_ICON, MENU_ICON, svgIcon } from './svg-icon.js';
+import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
 import { ToolbarView } from './toolbar-view.js';
 import { TreeRowDecorator } from './tree-rows.js';
 import {
@@ -418,30 +417,6 @@ interface ColumnWindow {
 const MIN_COLUMNS_TO_WINDOW = 8;
 /** Extra width rendered on each side of the visible center columns (px, at least). */
 const COLUMN_OVERSCAN_PX = 240;
-/** A resize handle gesture becomes a resize once the pointer has moved this far (px). */
-const RESIZE_DRAG_THRESHOLD_PX = 2;
-/** Alt+ArrowLeft/Right on a header cell resizes its column by this much (px)... */
-const KEYBOARD_RESIZE_STEP_PX = 10;
-/** ...and by this much with Shift. */
-const KEYBOARD_RESIZE_LARGE_STEP_PX = 50;
-/**
- * Space between the header buttons and the header cell's end edge (`.st-header-actions`): the
- * hidden state's inset and the shown state's end margin.
- */
-const HEADER_ACTIONS_INSET_PX = 4;
-/**
- * Header cells narrower than this get `.st-header-narrow`: on touch screens, where the filter
- * and menu buttons always show at 28px each, the filter button folds into the column menu
- * (its Filter… item) there, so the label keeps room (st-grid.css).
- */
-const HEADER_NARROW_PX = 120;
-
-/** Sets a header cell's width, and whether it counts as narrow (HEADER_NARROW_PX). */
-function setHeaderCellWidth(cell: HTMLElement, width: number): void {
-  cell.style.width = `${width}px`;
-  cell.classList.toggle('st-header-narrow', width < HEADER_NARROW_PX);
-}
-
 /**
  * True when a column's rendered cell can change although its own value did not: it has no
  * field of its own, or derives its output through a getter, formatter, renderer or a per-row
@@ -505,6 +480,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private rowDrag!: RowDragController<TData>;
   /** `ColDef.movable`: dragging a header cell to move its column. */
   private columnDrag!: ColumnDragController<TData>;
+  /** The header cells, the header group rows, the header's tab stop, focus and keys. */
+  private headerView!: HeaderView<TData>;
 
   private surfaceEl!: HTMLDivElement;
   private loadingBarEl!: HTMLDivElement;
@@ -627,17 +604,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private readonly activeGestures = new Set<() => void>();
   /**
-   * Row counts used for aria-rowindex / aria-rowcount (header group rows, pinned rows; the
-   * floating filter row's is floatingFilterRow.rowCount).
+   * Row counts used for aria-rowindex / aria-rowcount (pinned rows; the header group rows'
+   * is headerView.groupRowCount, the floating filter row's floatingFilterRow.rowCount).
    */
-  private headerGroupRowCount = 0;
   private pinnedTopRowCount = 0;
   private pinnedBottomRowCount = 0;
   private ariaCellIdCounter = 0;
   private readonly appliedCellClasses = new WeakMap<HTMLElement, string[]>();
   private readonly anchorName: string;
-  /** The column whose header cell is the header row's tab stop (the body keeps its own). */
-  private headerTabStopColId: string | null = null;
   /**
    * The context menu (`contextMenu`): its own element, as it opens at the pointer. Created
    * with the shell, then handed to contextMenuView, which owns it.
@@ -799,7 +773,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     this.columnMenus = new ColumnMenus<TData>(this.ctx, {
       popoverHost: this.popoverHost,
-      headerCellFor: (colId) => this.headerCellFor(colId),
+      headerCellFor: (colId) => this.headerView.headerCellFor(colId),
       openFilterPopover: (col, trigger, returnTo) =>
         this.filterPopover.open(col, trigger, returnTo),
       groupBarView: this.groupBarView,
@@ -863,7 +837,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     this.filterPopover = new FilterPopover<TData>(this.ctx, {
       popoverHost: this.popoverHost,
-      restoreHeaderFocus: (colId, role) => this.restoreHeaderFocus(colId, role),
+      restoreHeaderFocus: (colId, role) => this.headerView.restoreHeaderFocus(colId, role),
       floatingControlFor: (colId) => this.floatingFilterRow.controlFor(colId),
       getFilterModel: () => this.callbacks.getFilterModel(),
       getDistinctValues: (colId) => this.callbacks.getDistinctValues(colId),
@@ -874,7 +848,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       leftEl: this.floatingLeftEl,
       centerInnerEl: this.floatingCenterInnerEl,
       rightEl: this.floatingRightEl,
-      getHeaderGroupRowCount: () => this.headerGroupRowCount,
+      getHeaderGroupRowCount: () => this.headerView.groupRowCount,
       updateAriaRowCount: () => this.updateAriaRowCount(),
       openFilterPopover: (col, trigger) => this.filterPopover.open(col, trigger),
       getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
@@ -975,6 +949,38 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyCenterEl: this.bodyCenterEl,
       setScrollPosition: (position) => this.setScrollPosition(position),
       closePopovers: () => this.popoverHost.close(),
+    });
+    this.headerView = new HeaderView<TData>(this.ctx, {
+      getColumnsByZone: () => this.callbacks.getColumnsByZone(),
+      getHeaderGroupRows: () => this.callbacks.getHeaderGroupRows(),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getSortModel: () => this.callbacks.getSortModel(),
+      getFilterModel: () => this.callbacks.getFilterModel(),
+      getSelectionConfig: () => this.callbacks.getSelectionConfig(),
+      getHeaderCheckboxState: () => this.callbacks.getHeaderCheckboxState(),
+      onToggleHeaderCheckbox: () => this.callbacks.onToggleHeaderCheckbox(),
+      getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
+      getTreeColumnId: () => this.callbacks.getTreeColumnId(),
+      onToggleSort: (colId, multiSort) => this.callbacks.onToggleSort(colId, multiSort),
+      onAutoSizeColumn: (colId) => this.callbacks.onAutoSizeColumn(colId),
+      onResizeColumn: (colId, width, finished) =>
+        this.callbacks.onResizeColumn(colId, width, finished),
+      surfaceEl: this.surfaceEl,
+      headerGroupsRootEl: this.headerGroupsRootEl,
+      headerRootEl: this.headerRootEl,
+      headerLeftEl: this.headerLeftEl,
+      headerCenterInnerEl: this.headerCenterInnerEl,
+      headerRightEl: this.headerRightEl,
+      popoverHost: this.popoverHost,
+      columnMenus: this.columnMenus,
+      filterPopover: this.filterPopover,
+      columnDrag: this.columnDrag,
+      createExpandAllButton: () => this.treeRows.createExpandAllButton(),
+      setOwnTabStop: (target) => this.setOwnTabStop(target),
+      refreshCachedSyncCenterEls: () => this.refreshCachedSyncCenterEls(),
+      ownedCells: () => this.ownedCells(),
+      isColumnOutsideWindow: (colId) => this.colWindow.active && !this.isColumnRendered(colId),
+      withAllColumnsRendered: (fn) => this.withAllColumnsRendered(fn),
     });
     this.rowAnimator = new RowAnimator({
       isAnimateRows: () => this.callbacks.isAnimateRows(),
@@ -1247,8 +1253,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       { rootEl: this.rootEl, anchorName: this.anchorName, signal: this.lifetime.signal },
       {
         headerRootEl: () => this.headerRootEl,
-        headerControlOf: (el) => this.headerControlOf(el),
-        restoreHeaderFocus: (colId, role) => this.restoreHeaderFocus(colId, role),
+        headerControlOf: (el) => this.headerView.headerControlOf(el),
+        restoreHeaderFocus: (colId, role) => this.headerView.restoreHeaderFocus(colId, role),
       },
     );
 
@@ -1477,7 +1483,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.card.sync();
     this.syncGridRole();
     this.renderToolbar();
-    this.renderHeaderGroups();
+    this.headerView.renderHeaderGroups();
     this.renderHeader();
     this.renderFloatingFilters();
     this.renderPinnedRows();
@@ -1633,86 +1639,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return true;
   }
 
-  renderHeaderGroups(): void {
-    const groupRows = this.callbacks.getHeaderGroupRows();
-    this.headerGroupRowCount = groupRows.length;
-    this.headerRootEl.setAttribute('aria-rowindex', String(groupRows.length + 1));
-    if (groupRows.length === 0) {
-      this.headerGroupsRootEl.hidden = true;
-      this.headerGroupsRootEl.replaceChildren();
-      this.refreshCachedSyncCenterEls();
-      return;
-    }
-
-    this.headerGroupsRootEl.hidden = false;
-    this.headerGroupsRootEl.replaceChildren();
-    const zones = this.callbacks.getColumnsByZone();
-    const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
-    const flatIndexById = new Map<string, number>();
-    for (const col of [...zones.left, ...zones.center, ...zones.right]) {
-      flatIndexById.set(col.colId, flatIndexById.size);
-    }
-
-    groupRows.forEach((rowZones, level) => {
-      const rowEl = document.createElement('div');
-      rowEl.className = 'st-header-group-row';
-      rowEl.setAttribute('role', 'row');
-      rowEl.setAttribute('aria-rowindex', String(level + 1));
-
-      const leftEl = document.createElement('div');
-      leftEl.className = 'st-zone-left';
-      const centerEl = document.createElement('div');
-      centerEl.className = 'st-zone-center';
-      const centerInnerEl = document.createElement('div');
-      centerInnerEl.className = 'st-zone-center-inner';
-      centerInnerEl.style.width = `${centerWidth}px`;
-      centerEl.appendChild(centerInnerEl);
-      const rightEl = document.createElement('div');
-      rightEl.className = 'st-zone-right';
-
-      // Every span, spacers included, is a columnheader with the aria-colindex of its first
-      // column (counted left, centre, right like renderHeader), so assistive tech maps each
-      // group to the columns it covers
-      const fillSpans = (spans: HeaderGroupRowZones['left'], container: HTMLElement) => {
-        for (const span of spans) {
-          const cell = document.createElement('div');
-          cell.className = 'st-header-group-cell';
-          cell.setAttribute('role', 'columnheader');
-          const firstColId = span.colIds[0];
-          const flatIndex = firstColId === undefined ? undefined : flatIndexById.get(firstColId);
-          if (flatIndex !== undefined) cell.setAttribute('aria-colindex', String(flatIndex + 1));
-          cell.setAttribute('aria-colspan', String(span.colIds.length));
-          if (!span.groupId) {
-            cell.classList.add('st-header-group-empty');
-          } else {
-            const label = document.createElement('span');
-            label.className = 'st-header-group-label';
-            label.textContent = span.headerName;
-            cell.appendChild(label);
-          }
-          if (span.headerClass) {
-            const list = Array.isArray(span.headerClass)
-              ? span.headerClass
-              : span.headerClass.split(' ');
-            for (const cls of list) {
-              if (cls.trim()) cell.classList.add(cls.trim());
-            }
-          }
-          cell.style.width = `${span.width}px`;
-          container.appendChild(cell);
-        }
-      };
-
-      fillSpans(rowZones.left, leftEl);
-      fillSpans(rowZones.center, centerInnerEl);
-      fillSpans(rowZones.right, rightEl);
-
-      rowEl.append(leftEl, centerEl, rightEl);
-      this.headerGroupsRootEl.appendChild(rowEl);
-    });
-    this.refreshCachedSyncCenterEls();
-  }
-
   renderPinnedRows(): void {
     const topRows = this.callbacks.getPinnedTopRows();
     const bottomRows = this.callbacks.getPinnedBottomRows();
@@ -1755,7 +1681,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /** Rows above the pinned top rows: header group rows, the header row, floating filters. */
   private headerAriaRowCount(): number {
-    return this.headerGroupRowCount + 1 + this.floatingFilterRow.rowCount;
+    return this.headerView.groupRowCount + 1 + this.floatingFilterRow.rowCount;
   }
 
   private updateAriaRowCount(): void {
@@ -2539,11 +2465,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   updateHeaderCheckboxState(): void {
-    const cb = this.headerRootEl.querySelector<HTMLInputElement>('.st-checkbox');
-    if (!cb) return;
-    const state = this.callbacks.getHeaderCheckboxState();
-    cb.checked = state === 'checked';
-    cb.indeterminate = state === 'indeterminate';
+    this.headerView.updateHeaderCheckboxState();
   }
 
   /**
@@ -2580,351 +2502,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderHeader(): void {
-    const zones = this.callbacks.getColumnsByZone();
-    const flatCols = this.callbacks.getDisplayedColumnsFlat();
-    const sortModel = this.callbacks.getSortModel();
-    const filterModel = this.callbacks.getFilterModel();
-
-    this.surfaceEl.setAttribute('aria-colcount', String(flatCols.length));
-
-    // The header is built from scratch, which destroys the focused button (a sort from the
-    // keyboard, app code changing the sort or filters): focus goes to the new one afterwards
-    const active = document.activeElement;
-    const focusedControl =
-      active && this.headerRootEl.contains(active) ? this.headerControlOf(active) : null;
-
-    this.headerLeftEl.replaceChildren();
-    this.headerCenterInnerEl.replaceChildren();
-    this.headerRightEl.replaceChildren();
-
-    let flatIdx = 0;
-    const renderZone = (cols: ResolvedColDef<TData, unknown>[], container: HTMLElement) => {
-      for (const col of cols) {
-        const cell = this.createHeaderCell(col, flatIdx, sortModel, filterModel);
-        container.appendChild(cell);
-        flatIdx++;
-      }
-    };
-
-    renderZone(zones.left, this.headerLeftEl);
-    renderZone(zones.center, this.headerCenterInnerEl);
-    renderZone(zones.right, this.headerRightEl);
-
-    const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
-    this.headerCenterInnerEl.style.width = `${centerWidth}px`;
-
-    // The header row keeps one tab stop: on the same column, else (that column is gone) on
-    // the first header cell
-    const stop =
-      (this.headerTabStopColId !== null ? this.headerCellFor(this.headerTabStopColId) : null) ??
-      this.headerRootEl.querySelector<HTMLElement>('.st-header-cell');
-    if (stop) this.setOwnTabStop(stop);
-
-    if (focusedControl) this.restoreHeaderFocus(focusedControl.colId, focusedControl.role);
-    this.reanchorHeaderPopover();
-  }
-
-  /** The column and role of a header control; 'cell' for the header cell or anything else in it. */
-  private headerControlOf(el: Element): { colId: string; role: HeaderControlRole } | null {
-    const cell = el.closest<HTMLElement>('.st-header-cell');
-    const colId = cell?.dataset.stColId;
-    if (!cell || colId === undefined) return null;
-    for (const [role, selector] of Object.entries(HEADER_CONTROL_SELECTORS)) {
-      const control = el.closest(selector);
-      if (control && cell.contains(control)) return { colId, role: role as HeaderControlRole };
-    }
-    return { colId, role: 'cell' };
-  }
-
-  /** This grid's header cell for a column, if the column is displayed. */
-  private headerCellFor(colId: string): HTMLElement | null {
-    return this.headerRootEl.querySelector<HTMLElement>(
-      `.st-header-cell[data-st-col-id="${escapeAttr(colId)}"]`,
-    );
-  }
-
-  /**
-   * Focuses a control (sort, filter or column menu button, ...) of a column's header cell,
-   * for when the header was built again under the control that had focus (sort, filter
-   * Apply/Clear, column menu items, app code). When that control is gone, focus goes where
-   * arrow keys would put it: the header cell. The cell becomes the header row's tab stop and
-   * keyboard navigation carries on from it.
-   * Returns false when the column is no longer displayed.
-   */
-  private restoreHeaderFocus(colId: string, role: HeaderControlRole): boolean {
-    const cell = this.headerCellFor(colId);
-    if (!cell) return false;
-    const control =
-      role === 'cell' ? null : cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS[role]);
-    // A control the CSS hides (the funnel of a narrow header on a touch screen) cannot take focus
-    const target = control && getComputedStyle(control).display !== 'none' ? control : cell;
-    this.keyboardNav.setPosition({ rowIndex: -1, colIndex: Number(cell.dataset.stColIndex) });
-    this.setOwnTabStop(cell);
-    target.focus({ preventScroll: true });
-    return true;
-  }
-
-  /**
-   * After a header rebuild, a popover opened from a header button would lose its anchor (and
-   * jump to the viewport's corner): it moves to the new button for the same column and role,
-   * or closes when that column is gone.
-   */
-  private reanchorHeaderPopover(): void {
-    const origin = this.popoverHost.headerOrigin;
-    const trigger = this.popoverHost.activeTrigger;
-    if (!origin || !trigger || trigger.isConnected || !this.popoverHost.isOpen()) return;
-    const next = this.headerCellFor(origin.colId)?.querySelector<HTMLElement>(
-      HEADER_CONTROL_SELECTORS[origin.role],
-    );
-    if (!next) {
-      this.popoverHost.close();
-      return;
-    }
-    this.popoverHost.moveTo(next);
-  }
-
-  private createHeaderCell(
-    col: ResolvedColDef<TData, unknown>,
-    flatIndex: number,
-    sortModel: SortModelItem[],
-    filterModel: FilterModel,
-  ): HTMLDivElement {
-    const cell = document.createElement('div');
-    cell.className = 'st-header-cell';
-    cell.setAttribute('role', 'columnheader');
-    cell.setAttribute('aria-colindex', String(flatIndex + 1));
-    cell.dataset.stColId = col.colId;
-    cell.dataset.stRowIndex = '-1';
-    cell.dataset.stColIndex = String(flatIndex);
-    cell.tabIndex = -1;
-    setHeaderCellWidth(cell, col.width);
-
-    if (col.align === 'right') cell.classList.add('st-header-align-right');
-    if (col.align === 'center') cell.classList.add('st-header-align-center');
-    if (col.headerClass) {
-      const classes = Array.isArray(col.headerClass) ? col.headerClass : col.headerClass.split(' ');
-      for (const cls of classes) {
-        if (cls.trim()) cell.classList.add(cls.trim());
-      }
-    }
-
-    // Selection header checkbox
-    if (col.isSelectionColumn) {
-      const selCfg = this.callbacks.getSelectionConfig();
-      if (selCfg?.mode === 'multiple' && selCfg.headerCheckbox) {
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.className = 'st-checkbox';
-        cb.setAttribute('aria-label', this.t('selectAllRows'));
-        // Space or Enter on the header cell toggles it (see handleHeaderCellKeys)
-        cb.tabIndex = -1;
-        const state = this.callbacks.getHeaderCheckboxState();
-        cb.checked = state === 'checked';
-        cb.indeterminate = state === 'indeterminate';
-        cb.addEventListener('change', () => this.callbacks.onToggleHeaderCheckbox());
-        cell.style.justifyContent = 'center';
-        cell.appendChild(cb);
-      }
-      return cell;
-    }
-
-    if (col.isRowNumberColumn) {
-      cell.classList.add('st-header-row-number');
-      cell.setAttribute('aria-label', this.t('rowNumberHeader'));
-      return cell;
-    }
-
-    if (col.isDetailColumn) {
-      return cell;
-    }
-
-    // The header's name is the column name alone: without this it is built from all of its
-    // content, filter and menu button labels included ("Name Filter Name Column actions…"),
-    // which screen readers read on every move into the column. The buttons keep their labels.
-    // A header left empty is still named (from the field or id), except a row-drag grip's
-    const accessibleName = columnAccessibleName(col);
-    if (col.headerName || !col.noHeaderMenu) cell.setAttribute('aria-label', accessibleName);
-
-    // Set aria-sort ONLY when sorted (never aria-sort="none")
-    const sortIndex = sortModel.findIndex((s) => s.colId === col.colId);
-    const sortEntry = sortIndex >= 0 ? sortModel[sortIndex] : undefined;
-    if (sortEntry) {
-      cell.setAttribute('aria-sort', sortEntry.sort === 'asc' ? 'ascending' : 'descending');
-    }
-
-    const content = document.createElement('div');
-    content.className = 'st-header-content';
-
-    if (
-      this.callbacks.getTreeExpandAllControl()?.header &&
-      col.colId === this.callbacks.getTreeColumnId()
-    ) {
-      cell.classList.add('st-header-has-expand-all');
-      const expandAllBtn = this.treeRows.createExpandAllButton();
-      content.appendChild(expandAllBtn);
-    }
-
-    if (col.sortable) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'st-header-sort-btn';
-      // Header buttons are not tab stops: the header cell is (one roving stop for the row).
-      // Enter on the cell sorts, Alt+ArrowDown opens the column menu (handleHeaderCellKeys)
-      btn.tabIndex = -1;
-
-      const label = document.createElement('span');
-      label.className = 'st-header-label';
-      label.textContent = col.headerName;
-
-      const sortIcon = document.createElement('span');
-      sortIcon.className = 'st-sort-indicator';
-      sortIcon.setAttribute('aria-hidden', 'true');
-
-      btn.append(label, sortIcon);
-
-      if (sortEntry && sortModel.length > 1) {
-        const badge = document.createElement('span');
-        badge.className = 'st-sort-order';
-        badge.setAttribute('aria-hidden', 'true');
-        badge.textContent = String(sortIndex + 1);
-        btn.appendChild(badge);
-      }
-
-      btn.addEventListener('click', (e) => {
-        this.callbacks.onToggleSort(col.colId, e.shiftKey);
-      });
-
-      content.appendChild(btn);
-    } else {
-      const label = document.createElement('span');
-      label.className = 'st-header-label st-header-static';
-      label.textContent = col.headerName;
-      content.appendChild(label);
-    }
-
-    cell.appendChild(content);
-
-    // Filter + Column Menu buttons
-    const actions = document.createElement('div');
-    actions.className = 'st-header-actions';
-
-    const filterType = resolveColumnFilterType(col);
-    if (filterType) {
-      const filterBtn = document.createElement('button');
-      filterBtn.type = 'button';
-      filterBtn.className = 'st-header-icon-btn st-filter-btn';
-      filterBtn.tabIndex = -1;
-      filterBtn.setAttribute('aria-label', this.t('filterColumn', { column: accessibleName }));
-      filterBtn.setAttribute('aria-haspopup', 'dialog');
-      filterBtn.replaceChildren(svgIcon(FILTER_ICON));
-      if (filterModel[col.colId]) {
-        filterBtn.classList.add('st-active');
-      }
-      filterBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.filterPopover.open(col, filterBtn);
-      });
-      actions.appendChild(filterBtn);
-    }
-
-    const menuBtn = document.createElement('button');
-    menuBtn.type = 'button';
-    menuBtn.className = 'st-header-icon-btn st-menu-btn';
-    menuBtn.tabIndex = -1;
-    menuBtn.setAttribute('aria-label', this.t('columnActions', { column: accessibleName }));
-    menuBtn.setAttribute('aria-haspopup', 'menu');
-    menuBtn.replaceChildren(svgIcon(MENU_ICON));
-    menuBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.columnMenus.openColumnMenu(menuBtn, col);
-    });
-    // A row-drag grip column has nothing to name in a column menu
-    if (!col.noHeaderMenu) actions.appendChild(menuBtn);
-
-    cell.appendChild(actions);
-
-    // Column reordering: a pointer drag from the header (see ColumnDragController)
-    if (col.movable) {
-      cell.classList.add('st-header-movable');
-      cell.addEventListener('pointerdown', (e) => this.columnDrag.startColumnDrag(col.colId, e));
-      // The header renders again during a drag (auto-scroll, data): keep the source marked
-      if (this.columnDrag.draggingColId === col.colId) cell.classList.add('st-dragging');
-    }
-
-    // Column Resize Handle
-    if (col.resizable) {
-      const handle = document.createElement('div');
-      handle.className = 'st-resize-handle';
-      handle.setAttribute('aria-hidden', 'true');
-      handle.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        this.callbacks.onAutoSizeColumn(col.colId);
-      });
-      handle.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const startX = e.clientX;
-        const startWidth = col.width;
-        let lastX = startX;
-        let frame: number | null = null;
-        // A click on the handle (or a click that jitters a pixel) is not a resize: until the
-        // pointer has moved a few pixels nothing is sent, so a flex column keeps flexing
-        let resizing = false;
-        const hasMoved = () => {
-          if (!resizing && Math.abs(lastX - startX) >= RESIZE_DRAG_THRESHOLD_PX) resizing = true;
-          return resizing;
-        };
-        handle.classList.add('st-resizing');
-        // Capture keeps move/up events coming even if the pointer leaves the window
-        try {
-          handle.setPointerCapture?.(e.pointerId);
-        } catch {
-          // Not supported for this pointer (e.g. synthetic events)
-        }
-
-        const onMove = (moveEvent: PointerEvent) => {
-          lastX = moveEvent.clientX;
-          if (!hasMoved()) return;
-          // At most one layout update per frame, however fast the pointer moves
-          if (frame !== null) return;
-          frame = requestAnimationFrame(() => {
-            frame = null;
-            this.callbacks.onResizeColumn(col.colId, startWidth + (lastX - startX), false);
-          });
-        };
-        /** Ends the gesture without a callback; destroy() calls it for a resize in progress. */
-        const cancelGesture = () => {
-          this.activeGestures.delete(cancelGesture);
-          handle.classList.remove('st-resizing');
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', finish);
-          window.removeEventListener('pointercancel', finish);
-          handle.removeEventListener('lostpointercapture', finish);
-          if (frame !== null) {
-            cancelAnimationFrame(frame);
-            frame = null;
-          }
-        };
-        const finish = (endEvent: PointerEvent) => {
-          cancelGesture();
-          if (this.destroyed) return;
-          if (endEvent.type === 'pointerup') lastX = endEvent.clientX;
-          // Once live updates went out the gesture always finishes, even back at the start
-          if (!hasMoved()) return;
-          this.callbacks.onResizeColumn(col.colId, startWidth + (lastX - startX), true);
-        };
-
-        const signal = this.lifetime.signal;
-        window.addEventListener('pointermove', onMove, { signal });
-        window.addEventListener('pointerup', finish, { signal });
-        window.addEventListener('pointercancel', finish, { signal });
-        handle.addEventListener('lostpointercapture', finish, { signal });
-        this.activeGestures.add(cancelGesture);
-      });
-      cell.appendChild(handle);
-    }
-
-    return cell;
+    this.headerView.renderHeader();
   }
 
   renderFloatingFilters(): void {
@@ -4830,7 +4408,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       inner.style.width = `${centerWidth}px`;
     }
 
-    this.renderHeaderGroups();
+    this.headerView.renderHeaderGroups();
 
     // Sync floating filter cell widths too
     const syncFloatingZone = (cols: ResolvedColDef<TData, unknown>[], el: HTMLElement) => {
@@ -4854,99 +4432,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.syncHorizontalScroll();
   }
 
-  /**
-   * The width (px) a column needs to show its widest rendered cell in full, header included,
-   * or 0 when nothing could be measured (no layout). Each cell is measured at its intrinsic
-   * width: it is given `width: max-content` for the measurement, so the result does not depend
-   * on the column's current width. It can be smaller than that width, and measuring again gives
-   * the same result. Header cells add their filter and menu buttons once. Hidden, the buttons
-   * float over the label; shown (hover, focus, an active filter, touch), they join the header's
-   * flex row. The measure takes them out of flow in every state and adds their width without the
-   * fade padding only the hidden state has, plus the inset, so the result does not depend on
-   * where the pointer is or whether a filter is active. A narrow header measures with its
-   * filter button shown, as at any width it may get: on a touch screen the button folds away
-   * below HEADER_NARROW_PX, and a width that only fits without it would bring it back.
-   */
+  /** See HeaderView.measureColumnContentWidth. */
   measureColumnContentWidth(colId: string): number {
-    if (this.colWindow.active && !this.isColumnRendered(colId)) {
-      return this.withAllColumnsRendered(() => this.measureColumnContentWidth(colId));
-    }
-    const cells: HTMLElement[] = [];
-    for (const cell of this.ownedCells()) {
-      if (cell.dataset.stColId !== colId) continue;
-      // A spanning cell's text has the room of several columns; covered cells show nothing
-      if (cell.classList.contains('st-cell-spanning')) continue;
-      if (cell.classList.contains('st-cell-span-covered')) continue;
-      // An open editor has its own size, not the value's
-      if (cell.classList.contains('st-cell-editing')) continue;
-      cells.push(cell);
-    }
-    // Write all, read all, restore all: one layout for the whole column
-    const sizing = {
-      width: 'max-content',
-      'min-width': '0',
-      'max-width': 'none',
-      'flex-grow': '0',
-      'flex-shrink': '0',
-      'flex-basis': 'auto',
-    };
-    const props = Object.keys(sizing) as (keyof typeof sizing)[];
-    const saved = cells.map((cell) => ({
-      cell,
-      inline: props.map((prop) => ({
-        prop,
-        value: cell.style.getPropertyValue(prop),
-        priority: cell.style.getPropertyPriority(prop),
-      })),
-      // Header buttons are taken out of flow for the measure, whatever state the CSS gives them
-      actions: cell.querySelector<HTMLElement>(':scope > .st-header-actions'),
-      narrow: cell.classList.contains('st-header-narrow'),
-    }));
-    const savedActions = saved.flatMap(({ actions }) =>
-      actions
-        ? [
-            {
-              actions,
-              value: actions.style.getPropertyValue('position'),
-              priority: actions.style.getPropertyPriority('position'),
-            },
-          ]
-        : [],
-    );
-    let max = 0;
-    try {
-      for (const { cell, actions, narrow } of saved) {
-        for (const prop of props) cell.style.setProperty(prop, sizing[prop], 'important');
-        actions?.style.setProperty('position', 'absolute', 'important');
-        if (narrow) cell.classList.remove('st-header-narrow');
-      }
-      for (const { cell, actions } of saved) {
-        let width = cell.getBoundingClientRect().width;
-        if (width <= 0) continue;
-        if (actions) {
-          // Only the hidden state pads the buttons' start, for its fade over the label
-          const fade = Number.parseFloat(getComputedStyle(actions).paddingInlineStart) || 0;
-          const actionsWidth = actions.getBoundingClientRect().width - fade;
-          if (actionsWidth > 0) width += actionsWidth + HEADER_ACTIONS_INSET_PX;
-        }
-        // A pixel to spare against rounding, so the text does not get an ellipsis
-        const needed = Math.ceil(width) + 1;
-        if (needed > max) max = needed;
-      }
-    } finally {
-      for (const { cell, inline, narrow } of saved) {
-        if (narrow) cell.classList.add('st-header-narrow');
-        for (const { prop, value, priority } of inline) {
-          if (value) cell.style.setProperty(prop, value, priority);
-          else cell.style.removeProperty(prop);
-        }
-      }
-      for (const { actions, value, priority } of savedActions) {
-        if (value) actions.style.setProperty('position', value, priority);
-        else actions.style.removeProperty('position');
-      }
-    }
-    return max;
+    return this.headerView.measureColumnContentWidth(colId);
   }
 
   /** Sizes the bottom scrollbar to the center zone and shows it only when it overflows. */
@@ -5094,93 +4582,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   /**
-   * Keys on a header cell, the header row's tab stop (its buttons are not tab stops): Enter
-   * or Space sorts the column (with Shift: adds it to the sort), as the sort button did when
-   * it had focus; Space or Enter on the selection column toggles select-all; Alt+ArrowDown
-   * opens the column menu, which has the sort, filter and other column actions;
-   * Alt+ArrowLeft/Right narrows or widens the column (see resizeColumnByKey). Space never
-   * scrolls the page from a header cell. Enter and Space on a focused button or checkbox
-   * (after a click put focus there) are left to it. Returns true if handled.
-   */
-  private handleHeaderCellKeys(event: KeyboardEvent): boolean {
-    const target = event.target as HTMLElement | null;
-    const cell = target?.closest<HTMLElement>('.st-header-cell');
-    if (!target || !cell || !this.headerRootEl.contains(cell)) return false;
-    const colId = cell.dataset.stColId;
-    if (colId === undefined) return false;
-
-    if (
-      event.key === 'ArrowDown' &&
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.shiftKey
-    ) {
-      // Never a move into the body, also on a column without a menu
-      event.preventDefault();
-      const menuBtn = cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.menu);
-      const col = this.callbacks.getDisplayedColumnsFlat().find((c) => c.colId === colId);
-      if (menuBtn && col) {
-        // Anchored to the menu button; focus comes back to where the keys were pressed
-        this.columnMenus.openColumnMenu(menuBtn, col, target === cell ? 'cell' : undefined);
-      }
-      return true;
-    }
-
-    if (
-      (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
-      event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      target === cell
-    ) {
-      // Never a move to the next cell nor the browser's Back, also on a fixed-width column
-      event.preventDefault();
-      this.resizeColumnByKey(colId, event.key === 'ArrowRight' ? 1 : -1, event.shiftKey);
-      return true;
-    }
-
-    if (target !== cell || event.ctrlKey || event.metaKey || event.altKey) return false;
-    if (event.key !== 'Enter' && event.key !== ' ') return false;
-    if (cell.querySelector(HEADER_CONTROL_SELECTORS.checkbox)) {
-      if (event.shiftKey) return false;
-      event.preventDefault();
-      this.callbacks.onToggleHeaderCheckbox();
-      return true;
-    }
-    if (cell.querySelector(HEADER_CONTROL_SELECTORS.sort)) {
-      event.preventDefault();
-      // The header is built again; focus comes back to this cell (renderHeader)
-      this.callbacks.onToggleSort(colId, event.shiftKey);
-      return true;
-    }
-    if (event.key === ' ') {
-      // Nothing to do on this column; the page stays where it is
-      event.preventDefault();
-      return true;
-    }
-    return false;
-  }
-
-  /**
-   * Alt+ArrowLeft/Right on a header cell, the keyboard alternative to dragging the resize
-   * handle: makes a resizable column `KEYBOARD_RESIZE_STEP_PX` narrower or wider (the large
-   * step with Shift), within its minWidth and maxWidth, and tells screen readers the width.
-   */
-  private resizeColumnByKey(colId: string, direction: 1 | -1, large: boolean): void {
-    const find = () => this.callbacks.getDisplayedColumnsFlat().find((c) => c.colId === colId);
-    const col = find();
-    if (!col?.resizable) return;
-    const step = large ? KEYBOARD_RESIZE_LARGE_STEP_PX : KEYBOARD_RESIZE_STEP_PX;
-    const width = Math.min(col.maxWidth, Math.max(col.minWidth, col.width + direction * step));
-    if (width !== col.width) this.callbacks.onResizeColumn(colId, width, true);
-    // Also at a limit, so the key is never silent
-    this.announce(
-      this.t('columnResizedTo', { column: col.headerName, width: find()?.width ?? width }),
-    );
-  }
-
-  /**
    * Enter or Space on a master row's detail-toggle cell opens or closes its detail panel
    * (the toggle button is not a tab stop). Returns true if handled.
    */
@@ -5252,7 +4653,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         }
       }
     }
-    if (this.handleHeaderCellKeys(event)) return;
+    if (this.headerView.handleHeaderCellKeys(event)) return;
     if (this.card.handleGalleryKeys(event)) return;
     if (this.rowDrag.handleRowDragKeys(event)) return;
     if (this.handleRowLinkKeys(event)) return;
@@ -5451,7 +4852,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     target.tabIndex = 0;
     if (inHeader && target.dataset.stColId !== undefined) {
-      this.headerTabStopColId = target.dataset.stColId;
+      this.headerView.noteTabStop(target.dataset.stColId);
     }
   }
 
