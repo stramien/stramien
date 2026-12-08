@@ -181,6 +181,19 @@ describe('typed numbers follow the grid locale (C63)', () => {
     expect(parsePastedNumber('(1.250)', 'de-DE')).toBe(-1250);
   });
 
+  it('keeps a fraction after a zero integer part a fraction in paste, filters and search', () => {
+    expect(parsePastedNumber('0.001', 'de-DE')).toBe(0.001);
+    expect(parsePastedNumber('0.250', 'de-DE')).toBe(0.25);
+    expect(parsePastedNumber('-0,250', 'en-US')).toBe(-0.25);
+    expect(parseNumberFilterText('>0,500', 'en-US')).toMatchObject({
+      operator: 'greaterThan',
+      value: 0.5,
+    });
+    expect(parseNumberFilterText('0.001', 'de-DE')).toMatchObject({ value: 0.001 });
+    expect(matchesSearchTerm(term('price:0,500', 'en-US'), 0.5, '0.5')).toBe(true);
+    expect(matchesSearchTerm(term('price:0,500', 'en-US'), 500, '500')).toBe(false);
+  });
+
   it('writes the floating filter text back so that it reads the same', () => {
     for (const locale of ['en-US', 'de-DE', 'fr-FR']) {
       for (const value of [1.234, 1500, -0.5, 12.75]) {
@@ -279,6 +292,13 @@ describe('value-semantics helpers', () => {
     expect(parseLocaleNumber('1\u202f234,5', 'fr-FR')).toBe(1234.5);
     expect(parseLocaleNumber('1 234,5', 'fr-FR')).toBe(1234.5);
     expect(parseLocaleNumber('1’234.5', 'de-CH')).toBe(1234.5);
+    // A separator after only zeros is never grouping: no one writes 500 as `0,500`
+    expect(parseLocaleNumber('0,500', 'en-US')).toBe(0.5);
+    expect(parseLocaleNumber('-0,250', 'en-US')).toBe(-0.25);
+    expect(parseLocaleNumber('00,125', 'en-US')).toBe(0.125);
+    expect(parseLocaleNumber('0.001', 'de-DE')).toBe(0.001);
+    expect(parseLocaleNumber('+0.250', 'nl-NL')).toBe(0.25);
+    expect(parseLocaleNumber('10.500', 'de-DE')).toBe(10500);
     for (const bad of ['', 'abc', '1..5', '1.2,3,4', '12-5', '.', ',']) {
       expect(parseLocaleNumber(bad, 'en-US')).toBeNull();
     }

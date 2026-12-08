@@ -113,7 +113,8 @@ function numberSeparators(locale: string | undefined): NumberSeparators {
  * - A separator that occurs more than once is grouping (`1,234,567`, `1.234.567`).
  * - A single separator is decimal when it is the locale's decimal separator. Otherwise it is
  *   grouping when exactly three digits follow it and decimal when not: in `en-US`, `1,500`
- *   is 1500 and `1,5` is 1.5; in `de-DE`, `1.500` is 1500 and `1,500` is 1.5.
+ *   is 1500 and `1,5` is 1.5; in `de-DE`, `1.500` is 1500 and `1,500` is 1.5. After an
+ *   integer part of only zeros it is always decimal: `0,500` is 0.5 and `0.001` is 0.001.
  * - Spaces and the locale's own grouping character (a narrow space in `fr-FR`, `’` in
  *   `de-CH`) are ignored. A sign and an exponent (`1e3`) are allowed.
  */
@@ -142,7 +143,8 @@ export function parseLocaleNumber(text: string, locale?: string): number | null 
     const at = mantissa.search(/[.,]/);
     const sep = mantissa[at]!;
     const digitsAfter = mantissa.length - at - 1;
-    const grouping = sep !== decimal && at > 0 && digitsAfter === 3;
+    // After only zeros (`0,500`, `0.001`) the separator is decimal: grouping needs a non-zero digit
+    const grouping = sep !== decimal && /[1-9]/.test(mantissa.slice(0, at)) && digitsAfter === 3;
     mantissa = grouping ? mantissa.replace(sep, '') : mantissa.replace(sep, '.');
   }
   const num = Number(`${sign}${mantissa}${exponent}`);
