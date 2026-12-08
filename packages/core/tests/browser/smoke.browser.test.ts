@@ -186,7 +186,10 @@ describe('real-browser smoke', () => {
     const popover = q(el, '.st-popover');
     await expect.poll(() => popover.matches(':popover-open')).toBe(true);
     await expect.element(popover).toBeVisible();
-    expect(popover.querySelector('.st-filter-text')).not.toBeNull();
+    // The text filter's value input
+    const input = popover.querySelector<HTMLInputElement>('input.st-popover-input');
+    expect(input).not.toBeNull();
+    expect(input?.placeholder).toBe('Filter value…');
 
     const rect = popover.getBoundingClientRect();
     const buttonRect = button.getBoundingClientRect();
