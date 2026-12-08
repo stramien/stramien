@@ -13,15 +13,18 @@ export interface RendererContext<TData = Record<string, unknown>> {
   gridlines: boolean;
   dataLabels: boolean;
   interactive: boolean;
-  onHoverDatum: (
-    datum: ChartDatum<TData> | null,
-    clientX?: number,
-    clientY?: number,
-    anchorEl?: Element,
-  ) => void;
-  onActivateDatum: (datum: ChartDatum<TData>, event: MouseEvent | KeyboardEvent) => void;
+  /**
+   * The datum of each point drawn, by its element. The chart handles pointer, focus, click and
+   * key events once for all points and finds the datum of the event target here.
+   */
+  datums: WeakMap<Element, ChartDatum<TData>>;
 }
 
+/**
+ * Makes `el` a point of the chart: its role, label, place in the keyboard order and filter
+ * state, and its datum in `ctx.datums`. It adds no listeners: the chart has one of each for
+ * all points.
+ */
 export function bindDatumInteraction<TData>(
   el: SVGElement,
   datum: ChartDatum<TData>,
@@ -33,49 +36,25 @@ export function bindDatumInteraction<TData>(
   el.setAttribute('role', 'graphics-symbol');
   el.setAttribute('aria-label', ariaLabel);
   // Tells the points apart across drawings, so that focus can return to the same one
-  el.dataset.stKey = `${datum.seriesId}|${datum.category}|${datum.xValue ?? ''}|${datum.yValue ?? ''}`;
+  // (The "Other" slice of a pie apart from a real category with the same text)
+  el.dataset.stKey = `${datum.seriesId}|${datum.category}|${datum.xValue ?? ''}|${datum.yValue ?? ''}${datum.isOther ? '|other' : ''}`;
   el.classList.add('st-chart-datum');
   if (ctx.interactive) el.classList.add('st-chart-datum-clickable');
 
   if (ctx.model.hasFilterSelection) {
-    const active = ctx.model.activeCategories.has(datum.category);
+    const active = !datum.isOther && ctx.model.activeCategories.has(datum.category);
     el.classList.toggle('is-active', active);
     el.classList.toggle('is-dimmed', !active);
   }
 
-  el.addEventListener('pointerenter', (e) => {
-    ctx.onHoverDatum(datum, e.clientX, e.clientY, el);
-  });
-  el.addEventListener('pointermove', (e) => {
-    ctx.onHoverDatum(datum, e.clientX, e.clientY, el);
-  });
-  el.addEventListener('pointerleave', () => {
-    ctx.onHoverDatum(null);
-  });
-  el.addEventListener('focus', () => {
-    ctx.onHoverDatum(datum, undefined, undefined, el);
-    if (el.classList.contains('st-chart-slice')) showSliceFocusRing(el);
-  });
-  el.addEventListener('blur', () => {
-    ctx.onHoverDatum(null);
-    el.parentNode?.querySelector('.st-chart-focus-ring')?.remove();
-  });
-  el.addEventListener('click', (e) => {
-    ctx.onActivateDatum(datum, e);
-  });
-  el.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      ctx.onActivateDatum(datum, e);
-    }
-  });
+  ctx.datums.set(el, datum);
 }
 
 /**
  * The slices after a slice are drawn over its edge, so an outline on the slice itself is half
  * hidden. A copy of its shape on top of them, for the eye only, shows focus all round.
  */
-function showSliceFocusRing(slice: SVGElement): void {
+export function showSliceFocusRing(slice: SVGElement): void {
   let keyboard = true;
   try {
     keyboard = slice.matches(':focus-visible');
@@ -92,6 +71,11 @@ function showSliceFocusRing(slice: SVGElement): void {
   ring.setAttribute('class', 'st-chart-focus-ring');
   ring.setAttribute('aria-hidden', 'true');
   parent.appendChild(ring);
+}
+
+/** Takes away the ring `showSliceFocusRing` drew for `slice`, if there is one. */
+export function hideSliceFocusRing(slice: SVGElement): void {
+  slice.parentNode?.querySelector('.st-chart-focus-ring')?.remove();
 }
 
 /** Longest axis label taken from a series format; a longer one would not fit beside the plot. */

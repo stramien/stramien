@@ -1,4 +1,4 @@
-import { seriesColorVar, svgEl } from '../svg-utils.js';
+import { sliceColorVar, svgEl } from '../svg-utils.js';
 import { bindDatumInteraction, type RendererContext } from './render-context.js';
 
 function polarToCartesian(cx: number, cy: number, r: number, angleRad: number): [number, number] {
@@ -58,7 +58,7 @@ export function renderPieChart<TData>(ctx: RendererContext<TData>): void {
     const datum = datums[i]!;
     const share = datum.value / total;
     const sweep = share * Math.PI * 2;
-    const color = seriesColorVar(i);
+    const color = sliceColorVar(i, datum.isOther);
     const pctText = `${(share * 100).toFixed(1)}%`;
     const aria = `${datum.category}: ${datum.formattedValue} (${pctText})`;
 

@@ -5,6 +5,9 @@ export interface LinearScale {
   ticks: number[];
 }
 
+/** Hard upper bound on tick intervals per axis; a guard, not a layout setting. */
+const MAX_TICK_STEPS = 49;
+
 function niceNum(range: number, round: boolean): number {
   const exp = Math.floor(Math.log10(range));
   const frac = range / 10 ** exp;
@@ -39,6 +42,11 @@ export function niceLinearScale(
     if (lo > 0) lo = 0;
     if (hi < 0) hi = 0;
   }
+  // A range of a few ULPs (e.g. 0.3 vs 0.1 + 0.2) is float noise, not data:
+  // treat it as a single value so the step stays well above the float spacing.
+  if (hi - lo <= Number.EPSILON * Math.max(Math.abs(lo), Math.abs(hi)) * 16) {
+    hi = lo;
+  }
   if (lo === hi) {
     const pad = lo === 0 ? 1 : Math.abs(lo) * 0.1 || 1;
     lo = anchorZero && lo >= 0 ? 0 : lo - pad;
@@ -57,9 +65,12 @@ export function niceLinearScale(
     return Object.is(rounded, -0) ? 0 : rounded;
   };
 
+  // Build ticks by index (no accumulated `v += step`) and cap the count, so a
+  // degenerate step can never spin the loop.
   const ticks: number[] = [];
-  for (let v = min; v <= max + step * 0.25; v += step) {
-    ticks.push(clean(v));
+  const steps = Math.min(MAX_TICK_STEPS, Math.round((max - min) / step));
+  for (let i = 0; i <= steps; i++) {
+    ticks.push(clean(min + i * step));
   }
   return {
     min: clean(min),

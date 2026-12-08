@@ -19,10 +19,47 @@ export function truncateLabel(text: string, maxChars: number): string {
   return `${text.slice(0, maxChars - 1)}…`;
 }
 
+/** The number of series colours, `--st-chart-1` to `--st-chart-8`. */
+export const CHART_PALETTE_SIZE = 8;
+
+/** The neutral colour of the pie's "Other" slice. No fallback value: the export legend reads the name. */
+export const OTHER_COLOR_VAR = 'var(--st-chart-other)';
+
 export function seriesColorVar(index: number, override?: string): string {
   if (override) return override;
-  const slot = (index % 8) + 1;
+  const slot = (index % CHART_PALETTE_SIZE) + 1;
   return `var(--st-chart-${slot})`;
+}
+
+/** The colour of a pie or donut slice: by position, and neutral for "Other". */
+export function sliceColorVar(index: number, isOther: boolean | undefined): string {
+  return isOther ? OTHER_COLOR_VAR : seriesColorVar(index);
+}
+
+/**
+ * Dash patterns of line series, by colour slot, so that lines differ in more than colour.
+ * Series 1 is solid. The gaps allow for the round line caps, which reach 1px into each gap.
+ */
+const LINE_DASH_PATTERNS = [
+  '',
+  '7 5',
+  '1 5',
+  '9 5 1 5',
+  '14 6',
+  '1 5 1 5 7 5',
+  '4 4',
+  '12 4 4 4',
+] as const;
+
+/**
+ * Width of the line sample in the legend of a line chart. Its line is 2px shorter, and every dash
+ * pattern repeats within that length, so the sample shows the whole pattern.
+ */
+export const LEGEND_LINE_SAMPLE = 26;
+
+/** The `stroke-dasharray` of a line series, or `undefined` for a solid line. */
+export function seriesDashArray(index: number): string | undefined {
+  return LINE_DASH_PATTERNS[index % LINE_DASH_PATTERNS.length] || undefined;
 }
 
 /** Paint of shapes and text that the page's CSS (classes, theme tokens) decides. */
@@ -85,6 +122,8 @@ export interface ExportLegendItem {
   label: string;
   /** The colour as the chart has it, which may be a `var(--...)`. */
   color: string;
+  /** Set for a line series: its `stroke-dasharray`, `''` when solid. The swatch is then a line. */
+  dash?: string;
   /** The item on the page, for its measured width and the colour as computed. */
   el: HTMLElement | null;
 }
@@ -158,8 +197,9 @@ export function buildExportSvg(
     for (const item of legendItems) {
       // The width as the page drew it; an estimate where nothing is laid out
       const measured = item.el?.getBoundingClientRect().width ?? 0;
+      const swatchWidth = item.dash === undefined ? LEGEND_SWATCH : LEGEND_LINE_SAMPLE;
       const itemWidth =
-        measured > 0 ? measured : LEGEND_SWATCH + 6 + item.label.length * fontSize * 0.58 + 16;
+        measured > 0 ? measured : swatchWidth + 6 + item.label.length * fontSize * 0.58 + 16;
       if (x > EXPORT_PAD_X && x + itemWidth > width - EXPORT_PAD_X) {
         x = EXPORT_PAD_X;
         y += LEGEND_ROW;
@@ -168,16 +208,31 @@ export function buildExportSvg(
       const rawColor = item.color.includes('var(')
         ? (rootStyle?.getPropertyValue(item.color.replace(/^var\(|\)$/g, '').trim()).trim() ?? '')
         : item.color;
-      const swatch = svgEl('rect', {
-        x: x.toFixed(1),
-        y: (y + (LEGEND_ROW - LEGEND_SWATCH) / 2).toFixed(1),
-        width: LEGEND_SWATCH,
-        height: LEGEND_SWATCH,
-        rx: 2,
-      });
-      swatch.style.setProperty('fill', colorOf(swatchEl, 'background-color', rawColor || '#888'));
+      let swatch: SVGElement;
+      if (item.dash === undefined) {
+        swatch = svgEl('rect', {
+          x: x.toFixed(1),
+          y: (y + (LEGEND_ROW - LEGEND_SWATCH) / 2).toFixed(1),
+          width: LEGEND_SWATCH,
+          height: LEGEND_SWATCH,
+          rx: 2,
+        });
+        swatch.style.setProperty('fill', colorOf(swatchEl, 'background-color', rawColor || '#888'));
+      } else {
+        // A line series: the same dashed line sample as the legend on the page
+        swatch = svgEl('line', {
+          x1: (x + 1).toFixed(1),
+          y1: (y + LEGEND_ROW / 2).toFixed(1),
+          x2: (x + LEGEND_LINE_SAMPLE - 1).toFixed(1),
+          y2: (y + LEGEND_ROW / 2).toFixed(1),
+          'stroke-width': 2,
+          'stroke-linecap': 'round',
+        });
+        if (item.dash) swatch.setAttribute('stroke-dasharray', item.dash);
+        swatch.style.setProperty('stroke', colorOf(swatchEl, 'color', rawColor || '#888'));
+      }
       const text = svgEl('text', {
-        x: (x + LEGEND_SWATCH + 6).toFixed(1),
+        x: (x + swatchWidth + 6).toFixed(1),
         y: (y + LEGEND_ROW / 2 + fontSize * 0.36).toFixed(1),
       });
       text.textContent = item.label;

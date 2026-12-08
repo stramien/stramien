@@ -1,41 +1,12 @@
 import { type CSSProperties, type Ref, useEffect, useRef } from 'react';
 import { createChart } from './chart.js';
+import { changedOptions } from './option-diff.js';
 import type { ChartDatumClickEvent, ChartInstance, ChartOptions } from './types.js';
 
 export interface StramienChartProps<TData = Record<string, unknown>> extends ChartOptions<TData> {
   className?: string;
   style?: CSSProperties;
   chartRef?: Ref<ChartInstance<TData> | null>;
-}
-
-/** The same value, or two arrays with the same items (an inline `values={['a']}` is no change). */
-function sameOptionValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (!Object.is(a[i], b[i])) return false;
-  }
-  return true;
-}
-
-/**
- * The options that differ between two renders, or `null` when none do. A prop that is no
- * longer passed comes back as `undefined`, so that the chart drops it (`update()` merges).
- */
-function changedOptions<TData>(
-  prev: ChartOptions<TData>,
-  next: ChartOptions<TData>,
-): Partial<ChartOptions<TData>> | null {
-  const a = prev as Record<string, unknown>;
-  const b = next as Record<string, unknown>;
-  const changes: Record<string, unknown> = {};
-  let any = false;
-  for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (sameOptionValue(a[key], b[key])) continue;
-    changes[key] = b[key];
-    any = true;
-  }
-  return any ? (changes as Partial<ChartOptions<TData>>) : null;
 }
 
 export function StramienChart<TData = Record<string, unknown>>(props: StramienChartProps<TData>) {
