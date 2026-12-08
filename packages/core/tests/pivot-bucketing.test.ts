@@ -229,6 +229,49 @@ describe('pivot grid output', () => {
     grid.destroy?.();
   });
 
+  it('group cells and grand totals follow an update that moves a row to another key', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    type Row = Sale & { id: number };
+    const data: Row[] = [
+      { id: 1, region: 'R0', country: 'C0', city: 'A', sales: 10 },
+      { id: 2, region: 'R0', country: 'C0', city: 'B', sales: 20 },
+      { id: 3, region: 'R1', country: 'C1', city: 'A', sales: 5 },
+      { id: 4, region: 'R1', country: 'C1', city: 'B', sales: 1 },
+    ];
+    const grid = createGrid<Row>(el, {
+      rowData: data.map((d) => ({ ...d })),
+      getRowId: ({ data }) => String(data.id),
+      pivotMode: true,
+      pinnedBottomSummary: true,
+      columnDefs: [
+        { field: 'region', rowGroup: true },
+        { field: 'city', pivot: true },
+        { field: 'sales', aggFunc: 'sum' },
+      ],
+    });
+    const summary = () =>
+      [...el.querySelectorAll('.st-pinned-bottom-root .st-row-pinned-summary .st-cell')].map(
+        (c) => c.textContent,
+      );
+    const r0 = () => {
+      const row = grid.getDisplayedRows().find((n) => n.treeGroupKey === 'R0')!;
+      const cols = grid.getPivotResultColumns().filter((c) => c.pivotRole === 'result');
+      return cols.map((c) => row.aggData?.[c.colId]);
+    };
+    expect(summary()).toEqual(['Summary', '15', '21']);
+    expect(r0()).toEqual([10, 20]);
+
+    // Same keys before and after, so the grid keeps its columns and swaps in the new key map
+    grid.applyTransaction({
+      update: [{ id: 2, region: 'R0', country: 'C0', city: 'A', sales: 20 }],
+    });
+    expect(r0()).toEqual([30, undefined]);
+    expect(summary()).toEqual(['Summary', '35', '1']);
+    grid.destroy?.();
+  });
+
   it('never reads data rows for pivot-generated columns, on build or on a transaction', () => {
     const el = document.createElement('div');
     document.body.appendChild(el);
