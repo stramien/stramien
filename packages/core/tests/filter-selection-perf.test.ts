@@ -234,7 +234,7 @@ describe('quick-filter haystack cache (C87)', () => {
     const rerenders: Partial<GridOptions<Row>>[] = [
       { getRowClass: () => undefined },
       { rowClassRules: { odd: ({ data }) => (data?.id ?? 0) % 2 === 1 } },
-      { cellSelection: { suppressMultiRanges: true } },
+      { cellSelection: { paste: false } },
       { theme: 'dark' },
       { density: 'compact' },
       { loading: false },
@@ -265,7 +265,7 @@ describe('quick-filter haystack cache (C87)', () => {
         rowNumbers: { width: 40 },
         autoGroupColumn: { headerName: 'Group' },
         pinnedTopRowData: [{ id: -1, name: 'top', city: 'c' }],
-        pinnedBottomSummary: { name: 'count' },
+        pinnedBottomSummary: { label: 'Total' },
       }) satisfies Partial<GridOptions<Row>>;
     const { api } = setup({
       rowData: makeRows(100),
