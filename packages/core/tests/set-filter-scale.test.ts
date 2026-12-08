@@ -57,7 +57,8 @@ describe('distinct values across recomputes', () => {
     expect(floatingOptions(el)).toHaveLength(51);
     format.mockClear();
     api.setSortModel([{ colId: 'id', sort: 'desc' }]);
-    api.setColumnFilter('group', { filterType: 'text', type: 'equals', filter: 'odd' });
+    api.setColumnFilter('group', { filterType: 'text', operator: 'equals', value: 'odd' });
+    expect(api.getFilteredRowCount()).toBe(total / 2);
     api.setSortModel([{ colId: 'id', sort: 'asc' }]);
     // Listing the values formats every row; the rendered cells are far fewer
     expect(format.mock.calls.length).toBeLessThan(total);
