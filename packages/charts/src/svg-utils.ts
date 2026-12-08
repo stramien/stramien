@@ -48,8 +48,14 @@ const LINE_DASH_PATTERNS = [
   '14 6',
   '1 5 1 5 7 5',
   '4 4',
-  '14 5 1 5 1 5',
+  '12 4 4 4',
 ] as const;
+
+/**
+ * Width of the line sample in the legend of a line chart. Its line is 2px shorter, and every dash
+ * pattern repeats within that length, so the sample shows the whole pattern.
+ */
+export const LEGEND_LINE_SAMPLE = 26;
 
 /** The `stroke-dasharray` of a line series, or `undefined` for a solid line. */
 export function seriesDashArray(index: number): string | undefined {
@@ -131,7 +137,6 @@ export interface ExportParts {
 
 const EXPORT_PAD_X = 12;
 const LEGEND_SWATCH = 9;
-const LEGEND_LINE_SAMPLE = 22;
 const LEGEND_ROW = 18;
 
 /**

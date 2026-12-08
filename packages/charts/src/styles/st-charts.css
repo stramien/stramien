@@ -4,7 +4,7 @@
   /*
    * Series colours, as -light/-dark pairs resolved like the grid's tokens: plain light values,
    * an @media fallback for an OS in dark mode, then light-dark() where the browser has it.
-   * Neighbouring slots differ in hue and lightness, also for colour-blind readers.
+   * Neighbouring slots differ in hue and lightness; slots 1-6 stay apart for colour-blind readers.
    * "--st-chart-other" is the neutral grey of the pie's "Other" slice.
    * Equal specificity throughout (:where()), so the later light-dark() rule always beats the
    * @media fallback: a theme with color-scheme: only light keeps its light colours.
@@ -112,6 +112,34 @@
     }
   }
 
+  /*
+   * Component-level themes for browsers without light-dark(). Before the light-dark() rule, so
+   * where it applies the series follow the color-scheme in effect, as the rest of the chart does.
+   */
+  :where(.st-chart[data-st-theme="light"]) {
+    --st-chart-1: var(--st-chart-1-light);
+    --st-chart-2: var(--st-chart-2-light);
+    --st-chart-3: var(--st-chart-3-light);
+    --st-chart-4: var(--st-chart-4-light);
+    --st-chart-5: var(--st-chart-5-light);
+    --st-chart-6: var(--st-chart-6-light);
+    --st-chart-7: var(--st-chart-7-light);
+    --st-chart-8: var(--st-chart-8-light);
+    --st-chart-other: var(--st-chart-other-light);
+  }
+
+  :where(.st-chart[data-st-theme="dark"]) {
+    --st-chart-1: var(--st-chart-1-dark);
+    --st-chart-2: var(--st-chart-2-dark);
+    --st-chart-3: var(--st-chart-3-dark);
+    --st-chart-4: var(--st-chart-4-dark);
+    --st-chart-5: var(--st-chart-5-dark);
+    --st-chart-6: var(--st-chart-6-dark);
+    --st-chart-7: var(--st-chart-7-dark);
+    --st-chart-8: var(--st-chart-8-dark);
+    --st-chart-other: var(--st-chart-other-dark);
+  }
+
   /* Modern light-dark() resolution */
   @supports (color: light-dark(white, black)) {
     :where(.st-chart, .st-chart-panel) {
@@ -144,31 +172,6 @@
       --st-accent-subtle: light-dark(var(--st-accent-subtle-light), var(--st-accent-subtle-dark));
       --st-shadow-color: light-dark(var(--st-shadow-light), var(--st-shadow-dark));
     }
-  }
-
-  /* Component-level themes: name the values, so they also hold without light-dark() */
-  :where(.st-chart[data-st-theme="light"]) {
-    --st-chart-1: var(--st-chart-1-light);
-    --st-chart-2: var(--st-chart-2-light);
-    --st-chart-3: var(--st-chart-3-light);
-    --st-chart-4: var(--st-chart-4-light);
-    --st-chart-5: var(--st-chart-5-light);
-    --st-chart-6: var(--st-chart-6-light);
-    --st-chart-7: var(--st-chart-7-light);
-    --st-chart-8: var(--st-chart-8-light);
-    --st-chart-other: var(--st-chart-other-light);
-  }
-
-  :where(.st-chart[data-st-theme="dark"]) {
-    --st-chart-1: var(--st-chart-1-dark);
-    --st-chart-2: var(--st-chart-2-dark);
-    --st-chart-3: var(--st-chart-3-dark);
-    --st-chart-4: var(--st-chart-4-dark);
-    --st-chart-5: var(--st-chart-5-dark);
-    --st-chart-6: var(--st-chart-6-dark);
-    --st-chart-7: var(--st-chart-7-dark);
-    --st-chart-8: var(--st-chart-8-dark);
-    --st-chart-other: var(--st-chart-other-dark);
   }
 
   :where(.st-chart[data-st-theme="light"]):not(.st-grid *) {
@@ -495,7 +498,7 @@
   /* Line charts: a sample of the line with its dash pattern, drawn in currentColor */
   .st-chart-legend-swatch-line {
     display: inline-flex;
-    width: 22px;
+    width: 26px;
     border-radius: 0;
   }
 

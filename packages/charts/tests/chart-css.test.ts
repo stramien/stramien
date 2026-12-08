@@ -99,6 +99,17 @@ describe('chart CSS without light-dark()', () => {
     expect(firstSelector(supports)).toMatch(/^:where\(.*\)$/s);
   });
 
+  it('lets light-dark() decide the series colours of an explicit theme where it can', () => {
+    // The plain-value theme rules are for old browsers: after light-dark() they would beat it
+    // and ignore a color-scheme a custom theme forces on the chart
+    const supportsAt = chartsCss.indexOf('@supports (color: light-dark(');
+    for (const theme of ['light', 'dark']) {
+      const at = chartsCss.indexOf(`:where(.st-chart[data-st-theme="${theme}"]) {`);
+      expect(at, theme).toBeGreaterThan(-1);
+      expect(at, theme).toBeLessThan(supportsAt);
+    }
+  });
+
   it('does not tie series 1 to the theme accent', () => {
     for (const v of declarations(chartsCss, '--st-chart-1')) {
       expect(v).not.toContain('--st-accent');

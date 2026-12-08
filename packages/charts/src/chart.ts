@@ -14,6 +14,7 @@ import { renderScatterChart } from './renderers/scatter-chart.js';
 import {
   buildExportSvg,
   exportSvgToPng,
+  LEGEND_LINE_SAMPLE,
   SVG_NS,
   seriesColorVar,
   seriesDashArray,
@@ -739,11 +740,15 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
         swatch.classList.add('st-chart-legend-swatch-line');
         swatch.style.color = item.color;
         btn.dataset.stDash = item.dash;
-        const sample = svgEl('svg', { width: 22, height: 9, viewBox: '0 0 22 9' });
+        const sample = svgEl('svg', {
+          width: LEGEND_LINE_SAMPLE,
+          height: 9,
+          viewBox: `0 0 ${LEGEND_LINE_SAMPLE} 9`,
+        });
         const line = svgEl('line', {
           x1: 1,
           y1: 4.5,
-          x2: 21,
+          x2: LEGEND_LINE_SAMPLE - 1,
           y2: 4.5,
           stroke: 'currentColor',
           'stroke-width': 2,

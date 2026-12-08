@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createChart } from '../src/chart.js';
 import { extractChartModel } from '../src/data/extract.js';
 import { DEFAULT_CHART_LOCALE_TEXT } from '../src/i18n.js';
+import { LEGEND_LINE_SAMPLE, seriesDashArray } from '../src/svg-utils.js';
 
 const hosts: HTMLElement[] = [];
 function mountHost(): HTMLDivElement {
@@ -112,6 +113,15 @@ describe('line series patterns', () => {
     const legendLines = [...svg.querySelectorAll('svg > line')];
     expect(legendLines.map((l) => l.getAttribute('stroke-dasharray'))).toEqual([null, dashes[1]]);
     chart.destroy();
+  });
+
+  it('fits every dash pattern within the legend line sample', () => {
+    const patterns = Array.from({ length: 8 }, (_, i) => seriesDashArray(i) ?? '');
+    expect(new Set(patterns).size).toBe(8);
+    for (const p of patterns.filter(Boolean)) {
+      const period = p.split(' ').reduce((acc, n) => acc + Number(n), 0);
+      expect(period, p).toBeLessThanOrEqual(LEGEND_LINE_SAMPLE - 2);
+    }
   });
 
   it('keeps filled swatches on column charts', () => {

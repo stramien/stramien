@@ -273,7 +273,7 @@ gridCharts({ localeText: { chartStacked: 'Staplad', chartClose: 'Stäng diagramm
 
 ## Theming
 
-Charts use the grid's `--st-*` variables, so they follow the light, dark and custom themes. Series colors are `--st-chart-1` to `--st-chart-8`, and the "Other" slice of a pie or donut is `--st-chart-other`, a neutral gray. The default palette has a light and a dark value for each slot (`--st-chart-1-light`, `--st-chart-1-dark` and so on), and neighboring slots differ in hue and lightness, also for color-blind readers. In a line chart the lines also differ in pattern: series 1 is solid and series 2 to 8 each have their own dash pattern, which the legend shows as well.
+Charts use the grid's `--st-*` variables, so they follow the light, dark and custom themes. Series colors are `--st-chart-1` to `--st-chart-8`, and the "Other" slice of a pie or donut is `--st-chart-other`, a neutral gray. The default palette has a light and a dark value for each slot (`--st-chart-1-light`, `--st-chart-1-dark` and so on), and neighboring slots differ in hue and lightness. Slots 1 to 6, the ones most charts use, also stay apart for color-blind readers; slot 7 (violet) is close to slot 1 (blue) for them. In a line chart the lines also differ in pattern: series 1 is solid and series 2 to 8 each have their own dash pattern, which the legend shows as well.
 
 The series colors do not follow `--st-accent`, so a theme accent never lands on the same color as one of the slots. A theme that wants its accent as the first series, or its own palette, sets the slots on `.st-chart`:
 
