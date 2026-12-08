@@ -300,14 +300,14 @@ export function App() {
     return () => clearInterval(timer);
   }, [liveUpdates]);
 
-  // Row grouping (also reachable from the Department / Team column menus) only in "grouped".
-  // Set after the grid has the new rows and options (its effect runs before this one), so it
-  // never groups the rows being replaced; the first render keeps the saved grouping.
+  // Entering "grouped": group after the grid has the new rows and options (its effect runs
+  // before this one), so it never groups the rows being replaced; the first render keeps the
+  // saved grouping. Leaving it clears the grouping in handleDatasetChange instead.
   const groupingModeRef = useRef(datasetMode);
   useEffect(() => {
     if (groupingModeRef.current === datasetMode) return;
     groupingModeRef.current = datasetMode;
-    gridApiRef.current?.setRowGroupColumns(datasetMode === 'grouped' ? DATASET_GROUP_BY : []);
+    if (datasetMode === 'grouped') gridApiRef.current?.setRowGroupColumns(DATASET_GROUP_BY);
   }, [datasetMode]);
 
   const handleDatasetChange = (mode: DatasetMode) => {
@@ -320,6 +320,10 @@ export function App() {
       generation: infiniteRef.current.generation + 1,
     });
     setFirstBatchLoading(false);
+    // Row grouping (also reachable from the Department / Team column menus) only in "grouped".
+    // Cleared now, before the grid gets the new options: grouping left on while Org Tree turns
+    // treeData on makes the grid warn that it ignores it
+    if (mode !== 'grouped') gridApiRef.current?.setRowGroupColumns([]);
     if (mode === 'standard' || mode === 'grouped') {
       setEmployees(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));
     } else if (mode === 'orgTree') {

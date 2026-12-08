@@ -584,12 +584,13 @@ async function loadNextBatch(): Promise<void> {
 /** The columns the "grouped" dataset groups the rows by, outermost first. */
 const DATASET_GROUP_BY = ['department', 'team'];
 
-// Row grouping (also reachable from the Department / Team column menus) only in "grouped".
-// Set after the grid has the new rows and options (flush: 'post'), so it never groups the
-// rows being replaced
+// Entering "grouped": group after the grid has the new rows and options (flush: 'post'), so
+// it never groups the rows being replaced. Leaving it clears the grouping in onDatasetChange.
 watch(
   datasetMode,
-  (mode) => gridApi?.setRowGroupColumns(mode === 'grouped' ? DATASET_GROUP_BY : []),
+  (mode) => {
+    if (mode === 'grouped') gridApi?.setRowGroupColumns(DATASET_GROUP_BY);
+  },
   { flush: 'post' },
 );
 
@@ -601,6 +602,10 @@ function onDatasetChange(e: Event): void {
   infiniteLoading = false;
   infiniteDone = false;
   firstBatchLoading.value = false;
+  // Row grouping (also reachable from the Department / Team column menus) only in "grouped".
+  // Cleared now, before the grid gets the new options: grouping left on while Org Tree turns
+  // treeData on makes the grid warn that it ignores it
+  if (mode !== 'grouped') gridApi?.setRowGroupColumns([]);
   if (mode === 'standard' || mode === 'grouped') {
     employees.value = SAMPLE_EMPLOYEES.map((emp) => ({ ...emp }));
   } else if (mode === 'orgTree') {

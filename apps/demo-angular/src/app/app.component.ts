@@ -1037,12 +1037,16 @@ export class AppComponent {
     this.infiniteDone = false;
     this.firstBatchLoading.set(false);
     // Row grouping (also reachable from the Department / Team column menus) only in "grouped".
-    // Set after the next render, when the grid has the new rows and options, so it never
-    // groups the rows being replaced
-    afterNextRender(
-      () => this.gridApi?.setRowGroupColumns(mode === 'grouped' ? DATASET_GROUP_BY : []),
-      { injector: this.injector },
-    );
+    // Entering it: group after the next render, when the grid has the new rows and options, so
+    // it never groups the rows being replaced. Leaving it: clear now, before the grid gets the
+    // new options, since grouping left on while Org Tree turns treeData on makes the grid warn
+    if (mode === 'grouped') {
+      afterNextRender(() => this.gridApi?.setRowGroupColumns(DATASET_GROUP_BY), {
+        injector: this.injector,
+      });
+    } else {
+      this.gridApi?.setRowGroupColumns([]);
+    }
     if (mode === 'standard' || mode === 'grouped') {
       this.employees.set(SAMPLE_EMPLOYEES.map((e) => ({ ...e })));
     } else if (mode === 'orgTree') {
