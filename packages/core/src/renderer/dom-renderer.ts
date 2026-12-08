@@ -31,38 +31,7 @@ import type {
 import { computeZoneSpans, spanOwnerIndex } from '../columns/col-span.js';
 import { type FindActive, findTextRanges } from '../core/find.js';
 
-type CellBounds = { top: number; bottom: number; left: number; right: number };
-
-/**
- * Where the fill handle, dragged from `src`'s bottom-right corner to the cell at `pos`, makes
- * the selection: grown up, down or sideways (whichever the pointer is further out), or, with
- * the pointer inside, shrunk from the bottom or right edge.
- */
-export function fillTarget(
-  src: CellBounds,
-  pos: { rowIndex: number; colIndex: number },
-  direction: 'x' | 'y' | 'xy',
-): CellBounds {
-  const allowY = direction !== 'x';
-  const allowX = direction !== 'y';
-  const below = pos.rowIndex - src.bottom;
-  const above = src.top - pos.rowIndex;
-  const right = pos.colIndex - src.right;
-  const left = src.left - pos.colIndex;
-  const outY = allowY ? Math.max(below, above, 0) : 0;
-  const outX = allowX ? Math.max(right, left, 0) : 0;
-  if (outY > 0 && outY >= outX) {
-    return below > 0 ? { ...src, bottom: pos.rowIndex } : { ...src, top: pos.rowIndex };
-  }
-  if (outX > 0) {
-    return right > 0 ? { ...src, right: pos.colIndex } : { ...src, left: pos.colIndex };
-  }
-  const inY = allowY && pos.rowIndex >= src.top ? src.bottom - pos.rowIndex : 0;
-  const inX = allowX && pos.colIndex >= src.left ? src.right - pos.colIndex : 0;
-  if (inY > 0 && inY >= inX) return { ...src, bottom: pos.rowIndex };
-  if (inX > 0) return { ...src, right: pos.colIndex };
-  return src;
-}
+export { fillTarget } from './fill-handle-view.js';
 
 /** What find highlights: the text, the cells with matches and the active match. */
 export interface FindRenderState {
@@ -122,10 +91,12 @@ import {
 } from '../pipeline/filter-engine.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { CellEditorController, type SuspendedEdit } from './cell-editor.js';
+import { CellRangeView } from './cell-range-view.js';
 import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnMenus } from './column-menus.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import { escapeAttr } from './dom-utils.js';
+import { type CellBounds, FillHandleView } from './fill-handle-view.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
 import { FilterPopover } from './filter-popover.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
@@ -570,6 +541,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private cellEditor!: CellEditorController<TData>;
   /** Editable boolean cells: the always-visible checkbox that toggles in place. */
   private checkboxCells!: CheckboxCells<TData>;
+  /** `cellSelection`: mouse selection of cell blocks, paste, the block and its summary. */
+  private cellRange!: CellRangeView<TData>;
+  /** The fill handle on the selected block (`cellSelection.handle`). */
+  private fillHandle!: FillHandleView<TData>;
   private searchBoxEl: HTMLDivElement | null = null;
   private searchInputEl: HTMLInputElement | null = null;
   private searchClearBtn: HTMLButtonElement | null = null;
@@ -657,9 +632,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private findPrevBtn: HTMLButtonElement | null = null;
   private findNextBtn: HTMLButtonElement | null = null;
   private findDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Mouse drag selecting a cell block. */
-  private rangeDrag: { anchor: GridFocusPosition; moved: boolean; wholeRows?: boolean } | null =
-    null;
   private suppressRowClick = false;
   /** Rendered center column range of the body rows. */
   private colWindow: ColumnWindow = { start: 0, end: 0, padLeft: 0, active: false };
@@ -745,9 +717,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * body does not change height when a block is selected.
    */
   private statusStripEl!: HTMLDivElement;
-  /** `cellSelectionSummary` bar in the status strip, created on first use. */
-  private rangeSummaryEl: HTMLDivElement | null = null;
-  private rangeSummaryRafId: number | null = null;
   /** Cursor datasource: the "could not load more" bar. */
   private loadMoreErrorEl: HTMLDivElement | null = null;
   /** `cardLayout`: rows show as cards (the grid is narrower than the breakpoint). */
@@ -941,7 +910,34 @@ export class DomRenderer<TData = Record<string, unknown>> {
       mountedHandleMap: this.mountedHandleMap,
       checkbox: this.checkboxCells,
     });
-    this.attachCellRangeListeners();
+    this.fillHandle = new FillHandleView<TData>(this.ctx, {
+      getFillHandleDirection: () => this.callbacks.getFillHandleDirection(),
+      onFillRange: (source, target, alt) => this.callbacks.onFillRange(source, target, alt),
+      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
+      bodyViewportEl: this.bodyViewportEl,
+      rowPool: this.rowPool,
+      isCellSelectionOn: () => this.cellRange.isCellSelectionOn(),
+      bodyCellPosition: (target) => this.bodyCellPosition(target),
+      suppressNextRowClick: () => this.suppressNextRowClick(),
+    });
+    this.cellRange = new CellRangeView<TData>(this.ctx, {
+      isCellSelectionEnabled: () => this.callbacks.isCellSelectionEnabled(),
+      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
+      onSetCellRange: (anchor, focus) => this.callbacks.onSetCellRange(anchor, focus),
+      isRowNumberCellSelection: () => this.callbacks.isRowNumberCellSelection(),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getCellRangeSummary: () => this.callbacks.getCellRangeSummary(),
+      onPasteCells: (text, focused) => this.callbacks.onPasteCells(text, focused),
+      bodyViewportEl: this.bodyViewportEl,
+      statusStripEl: this.statusStripEl,
+      rowPool: this.rowPool,
+      isCardMode: () => this.cardMode,
+      bodyCellPosition: (target) => this.bodyCellPosition(target),
+      suppressNextRowClick: () => this.suppressNextRowClick(),
+      syncFillHandle: (bounds) => this.fillHandle.sync(bounds),
+    });
+    this.cellRange.attachListeners();
+    this.attachRowClickSuppression();
   }
 
   private buildShell(): void {
@@ -1447,10 +1443,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /** Shows the status strip while it can hold a selection summary (see `statusStripEl`). */
   private syncStatusStrip(): void {
-    const on = this.isCellSelectionOn() && this.callbacks.isCellRangeSummaryEnabled();
+    const on = this.cellRange.isCellSelectionOn() && this.callbacks.isCellRangeSummaryEnabled();
     if (this.statusStripEl.hidden === !on) return;
     this.statusStripEl.hidden = !on;
-    if (on) this.scheduleRangeSummary();
+    if (on) this.cellRange.scheduleRangeSummary();
   }
 
   private syncGridRole(): void {
@@ -1461,7 +1457,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // More than one row (rowSelection 'multiple') or cell (a cellSelection block) can be
     // selected at once
     const multi =
-      this.callbacks.getSelectionConfig()?.mode === 'multiple' || this.isCellSelectionOn();
+      this.callbacks.getSelectionConfig()?.mode === 'multiple' ||
+      this.cellRange.isCellSelectionOn();
     if (multi) this.surfaceEl.setAttribute('aria-multiselectable', 'true');
     else this.surfaceEl.removeAttribute('aria-multiselectable');
     this.rootEl.classList.toggle('st-expand-on-row-click', this.callbacks.isExpandOnRowClick());
@@ -5989,75 +5986,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return rowIndex >= 0 && Number.isFinite(colIndex) ? { rowIndex, colIndex } : null;
   }
 
-  /** Mouse selection of cell blocks (drag, Shift+click) and paste (`cellSelection`). */
-  private attachCellRangeListeners(): void {
-    this.bodyViewportEl.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || !this.isCellSelectionOn()) return;
-      const target = e.target as HTMLElement;
-      if (target.closest('button, a, input, select, textarea, .st-cell-editing')) return;
-      const pos = this.bodyCellPosition(target);
-      if (!pos) return;
-      const bounds = this.callbacks.getCellRangeBounds();
-      const rowSpan = this.rowNumberRangeColumns(target);
-      if (rowSpan) {
-        // A row number: the whole row, from the last column to the first data column (the
-        // focus end, so the grid does not scroll sideways); Shift or a drag adds rows
-        e.preventDefault();
-        const focus = { rowIndex: pos.rowIndex, colIndex: rowSpan.first };
-        const anchor =
-          e.shiftKey && bounds
-            ? { rowIndex: bounds.anchor.rowIndex, colIndex: rowSpan.last }
-            : { rowIndex: pos.rowIndex, colIndex: rowSpan.last };
-        this.callbacks.onSetCellRange(anchor, focus);
-        if (e.shiftKey) {
-          this.suppressNextRowClick();
-          return;
-        }
-        this.rangeDrag = { anchor, moved: false, wholeRows: true };
-        return;
-      }
-      if (e.shiftKey && bounds) {
-        // Extend from the fixed corner; no text selection, no row range selection
-        e.preventDefault();
-        this.callbacks.onSetCellRange(bounds.anchor, pos);
-        this.suppressNextRowClick();
-        return;
-      }
-      this.rangeDrag = { anchor: pos, moved: false };
-      this.callbacks.onSetCellRange(pos, pos);
-    });
-    this.bodyViewportEl.addEventListener('mouseover', (e) => {
-      const drag = this.rangeDrag;
-      if (!drag) return;
-      let pos = this.bodyCellPosition(e.target);
-      if (!pos) return;
-      if (drag.wholeRows) {
-        const first = this.rowNumberRangeColumns(null)?.first ?? pos.colIndex;
-        pos = { rowIndex: pos.rowIndex, colIndex: first };
-        if (!drag.moved && pos.rowIndex === drag.anchor.rowIndex) return;
-      }
-      if (
-        !drag.moved &&
-        (pos.rowIndex !== drag.anchor.rowIndex || pos.colIndex !== drag.anchor.colIndex)
-      ) {
-        drag.moved = true;
-        this.rootEl.classList.add('st-range-dragging');
-        window.getSelection?.()?.removeAllRanges();
-      }
-      this.callbacks.onSetCellRange(drag.anchor, pos);
-    });
-    document.addEventListener(
-      'mouseup',
-      () => {
-        const drag = this.rangeDrag;
-        if (!drag) return;
-        this.rangeDrag = null;
-        this.rootEl.classList.remove('st-range-dragging');
-        // The click that follows a drag across cells must not select or expand the row
-        if (drag.moved) this.suppressNextRowClick();
-      },
-      { signal: this.lifetime.signal },
-    );
+  /** The click that follows a cell range, fill or row drag gesture is not a row click. */
+  private attachRowClickSuppression(): void {
     this.bodyViewportEl.addEventListener(
       'click',
       (e) => {
@@ -6067,34 +5997,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
       true,
     );
-    this.rootEl.addEventListener('paste', (e) => {
-      if (!this.isCellSelectionOn()) return;
-      const target = e.target as HTMLElement;
-      // Not a paste into a detail panel (or a grid nested in one)
-      if (!this.bodyViewportEl.contains(target) || !this.ownsCell(target)) return;
-      if (target.closest('input, textarea, select, [contenteditable="true"], .st-cell-editing')) {
-        return;
-      }
-      const text = e.clipboardData?.getData('text/plain') ?? '';
-      if (!text) return;
-      e.preventDefault();
-      this.callbacks.onPasteCells(text, this.bodyCellPosition(target));
-    });
-  }
-
-  /**
-   * For a mousedown on a row number (or `null` to just ask): the first data column and the
-   * last column of a whole-row selection, or `null` when row numbers don't select cells.
-   */
-  private rowNumberRangeColumns(
-    target: HTMLElement | null,
-  ): { first: number; last: number } | null {
-    if (target && !target.closest('.st-cell-row-number')) return null;
-    if (!this.callbacks.isRowNumberCellSelection()) return null;
-    const cols = this.callbacks.getDisplayedColumnsFlat();
-    const first = cols.findIndex((c) => !isUtilityColumn(c));
-    if (first === -1) return null;
-    return { first, last: cols.length - 1 };
   }
 
   private suppressNextRowClick(): void {
@@ -6107,217 +6009,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /** Draws the selected cell block on the rendered body cells. */
   syncCellRange(): void {
-    const b = this.callbacks.getCellRangeBounds();
-    this.syncFillHandle(b);
-    const multi = b && (b.bottom > b.top || b.right > b.left) ? b : null;
-    this.scheduleRangeSummary();
-    if (!multi && !this.rootEl.classList.contains('st-has-cell-range')) return;
-    this.rootEl.classList.toggle('st-has-cell-range', multi !== null);
-    for (const entry of this.rowPool.values()) {
-      for (const cell of entry.cellElsByColId.values()) {
-        const r = Number(cell.dataset.stRowIndex);
-        const c = Number(cell.dataset.stColIndex);
-        const inside =
-          multi !== null &&
-          r >= multi.top &&
-          r <= multi.bottom &&
-          c >= multi.left &&
-          c <= multi.right;
-        cell.classList.toggle('st-cell-range', inside);
-        cell.classList.toggle('st-range-top', inside && r === multi!.top);
-        cell.classList.toggle('st-range-bottom', inside && r === multi!.bottom);
-        cell.classList.toggle('st-range-left', inside && c === multi!.left);
-        cell.classList.toggle('st-range-right', inside && c === multi!.right);
-        if (inside) cell.setAttribute('aria-selected', 'true');
-        else cell.removeAttribute('aria-selected');
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------- Fill handle
-
-  private fillHandleEl: HTMLElement | null = null;
-  private fillHandleCell: HTMLElement | null = null;
-  private fillDrag: {
-    source: CellBounds;
-    target: CellBounds;
-    alt: boolean;
-    direction: 'x' | 'y' | 'xy';
-    cleanup: () => void;
-  } | null = null;
-
-  /** Puts the fill handle on the bottom-right cell of the selection, when it is rendered. */
-  private syncFillHandle(b: CellBounds | null): void {
-    if (this.fillDrag) return;
-    const direction = this.isCellSelectionOn() ? this.callbacks.getFillHandleDirection() : null;
-    const cell =
-      direction && b
-        ? this.ownQuery(
-            this.bodyViewportEl,
-            `.st-cell[data-st-row-index="${b.bottom}"][data-st-col-index="${b.right}"]:not(.st-cell-span-covered)`,
-          )
-        : null;
-    if (this.fillHandleCell && this.fillHandleCell !== cell) {
-      this.fillHandleCell.classList.remove('st-fill-handle-cell');
-    }
-    this.fillHandleCell = cell;
-    if (!cell) {
-      this.fillHandleEl?.remove();
-      return;
-    }
-    const handle = this.fillHandleEl ?? this.createFillHandle();
-    cell.classList.add('st-fill-handle-cell');
-    if (handle.parentElement !== cell) cell.appendChild(handle);
-  }
-
-  private createFillHandle(): HTMLElement {
-    const handle = document.createElement('div');
-    handle.className = 'st-fill-handle';
-    handle.setAttribute('aria-hidden', 'true');
-    handle.title = this.t('fillHandle');
-    // Not the cell's own mousedown (a new selection, a row drag, a row click)
-    handle.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    });
-    handle.addEventListener('click', (e) => e.stopPropagation());
-    handle.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      const b = this.callbacks.getCellRangeBounds();
-      const direction = this.callbacks.getFillHandleDirection();
-      if (!b || !direction) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const source = { top: b.top, bottom: b.bottom, left: b.left, right: b.right };
-      const move = (ev: PointerEvent) => {
-        const drag = this.fillDrag;
-        if (!drag) return;
-        const hit =
-          typeof document.elementFromPoint === 'function'
-            ? document.elementFromPoint(ev.clientX, ev.clientY)
-            : (ev.target as Element | null);
-        const pos = this.bodyCellPosition(hit);
-        drag.alt = ev.altKey;
-        if (!pos) return;
-        drag.target = fillTarget(drag.source, pos, drag.direction);
-        this.syncFillPreview();
-      };
-      const up = (ev: PointerEvent) => {
-        const drag = this.fillDrag;
-        if (!drag) return;
-        drag.alt = drag.alt || ev.altKey;
-        this.endFillDrag();
-        const t = drag.target;
-        const s = drag.source;
-        if (t.top !== s.top || t.bottom !== s.bottom || t.left !== s.left || t.right !== s.right) {
-          this.callbacks.onFillRange(s, t, drag.alt);
-        }
-        this.suppressNextRowClick();
-      };
-      const cancel = () => this.endFillDrag();
-      const signal = this.lifetime.signal;
-      document.addEventListener('pointermove', move, { signal });
-      document.addEventListener('pointerup', up, { signal });
-      document.addEventListener('pointercancel', cancel, { signal });
-      this.fillDrag = {
-        source,
-        target: source,
-        alt: e.altKey,
-        direction,
-        cleanup: () => {
-          document.removeEventListener('pointermove', move);
-          document.removeEventListener('pointerup', up);
-          document.removeEventListener('pointercancel', cancel);
-        },
-      };
-      this.rootEl.classList.add('st-fill-dragging');
-      window.getSelection?.()?.removeAllRanges();
-    });
-    this.fillHandleEl = handle;
-    return handle;
-  }
-
-  private endFillDrag(): void {
-    const drag = this.fillDrag;
-    if (!drag) return;
-    drag.cleanup();
-    this.fillDrag = null;
-    this.rootEl.classList.remove('st-fill-dragging');
-    for (const cell of this.rootEl.querySelectorAll('.st-fill-preview, .st-fill-clear')) {
-      cell.classList.remove('st-fill-preview', 'st-fill-clear');
-    }
-    this.syncFillHandle(this.callbacks.getCellRangeBounds());
-  }
-
-  /** While dragging the fill handle: the cells it will fill, or clear. */
-  private syncFillPreview(): void {
-    const drag = this.fillDrag;
-    if (!drag) return;
-    const { source: s, target: t } = drag;
-    for (const entry of this.rowPool.values()) {
-      for (const cell of entry.cellElsByColId.values()) {
-        const r = Number(cell.dataset.stRowIndex);
-        const c = Number(cell.dataset.stColIndex);
-        const inS = r >= s.top && r <= s.bottom && c >= s.left && c <= s.right;
-        const inT = r >= t.top && r <= t.bottom && c >= t.left && c <= t.right;
-        cell.classList.toggle('st-fill-preview', inT && !inS);
-        cell.classList.toggle('st-fill-clear', inS && !inT);
-      }
-    }
-  }
-
-  /** Updates the selection summary bar once per frame (a drag changes the range often). */
-  private scheduleRangeSummary(): void {
-    if (this.rangeSummaryRafId !== null) return;
-    if (typeof requestAnimationFrame === 'undefined') {
-      this.renderRangeSummary();
-      return;
-    }
-    this.rangeSummaryRafId = requestAnimationFrame(() => {
-      this.rangeSummaryRafId = null;
-      this.renderRangeSummary();
-    });
-  }
-
-  /**
-   * `cellSelectionSummary`: Sum · Avg · Min · Max · Count of the selected cells, in the status
-   * strip below the rows (it used to float over the last rows and hide their cells).
-   */
-  private renderRangeSummary(): void {
-    if (this.destroyed) return;
-    const summary = this.statusStripEl.hidden ? null : this.callbacks.getCellRangeSummary();
-    if (!summary || summary.count === 0) {
-      if (this.rangeSummaryEl) this.rangeSummaryEl.hidden = true;
-      return;
-    }
-    if (!this.rangeSummaryEl) {
-      this.rangeSummaryEl = document.createElement('div');
-      this.rangeSummaryEl.className = 'st-range-summary';
-      this.statusStripEl.appendChild(this.rangeSummaryEl);
-    }
-    const el = this.rangeSummaryEl;
-    el.replaceChildren();
-    const add = (label: string, value: string) => {
-      const part = document.createElement('span');
-      part.className = 'st-range-summary-item';
-      const l = document.createElement('span');
-      l.className = 'st-range-summary-label';
-      l.textContent = label;
-      const v = document.createElement('span');
-      v.className = 'st-range-summary-value';
-      v.textContent = value;
-      part.append(l, v);
-      el.appendChild(part);
-    };
-    const f = summary.formatted;
-    if (summary.numberCount > 0) {
-      add(this.t('selectionSum'), f.sum ?? '');
-      add(this.t('selectionAvg'), f.avg ?? '');
-      add(this.t('selectionMin'), f.min ?? '');
-      add(this.t('selectionMax'), f.max ?? '');
-    }
-    add(this.t('selectionCount'), String(summary.count));
-    el.hidden = false;
+    this.cellRange.syncCellRange();
   }
 
   /** Which center columns to render for a horizontal scroll offset (see `ColumnWindow`). */
@@ -6511,11 +6203,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.renderBodyAt(nextTop, 'scroll');
   }
 
-  /** `cellSelection`, except in cards (blocks of cells don't map onto cards). */
-  private isCellSelectionOn(): boolean {
-    return this.callbacks.isCellSelectionEnabled() && !this.cardMode;
-  }
-
   /** Scrolls the body back to the first row (not the page in page-scroll mode). */
   resetBodyScroll(): void {
     this.setBodyScrollTop(0);
@@ -6540,8 +6227,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   ): void {
     this.fillBodyCell(cell, node, col, handleKey, existingHandle);
     if (this.findState) this.applyFindToCell(cell, node.id, col.colId);
-    // New content replaced the fill handle
-    if (cell === this.fillHandleCell && this.fillHandleEl) cell.appendChild(this.fillHandleEl);
+    this.fillHandle.reattach(cell);
   }
 
   private fillBodyCell(
@@ -7285,13 +6971,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
       onCopy: (rowIndex, colIndex) => this.callbacks.onCopy(rowIndex, colIndex),
       onExtendSelection: (from, to) => {
-        if (!this.isCellSelectionOn()) return false;
+        if (!this.cellRange.isCellSelectionOn()) return false;
         const anchor = this.callbacks.getCellRangeBounds()?.anchor ?? from;
         this.callbacks.onSetCellRange(anchor, to);
         return true;
       },
       onMoveSelection: (to) => {
-        if (!this.isCellSelectionOn()) return;
+        if (!this.cellRange.isCellSelectionOn()) return;
         if (to.rowIndex >= 0) this.callbacks.onSetCellRange(to, to);
         else this.callbacks.onClearCellRange();
       },
@@ -7491,13 +7177,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
   destroy(): void {
     this.destroyed = true;
     this.clearFindRanges();
-    this.endFillDrag();
+    this.fillHandle.endDrag();
     if (this.findDebounceTimer) clearTimeout(this.findDebounceTimer);
     // Drop an open editor without committing: removing it would fire blur → commit
     this.cellEditor.suspend();
     if (this.scrollRafId !== null) cancelAnimationFrame(this.scrollRafId);
     if (this.nearEndRafId !== null) cancelAnimationFrame(this.nearEndRafId);
-    if (this.rangeSummaryRafId !== null) cancelAnimationFrame(this.rangeSummaryRafId);
+    this.cellRange.cancelRangeSummary();
     if (this.hScrollLeaderTimer !== null) clearTimeout(this.hScrollLeaderTimer);
     if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
     if (this.exportStatusTimer) clearTimeout(this.exportStatusTimer);
