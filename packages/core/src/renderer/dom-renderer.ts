@@ -494,6 +494,10 @@ interface ColumnWindow {
 const MIN_COLUMNS_TO_WINDOW = 8;
 /** Extra width rendered on each side of the visible center columns (px, at least). */
 const COLUMN_OVERSCAN_PX = 240;
+/** A resize handle gesture becomes a resize once the pointer has moved this far (px). */
+const RESIZE_DRAG_THRESHOLD_PX = 2;
+/** Space between the header buttons and the header cell's right edge (`.st-header-actions`). */
+const HEADER_ACTIONS_INSET_PX = 4;
 
 /**
  * True when a column's rendered cell can change although its own value did not: it has no
@@ -2533,6 +2537,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
         const startWidth = col.width;
         let lastX = startX;
         let frame: number | null = null;
+        // A click on the handle (or a click that jitters a pixel) is not a resize: until the
+        // pointer has moved a few pixels nothing is sent, so a flex column keeps flexing
+        let resizing = false;
+        const hasMoved = () => {
+          if (!resizing && Math.abs(lastX - startX) >= RESIZE_DRAG_THRESHOLD_PX) resizing = true;
+          return resizing;
+        };
         handle.classList.add('st-resizing');
         // Capture keeps move/up events coming even if the pointer leaves the window
         try {
@@ -2543,6 +2554,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
         const onMove = (moveEvent: PointerEvent) => {
           lastX = moveEvent.clientX;
+          if (!hasMoved()) return;
           // At most one layout update per frame, however fast the pointer moves
           if (frame !== null) return;
           frame = requestAnimationFrame(() => {
@@ -2567,6 +2579,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
           cancelGesture();
           if (this.destroyed) return;
           if (endEvent.type === 'pointerup') lastX = endEvent.clientX;
+          // Once live updates went out the gesture always finishes, even back at the start
+          if (!hasMoved()) return;
           this.callbacks.onResizeColumn(col.colId, startWidth + (lastX - startX), true);
         };
 
@@ -7189,19 +7203,68 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.syncHorizontalScroll();
   }
 
+  /**
+   * The width (px) a column needs to show its widest rendered cell in full, header included,
+   * or 0 when nothing could be measured (no layout). Each cell is measured at its intrinsic
+   * width: it is given `width: max-content` for the measurement, so the result does not depend
+   * on the column's current width. It can be smaller than that width, and measuring again gives
+   * the same result. Header cells add their filter and menu buttons, which are positioned over
+   * the label and so take no room in its layout.
+   */
   measureColumnContentWidth(colId: string): number {
     if (this.colWindow.active && !this.isColumnRendered(colId)) {
       return this.withAllColumnsRendered(() => this.measureColumnContentWidth(colId));
     }
-    let max = 0;
+    const cells: HTMLElement[] = [];
     for (const cell of this.ownedCells()) {
       if (cell.dataset.stColId !== colId) continue;
       // A spanning cell's text has the room of several columns; covered cells show nothing
       if (cell.classList.contains('st-cell-spanning')) continue;
       if (cell.classList.contains('st-cell-span-covered')) continue;
-      const inner = cell.querySelector<HTMLElement>('.st-cell-value, .st-header-label') ?? cell;
-      const measured = Math.ceil(inner.scrollWidth) + 36;
-      if (measured > max) max = measured;
+      // An open editor has its own size, not the value's
+      if (cell.classList.contains('st-cell-editing')) continue;
+      cells.push(cell);
+    }
+    // Write all, read all, restore all: one layout for the whole column
+    const sizing = {
+      width: 'max-content',
+      'min-width': '0',
+      'max-width': 'none',
+      'flex-grow': '0',
+      'flex-shrink': '0',
+      'flex-basis': 'auto',
+    };
+    const props = Object.keys(sizing) as (keyof typeof sizing)[];
+    const saved = cells.map((cell) => ({
+      cell,
+      inline: props.map((prop) => ({
+        prop,
+        value: cell.style.getPropertyValue(prop),
+        priority: cell.style.getPropertyPriority(prop),
+      })),
+    }));
+    let max = 0;
+    try {
+      for (const cell of cells) {
+        for (const prop of props) cell.style.setProperty(prop, sizing[prop], 'important');
+      }
+      for (const cell of cells) {
+        let width = cell.getBoundingClientRect().width;
+        if (width <= 0) continue;
+        const actions = cell.querySelector<HTMLElement>(':scope > .st-header-actions');
+        const actionsWidth = actions?.getBoundingClientRect().width ?? 0;
+        if (actionsWidth > 0) width += actionsWidth + HEADER_ACTIONS_INSET_PX;
+        // A pixel to spare against rounding, so the text does not get an ellipsis
+        const needed = Math.ceil(width) + 1;
+        if (needed > max) max = needed;
+      }
+    } finally {
+      for (const { cell, inline } of saved) {
+        for (const { prop, value, priority } of inline) {
+          if (value) cell.style.setProperty(prop, value, priority);
+          else cell.style.removeProperty(prop);
+        }
+      }
     }
     return max;
   }

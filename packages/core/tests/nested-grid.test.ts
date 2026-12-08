@@ -149,17 +149,21 @@ describe('a grid nested in a detail panel', () => {
 
   it('does not size an outer column to the nested grid content', () => {
     const { el, outer, innerRoot } = setup();
-    for (const v of innerRoot().querySelectorAll<HTMLElement>(
-      '[data-st-col-id="name"] .st-cell-value',
-    )) {
-      Object.defineProperty(v, 'scrollWidth', { configurable: true, value: 900 });
+    const measuresAs = (cell: HTMLElement, width: number) =>
+      Object.defineProperty(cell, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ width }),
+      });
+    for (const cell of innerRoot().querySelectorAll<HTMLElement>('[data-st-col-id="name"]')) {
+      measuresAs(cell, 900);
     }
-    const own = el.querySelector<HTMLElement>(
-      '.st-row[data-st-row-id="1"] [data-st-col-id="name"] .st-cell-value',
-    )!;
-    Object.defineProperty(own, 'scrollWidth', { configurable: true, value: 100 });
+    measuresAs(
+      el.querySelector<HTMLElement>('.st-row[data-st-row-id="1"] .st-cell[data-st-col-id="name"]')!,
+      100,
+    );
     outer.autoSizeColumn('name');
-    expect(outer.getColumns().find((c) => c.colId === 'name')?.width).toBe(136);
+    // The outer cell's 100px and a pixel to spare
+    expect(outer.getColumns().find((c) => c.colId === 'name')?.width).toBe(101);
   });
 
   it('does not mark nested rows with the same ids as selected', () => {
