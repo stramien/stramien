@@ -63,13 +63,15 @@ function setup(options: Partial<GridOptions<Row>> = {}) {
     locale: 'en-US',
     ...options,
   });
-  const rowEl = (rowId: string) =>
-    [...el.querySelectorAll<HTMLElement>('.st-body-viewport .st-row[data-st-row-id]')].find(
+  // A row has one element per pinned zone (grouping adds the pinned automatic group column)
+  const rowEls = (rowId: string) =>
+    [...el.querySelectorAll<HTMLElement>('.st-body-viewport .st-row[data-st-row-id]')].filter(
       (r) => r.dataset.stRowId === rowId,
     );
   const cell = (rowId: string, colId: string) =>
-    rowEl(rowId)
-      ?.querySelector<HTMLElement>(`.st-cell[data-st-col-id="${colId}"]`)
+    rowEls(rowId)
+      .map((r) => r.querySelector<HTMLElement>(`.st-cell[data-st-col-id="${colId}"]`))
+      .find(Boolean)
       ?.textContent?.trim();
   const pinnedCell = (colId: string) =>
     el

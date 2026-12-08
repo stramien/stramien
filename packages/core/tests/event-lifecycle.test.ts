@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  createGrid,
-  type GridApi,
-  type GridOptions,
-  type GridPlugin,
-  StramienGridCore,
-} from '../src/index.js';
+import { createGrid, type GridApi, type GridOptions, type GridPlugin } from '../src/index.js';
+import { StramienGridCore } from '../src/internal.js';
 
 // The grid's event lifecycle: API calls after destroy() are no-ops, gridReady reaches
 // listeners added after it fired, and gridReady comes before the events of construction.

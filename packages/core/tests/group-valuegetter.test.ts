@@ -37,12 +37,13 @@ function mount<T>(options: GridOptions<T>) {
   hosts.push(el);
   const api = createGrid<T>(el, options);
   const cellText = (rowId: string, colId: string) => {
-    const row = [...el.querySelectorAll<HTMLElement>('.st-row[data-st-row-id]')].find(
+    // A row has one element per pinned zone (grouping adds the pinned automatic group column)
+    const rows = [...el.querySelectorAll<HTMLElement>('.st-row[data-st-row-id]')].filter(
       (r) => r.dataset.stRowId === rowId,
     );
-    const cell = [...(row?.querySelectorAll<HTMLElement>('.st-cell') ?? [])].find(
-      (c) => c.dataset.stColId === colId,
-    );
+    const cell = rows
+      .flatMap((row) => [...row.querySelectorAll<HTMLElement>('.st-cell')])
+      .find((c) => c.dataset.stColId === colId);
     return cell?.textContent?.trim();
   };
   return { el, api, cellText };
