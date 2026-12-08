@@ -24,6 +24,7 @@ import {
   isPlainNumberText,
   markAverageInput,
 } from '../values/cell-value.js';
+import { isSafeImageUrl } from '../values/url-safety.js';
 import { toBooleanValue } from '../values/value-semantics.js';
 
 /**
@@ -1226,14 +1227,6 @@ export function relativeTimeColumn<TData = Record<string, unknown>>(
     },
     cellRenderer: renderer,
   };
-}
-
-/** http(s), data:image and relative URLs; never javascript: or other schemes. */
-function isSafeImageUrl(url: string): boolean {
-  const trimmed = url.trim();
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed)?.[1]?.toLowerCase();
-  if (!scheme) return true;
-  return scheme === 'http' || scheme === 'https' || /^data:image\//i.test(trimmed);
 }
 
 export interface ImageColumnOptions<TData = Record<string, unknown>> {

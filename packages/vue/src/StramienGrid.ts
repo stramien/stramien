@@ -400,6 +400,7 @@ const OPTION_KEYS = [
   'expandOnRowClick',
   'treeData',
   'treeColumnId',
+  'autoGroupColumn',
   'groupDefaultExpanded',
   'treeShowChildCount',
   'treeIndentPx',
@@ -439,6 +440,7 @@ const OPTION_KEYS = [
   'fitColumns',
   'getRowHeight',
   'getRowHref',
+  'allowedUrlSchemes',
   'getRowClass',
   'isExternalFilterPresent',
   'doesExternalFilterPass',
@@ -523,6 +525,11 @@ export const StramienGrid = defineComponent({
       default: undefined,
     },
     treeColumnId: { type: String, default: undefined },
+    // An explicit undefined default: Vue would cast an absent Boolean prop to false (off)
+    autoGroupColumn: {
+      type: [Boolean, Object] as PropType<GridOptions<any>['autoGroupColumn']>,
+      default: undefined,
+    },
     groupDefaultExpanded: { type: Number, default: undefined },
     treeShowChildCount: { type: Boolean as PropType<boolean | undefined>, default: undefined },
     treeIndentPx: { type: Number, default: undefined },
@@ -573,7 +580,9 @@ export const StramienGrid = defineComponent({
       default: undefined,
     },
     rowSelection: {
-      type: [String, Object] as PropType<'single' | 'multiple' | RowSelectionConfig<any>>,
+      type: [String, Object, Boolean] as PropType<
+        'single' | 'multiple' | RowSelectionConfig<any> | false
+      >,
       default: undefined,
     },
     pagination: { type: Boolean as PropType<boolean | undefined>, default: undefined },
@@ -619,6 +628,7 @@ export const StramienGrid = defineComponent({
       type: Function as PropType<GridOptions<any>['getRowHref']>,
       default: undefined,
     },
+    allowedUrlSchemes: { type: Array as PropType<string[]>, default: undefined },
     getRowClass: {
       type: Function as PropType<GridOptions<any>['getRowClass']>,
       default: undefined,

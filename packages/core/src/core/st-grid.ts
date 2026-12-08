@@ -24,6 +24,7 @@ import type {
   GridApi,
   GridDensity,
   GridEventMap,
+  GridEventSource,
   GridLayout,
   GridOptions,
   GridPlugin,
@@ -48,7 +49,7 @@ import type {
   VirtualizationConfig,
 } from '../api/types.js';
 import { spanOwnerIndex } from '../columns/col-span.js';
-import { ColumnController } from '../columns/column-controller.js';
+import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
 import {
@@ -59,7 +60,7 @@ import {
   parsePastedNumber,
 } from '../editing/clipboard.js';
 import { fillSeries } from '../editing/fill-series.js';
-import { type CellEditRecord, UndoRedoStack } from '../editing/undo-redo-stack.js';
+import { type CellEditRecord, sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import {
   buildCsvString,
   buildHtmlTable,
@@ -124,39 +125,203 @@ function shallowEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Options the renderer reads lazily on every render. Changing one through updateOptions
- * needs a re-render but no data recomputation.
+ * A copy of plain objects and arrays, nested ones too; other values (dates, class instances)
+ * are kept as they are. The grid copies sort and filter models it takes and hands out, so that
+ * an app changing its copy in place cannot change the grid's model behind its back.
  */
+function copyPlain<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(copyPlain) as T;
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value)) out[k] = copyPlain(v);
+      return out as T;
+    }
+  }
+  return value;
+}
+
 /** A copy of a filter model with every column filter normalised (see normalizeFilterModel). */
 function normalizeFilters(model: FilterModel): FilterModel {
   const out: FilterModel = {};
-  for (const [colId, m] of Object.entries(model)) if (m) out[colId] = normalizeFilterModel(m);
+  for (const [colId, m] of Object.entries(model)) {
+    if (m) out[colId] = normalizeFilterModel(copyPlain(m));
+  }
   return out;
 }
 
-const RENDER_ONLY_OPTION_KEYS = [
-  'getRowHeight',
-  'getRowHref',
-  'globalSearch',
-  'columnChooser',
-  'csvExport',
-  'excelExport',
-  'virtualization',
-  'detailRowHeight',
-  'detailCellRenderer',
-  'isRowMaster',
-  'expandOnRowClick',
-  'noRowsMessage',
-  'noMatchingRowsMessage',
-  'paginationPageSizeSelector',
-  'treeShowChildCount',
-  'treeIndentPx',
-  'treeExpandAllControl',
-  'localeText',
-  'find',
-  'rowGroupPanelShow',
-  'pivotPanelShow',
-] as const satisfies readonly (keyof GridOptions)[];
+/**
+ * What changing an option through updateOptions does, at least:
+ * - `data`: the rows change (row data, row ids, pinned rows).
+ * - `columns`: the column set is rebuilt.
+ * - `recompute`: the row pipeline (filter, sort, group, page) runs again.
+ * - `render`: the grid re-renders from the current rows, without recomputing them.
+ * - `appearance`: attributes and CSS variables on the grid root change.
+ * - `lazy`: read when it is used (an event, an edit, a menu); nothing to redo, or a
+ *   targeted refresh in updateOptions.
+ * - `initOnly`: read when the grid is created only.
+ */
+export type OptionEffect =
+  | 'data'
+  | 'columns'
+  | 'recompute'
+  | 'render'
+  | 'appearance'
+  | 'lazy'
+  | 'initOnly';
+
+/**
+ * The effect of every grid option (see OptionEffect). Exhaustive: a new GridOptions key
+ * fails the typecheck until it is classified here. A `render` option needs nothing more:
+ * updateOptions re-renders when one changes. A new `data`, `columns`, `recompute` or
+ * `appearance` option also needs its handler in updateOptions, which applies it to the
+ * controllers (often only when it matters, e.g. pivot options while pivoting). In
+ * updateOptions `undefined` means the option goes back to its default.
+ */
+export const OPTION_EFFECT = {
+  rowData: 'data',
+  getRowId: 'data',
+  pinnedTopRowData: 'data',
+  pinnedBottomRowData: 'data',
+  pinnedBottomSummary: 'data',
+
+  columnDefs: 'columns',
+  defaultColDef: 'columns',
+  columnTypes: 'columns',
+  rowSelection: 'columns',
+  masterDetail: 'columns',
+  rowNumbers: 'columns',
+  autoGroupColumn: 'columns',
+
+  rowModelType: 'recompute',
+  serverSideDatasource: 'recompute',
+  treeData: 'recompute',
+  getDataPath: 'recompute',
+  treeColumnId: 'recompute',
+  groupDefaultExpanded: 'recompute',
+  groupHideGroupedColumns: 'recompute',
+  isExternalFilterPresent: 'recompute',
+  doesExternalFilterPass: 'recompute',
+  pivotMode: 'recompute',
+  pivotRowTotals: 'recompute',
+  pivotMaxColumns: 'recompute',
+  quickFilterText: 'recompute',
+  searchSyntax: 'recompute',
+  findSearchValue: 'recompute',
+  pagination: 'recompute',
+  paginationPageSize: 'recompute',
+  responsivePinning: 'recompute',
+  fitColumns: 'recompute',
+  layout: 'recompute',
+  galleryLayout: 'recompute',
+  cardLayout: 'recompute',
+
+  getRowHeight: 'render',
+  getRowHref: 'render',
+  allowedUrlSchemes: 'render',
+  globalSearch: 'render',
+  columnChooser: 'render',
+  csvExport: 'render',
+  excelExport: 'render',
+  virtualization: 'render',
+  detailRowHeight: 'render',
+  detailCellRenderer: 'render',
+  isRowMaster: 'render',
+  expandOnRowClick: 'render',
+  noRowsMessage: 'render',
+  noMatchingRowsMessage: 'render',
+  paginationPageSizeSelector: 'render',
+  treeShowChildCount: 'render',
+  treeIndentPx: 'render',
+  treeExpandAllControl: 'render',
+  treeToggleLabel: 'render',
+  localeText: 'render',
+  find: 'render',
+  rowGroupPanelShow: 'render',
+  pivotPanelShow: 'render',
+  filterPanel: 'render',
+  layoutToggle: 'render',
+
+  theme: 'appearance',
+  density: 'appearance',
+  loading: 'appearance',
+  rowHeight: 'appearance',
+  headerHeight: 'appearance',
+  ariaLabel: 'appearance',
+  heightMode: 'appearance',
+  maxHeight: 'appearance',
+  stickyHeader: 'appearance',
+
+  // getRowClass and rowClassRules refresh the row classes in place; plugins are synced
+  getRowClass: 'lazy',
+  rowClassRules: 'lazy',
+  plugins: 'lazy',
+  asyncTransactionWaitMillis: 'lazy',
+  singleClickEdit: 'lazy',
+  cellEditors: 'lazy',
+  undoRedoCellEditing: 'lazy',
+  undoRedoCellEditingLimit: 'lazy',
+  cellSelection: 'lazy',
+  cellSelectionSummary: 'lazy',
+  columnMenuInsights: 'lazy',
+  rowDragManaged: 'lazy',
+  truncatedTextTooltip: 'lazy',
+  copyHtml: 'lazy',
+  contextMenu: 'lazy',
+  getContextMenuItems: 'lazy',
+  enableCellChangeFlash: 'lazy',
+  loadingSkeleton: 'lazy',
+  animateRows: 'lazy',
+  componentMountAdapter: 'lazy',
+  rowsNearEndThreshold: 'lazy',
+  onGridReady: 'lazy',
+  onRowClicked: 'lazy',
+  onCellClicked: 'lazy',
+  onRowDragEnd: 'lazy',
+  onCellContextMenu: 'lazy',
+  onCellValueChanged: 'lazy',
+  onSelectionChanged: 'lazy',
+  onSortChanged: 'lazy',
+  onFilterChanged: 'lazy',
+  onColumnResized: 'lazy',
+  onColumnMoved: 'lazy',
+  onColumnPinned: 'lazy',
+  onColumnVisibilityChanged: 'lazy',
+  onPaginationChanged: 'lazy',
+  onStateChanged: 'lazy',
+  onRowDetailToggled: 'lazy',
+  onTreeNodeToggled: 'lazy',
+  onTreeExpansionChanged: 'lazy',
+  onPivotChanged: 'lazy',
+  onFindChanged: 'lazy',
+  onCellSelectionChanged: 'lazy',
+  onModelUpdated: 'lazy',
+  onThemeChanged: 'lazy',
+  onLocaleTextChanged: 'lazy',
+  onRowsNearEnd: 'lazy',
+
+  initialState: 'initOnly',
+  initialSortModel: 'initOnly',
+  initialFilterModel: 'initOnly',
+} as const satisfies Record<keyof GridOptions, OptionEffect>;
+
+type OptionKey = keyof typeof OPTION_EFFECT;
+
+/** The options of one effect class, in table order. */
+function optionKeys<E extends OptionEffect>(
+  effect: E,
+): { [K in OptionKey]: (typeof OPTION_EFFECT)[K] extends E ? K : never }[OptionKey][] {
+  return (Object.keys(OPTION_EFFECT) as OptionKey[]).filter(
+    (key) => OPTION_EFFECT[key] === effect,
+  ) as never;
+}
+
+/** Options the renderer reads on every render: a change re-renders without recomputing. */
+const RENDER_OPTION_KEYS = optionKeys('render');
+
+/** Every option name, for the development-time check of unknown options. */
+const KNOWN_OPTION_KEYS: ReadonlySet<string> = new Set(Object.keys(OPTION_EFFECT));
 
 /** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
 function fillValueText(value: unknown): string {
@@ -184,6 +349,9 @@ interface CellSnapshot<TData> {
  */
 export const MAX_DIFFED_CHANGES = 20_000;
 
+/** The find matches of a row without any, shared by every such row. */
+const NO_FIND_CELLS: readonly FindCell[] = Object.freeze([]);
+
 function normalizeVirtualization(
   input?: boolean | VirtualizationConfig,
 ): Required<VirtualizationConfig> {
@@ -207,6 +375,15 @@ import {
   SelectionController,
 } from '../selection/selection-controller.js';
 import { EventBus } from '../state/event-bus.js';
+import { normalizeStateWithWarning } from '../state/normalize-state.js';
+import { isSafeNavigationUrl } from '../values/url-safety.js';
+import {
+  optionValidationEnabled,
+  validateColumnDefs,
+  validateColumnIds,
+  validateGridOptions,
+  validateSortModel,
+} from './validate-options.js';
 
 function normalizeGlobalSearch(
   input: boolean | GlobalSearchConfig | undefined,
@@ -223,12 +400,85 @@ function normalizeGlobalSearch(
   };
 }
 
+/**
+ * The `GridOptions` handler that goes with each grid event. Typed so that a new event without
+ * its `on*` option (or with a misspelled one) does not compile.
+ */
+const EVENT_OPTION = {
+  gridReady: 'onGridReady',
+  modelUpdated: 'onModelUpdated',
+  themeChanged: 'onThemeChanged',
+  localeTextChanged: 'onLocaleTextChanged',
+  rowClicked: 'onRowClicked',
+  cellClicked: 'onCellClicked',
+  cellContextMenu: 'onCellContextMenu',
+  rowDragEnd: 'onRowDragEnd',
+  selectionChanged: 'onSelectionChanged',
+  sortChanged: 'onSortChanged',
+  filterChanged: 'onFilterChanged',
+  columnResized: 'onColumnResized',
+  columnMoved: 'onColumnMoved',
+  columnPinned: 'onColumnPinned',
+  columnVisibilityChanged: 'onColumnVisibilityChanged',
+  paginationChanged: 'onPaginationChanged',
+  cellValueChanged: 'onCellValueChanged',
+  stateChanged: 'onStateChanged',
+  rowDetailToggled: 'onRowDetailToggled',
+  treeNodeToggled: 'onTreeNodeToggled',
+  cellSelectionChanged: 'onCellSelectionChanged',
+  treeExpansionChanged: 'onTreeExpansionChanged',
+  pivotChanged: 'onPivotChanged',
+  findChanged: 'onFindChanged',
+  rowsNearEnd: 'onRowsNearEnd',
+} as const satisfies {
+  [K in keyof GridEventMap]: `on${Capitalize<K>}` & keyof GridOptions;
+};
+
+/**
+ * API methods that only read: they keep answering after `destroy()` (from the released, empty
+ * data), without a warning. Every other method becomes a no-op. Keep in step with
+ * {@link isReadMethod}.
+ */
+type ReadMethodName =
+  | `get${string}`
+  | `is${string}`
+  | `has${string}`
+  | `can${string}`
+  | 'doesRowPassExternalFilter'
+  | 'findGetTotalMatches'
+  | 'findGetActiveMatch';
+
+function isReadMethod(name: string): boolean {
+  return (
+    /^(get|is|has|can)[A-Z]/.test(name) ||
+    name === 'doesRowPassExternalFilter' ||
+    name === 'findGetTotalMatches' ||
+    name === 'findGetActiveMatch'
+  );
+}
+
+/**
+ * What each API method that is not a read and returns something gives after `destroy()`.
+ * Typed so that a new method with a result does not compile without its empty value.
+ */
+type ClosedApiResults<TData> = {
+  [K in keyof GridApi<TData> as K extends ReadMethodName | 'destroy'
+    ? never
+    : ReturnType<GridApi<TData>[K]> extends void
+      ? never
+      : K]: () => ReturnType<GridApi<TData>[K]>;
+};
+
 /** A cell value about to be written. */
 interface PendingCellChange<TData> {
   node: RowNode<TData>;
   colDef: ResolvedColDef<TData, unknown>;
   oldValue: unknown;
   newValue: unknown;
+  /** The undo record this change replays (undo/redo), to note the value written back. */
+  record?: CellEditRecord;
+  /** Set once applied: the cell value read back after the write. */
+  written?: unknown;
 }
 
 export class StramienGridCore<TData = Record<string, unknown>> {
@@ -250,6 +500,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   private sortModel: SortModelItem[] = [];
   private filterModel: FilterModel = {};
+  /** The `source` of the sort, filter and column events fired now (see withSource). */
+  private changeSource: GridEventSource = 'api';
   private quickFilterText = '';
   private theme: GridThemeMode = 'auto';
   private density: GridDensity = 'default';
@@ -259,8 +511,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** Cursor datasource: where the next page starts, and its loading state. */
   private cursorNext: string | null = null;
   private cursorHasMore = false;
+  /**
+   * The request for more rows on scroll in flight: a next cursor page, or a next block of an
+   * offset datasource without pagination.
+   */
   private cursorLoadingMore = false;
   private cursorMoreController: AbortController | null = null;
+  /** Offset datasource without pagination: the `startRow` of the next block, and whether one follows. */
+  private offsetNextRow = 0;
+  private offsetHasMore = false;
   private activeAbortController: AbortController | null = null;
   private serverRequestSeq = 0;
   private expandedRowIds = new Set<string>();
@@ -276,13 +535,32 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** Set when a recompute generated different pivot columns: the header must render again. */
   private pivotColumnsChanged = false;
   private pivotDropWarned = false;
+  /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
+  private unsafeRowHrefWarned = false;
   /** The column objects the pivot build used: new definitions replace them. */
   private pivotSources: ResolvedColDef<TData, unknown>[] = [];
   private pinnedTopRows: TData[] = [];
   private pinnedBottomRows: TData[] = [];
   private destroyed = false;
-  /** `initialState.pagination.currentPage` of client-side rows, applied in the first render. */
-  private pendingInitialPage: number | undefined;
+  /** Set when `destroy()` has finished: from then on API calls other than reads are no-ops. */
+  private apiClosed = false;
+  private apiClosedWarned = false;
+  /**
+   * True until the constructor has fired `gridReady`. Events raised while the grid is being
+   * built wait in `heldEvents` and fire right after `gridReady`, so that event comes first.
+   */
+  private constructing = true;
+  private heldEvents: (() => void)[] = [];
+  /** The `gridReady` payload once it is fired, for `api.on('gridReady')` added later. */
+  private readyPayload: GridEventMap<TData>['gridReady'] | null = null;
+  /**
+   * A restored page of client-side rows (`initialState` or `applyState`), applied after the
+   * rows are next filtered and sorted. It waits while the grid has no rows, so a page restored
+   * before the data loads is not lost; changing the page or the filters drops it.
+   */
+  private pendingPage: number | undefined;
+  /** Warnings about invalid restored state given so far, so each is given once. */
+  private readonly stateWarnings = new Set<string>();
   /** `ColDef.refreshInterval` timers: interval → column ids, and their timer handles. */
   private refreshColumns = new Map<number, Set<string>>();
   private refreshTimers: ReturnType<typeof setInterval>[] = [];
@@ -320,21 +598,21 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   readonly api: GridApi<TData>;
 
   constructor(container: HTMLElement, options: GridOptions<TData>) {
+    // Development only: warns about misconfigurations TypeScript would catch
+    validateGridOptions(options, options, KNOWN_OPTION_KEYS);
     this.options = { ...options };
     this.pivotModeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
-    this.sortModel = options.initialState?.sortModel
-      ? [...options.initialState.sortModel]
-      : options.initialSortModel
-        ? [...options.initialSortModel]
-        : [];
-    this.filterModel = options.initialState?.filterModel
-      ? normalizeFilters(options.initialState.filterModel)
+    // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
+    const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
+    this.sortModel = copyPlain(initialState.sortModel ?? options.initialSortModel ?? []);
+    this.filterModel = initialState.filterModel
+      ? normalizeFilters(initialState.filterModel)
       : options.initialFilterModel
         ? normalizeFilters(options.initialFilterModel)
         : {};
-    this.quickFilterText = options.initialState?.quickFilterText ?? options.quickFilterText ?? '';
-    this.layout = options.initialState?.layout ?? options.layout ?? 'table';
+    this.quickFilterText = initialState.quickFilterText ?? options.quickFilterText ?? '';
+    this.layout = initialState.layout ?? options.layout ?? 'table';
     this.theme = options.theme ?? 'auto';
     this.density = options.density ?? 'default';
     this.loading = options.loading ?? false;
@@ -347,6 +625,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
     this.columnController.setResponsivePinning(options.responsivePinning);
     this.columnController.setFitColumns(Boolean(options.fitColumns));
+    this.syncAutoGroupConfig();
     this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       this.resolveColumnDefs(),
@@ -355,16 +634,16 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       Boolean(options.masterDetail),
       options.columnTypes,
     );
-    if (options.initialState?.columns) {
-      this.columnController.applyColumnState(options.initialState.columns);
+    if (initialState.columns) {
+      this.columnController.applyColumnState(initialState.columns);
     }
 
-    if (options.initialState?.rowGroupColumns) {
-      this.columnController.setRowGroupColumns(options.initialState.rowGroupColumns);
+    if (initialState.rowGroupColumns) {
+      this.columnController.setRowGroupColumns(initialState.rowGroupColumns);
     }
-    if (options.initialState?.pivot) {
-      this.options.pivotMode = Boolean(options.initialState.pivot.mode);
-      this.columnController.setPivotColumns(options.initialState.pivot.columns ?? []);
+    if (initialState.pivot) {
+      this.options.pivotMode = Boolean(initialState.pivot.mode);
+      this.columnController.setPivotColumns(initialState.pivot.columns ?? []);
     }
 
     this.rowModel.setMode(options.rowModelType ?? 'clientSide');
@@ -374,12 +653,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
       Boolean(options.pagination) && !this.isCursorSource(),
-      options.initialState?.pagination?.pageSize ?? options.paginationPageSize ?? 25,
+      initialState.pagination?.pageSize ?? options.paginationPageSize ?? 25,
     );
-    const initialPage = options.initialState?.pagination?.currentPage;
+    const initialPage = initialState.pagination?.currentPage;
     if (initialPage) {
-      // Client-side rows are paged once they are filtered and sorted, in the first render
-      if (this.rowModel.getMode() === 'clientSide') this.pendingInitialPage = initialPage;
+      // Client-side rows are paged once they are filtered and sorted (see pendingPage)
+      if (this.rowModel.getMode() === 'clientSide') this.pendingPage = initialPage;
       else this.rowModel.setCurrentPage(initialPage);
     }
     if (this.rowModel.getMode() === 'clientSide') {
@@ -523,10 +802,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getNoMatchingRowsMessage: () =>
         this.options.noMatchingRowsMessage ?? this.t('noMatchingRows'),
       isCellEditable: (node, colDef) => this.isCellEditable(node, colDef),
-      onQuickFilterInput: (text) => this.api.setQuickFilter(text),
-      onToggleSort: (colId, multiSort) => this.api.toggleColumnSort(colId, multiSort),
-      onColumnFilterChange: (colId, model) => this.api.setColumnFilter(colId, model),
-      onClearAllFilters: () => this.api.clearAllFilters(),
+      onQuickFilterInput: (text) => this.withSource('ui', () => this.api.setQuickFilter(text)),
+      onToggleSort: (colId, multiSort) =>
+        this.withSource('ui', () => this.api.toggleColumnSort(colId, multiSort)),
+      onColumnFilterChange: (colId, model) =>
+        this.withSource('ui', () => this.api.setColumnFilter(colId, model)),
+      onClearAllFilters: () => this.withSource('ui', () => this.api.clearAllFilters()),
       onExportCsv: () => {
         const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
         this.api.exportDataAsCsv(cfg);
@@ -587,7 +868,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onCardLayoutChange: (on) => {
         this.columnController.setForcePinningCollapsed(on);
       },
-      onSetSortModel: (model) => this.api.setSortModel(model),
+      onSetSortModel: (model) => this.withSource('ui', () => this.api.setSortModel(model)),
       onRowDragEnd: (rowId, fromIndex, toIndex) => this.handleRowDragEnd(rowId, fromIndex, toIndex),
       getCellRangeSummary: () =>
         this.options.cellSelectionSummary === false ? null : this.computeCellRangeSummary(),
@@ -606,8 +887,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           rowIndex,
           event,
         };
-        this.options.onCellContextMenu?.(payload);
-        this.eventBus.emit('cellContextMenu', payload);
+        this.emit('cellContextMenu', payload);
       },
       onUndo: () => this.api.undoCellEditing(),
       onRedo: () => this.api.redoCellEditing(),
@@ -622,19 +902,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           rowIndex: node.rowIndex,
           event,
         };
-        this.options.onCellClicked?.(payload);
-        this.eventBus.emit('cellClicked', payload);
+        this.emit('cellClicked', payload);
       },
       onToggleRowSelection: (node, shiftKey) => this.handleToggleRowSelection(node, shiftKey),
       onToggleHeaderCheckbox: () => this.handleToggleHeaderCheckbox(),
-      onResizeColumn: (colId, width, finished) => this.api.setColumnWidth(colId, width, finished),
-      onAutoSizeColumn: (colId) => this.api.autoSizeColumn(colId),
-      onMoveColumn: (colId, toIndex, pinned) => this.api.moveColumn(colId, toIndex, pinned),
+      onResizeColumn: (colId, width, finished) =>
+        this.withSource('ui', () => this.api.setColumnWidth(colId, width, finished)),
+      onAutoSizeColumn: (colId) => this.withSource('ui', () => this.api.autoSizeColumn(colId)),
+      onMoveColumn: (colId, toIndex, pinned) =>
+        this.withSource('ui', () => this.api.moveColumn(colId, toIndex, pinned)),
       previewColumnMove: (colId, toIndex, pinned) =>
         this.columnController.previewMove(colId, toIndex, pinned),
       isPinningCollapsed: () => this.columnController.isPinningCollapsed(),
-      onPinColumn: (colId, pinned) => this.api.setColumnPinned(colId, pinned),
-      onSetColumnVisible: (colId, visible) => this.api.setColumnVisible(colId, visible),
+      onPinColumn: (colId, pinned) =>
+        this.withSource('ui', () => this.api.setColumnPinned(colId, pinned)),
+      onSetColumnVisible: (colId, visible) =>
+        this.withSource('ui', () => this.api.setColumnVisible(colId, visible)),
       onSizeColumnsToFit: () => this.api.sizeColumnsToFit(),
       onGoToPage: (page) => this.api.goToPage(page),
       onSetPageSize: (size) => this.api.setPageSize(size),
@@ -642,11 +925,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
       wantsVisibleRowsEnd: () =>
         !this.destroyed &&
-        (this.isCursorSource() ||
+        (this.loadsMoreOnScroll() ||
           (!this.options.pagination &&
             this.rowModel.getMode() === 'clientSide' &&
             (Boolean(this.options.onRowsNearEnd) || this.eventBus.hasListeners('rowsNearEnd')))),
-      onRetryLoadMore: () => void this.fetchCursorPage(false),
+      onRetryLoadMore: () => this.loadMoreRows(),
       onViewportResize: () => {
         // The width columns can fill: without the pinned zones' borders and a scrollbar
         const width = this.renderer.getColumnFitWidth();
@@ -677,9 +960,45 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       void this.fetchServerSideRows();
     }
 
-    const readyPayload = { api: this.api };
-    this.options.onGridReady?.(readyPayload);
-    this.eventBus.emit('gridReady', readyPayload);
+    const initialSource = options.initialState
+      ? 'initialState'
+      : options.initialSortModel
+        ? 'initialSortModel'
+        : 'initialFilterModel';
+    this.validateModelColumnIds(initialSource, initialState.columns);
+
+    // gridReady comes first; then the events raised while building (such as modelUpdated and
+    // the findChanged of findSearchValue), so listeners added in onGridReady hear them too
+    this.readyPayload = { api: this.api };
+    this.emit('gridReady', this.readyPayload);
+    this.constructing = false;
+    const held = this.heldEvents;
+    this.heldEvents = [];
+    for (const fire of held) {
+      if (this.destroyed) break;
+      fire();
+    }
+  }
+
+  /**
+   * Development only: warns about column ids in the sort model, the filter model and restored
+   * column state that no column has. Skipped while there are no data columns yet (columns
+   * inferred from rows still to come) and in pivot mode, where ids name generated columns.
+   */
+  private validateModelColumnIds(
+    source: string,
+    stateColumns: readonly { colId: string }[] | undefined,
+    sort = true,
+    filter = true,
+  ): void {
+    if (!optionValidationEnabled()) return;
+    if (this.columnController.getDataColumns().length === 0) return;
+    if (this.columnController.isPivotActive() || this.options.pivotMode) return;
+    const ids: string[] = [];
+    if (stateColumns) for (const c of stateColumns) ids.push(c.colId);
+    if (sort) for (const s of this.sortModel) ids.push(s.colId);
+    if (filter) ids.push(...Object.keys(this.filterModel));
+    validateColumnIds(ids, source, (colId) => this.columnController.getColumn(colId) !== undefined);
   }
 
   private applyAppearance(): void {
@@ -845,11 +1164,40 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** The rows and the columns the matches were counted over. */
   private findRowsRef: readonly RowNode<TData>[] | null = null;
   private findColsKey = '';
+  /**
+   * The matches of each row (no group rows or rows with children), for the query and columns
+   * in `findCacheKey`. A transaction counts only its own rows again (see `findDirtyRows`);
+   * every other recount starts over.
+   */
+  private findRowCache = new Map<string, readonly FindCell[]>();
+  private findCacheKey = '';
+  /** Set by a transaction while it recomputes: the rows find must count again. */
+  private findDirtyRows: ReadonlySet<string> | null = null;
 
+  /**
+   * The rows find looks at: every client-side row that passes the filters, over all pages,
+   * with grouping and tree data the rows inside collapsed groups too; server-side, the loaded
+   * rows.
+   */
   private findRows(): readonly RowNode<TData>[] {
-    return this.rowModel.getMode() === 'clientSide'
-      ? this.rowModel.getSortedNodes()
-      : this.rowModel.getDisplayedNodes();
+    if (this.rowModel.getMode() !== 'clientSide') return this.rowModel.getDisplayedNodes();
+    return this.isHierarchyActive()
+      ? this.rowModel.getTreeOrderedNodes()
+      : this.rowModel.getSortedNodes();
+  }
+
+  /** The collapsed groups (tree data parents) above a row, outermost first. */
+  private collapsedAncestorIds(rowId: string): string[] {
+    if (this.rowModel.getMode() !== 'clientSide' || !this.isHierarchyActive()) return [];
+    const ids: string[] = [];
+    let parentId = this.rowModel.getNodeById(rowId)?.parentId;
+    while (parentId) {
+      const parent = this.rowModel.getNodeById(parentId);
+      if (!parent) break;
+      if (!parent.expanded) ids.push(parent.id);
+      parentId = parent.parentId;
+    }
+    return ids.reverse();
   }
 
   private findColumnsKey(): string {
@@ -892,28 +1240,62 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return typeof raw === 'number' ? countMatches(String(raw), q) : 0;
   }
 
-  /** Finds the matches again: every displayed cell over all pages, in display order. */
-  private computeFind(): void {
+  /**
+   * Finds the matches again: every cell of the displayed columns over all pages and inside
+   * collapsed groups, in display order. With `dirty` (a transaction), rows outside it keep the
+   * matches counted before, as long as the query and the columns are the same.
+   */
+  private computeFind(dirty: ReadonlySet<string> | null = null): void {
     const q = normalizeForSearch(this.findQuery.trim());
     this.findCells = [];
     this.findTotal = 0;
-    if (!q) return;
+    if (!q) {
+      this.findRowCache.clear();
+      return;
+    }
     const nodes = this.findRows();
     this.findRowsRef = nodes;
     this.findColsKey = this.findColumnsKey();
+    const cacheKey = `${q}\u0002${this.findColsKey}`;
+    if (dirty && cacheKey === this.findCacheKey) {
+      for (const id of dirty) this.findRowCache.delete(id);
+    } else {
+      this.findRowCache.clear();
+      this.findCacheKey = cacheKey;
+    }
     const flat = this.columnController.getDisplayedColumnsFlat();
     const cols = flat
       .map((col, index) => ({ col, index }))
       .filter(({ col }) => !isUtilityColumn(col));
     const covered = this.spanCoverage();
-    for (const node of nodes) {
+    const countRow = (node: RowNode<TData>): readonly FindCell[] => {
+      let cells: FindCell[] | null = null;
       for (const { col, index } of cols) {
         // A covered cell (colSpan) is not shown
         if (covered(node, index)) continue;
         const count = this.findCellCount(node, col, q);
         if (count === 0) continue;
-        this.findCells.push({ rowId: node.id, colId: col.colId, count });
-        this.findTotal += count;
+        if (!cells) cells = [];
+        cells.push({ rowId: node.id, colId: col.colId, count });
+      }
+      return cells ?? NO_FIND_CELLS;
+    };
+    for (const node of nodes) {
+      let cells: readonly FindCell[] | undefined;
+      if (node.isGroupRow || node.hasChildren) {
+        // Group rows show aggregates and keys of rows below them: always counted again
+        this.findRowCache.delete(node.id);
+        cells = countRow(node);
+      } else {
+        cells = this.findRowCache.get(node.id);
+        if (!cells) {
+          cells = countRow(node);
+          this.findRowCache.set(node.id, cells);
+        }
+      }
+      for (const cell of cells) {
+        this.findCells.push(cell);
+        this.findTotal += cell.count;
       }
     }
   }
@@ -923,11 +1305,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * changed (`'data'`: the active match stays when it still exists).
    */
   private refreshFind(reason: 'query' | 'data'): void {
+    const dirty = reason === 'data' ? this.findDirtyRows : null;
+    this.findDirtyRows = null;
     if (!this.findQuery.trim() && this.findTotal === 0 && !this.findActive) {
       this.renderer?.setFindState(null);
       return;
     }
-    this.computeFind();
+    this.computeFind(dirty);
     if (reason === 'query') {
       this.findActive = findMatchAt(this.findCells, 0);
     } else if (this.findActive && findIndexOf(this.findCells, this.findActive) === -1) {
@@ -962,18 +1346,33 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.revealFindMatch();
   }
 
-  /** Makes the match at `index` (0-based, wrapping) active and scrolls to it. */
+  /**
+   * Makes the match at `index` (0-based, wrapping) active, expands the collapsed groups it is
+   * in, and scrolls to it.
+   */
   private goToFindMatch(index: number): void {
     if (this.findTotal === 0) return;
     const wrapped = ((index % this.findTotal) + this.findTotal) % this.findTotal;
     this.findActive = findMatchAt(this.findCells, wrapped);
+    if (this.findActive) {
+      // Outermost first, as a user would open them
+      for (const id of this.collapsedAncestorIds(this.findActive.rowId)) {
+        this.api.setTreeNodeExpanded(id, true);
+      }
+    }
     this.pushFindState();
     this.revealFindMatch();
   }
 
   private stepFind(delta: 1 | -1): void {
     if (this.findTotal === 0) return;
-    const current = this.findActive ? findIndexOf(this.findCells, this.findActive) : -1;
+    const active = this.findActive;
+    const current = active ? findIndexOf(this.findCells, active) : -1;
+    // An active match inside a collapsed group (made active by typing) is shown first
+    if (active && current !== -1 && this.collapsedAncestorIds(active.rowId).length > 0) {
+      this.goToFindMatch(current);
+      return;
+    }
     this.goToFindMatch(current === -1 ? (delta > 0 ? 0 : this.findTotal - 1) : current + delta);
   }
 
@@ -1009,8 +1408,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       activeMatch: match,
       totalMatches: this.findTotal,
     };
-    this.options.onFindChanged?.(payload);
-    this.eventBus.emit('findChanged', payload);
+    this.emit('findChanged', payload);
   }
 
   /** The `pivotMode` option as last passed in; the mode in effect is `options.pivotMode`. */
@@ -1022,8 +1420,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       pivotMode: Boolean(this.options.pivotMode),
       pivotColumns: this.columnController.getPivotColumnIds(),
     };
-    this.options.onPivotChanged?.(payload);
-    this.eventBus.emit('pivotChanged', payload);
+    this.emit('pivotChanged', payload);
   }
 
   /** Tree data or row grouping: rows form a hierarchy built by the tree model. */
@@ -1109,8 +1506,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       expanded,
       expandedIds: this.rowModel.getExpandedTreeNodeIds(),
     };
-    this.options.onTreeExpansionChanged?.(payload);
-    this.eventBus.emit('treeExpansionChanged', payload);
+    this.emit('treeExpansionChanged', payload);
   }
 
   private hasActiveFilter(): boolean {
@@ -1139,13 +1535,68 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return (node) => doesExternalFilterPass(node);
   }
 
+  /** Hands `autoGroupColumn` and `treeColumnId` to the column controller. */
+  private syncAutoGroupConfig(): void {
+    this.columnController.setAutoGroupConfig(
+      this.options.autoGroupColumn,
+      this.options.treeColumnId,
+      () => this.t('blankValue'),
+    );
+  }
+
+  /** The grouping and row count the automatic group column was last sized for. */
+  private autoGroupSizedFor = '';
+
   /**
-   * The column that shows the hierarchy: `treeColumnId` when it is displayed, otherwise the
-   * first displayed data column (with row grouping, the first one that is not grouped).
+   * Sizes the automatic group column to its longest key: the key text at its level's indent,
+   * plus the toggle, the child count and the padding, and at least its header. Only when the
+   * grouping changes (or the first rows arrive), so data updates and filters do not move it.
+   * jsdom and SSR cannot measure text, so this estimates about 7.5px a character at the default
+   * font size. Returns true when the width changed.
+   */
+  private syncAutoGroupWidth(): boolean {
+    const cc = this.columnController;
+    const col = cc.getColumn(AUTO_GROUP_COL_ID);
+    if (!col || this.rowModel.getMode() !== 'clientSide') return false;
+    const nodes = this.rowModel.getAllNodes();
+    const groupCols = cc
+      .getActiveRowGroupColumnIds()
+      .map((id) => cc.getColumn(id))
+      .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
+    const key = `${groupCols.map((c) => c.colId).join('\u0001')}\u0002${col.headerName}\u0002${nodes.length > 0}`;
+    if (key === this.autoGroupSizedFor) return false;
+    this.autoGroupSizedFor = key;
+    const charPx = 7.5;
+    const indent = this.options.treeIndentPx ?? 22;
+    const showCount = this.options.treeShowChildCount !== false;
+    const digits = String(nodes.length).length;
+    // Toggle and its gap, cell padding; the count badge when shown
+    const chrome = 24 + 24 + (showCount ? 16 + digits * 8 : 0);
+    let widest = col.headerName.length * charPx + 48;
+    const blank = this.t('blankValue');
+    groupCols.forEach((group, level) => {
+      let longest = 0;
+      for (const node of nodes) {
+        const raw = getRawCellValue(node, group, this.api);
+        const label = setFilterKey(raw, getFormattedCellValue(node, group, raw, this.api));
+        const len = label === BLANK_SET_KEY ? blank.length : label.length;
+        if (len > longest) longest = len;
+      }
+      widest = Math.max(widest, level * indent + longest * charPx + chrome);
+    });
+    return cc.setAutoGroupContentWidth(Math.min(400, Math.ceil(widest)));
+  }
+
+  /**
+   * The column that shows the hierarchy: in pivot mode its group column; with row grouping the
+   * automatic group column while it is in effect (`autoGroupColumn`); otherwise `treeColumnId`
+   * when it is displayed, or the first displayed data column (with row grouping, the first one
+   * that is not grouped).
    */
   private resolveTreeColumnId(): string | null {
     if (!this.isHierarchyActive()) return null;
     if (this.columnController.isPivotActive()) return PIVOT_GROUP_COL_ID;
+    if (this.columnController.isAutoGroupInEffect()) return AUTO_GROUP_COL_ID;
     const displayed = this.columnController
       .getDisplayedColumnsFlat()
       .filter((c) => !isUtilityColumn(c));
@@ -1404,10 +1855,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return { ok: true };
     }
 
-    const applied = this.applyCellValueChange(node, colDef, oldValue, newValue, 'edit');
-    if (applied && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push({ rowId, colId, oldValue, newValue });
-    }
+    this.applyCellValueChange(node, colDef, oldValue, newValue, 'edit');
     return { ok: true };
   }
 
@@ -1422,7 +1870,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
-   * Writes several cell values, re-renders once and then fires `cellValueChanged` for each.
+   * Writes several cell values, re-renders once, records them as one undo step (not for
+   * `undo`/`redo` themselves) and then fires `cellValueChanged` for each. The undo step comes
+   * before the events, so a throwing handler cannot leave the change un-undoable.
    * Returns the changes that were applied (a `valueSetter` can refuse one).
    */
   private applyCellValueChanges(
@@ -1449,7 +1899,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       } else {
         continue;
       }
-      applied.push(change);
+      // A valueSetter can store something else than it was given: undo and redo compare the
+      // cell with what was really written
+      const written = getRawCellValue(node, colDef, this.api);
+      if (change.record) change.record.written = written;
+      applied.push({ ...change, written });
 
       const flashEnabled =
         colDef.enableCellChangeFlash ?? this.options.enableCellChangeFlash ?? false;
@@ -1471,6 +1925,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     else this.rowModel.quickFilterCache.invalidate(applied.map((c) => c.node));
     this.recomputeDataOnly(changes);
 
+    if (source !== 'undo' && source !== 'redo' && (this.options.undoRedoCellEditing ?? true)) {
+      this.undoRedoStack.push(
+        applied.map(({ node, colDef, oldValue, newValue, written }) => ({
+          rowId: node.id,
+          colId: colDef.colId,
+          oldValue,
+          newValue,
+          written,
+        })),
+      );
+    }
+
     for (const { node, colDef, oldValue, newValue } of applied) {
       const payload: CellValueChangedEvent<TData, unknown> = {
         api: this.api,
@@ -1482,26 +1948,58 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         newValue,
         source,
       };
-      this.options.onCellValueChanged?.(payload);
-      this.eventBus.emit('cellValueChanged', payload);
+      this.emit('cellValueChanged', payload);
     }
     return applied;
   }
 
-  /** Undo (old values back) or redo one step of edits. */
+  /**
+   * Undo (old values back) or redo one step of edits. A cell that no longer holds the value
+   * the grid last wrote to it (a transaction or the app changed it since) is skipped, so a step
+   * never overwrites a newer value. Returns whether any cell changed.
+   */
   private applyEditStep(step: CellEditRecord[], source: 'undo' | 'redo'): boolean {
     const list: PendingCellChange<TData>[] = [];
     for (const rec of step) {
-      const node = this.rowModel.getNodeById(rec.rowId);
-      const colDef = this.columnController.getColumn(rec.colId);
-      if (!node || !colDef) continue;
-      list.push(
-        source === 'undo'
-          ? { node, colDef, oldValue: rec.newValue, newValue: rec.oldValue }
-          : { node, colDef, oldValue: rec.oldValue, newValue: rec.newValue },
-      );
+      const cell = this.liveEditCell(rec, source);
+      if (!cell) continue;
+      list.push({
+        ...cell,
+        oldValue: cell.current,
+        newValue: source === 'undo' ? rec.oldValue : rec.newValue,
+        record: rec,
+      });
     }
     return this.applyCellValueChanges(list, source).length > 0;
+  }
+
+  /**
+   * The cell of an undo record when its row and column still exist and it still holds the
+   * value the grid last wrote to it (`stack`: whether the record waits on the undo or the redo
+   * stack); otherwise null.
+   */
+  private liveEditCell(
+    rec: CellEditRecord,
+    stack: 'undo' | 'redo',
+  ): { node: RowNode<TData>; colDef: ResolvedColDef<TData, unknown>; current: unknown } | null {
+    const node = this.rowModel.getNodeById(rec.rowId);
+    const colDef = this.columnController.getColumn(rec.colId);
+    if (!node || !colDef) return null;
+    const current = getRawCellValue(node, colDef, this.api);
+    const expected =
+      'written' in rec ? rec.written : stack === 'undo' ? rec.newValue : rec.oldValue;
+    return sameEditValue(current, expected) ? { node, colDef, current } : null;
+  }
+
+  /**
+   * After the rows were replaced: drops the undo records whose row left the data or whose cell
+   * no longer holds the value the grid wrote (the new data has a newer one); only the record of
+   * a cell that applies next is checked (see `UndoRedoStack.prune`). Records for rows
+   * that came back as copies with the same id and value stay, so apps that send copied rows
+   * after each change (immutable or controlled data) keep their history.
+   */
+  private pruneEditHistory(): void {
+    this.undoRedoStack.prune((rec, stack) => this.liveEditCell(rec, stack) !== null);
   }
 
   /** The selected block as inclusive display indices, or `null`. */
@@ -1628,8 +2126,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         );
       }
       const payload = { api: this.api, range: next };
-      this.options.onCellSelectionChanged?.(payload);
-      this.eventBus.emit('cellSelectionChanged', payload);
+      this.emit('cellSelectionChanged', payload);
     }
     return had;
   }
@@ -1717,16 +2214,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const applied = this.applyCellValueChanges(list, 'paste');
     skipped += list.length - applied.length;
-    if (applied.length > 0 && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue }) => ({
-          rowId: node.id,
-          colId: colDef.colId,
-          oldValue,
-          newValue,
-        })),
-      );
-    }
     // Select what was pasted, so it can be checked or copied again
     this.setCellRangeInternal(
       { rowIndex: bounds.top, colIndex: firstCol },
@@ -1908,16 +2395,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const applied = this.applyCellValueChanges(list, 'fill');
     skipped += list.length - applied.length;
-    if (applied.length > 0 && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue }) => ({
-          rowId: node.id,
-          colId: colDef.colId,
-          oldValue,
-          newValue,
-        })),
-      );
-    }
     // Select the result; the focus end is where the fill went, so that end is in view
     const upOrLeft = target.top < source.top || target.left < source.left;
     this.setCellRangeInternal(
@@ -2207,7 +2684,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       if (!min || key < min.key) min = { key, raw };
       if (!max || key > max.key) max = { key, raw };
     }
-    const filtered = Object.keys(this.filterModel).length > 0 || this.quickFilterText.trim() !== '';
+    const filtered = this.hasActiveFilter();
     const out: ColumnInsights = {
       rowCount: nodes.length,
       emptyCount: empty,
@@ -2251,8 +2728,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const blocked =
       this.rowModel.getMode() !== 'clientSide' ||
       this.sortModel.length > 0 ||
-      Object.keys(this.filterModel).length > 0 ||
-      this.quickFilterText.trim() !== '' ||
+      // The external filter counts while it is on, and while the rows it hid are still hidden
+      this.hasActiveFilter() ||
+      this.externalFilterOn ||
       Boolean(this.options.pagination) ||
       Boolean(this.options.treeData) ||
       this.isRowGroupingActive();
@@ -2273,8 +2751,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       }),
     );
     const payload = { api: this.api, node, data: node.data, fromIndex, toIndex };
-    this.options.onRowDragEnd?.(payload);
-    this.eventBus.emit('rowDragEnd', payload);
+    this.emit('rowDragEnd', payload);
   }
 
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */
@@ -2381,6 +2858,50 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
+   * Fires a grid event: first the `on*` handler from the options, then the `api.on`
+   * listeners. A handler that throws is reported with `console.error` and the others still
+   * run, so an app bug cannot cut the grid's own work short. While the constructor runs, events
+   * other than `gridReady` are held and fire right after it.
+   */
+  private emit<K extends keyof GridEventMap<TData>>(
+    event: K,
+    payload: GridEventMap<TData>[K],
+  ): void {
+    if (this.constructing && event !== 'gridReady') {
+      this.heldEvents.push(() => this.emit(event, payload));
+      return;
+    }
+    const handler = this.options[EVENT_OPTION[event]] as
+      | ((payload: GridEventMap<TData>[K]) => void)
+      | undefined;
+    // What a listener changes through the API is its own change, not the user's
+    this.withSource('api', () => {
+      if (handler) {
+        try {
+          handler.call(this.options, payload);
+        } catch (err) {
+          console.error(`[stramien] ${event} listener failed.`, err);
+        }
+      }
+      this.eventBus.emit(event, payload);
+    });
+  }
+
+  /**
+   * Runs `run` with `source` as the `source` of the sort, filter and column events it fires.
+   * The grid's own controls change the grid through the API, inside `withSource('ui', …)`.
+   */
+  private withSource<R>(source: GridEventSource, run: () => R): R {
+    const previous = this.changeSource;
+    this.changeSource = source;
+    try {
+      return run();
+    } finally {
+      this.changeSource = previous;
+    }
+  }
+
+  /**
    * Runs a hook of a plugin. A plugin that throws is reported, and the grid goes on without
    * what the hook would have given.
    */
@@ -2477,6 +2998,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
+   * The selected rows to copy, in the order on screen (the tree order with grouping or tree
+   * data, collapsed rows included), leaving out rows a filter hides. Server-side rows keep the
+   * selection order, with the selected rows of other pages.
+   */
+  private getSelectedNodesInDisplayOrder(): RowNode<TData>[] {
+    const selected = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
+    if (selected.length === 0 || this.rowModel.getMode() === 'serverSide') return selected;
+    const ordered =
+      this.options.treeData || this.isRowGroupingActive()
+        ? this.rowModel.getTreeOrderedNodes()
+        : this.rowModel.getSortedNodes();
+    const wanted = new Set(selected);
+    return ordered.filter((n) => wanted.has(n));
+  }
+
+  /**
    * Copies cells as tab-separated text. Ctrl/Cmd+C copies the selected block of cells, else
    * the selected rows, else the focused cell. From the context menu: the block or the
    * selected rows only when the clicked cell is part of them, else just that cell. A cell
@@ -2488,7 +3025,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     colIndex: number,
     { fromMenu = false, withHeaders = false } = {},
   ): void {
-    const selectedNodes = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
+    const selectedNodes = this.getSelectedNodesInDisplayOrder();
     const range = this.getCellRangeBounds();
     const displayedCols = this.columnController.getDisplayedColumnsFlat();
     const clickedNode = this.rowModel.getDisplayedNodes()[rowIndex];
@@ -2597,8 +3134,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   private emitStateChanged(): void {
     const payload = { api: this.api, state: this.api.getState() };
-    this.options.onStateChanged?.(payload);
-    this.eventBus.emit('stateChanged', payload);
+    this.emit('stateChanged', payload);
   }
 
   /** Whether the rows come from a cursor datasource (`getRowsAfter`). */
@@ -2608,6 +3144,116 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.serverDatasource !== null &&
       'getRowsAfter' in this.serverDatasource
     );
+  }
+
+  /** Whether the rows come from an offset datasource (`getRows`) without pagination. */
+  private isOffsetScrollSource(): boolean {
+    return (
+      this.rowModel.getMode() === 'serverSide' &&
+      this.serverDatasource !== null &&
+      !('getRowsAfter' in this.serverDatasource) &&
+      !this.rowModel.getPaginationState().enabled
+    );
+  }
+
+  /** Whether scrolling near the end loads more rows from the server. */
+  private loadsMoreOnScroll(): boolean {
+    return this.isCursorSource() || this.isOffsetScrollSource();
+  }
+
+  /** Loads the next cursor page or offset block, when one follows and none is loading. */
+  private loadMoreRows(): void {
+    if (this.isCursorSource()) void this.fetchCursorPage(false);
+    else if (this.isOffsetScrollSource()) void this.fetchOffsetBlock();
+  }
+
+  /**
+   * Offset datasource without pagination: what a block from `startRow`, asked with `requested`
+   * rows, says about the rows after it. A block shorter than asked (or empty) ends the list,
+   * as does reaching `totalRows`. At the end, the total is the rows loaded, so the grid never
+   * counts rows it cannot reach.
+   */
+  private offsetBlockEnd(
+    startRow: number,
+    requested: number,
+    received: number,
+    totalRows: number,
+  ): { nextRow: number; hasMore: boolean; total: number } {
+    // The next block starts where this one ended on the server, not at the loaded row count:
+    // rows dropped as already loaded (same id) must not make the grid ask the same block again
+    const nextRow = startRow + received;
+    const hasMore = received > 0 && received >= requested && nextRow < totalRows;
+    // A total of 0 makes the row model count the rows it holds
+    return { nextRow, hasMore, total: hasMore ? totalRows : 0 };
+  }
+
+  /** The rows an offset datasource without pagination is asked for at once. */
+  private offsetBlockSize(): number {
+    return Math.max(50, this.rowModel.getPaginationState().pageSize);
+  }
+
+  /**
+   * Offset datasource without pagination: loads the block after the rows loaded so far
+   * (`startRow` is where the previous block ended). A failed block keeps the loaded rows and
+   * offers to try again; a block for an older query is dropped.
+   */
+  private async fetchOffsetBlock(): Promise<void> {
+    const ds = this.serverDatasource as ServerSideDatasource<TData> | null;
+    if (this.destroyed || !ds || !this.isOffsetScrollSource()) return;
+    if (this.cursorLoadingMore || !this.offsetHasMore || this.loading) return;
+
+    const controller = new AbortController();
+    this.cursorMoreController = controller;
+    const seq = this.serverRequestSeq;
+    const pageSize = this.offsetBlockSize();
+    const startRow = this.offsetNextRow;
+
+    this.cursorLoadingMore = true;
+    this.renderer.setLoadMoreError(null);
+    this.renderer.setLoadingMore(true);
+
+    const stale = () =>
+      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
+    // Guarded like the first block: rendering and events come after, so an error in an app's
+    // event handler is not shown as a load error with Retry.
+    try {
+      const res = await ds.getRows({
+        startRow,
+        endRow: startRow + pageSize,
+        page: Math.floor(startRow / pageSize),
+        pageSize,
+        sortModel: copyPlain(this.sortModel),
+        filterModel: copyPlain(this.filterModel),
+        quickFilterText: this.quickFilterText,
+        signal: controller.signal,
+      });
+      if (stale()) return;
+      const end = this.offsetBlockEnd(startRow, pageSize, res.rows.length, res.totalRows);
+      this.rowModel.appendServerRows(
+        res.rows,
+        this.options.getRowId,
+        this.selectionController.getSelectedIds(),
+        res.distinctValues,
+        end.total,
+      );
+      // Taken in only once the rows are, so a bad response retries the same block
+      this.offsetNextRow = end.nextRow;
+      this.offsetHasMore = end.hasMore;
+    } catch (err) {
+      if (stale()) return;
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+      this.renderer.setLoadMoreError(err instanceof Error ? err.message : this.t('loadError'));
+      return;
+    }
+    this.cursorMoreController = null;
+    this.cursorLoadingMore = false;
+    this.renderer.setLoadingMore(false);
+    this.syncSelectionAndExpansion();
+    this.renderServerRows();
+    // A block shorter than the viewport: check again whether the end is still in view
+    this.renderer.scheduleVisibleEndCheck();
+    this.emitModelUpdated();
   }
 
   /**
@@ -2645,24 +3291,21 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const stale = () =>
       this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
+    // The request and taking in its rows are guarded: a failed request or a bad response is a
+    // load error. Rendering and events come after, so that an error in an app's event handler
+    // is not shown as a load error with Retry.
+    let res: Awaited<ReturnType<CursorDatasource<TData>['getRowsAfter']>>;
     try {
-      const res = await ds.getRowsAfter({
+      res = await ds.getRowsAfter({
         cursor,
         pageSize: Math.max(1, this.options.paginationPageSize ?? 50),
-        sortModel: [...this.sortModel],
-        filterModel: { ...this.filterModel },
+        sortModel: copyPlain(this.sortModel),
+        filterModel: copyPlain(this.filterModel),
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
       if (stale()) return;
-      this.cursorNext = res.nextCursor ?? null;
-      this.cursorHasMore = res.hasMore ?? (res.nextCursor !== null && res.nextCursor !== undefined);
-      // An empty page ends the list, even if the server says there is more (no endless loop)
-      if (res.rows.length === 0) this.cursorHasMore = false;
       if (reset) {
-        this.loading = false;
-        // New results start at the top, not where the previous ones were scrolled to
-        this.renderer.resetBodyScroll();
         this.rowModel.setServerPageData(
           res.rows,
           res.rows.length,
@@ -2670,9 +3313,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.selectionController.getSelectedIds(),
           res.distinctValues,
         );
+        // A new first page: undo steps for the old rows would write stale values. Cleared only
+        // once the rows are taken in, so a bad response keeps the history of the rows shown.
+        this.undoRedoStack.clear();
       } else {
-        this.cursorLoadingMore = false;
-        this.renderer.setLoadingMore(false);
         this.rowModel.appendServerRows(
           res.rows,
           this.options.getRowId,
@@ -2680,13 +3324,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           res.distinctValues,
         );
       }
-      this.syncSelectionAndExpansion();
-      if (this.syncInferredColumns()) this.renderer.renderAll();
-      else this.renderer.renderDataUpdate();
-      // A page shorter than the viewport: check again whether the end is still in view
-      this.rowsNearEndFiredCount = -1;
-      this.renderer.scheduleVisibleEndCheck();
-      this.emitModelUpdated();
     } catch (err) {
       if (stale()) return;
       const message = err instanceof Error ? err.message : this.t('loadError');
@@ -2699,7 +3336,62 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.renderer.setLoadingMore(false);
         this.renderer.setLoadMoreError(message);
       }
+      return;
     }
+    this.cursorNext = res.nextCursor ?? null;
+    this.cursorHasMore = res.hasMore ?? (res.nextCursor !== null && res.nextCursor !== undefined);
+    // An empty page ends the list, even if the server says there is more (no endless loop)
+    if (res.rows.length === 0) this.cursorHasMore = false;
+    if (reset) {
+      this.loading = false;
+      // New results start at the top, not where the previous ones were scrolled to
+      this.renderer.resetBodyScroll();
+    } else {
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+    }
+    this.syncSelectionAndExpansion();
+    this.renderServerRows();
+    // A page shorter than the viewport: check again whether the end is still in view
+    this.rowsNearEndFiredCount = -1;
+    this.renderer.scheduleVisibleEndCheck();
+    this.emitModelUpdated();
+  }
+
+  /**
+   * Ends the server requests in flight: aborts their signals and makes any late response
+   * stale, so rows from a datasource or row model that is no longer in use never land. The
+   * loading state of those requests (the overlay, the loading bar) is cleared with them.
+   */
+  private invalidateServerRequests(): void {
+    this.activeAbortController?.abort();
+    this.activeAbortController = null;
+    this.cursorMoreController?.abort();
+    this.cursorMoreController = null;
+    this.serverRequestSeq++;
+    if (this.destroyed) return;
+    if (this.cursorLoadingMore) {
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+    }
+    // A Retry for a next page of the old datasource has nothing left to retry
+    this.renderer.setLoadMoreError(null);
+    // The loading option of the app stays; only the loading of the requests ends
+    const loading = Boolean(this.options.loading);
+    if (this.loading !== loading) {
+      this.loading = loading;
+      this.renderer.setLoadingState(loading);
+    }
+  }
+
+  /**
+   * The page size to keep when pagination is configured again: the current one (from
+   * initialState or picked by the user), unless `paginationPageSize` itself changed.
+   */
+  private currentPageSize(pageSizeOptionChanged = false): number {
+    return pageSizeOptionChanged
+      ? (this.options.paginationPageSize ?? 25)
+      : this.rowModel.getPaginationState().pageSize;
   }
 
   private async fetchServerSideRows(): Promise<void> {
@@ -2712,56 +3404,95 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
 
     this.activeAbortController?.abort();
+    // A next block for the old query has nothing to add to the new rows
+    this.cursorMoreController?.abort();
+    this.cursorMoreController = null;
+    if (this.cursorLoadingMore) {
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+    }
+    this.renderer.setLoadMoreError(null);
+    this.offsetHasMore = false;
     const controller = new AbortController();
     this.activeAbortController = controller;
     const seq = ++this.serverRequestSeq;
 
     const pagination = this.rowModel.getPaginationState();
-    const pageSize = pagination.enabled ? pagination.pageSize : Math.max(50, pagination.pageSize);
+    const pageSize = pagination.enabled ? pagination.pageSize : this.offsetBlockSize();
     const startRow = pagination.enabled ? pagination.currentPage * pageSize : 0;
     const endRow = startRow + pageSize;
+    // Rows loaded on scroll past the first block: their scroll position means nothing for the
+    // new first block. A list that fits in one block keeps its place (a refresh, say).
+    const loadedOnScroll = !pagination.enabled && this.rowModel.getAllNodes().length > pageSize;
 
     this.loading = true;
     this.errorMessage = null;
     this.renderer.setLoadingState(true);
 
+    const stale = () =>
+      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
+    // The request and taking in its rows are guarded: a failed request or a bad response is a
+    // load error. Rendering and events come after, so that an error in an app's event handler
+    // is not shown as a load error with Retry.
     try {
       const res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
         startRow,
         endRow,
-        page: pagination.currentPage,
+        // Without pagination this is block 0; currentPage may be left over from paging
+        page: pagination.enabled ? pagination.currentPage : 0,
         pageSize,
-        sortModel: [...this.sortModel],
-        filterModel: { ...this.filterModel },
+        sortModel: copyPlain(this.sortModel),
+        filterModel: copyPlain(this.filterModel),
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
-
-      if (this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted) {
-        return;
-      }
-
-      this.loading = false;
-      this.errorMessage = null;
+      if (stale()) return;
+      // Without pagination this is the first block of rows loaded on scroll
+      const end = pagination.enabled
+        ? null
+        : this.offsetBlockEnd(0, pageSize, res.rows.length, res.totalRows);
       this.rowModel.setServerPageData(
         res.rows,
-        res.totalRows,
+        end ? Math.max(end.total, res.rows.length) : res.totalRows,
         this.options.getRowId,
         this.selectionController.getSelectedIds(),
         res.distinctValues,
       );
-      this.syncSelectionAndExpansion();
-      if (this.syncInferredColumns()) this.renderer.renderAll();
-      else this.renderer.renderDataUpdate();
-      this.emitModelUpdated();
-    } catch (err) {
-      if (this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted) {
-        return;
+      if (end) {
+        this.offsetNextRow = end.nextRow;
+        this.offsetHasMore = end.hasMore;
       }
+      // Fresh rows from the server: undo steps for the old ones would write stale values.
+      // Cleared only once the rows are taken in, so a bad response keeps the history.
+      this.undoRedoStack.clear();
+    } catch (err) {
+      if (stale()) return;
       this.loading = false;
       this.errorMessage = err instanceof Error ? err.message : this.t('loadError');
       this.renderer.renderBody();
+      return;
     }
+
+    this.loading = false;
+    this.errorMessage = null;
+    // New rows start at the top, not where blocks loaded on scroll were scrolled to
+    if (loadedOnScroll) this.renderer.resetBodyScroll();
+    this.syncSelectionAndExpansion();
+    this.renderServerRows();
+    // A first block shorter than the viewport: check whether the end is already in view
+    this.renderer.scheduleVisibleEndCheck();
+    this.emitModelUpdated();
+  }
+
+  /**
+   * Renders rows taken in from the server. New inferred columns, or a row number column that
+   * widens with the row count, move every column, so those render everything.
+   */
+  private renderServerRows(): void {
+    const columnsChanged = this.syncInferredColumns();
+    const rowNumbersWidened = this.syncRowNumberWidth();
+    if (columnsChanged || rowNumbersWidened) this.renderer.renderAll();
+    else this.renderer.renderDataUpdate();
   }
 
   private getSelectionScopeNodes(): RowNode<TData>[] {
@@ -2818,10 +3549,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return true;
   }
 
+  /** A restored page waits (see pendingPage) until the grid has rows. */
+  private hasPendingPageToApply(): boolean {
+    return this.pendingPage !== undefined && this.rowModel.getTotalCount() > 0;
+  }
+
+  /** Back to the first page, dropping a restored page that is still waiting for rows. */
+  private resetPage(): void {
+    this.pendingPage = undefined;
+    this.rowModel.resetPage();
+  }
+
   private recomputeAndRender(): void {
     if (this.destroyed) return;
     this.syncInferredColumns();
     this.syncRowGroupState();
+    this.syncAutoGroupWidth();
     this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
@@ -2831,15 +3574,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.api,
       this.buildTreeConfig(),
     );
-    if (this.pendingInitialPage !== undefined) {
-      this.rowModel.setCurrentPage(this.pendingInitialPage);
-      this.pendingInitialPage = undefined;
+    if (this.hasPendingPageToApply()) {
+      this.rowModel.setCurrentPage(this.pendingPage!);
+      this.pendingPage = undefined;
     }
     this.syncRefreshTimers();
     const selectionPruned = this.syncSelectionAndExpansion();
     // Sorting, filtering or new columns move the cells: drop the selected block
     if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
     this.syncRowNumberWidth();
+    // Columns or formats may have changed: every cell is counted again
+    this.findDirtyRows = null;
     this.refreshFind('data');
     this.renderer.renderAll();
     if (selectionPruned) this.emitSelectionChanged();
@@ -2882,6 +3627,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           if (this.destroyed || document.visibilityState === 'hidden') return;
           // A ticking formatter (a countdown, "5 minutes ago") changes the searched text too
           this.rowModel.quickFilterCache.clear();
+          // The cells read the clock: cached find counts are stale
+          this.findCacheKey = '';
           this.renderer.refreshCells(undefined, ids);
         }, interval),
       );
@@ -2923,10 +3670,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       .filter((c) => !isUtilityColumn(c) && c.pivotRole === undefined);
   }
 
-  private snapshotCellValues(): CellSnapshot<TData> {
+  /** The cell values of `nodes` (every row by default), to diff after a data change. */
+  private snapshotCellValues(
+    nodes: readonly RowNode<TData>[] = this.rowModel.getAllNodes(),
+  ): CellSnapshot<TData> {
     const dataCols = this.diffedColumns();
     const rows = new Map<string, { data: TData; values: unknown[] }>();
-    for (const node of this.rowModel.getAllNodes()) {
+    for (const node of nodes) {
       const values = new Array<unknown>(dataCols.length);
       for (let i = 0; i < dataCols.length; i++) {
         values[i] = getRawCellValue(node, dataCols[i]!, this.api);
@@ -2948,10 +3698,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
-   * The cells (and rows) whose values differ from the snapshot. Past `MAX_DIFFED_CHANGES` it
-   * stops and returns only `ALL_ROWS_CHANGED`: the renderer then refreshes every rendered cell.
+   * The cells (and rows) of `nodes` (every row by default) whose values differ from the
+   * snapshot. Past `MAX_DIFFED_CHANGES` it stops and returns only `ALL_ROWS_CHANGED`: the
+   * renderer then refreshes every rendered cell.
    */
-  private computeCellChanges(prevSnapshot: CellSnapshot<TData>): Map<string, CellChangePatch> {
+  private computeCellChanges(
+    prevSnapshot: CellSnapshot<TData>,
+    nodes: readonly RowNode<TData>[] = this.rowModel.getAllNodes(),
+  ): Map<string, CellChangePatch> {
     const changes = new Map<string, CellChangePatch>();
     if (prevSnapshot.rows.size === 0) return changes;
 
@@ -2968,7 +3722,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
 
     let changedCells = 0;
-    for (const node of this.rowModel.getAllNodes()) {
+    for (const node of nodes) {
       const prev = prevSnapshot.rows.get(node.id);
       if (!prev) continue;
       let rowChanged = prev.data !== node.data;
@@ -3002,13 +3756,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     bodyMode?: RenderBodyMode,
   ): void {
     if (this.destroyed) return;
-    if (this.syncInferredColumns()) {
+    // New inferred columns, or the first rows for a restored page: everything re-renders
+    if (this.syncInferredColumns() || this.hasPendingPageToApply()) {
       this.recomputeAndRender();
       return;
     }
     this.syncRowGroupState();
     const aggBefore = cellChanges ? this.snapshotTreeAggregates() : null;
-    this.pivotColumnsChanged = false;
+    // The first rows of a grouped grid size its automatic group column
+    this.pivotColumnsChanged = this.syncAutoGroupWidth();
     this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
@@ -3020,7 +3776,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
     const selectionPruned = this.syncSelectionAndExpansion();
     if (this.pivotColumnsChanged) {
-      // New pivot keys (data or filter changed them): the columns and header change
+      // New pivot keys (data or filter changed them), or a resized automatic group column:
+      // the columns and header change
       this.pivotColumnsChanged = false;
       if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
       this.renderer.renderAll();
@@ -3039,6 +3796,36 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     this.renderer.renderDataUpdate(cellChanges, bodyMode);
     if (selectionPruned) this.emitSelectionChanged();
+    this.emitModelUpdated();
+  }
+
+  /**
+   * Tree data / row grouping, after the expansion state changed: flattens the tree the last
+   * recompute built again, so expanding or collapsing a group does not filter, group,
+   * aggregate or sort the rows again. Falls back to `recomputeDataOnly` when there is no
+   * such tree, it was built with another filter state (an external filter switched on or off
+   * without `onFilterChanged`) or another tree column (a column moved or hidden), or a
+   * restored page still waits for its rows.
+   */
+  private recomputeExpansion(): void {
+    if (this.destroyed) return;
+    const config = this.buildTreeConfig();
+    if (
+      !config ||
+      this.hasPendingPageToApply() ||
+      (this.getExternalFilter() !== null) !== this.externalFilterOn ||
+      !this.rowModel.reflattenTree(config, this.hasActiveFilter())
+    ) {
+      this.recomputeDataOnly(undefined, 'expand');
+      return;
+    }
+    // The rows, columns and every node of the tree are unchanged, so find's matches are too
+    if (this.syncRowNumberWidth()) {
+      // A digit more: the column widens, so everything moves
+      this.renderer.renderAll();
+    } else {
+      this.renderer.renderDataUpdate(undefined, 'expand');
+    }
     this.emitModelUpdated();
   }
 
@@ -3094,8 +3881,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       rowIndex: node.rowIndex,
       event,
     };
-    this.options.onRowClicked?.(payload);
-    this.eventBus.emit('rowClicked', payload);
+    this.emit('rowClicked', payload);
 
     const target = event.target as HTMLElement | null;
     if (target?.closest('button, a, input, select, textarea, .st-cell-editing')) return;
@@ -3123,32 +3909,56 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  /** `getRowHref` of a row; group rows the grid builds have none. */
+  /**
+   * `getRowHref` of a row; group rows the grid builds have none. A URL with a scheme other
+   * than http(s), mailto, tel or one in `allowedUrlSchemes` (a `javascript:` URL from row
+   * data) is ignored, so neither the link nor `window.open` gets it.
+   */
   private rowHref(node: RowNode<TData>): string | undefined {
     const fn = this.options.getRowHref;
     if (!fn || node.isGroupRow) return undefined;
     const href = fn({ data: node.data, node, api: this.api });
-    return typeof href === 'string' && href !== '' ? href : undefined;
+    if (typeof href !== 'string' || href === '') return undefined;
+    if (isSafeNavigationUrl(href, this.options.allowedUrlSchemes)) return href;
+    if (!this.unsafeRowHrefWarned) {
+      this.unsafeRowHrefWarned = true;
+      console.warn(
+        `Stramien: ignored a getRowHref URL with an unsafe scheme (row ${node.id}). Links may be relative or use http(s), mailto or tel; list other schemes in allowedUrlSchemes.`,
+      );
+    }
+    return undefined;
   }
 
   private openInNewTab(href: string): void {
     window.open(href, '_blank', 'noopener');
   }
 
-  /** The column whose cells show the row link: the hierarchy column, else the first one. */
+  /**
+   * The column whose cells show the row link: the hierarchy column, else the first one. The
+   * automatic group column is blank on data rows, so with it they link in the first other one.
+   */
   private rowLinkColumnId(): string | undefined {
     if (!this.options.getRowHref) return undefined;
-    if (this.isHierarchyActive()) return this.resolveTreeColumnId() ?? undefined;
+    if (this.isHierarchyActive()) {
+      const treeColId = this.resolveTreeColumnId();
+      if (treeColId !== AUTO_GROUP_COL_ID) return treeColId ?? undefined;
+    }
     // The first column with text: not a picture (imageColumn) or buttons (actionsColumn)
     return this.columnController
       .getDisplayedColumnsFlat()
-      .find((c) => !isUtilityColumn(c) && c.cardRole !== 'image' && c.cardRole !== 'actions')
-      ?.colId;
+      .find(
+        (c) =>
+          !isUtilityColumn(c) &&
+          c.pivotRole === undefined &&
+          c.cardRole !== 'image' &&
+          c.cardRole !== 'actions',
+      )?.colId;
   }
 
   /**
    * Merges queued transactions into one: per row id, the last change wins (an add then a
-   * remove cancel out). Null when they cannot merge: without `getRowId`, or with `addIndex`.
+   * remove cancel out; a remove or update then an add replaces an existing row and adds a
+   * missing one). Null when they cannot merge: without `getRowId`, or with `addIndex`.
    */
   private mergeTransactions(txs: RowDataTransaction<TData>[]): RowDataTransaction<TData> | null {
     const getRowId = this.options.getRowId;
@@ -3172,8 +3982,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       (tx.add ?? []).forEach((data, i) => {
         const id = idOf(data, i);
         const prev = ops.get(id)?.kind;
-        // Removed and added again: the row is replaced
-        ops.set(id, { kind: prev === 'remove' || prev === 'update' ? 'update' : 'add', data });
+        // Removed (or updated) and added again: an existing row is replaced in place. A row
+        // the grid does not have is added, as applying the transactions one by one would.
+        const replaces =
+          (prev === 'remove' || prev === 'update') && this.rowModel.getNodeById(id) !== undefined;
+        ops.set(id, { kind: replaces ? 'update' : 'add', data });
       });
     }
     const pick = (kind: Op['kind']) =>
@@ -3198,8 +4011,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private handleVisibleRowsEnd(lastVisibleRowIndex: number, rowCount: number): void {
     if (this.destroyed) return;
     const threshold = Math.max(0, Math.floor(this.options.rowsNearEndThreshold ?? 10));
-    if (this.isCursorSource()) {
-      if (lastVisibleRowIndex >= rowCount - 1 - threshold) void this.fetchCursorPage(false);
+    if (this.loadsMoreOnScroll()) {
+      if (lastVisibleRowIndex >= rowCount - 1 - threshold) this.loadMoreRows();
       return;
     }
     if (this.options.pagination || this.rowModel.getMode() !== 'clientSide') return;
@@ -3211,8 +4024,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (rowCount === this.rowsNearEndFiredCount) return;
     this.rowsNearEndFiredCount = rowCount;
     const payload = { api: this.api, lastVisibleRowIndex, rowCount };
-    this.options.onRowsNearEnd?.(payload);
-    this.eventBus.emit('rowsNearEnd', payload);
+    this.emit('rowsNearEnd', payload);
   }
 
   private clearAsyncQueue(): void {
@@ -3272,20 +4084,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   private emitModelUpdated(): void {
     const payload = { api: this.api };
-    this.options.onModelUpdated?.(payload);
-    this.eventBus.emit('modelUpdated', payload);
+    this.emit('modelUpdated', payload);
   }
 
   private emitThemeChanged(theme: GridThemeMode): void {
     const payload = { api: this.api, theme };
-    this.options.onThemeChanged?.(payload);
-    this.eventBus.emit('themeChanged', payload);
+    this.emit('themeChanged', payload);
   }
 
   private emitLocaleTextChanged(): void {
     const payload = { api: this.api, localeText: this.options.localeText };
-    this.options.onLocaleTextChanged?.(payload);
-    this.eventBus.emit('localeTextChanged', payload);
+    this.emit('localeTextChanged', payload);
   }
 
   private emitSelectionChanged(): void {
@@ -3295,18 +4104,26 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       selectedNodes,
       selectedRows: selectedNodes.map((n) => n.data),
     };
-    this.options.onSelectionChanged?.(payload);
-    this.eventBus.emit('selectionChanged', payload);
+    this.emit('selectionChanged', payload);
   }
 
   private emitFilterChanged(): void {
     const payload = {
       api: this.api,
-      filterModel: { ...this.filterModel },
+      filterModel: copyPlain(this.filterModel),
       quickFilterText: this.quickFilterText,
+      source: this.changeSource,
     };
-    this.options.onFilterChanged?.(payload);
-    this.eventBus.emit('filterChanged', payload);
+    this.emit('filterChanged', payload);
+  }
+
+  private emitSortChanged(): void {
+    const payload = {
+      api: this.api,
+      sortModel: copyPlain(this.sortModel),
+      source: this.changeSource,
+    };
+    this.emit('sortChanged', payload);
   }
 
   private emitPaginationChanged(): void {
@@ -3318,12 +4135,143 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       totalRows: state.totalRows,
       totalPages: state.totalPages,
     };
-    this.options.onPaginationChanged?.(payload);
-    this.eventBus.emit('paginationChanged', payload);
+    this.emit('paginationChanged', payload);
+  }
+
+  /**
+   * `applyTransaction`: patches the row model in place and reads only the rows the
+   * transaction names (their cells for change flashes and find matches), so one changed row
+   * costs about the same in a large data set as in a small one. Filtering, sorting and
+   * grouping still run over all rows.
+   */
+  private applyTransactionNow(tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> {
+    const plan =
+      this.rowModel.getMode() === 'clientSide'
+        ? this.rowModel.planTransaction(tx, this.options.getRowId)
+        : null;
+    if (!plan) return this.applyTransactionFully(tx);
+
+    const updated = [...new Set(plan.update.map((u) => u.node))];
+    const prevSnapshot = this.snapshotCellValues(updated);
+    const added = this.rowModel.patchRows(plan, this.selectionController.getSelectedIds());
+    this.options.rowData = this.rowModel.getAllNodes().map((n) => n.data);
+    const changes = this.computeCellChanges(prevSnapshot, updated);
+
+    // Find counts these rows again and keeps the counts of the others
+    const dirty = new Set<string>();
+    for (const node of plan.remove) dirty.add(node.id);
+    for (const node of updated) dirty.add(node.id);
+    for (const node of added) dirty.add(node.id);
+    this.findDirtyRows = dirty;
+    try {
+      this.recomputeDataOnly(changes);
+    } finally {
+      // Not counted (a recompute path without find): these rows' cached counts are stale
+      if (this.findDirtyRows !== null) this.findCacheKey = '';
+      this.findDirtyRows = null;
+    }
+
+    return {
+      add: added,
+      update: updated.sort((a, b) => a.sourceIndex - b.sourceIndex),
+      remove: plan.remove,
+    };
+  }
+
+  /**
+   * Applies a transaction by rebuilding every row node and diffing every cell, as
+   * `setRowData` does. Used when the rows cannot be patched in place (see
+   * `RowModel.planTransaction`).
+   */
+  private applyTransactionFully(tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> {
+    const prevSnapshot = this.snapshotCellValues();
+    const getRowId = this.options.getRowId;
+    const resolveId = (data: TData, fallbackIdx: number): string | null =>
+      getRowId ? String(getRowId({ data, index: fallbackIdx })) : null;
+
+    const currentNodes = this.rowModel.getAllNodes();
+    let nextRows = currentNodes.map((n) => n.data);
+    const idToIndex = new Map<string, number>();
+    currentNodes.forEach((node, idx) => {
+      idToIndex.set(node.id, idx);
+    });
+
+    const removedNodes: RowNode<TData>[] = [];
+    const updatedIds = new Set<string>();
+    // Without getRowId, updated rows are known by their object
+    const updatedData = new Set<TData>();
+    const addedData = tx.add ?? [];
+
+    // 1. Remove
+    if (tx.remove && tx.remove.length > 0) {
+      const removeIndices = new Set<number>();
+      tx.remove.forEach((item, i) => {
+        const id = resolveId(item, i);
+        const idx = id !== null ? idToIndex.get(id) : nextRows.indexOf(item);
+        if (idx !== undefined && idx >= 0) {
+          removeIndices.add(idx);
+          removedNodes.push(currentNodes[idx]!);
+        }
+      });
+      if (removeIndices.size > 0) {
+        nextRows = nextRows.filter((_, idx) => !removeIndices.has(idx));
+      }
+    }
+
+    // Rebuild index lookup after removals
+    const lookupAfterRemove = new Map<string, number>();
+    if (getRowId) {
+      nextRows.forEach((row, idx) => {
+        lookupAfterRemove.set(String(getRowId({ data: row, index: idx })), idx);
+      });
+    }
+
+    // 2. Update
+    if (tx.update && tx.update.length > 0) {
+      tx.update.forEach((item, i) => {
+        const id = resolveId(item, i);
+        const idx = id !== null ? lookupAfterRemove.get(id) : nextRows.indexOf(item);
+        if (idx !== undefined && idx >= 0) {
+          nextRows[idx] = item;
+          if (id !== null) updatedIds.add(id);
+          else updatedData.add(item);
+        }
+      });
+    }
+
+    // 3. Add
+    if (addedData.length > 0) {
+      const insertIdx =
+        tx.addIndex !== undefined
+          ? Math.max(0, Math.min(nextRows.length, tx.addIndex))
+          : nextRows.length;
+      // Avoid spreading large arrays into call arguments (stack overflow on big batches)
+      nextRows = [...nextRows.slice(0, insertIdx), ...addedData, ...nextRows.slice(insertIdx)];
+    }
+
+    this.options.rowData = nextRows;
+    this.rowModel.setRowData(
+      nextRows,
+      this.options.getRowId,
+      this.selectionController.getSelectedIds(),
+    );
+
+    const changes = this.computeCellChanges(prevSnapshot);
+    this.recomputeDataOnly(changes);
+
+    const addedSet = new Set(addedData);
+    const allAfter = this.rowModel.getAllNodes();
+    return {
+      add: allAfter.filter((n) => addedSet.has(n.data)),
+      update: allAfter.filter(
+        (n) => updatedIds.has(n.id) || (updatedData.has(n.data) && !addedSet.has(n.data)),
+      ),
+      remove: removedNodes,
+    };
   }
 
   private createApi(): GridApi<TData> {
-    return {
+    return this.guardApi({
       setRowData: (rowData: TData[]) => {
         // The new data replaces what queued transactions would change
         this.clearAsyncQueue();
@@ -3336,6 +4284,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.options.getRowId,
           this.selectionController.getSelectedIds(),
         );
+        // Undo steps for rows that left or got newer values would write stale values
+        this.pruneEditHistory();
         const changes = this.computeCellChanges(prevSnapshot);
         this.recomputeDataOnly(changes);
       },
@@ -3351,89 +4301,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       flushAsyncTransactions: () => this.flushAsyncTransactions(),
 
-      applyTransaction: (tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> => {
-        const prevSnapshot = this.snapshotCellValues();
-        const getRowId = this.options.getRowId;
-        const resolveId = (data: TData, fallbackIdx: number): string | null =>
-          getRowId ? String(getRowId({ data, index: fallbackIdx })) : null;
-
-        const currentNodes = this.rowModel.getAllNodes();
-        let nextRows = currentNodes.map((n) => n.data);
-        const idToIndex = new Map<string, number>();
-        currentNodes.forEach((node, idx) => {
-          idToIndex.set(node.id, idx);
-        });
-
-        const removedNodes: RowNode<TData>[] = [];
-        const updatedIds = new Set<string>();
-        const addedData = tx.add ?? [];
-
-        // 1. Remove
-        if (tx.remove && tx.remove.length > 0) {
-          const removeIndices = new Set<number>();
-          tx.remove.forEach((item, i) => {
-            const id = resolveId(item, i);
-            const idx = id !== null ? idToIndex.get(id) : nextRows.indexOf(item);
-            if (idx !== undefined && idx >= 0) {
-              removeIndices.add(idx);
-              removedNodes.push(currentNodes[idx]!);
-            }
-          });
-          if (removeIndices.size > 0) {
-            nextRows = nextRows.filter((_, idx) => !removeIndices.has(idx));
-          }
-        }
-
-        // Rebuild index lookup after removals
-        const lookupAfterRemove = new Map<string, number>();
-        if (getRowId) {
-          nextRows.forEach((row, idx) => {
-            lookupAfterRemove.set(String(getRowId({ data: row, index: idx })), idx);
-          });
-        }
-
-        // 2. Update
-        if (tx.update && tx.update.length > 0) {
-          tx.update.forEach((item, i) => {
-            const id = resolveId(item, i);
-            const idx = id !== null ? lookupAfterRemove.get(id) : nextRows.indexOf(item);
-            if (idx !== undefined && idx >= 0) {
-              nextRows[idx] = item;
-              if (id !== null) updatedIds.add(id);
-            }
-          });
-        }
-
-        // 3. Add
-        if (addedData.length > 0) {
-          const insertIdx =
-            tx.addIndex !== undefined
-              ? Math.max(0, Math.min(nextRows.length, tx.addIndex))
-              : nextRows.length;
-          // Avoid spreading large arrays into call arguments (stack overflow on big batches)
-          nextRows = [...nextRows.slice(0, insertIdx), ...addedData, ...nextRows.slice(insertIdx)];
-        }
-
-        this.options.rowData = nextRows;
-        this.rowModel.setRowData(
-          nextRows,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-        );
-
-        const changes = this.computeCellChanges(prevSnapshot);
-        this.recomputeDataOnly(changes);
-
-        const addedSet = new Set(addedData);
-        const allAfter = this.rowModel.getAllNodes();
-        return {
-          add: allAfter.filter((n) => addedSet.has(n.data)),
-          update: allAfter.filter((n) => updatedIds.has(n.id)),
-          remove: removedNodes,
-        };
-      },
+      applyTransaction: (tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> =>
+        this.applyTransactionNow(tx),
 
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
+        validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
         this.options.columnDefs = columnDefs;
         this.columnController.setRowNumbers(this.options.rowNumbers);
         this.columnController.setColumnDefs(
@@ -3449,6 +4321,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => {
+        if (optionValidationEnabled()) {
+          validateGridOptions(partial, { ...this.options, ...partial }, KNOWN_OPTION_KEYS);
+        }
         // Locale, column types and the like change how cells read: search rows afresh. Event
         // handlers (adapters pass new ones on a re-render) and the search text itself do not.
         const options = this.options as Record<string, unknown>;
@@ -3460,53 +4335,36 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ) {
           this.rowModel.quickFilterCache.clear();
         }
-        const prevRowData = this.options.rowData;
-        const prevColDefs = this.options.columnDefs;
-        const prevDefaultColDef = this.options.defaultColDef;
-        const prevColumnTypes = this.options.columnTypes;
-        const prevSelection = this.options.rowSelection;
-        const prevMasterDetail = this.options.masterDetail;
-        const prevPagination = this.options.pagination;
-        const prevPageSize = this.options.paginationPageSize;
+        // Any option can change how cells read (formats, locale texts): the next transaction
+        // counts every find match again
+        this.findCacheKey = '';
+        // The options before this update (the merge below makes a new object). A key passed
+        // as undefined means "back to the default", but only when it was set before: an
+        // option that was never set must not undo what the api or the user changed.
+        const prev = this.options;
+        /** Whether `key` is passed and differs from its previous option value. */
+        const changed = <K extends keyof GridOptions<TData>>(
+          key: K,
+          same: (a: GridOptions<TData>[K], b: GridOptions<TData>[K]) => boolean = Object.is,
+        ): boolean => key in partial && !same(partial[key] as GridOptions<TData>[K], prev[key]);
+        /** Whether `key` is passed as undefined while it was set before. */
+        const unset = (key: keyof GridOptions<TData>): boolean =>
+          key in partial && partial[key] === undefined && prev[key] !== undefined;
+
+        const prevRowData = prev.rowData;
         const prevQuickFilter = this.quickFilterText;
         const prevLocale = this.options.locale;
         const prevTheme = this.theme;
         const prevDensity = this.density;
-        const prevRowHeight = this.options.rowHeight;
-        const prevFitColumns = Boolean(this.options.fitColumns);
         const prevLoading = this.loading;
         const prevRowModelType = this.rowModel.getMode();
         const prevDatasource = this.serverDatasource;
-        const prevPinnedTop = this.options.pinnedTopRowData;
-        const prevPinnedBottom = this.options.pinnedBottomRowData;
-        const prevPinnedSummary = this.options.pinnedBottomSummary;
-        const prevResponsivePinning = this.options.responsivePinning;
-        const prevGetRowId = this.options.getRowId;
-        const prevTreeData = this.options.treeData;
-        const prevGetDataPath = this.options.getDataPath;
-        const prevTreeColumnId = this.options.treeColumnId;
-        const prevGroupDefaultExpanded = this.options.groupDefaultExpanded;
-        const prevGroupHide = this.options.groupHideGroupedColumns;
-        const prevPivotTotals = this.options.pivotRowTotals;
-        const prevPivotMax = this.options.pivotMaxColumns;
-        const prevRowNumbers = this.options.rowNumbers;
-        const prevFindSearchValue = this.options.findSearchValue;
         // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
         // switched in the grid; only a new value applies
         const keepPivotMode =
           'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivotModeOption);
         const currentPivotMode = this.options.pivotMode;
         if ('pivotMode' in partial) this.pivotModeOption = partial.pivotMode;
-        const prevExternal = [
-          this.options.isExternalFilterPresent,
-          this.options.doesExternalFilterPass,
-        ] as const;
-        const prevRenderOnly = RENDER_ONLY_OPTION_KEYS.map((key) => this.options[key]);
-        const prevLayout = [
-          this.options.heightMode,
-          this.options.maxHeight,
-          this.options.stickyHeader,
-        ] as const;
 
         const prevSnapshot =
           this.rowModel.getMode() === 'clientSide' &&
@@ -3532,34 +4390,23 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         let needsServerFetch = false;
         let pinnedChanged = false;
 
-        if (partial.pinnedTopRowData !== undefined && partial.pinnedTopRowData !== prevPinnedTop) {
-          this.pinnedTopRows = [...partial.pinnedTopRowData];
+        if (changed('pinnedTopRowData')) {
+          this.pinnedTopRows = [...(partial.pinnedTopRowData ?? [])];
           pinnedChanged = true;
         }
-        if (
-          partial.pinnedBottomRowData !== undefined &&
-          partial.pinnedBottomRowData !== prevPinnedBottom
-        ) {
-          this.pinnedBottomRows = [...partial.pinnedBottomRowData];
+        if (changed('pinnedBottomRowData')) {
+          this.pinnedBottomRows = [...(partial.pinnedBottomRowData ?? [])];
           pinnedChanged = true;
         }
-        if (
-          partial.pinnedBottomSummary !== undefined &&
-          !shallowEqual(partial.pinnedBottomSummary, prevPinnedSummary)
-        ) {
-          pinnedChanged = true;
-        }
+        if (changed('pinnedBottomSummary', shallowEqual)) pinnedChanged = true;
 
-        if (
-          'responsivePinning' in partial &&
-          !shallowEqual(partial.responsivePinning, prevResponsivePinning)
-        ) {
+        if (changed('responsivePinning', shallowEqual)) {
           if (this.columnController.setResponsivePinning(this.options.responsivePinning)) {
             structuralChange = true;
           }
         }
 
-        if ('fitColumns' in partial && Boolean(partial.fitColumns) !== prevFitColumns) {
+        if ('fitColumns' in partial && Boolean(partial.fitColumns) !== Boolean(prev.fitColumns)) {
           this.columnController.setFitColumns(Boolean(partial.fitColumns));
           this.columnController.applyFlexWidths(this.renderer.getColumnFitWidth());
           structuralChange = true;
@@ -3567,53 +4414,60 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
         if (partial.undoRedoCellEditingLimit !== undefined) {
           this.undoRedoStack.setLimit(partial.undoRedoCellEditingLimit);
+        } else if (unset('undoRedoCellEditingLimit')) {
+          this.undoRedoStack.setLimit(50);
         }
 
-        if (partial.rowModelType !== undefined && partial.rowModelType !== prevRowModelType) {
-          this.rowModel.setMode(partial.rowModelType);
-          this.selectionController.setRetainMissing(partial.rowModelType === 'serverSide');
-          this.rowModel.resetPage();
+        const nextRowModelType = partial.rowModelType ?? 'clientSide';
+        if (
+          (partial.rowModelType !== undefined || unset('rowModelType')) &&
+          nextRowModelType !== prevRowModelType
+        ) {
+          // A response for the old row model must not replace the rows of the new one
+          this.invalidateServerRequests();
+          this.rowModel.setMode(nextRowModelType);
+          this.selectionController.setRetainMissing(nextRowModelType === 'serverSide');
+          this.resetPage();
           this.errorMessage = null;
           structuralChange = true;
-          if (partial.rowModelType === 'serverSide') {
+          if (nextRowModelType === 'serverSide') {
             needsServerFetch = true;
           }
         }
 
         if (
-          partial.serverSideDatasource !== undefined &&
-          partial.serverSideDatasource !== prevDatasource
+          (partial.serverSideDatasource !== undefined || unset('serverSideDatasource')) &&
+          (partial.serverSideDatasource ?? null) !== prevDatasource
         ) {
-          this.serverDatasource = partial.serverSideDatasource;
+          this.invalidateServerRequests();
+          this.serverDatasource = partial.serverSideDatasource ?? null;
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
+            this.currentPageSize(changed('paginationPageSize')),
           );
-          this.rowModel.resetPage();
+          this.resetPage();
           this.errorMessage = null;
           if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
             needsServerFetch = true;
           }
         }
 
-        if (
-          partial.rowSelection !== undefined &&
-          !shallowEqual(partial.rowSelection, prevSelection)
-        ) {
-          this.selectionController.setConfig(normalizeSelectionConfig(partial.rowSelection));
-          structuralChange = true;
+        // false and undefined both mean no selection
+        const selectionChanged = changed('rowSelection', (a, b) =>
+          !a && !b ? true : shallowEqual(a, b),
+        );
+        if (selectionChanged) {
+          this.selectionController.setConfig(normalizeSelectionConfig(this.options.rowSelection));
         }
 
         if (
-          (partial.columnDefs !== undefined && partial.columnDefs !== prevColDefs) ||
-          (partial.defaultColDef !== undefined &&
-            !shallowEqual(partial.defaultColDef, prevDefaultColDef)) ||
-          (partial.columnTypes !== undefined &&
-            !shallowEqual(partial.columnTypes, prevColumnTypes)) ||
-          (partial.rowSelection !== undefined &&
-            !shallowEqual(partial.rowSelection, prevSelection)) ||
-          (partial.masterDetail !== undefined && partial.masterDetail !== prevMasterDetail) ||
-          ('rowNumbers' in partial && !shallowEqual(partial.rowNumbers, prevRowNumbers))
+          (partial.columnDefs !== undefined && partial.columnDefs !== prev.columnDefs) ||
+          changed('defaultColDef', shallowEqual) ||
+          changed('columnTypes', shallowEqual) ||
+          selectionChanged ||
+          ('masterDetail' in partial &&
+            Boolean(partial.masterDetail) !== Boolean(prev.masterDetail)) ||
+          changed('rowNumbers', shallowEqual)
         ) {
           this.columnController.setRowNumbers(this.options.rowNumbers);
           this.columnController.setColumnDefs(
@@ -3629,12 +4483,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
 
         if (
-          (partial.pagination !== undefined && partial.pagination !== prevPagination) ||
-          (partial.paginationPageSize !== undefined && partial.paginationPageSize !== prevPageSize)
+          ('pagination' in partial && Boolean(partial.pagination) !== Boolean(prev.pagination)) ||
+          changed('paginationPageSize')
         ) {
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
+            this.currentPageSize(changed('paginationPageSize')),
           );
           structuralChange = true;
           if (this.rowModel.getMode() === 'serverSide') {
@@ -3664,10 +4518,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         let externalFilterChanged = false;
         let queueFindValue: string | null = null;
         if (
-          (('isExternalFilterPresent' in partial &&
-            partial.isExternalFilterPresent !== prevExternal[0]) ||
-            ('doesExternalFilterPass' in partial &&
-              partial.doesExternalFilterPass !== prevExternal[1])) &&
+          (changed('isExternalFilterPresent') || changed('doesExternalFilterPass')) &&
           (this.externalFilterOn || this.getExternalFilter() !== null)
         ) {
           externalFilterChanged = true;
@@ -3675,13 +4526,16 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // Only a changed option: adapters pass every option on each update, and an unchanged
         // one must not undo what was typed in the find box. Applied after the rest of the
         // update, so the matches see the new rows and columns.
-        if ('findSearchValue' in partial && partial.findSearchValue !== prevFindSearchValue) {
+        if (changed('findSearchValue')) {
           queueFindValue = partial.findSearchValue ?? '';
         }
-        if (partial.quickFilterText !== undefined && partial.quickFilterText !== prevQuickFilter) {
-          this.quickFilterText = partial.quickFilterText;
+        if (
+          (partial.quickFilterText !== undefined || unset('quickFilterText')) &&
+          (partial.quickFilterText ?? '') !== prevQuickFilter
+        ) {
+          this.quickFilterText = partial.quickFilterText ?? '';
           this.treeFilterCollapsedIds.clear();
-          this.rowModel.resetPage();
+          this.resetPage();
           structuralChange = true;
           if (this.rowModel.getMode() === 'serverSide') {
             needsServerFetch = true;
@@ -3689,50 +4543,46 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
 
         if (
-          ('treeData' in partial && Boolean(partial.treeData) !== Boolean(prevTreeData)) ||
-          ('groupDefaultExpanded' in partial &&
-            partial.groupDefaultExpanded !== prevGroupDefaultExpanded)
+          ('treeData' in partial && Boolean(partial.treeData) !== Boolean(prev.treeData)) ||
+          changed('groupDefaultExpanded')
         ) {
           this.treeExpandedOverrides.clear();
           this.treeExpandAllMode = null;
           this.treeFilterCollapsedIds.clear();
           structuralChange = true;
-        } else if (
-          ('getDataPath' in partial && partial.getDataPath !== prevGetDataPath) ||
-          ('treeColumnId' in partial && partial.treeColumnId !== prevTreeColumnId)
-        ) {
+        } else if (changed('getDataPath') || changed('treeColumnId')) {
           if (this.isHierarchyActive()) {
             structuralChange = true;
           }
+        }
+        if (changed('treeColumnId') || changed('autoGroupColumn', shallowEqual)) {
+          this.syncAutoGroupConfig();
+          if (this.isRowGroupingActive()) structuralChange = true;
         }
 
         // treeData, the row model type and groupHideGroupedColumns decide whether row grouping
         // applies and which columns it hides
         if (this.syncRowGroupEnv()) structuralChange = true;
-        if (
-          'groupHideGroupedColumns' in partial &&
-          partial.groupHideGroupedColumns !== prevGroupHide &&
-          this.isRowGroupingActive()
-        ) {
+        if (changed('groupHideGroupedColumns') && this.isRowGroupingActive()) {
           structuralChange = true;
         }
-        if (
-          this.isPivotActive() &&
-          (('pivotRowTotals' in partial && partial.pivotRowTotals !== prevPivotTotals) ||
-            ('pivotMaxColumns' in partial && partial.pivotMaxColumns !== prevPivotMax))
-        ) {
+        if (this.isPivotActive() && (changed('pivotRowTotals') || changed('pivotMaxColumns'))) {
           structuralChange = true;
         }
 
         if (partial.theme !== undefined) this.theme = partial.theme;
+        else if (unset('theme')) this.theme = 'auto';
         if (partial.density !== undefined) this.density = partial.density;
+        else if (unset('density')) this.density = 'default';
         if (partial.loading !== undefined) this.loading = partial.loading;
+        else if (unset('loading')) this.loading = false;
 
-        const getRowIdChanged = 'getRowId' in partial && partial.getRowId !== prevGetRowId;
+        const getRowIdChanged = changed('getRowId');
+        // Back to client-side rows: the row model takes the rows of the options again
         const rowDataChanged =
           this.rowModel.getMode() === 'clientSide' &&
-          ((partial.rowData !== undefined &&
-            (partial.rowData !== prevRowData || prevRowModelType !== 'clientSide')) ||
+          ((partial.rowData !== undefined && partial.rowData !== prevRowData) ||
+            prevRowModelType !== 'clientSide' ||
             getRowIdChanged);
         if (rowDataChanged) {
           if (partial.rowData !== undefined) {
@@ -3740,39 +4590,33 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             this.rowsNearEndFiredCount = -1;
             this.renderer.scheduleVisibleEndCheck();
           }
+          // The history of server rows does not carry over to client-side rows
+          if (prevRowModelType !== 'clientSide') this.undoRedoStack.clear();
           this.rowModel.setRowData(
             this.options.rowData ?? [],
             this.options.getRowId,
             this.selectionController.getSelectedIds(),
           );
+          // New rows (or new ids): keep only the steps whose cells still hold their value
+          this.pruneEditHistory();
         }
 
-        const renderOnlyChanged = RENDER_ONLY_OPTION_KEYS.some(
-          (key, i) => key in partial && !shallowEqual(this.options[key], prevRenderOnly[i]),
-        );
-
-        const localeChanged =
-          'localeText' in partial &&
-          !shallowEqual(
-            this.options.localeText,
-            prevRenderOnly[RENDER_ONLY_OPTION_KEYS.indexOf('localeText')],
-          );
-        // The toolbar and pagination are built once; rebuild them with the new text
+        const renderOnlyChanged = RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual));
+        const localeChanged = changed('localeText', shallowEqual);
+        // The toolbar and pagination are built once; rebuild them with the new text. The
+        // filter panel, its toolbar button and the layout buttons follow their options on
+        // every render, so filterPanel and layoutToggle need only the re-render.
         if (localeChanged) this.renderer.resetStaticChrome();
 
-        const rowSizingChanged =
-          this.density !== prevDensity ||
-          ('rowHeight' in partial && partial.rowHeight !== prevRowHeight);
+        const rowSizingChanged = this.density !== prevDensity || changed('rowHeight');
         const layoutChanged =
-          ('heightMode' in partial && partial.heightMode !== prevLayout[0]) ||
-          ('maxHeight' in partial && partial.maxHeight !== prevLayout[1]) ||
-          ('stickyHeader' in partial && !shallowEqual(partial.stickyHeader, prevLayout[2]));
+          changed('heightMode') || changed('maxHeight') || changed('stickyHeader', shallowEqual);
         if (
           this.theme !== prevTheme ||
           rowSizingChanged ||
           layoutChanged ||
-          partial.headerHeight !== undefined ||
-          partial.ariaLabel !== undefined ||
+          changed('headerHeight') ||
+          changed('ariaLabel') ||
           localeChanged
         ) {
           this.applyAppearance();
@@ -3821,6 +4665,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       hasMoreRows: () => {
         if (this.rowModel.getMode() !== 'serverSide') return false;
         if (this.isCursorSource()) return this.cursorHasMore;
+        if (this.isOffsetScrollSource()) return this.offsetHasMore;
         return this.rowModel.getFilteredCount() > this.rowModel.getRealFilteredNodes().length;
       },
 
@@ -3828,7 +4673,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (text === this.quickFilterText) return;
         this.quickFilterText = text;
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderToolbar();
           void this.fetchServerSideRows();
@@ -3848,9 +4693,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getQuickFilter: () => this.quickFilterText,
 
       setFilterModel: (model: FilterModel) => {
-        this.filterModel = normalizeFilters(model);
+        const next = normalizeFilters(model);
+        if (sameEditValue(next, this.filterModel)) return;
+        this.filterModel = next;
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           this.renderer.renderFloatingFilters();
@@ -3858,22 +4705,23 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.recomputeAndRender();
         }
+        this.validateModelColumnIds('setFilterModel', undefined, false, true);
         this.emitFilterChanged();
         this.emitStateChanged();
       },
 
-      getFilterModel: () => ({ ...this.filterModel }),
+      getFilterModel: () => copyPlain(this.filterModel),
 
       setColumnFilter: (colId: string, model: ColumnFilterModel | null) => {
         const next = { ...this.filterModel };
         if (model === null) {
           delete next[colId];
         } else {
-          next[colId] = normalizeFilterModel(model);
+          next[colId] = normalizeFilterModel(copyPlain(model));
         }
         this.filterModel = next;
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           this.renderer.renderFloatingFilters();
@@ -3891,7 +4739,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onFilterChanged: () => {
         if (this.rowModel.getMode() === 'serverSide') return;
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         this.recomputeAndRender();
         this.renderer.announce(
           this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
@@ -3924,7 +4772,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.filterModel = {};
         this.quickFilterText = '';
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
           void this.fetchServerSideRows();
@@ -3939,20 +4787,21 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       setSortModel: (model: SortModelItem[]) => {
-        this.sortModel = [...model];
+        validateSortModel(model, 'setSortModel');
+        if (sameEditValue(model, this.sortModel)) return;
+        this.sortModel = copyPlain(model);
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           void this.fetchServerSideRows();
         } else {
           this.recomputeAndRender();
         }
-        const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.options.onSortChanged?.(payload);
-        this.eventBus.emit('sortChanged', payload);
+        this.validateModelColumnIds('setSortModel', undefined, true, false);
+        this.emitSortChanged();
         this.emitStateChanged();
       },
 
-      getSortModel: () => [...this.sortModel],
+      getSortModel: () => copyPlain(this.sortModel),
 
       toggleColumnSort: (colId: string, multiSort = false) => {
         const col = this.columnController.getColumn(colId);
@@ -3999,9 +4848,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
               : this.t('sortCleared', { column: col.headerName }),
           );
         }
-        const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.options.onSortChanged?.(payload);
-        this.eventBus.emit('sortChanged', payload);
+        this.emitSortChanged();
         this.emitStateChanged();
       },
 
@@ -4033,6 +4880,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       goToPage: (pageIndex: number) => {
+        this.pendingPage = undefined;
         if (!this.rowModel.setCurrentPage(pageIndex)) return;
         if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
         if (this.rowModel.getMode() === 'serverSide') {
@@ -4069,6 +4917,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       setPageSize: (pageSize: number) => {
+        this.pendingPage = undefined;
         if (!this.rowModel.setPageSize(pageSize)) return;
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderPagination();
@@ -4084,7 +4933,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       getPaginationState: () => this.rowModel.getPaginationState(),
 
-      getColumns: () => [...this.columnController.getAllColumns()],
+      // The automatic group column only while it shows the hierarchy
+      getColumns: () =>
+        this.columnController
+          .getAllColumns()
+          .filter(
+            (c) => c.colId !== AUTO_GROUP_COL_ID || this.columnController.isAutoGroupInEffect(),
+          ),
 
       setColumnWidth: (colId: string, width: number, finished = true) => {
         const clamped = this.columnController.setColumnWidth(colId, width);
@@ -4094,18 +4949,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.renderer.updateColumnWidthsOnly(finished);
         }
-        const payload = { api: this.api, colId, width: clamped, finished };
-        this.options.onColumnResized?.(payload);
-        this.eventBus.emit('columnResized', payload);
+        const payload = {
+          api: this.api,
+          colId,
+          width: clamped,
+          finished,
+          source: this.changeSource,
+        };
+        this.emit('columnResized', payload);
         if (finished) this.emitStateChanged();
       },
 
       setColumnPinned: (colId: string, pinned: PinnedDirection) => {
         if (!this.columnController.setColumnPinned(colId, pinned)) return;
         this.renderer.renderAll();
-        const payload = { api: this.api, colId, pinned };
-        this.options.onColumnPinned?.(payload);
-        this.eventBus.emit('columnPinned', payload);
+        const payload = { api: this.api, colId, pinned, source: this.changeSource };
+        this.emit('columnPinned', payload);
         this.emitStateChanged();
       },
 
@@ -4113,18 +4972,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (!this.columnController.moveColumn(colId, toIndex, targetPinned)) return;
         const col = this.columnController.getColumn(colId)!;
         this.renderer.renderAll();
-        const payload = { api: this.api, colId, toIndex, pinned: col.pinned };
-        this.options.onColumnMoved?.(payload);
-        this.eventBus.emit('columnMoved', payload);
+        const payload = {
+          api: this.api,
+          colId,
+          toIndex,
+          pinned: col.pinned,
+          source: this.changeSource,
+        };
+        this.emit('columnMoved', payload);
         this.emitStateChanged();
       },
 
       setColumnVisible: (colId: string, visible: boolean) => {
         if (!this.columnController.setColumnVisible(colId, visible)) return;
         this.renderer.renderAll();
-        const payload = { api: this.api, colId, visible };
-        this.options.onColumnVisibilityChanged?.(payload);
-        this.eventBus.emit('columnVisibilityChanged', payload);
+        const payload = { api: this.api, colId, visible, source: this.changeSource };
+        this.emit('columnVisibilityChanged', payload);
         this.emitStateChanged();
       },
 
@@ -4271,16 +5134,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             columns: this.columnController.getPivotColumnIds(),
           },
           ...(this.options.layoutToggle ? { layout: this.layout } : {}),
-          sortModel: [...this.sortModel],
-          filterModel: { ...this.filterModel },
+          sortModel: copyPlain(this.sortModel),
+          filterModel: copyPlain(this.filterModel),
           quickFilterText: this.quickFilterText,
+          // A restored page still waiting for rows is the page the grid will show
           pagination: pag.enabled
-            ? { currentPage: pag.currentPage, pageSize: pag.pageSize }
+            ? { currentPage: this.pendingPage ?? pag.currentPage, pageSize: pag.pageSize }
             : undefined,
         };
       },
 
-      applyState: (state: Partial<GridState>) => {
+      applyState: (restored: Partial<GridState>) => {
+        // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
+        const state = normalizeStateWithWarning(restored, this.stateWarnings);
         if (state.layout) this.layout = state.layout;
         if (state.columns) {
           this.columnController.applyColumnState(state.columns);
@@ -4302,21 +5168,35 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             modeBefore !== this.options.pivotMode ||
             columnsBefore !== this.columnController.getPivotColumnIds().join('\u0001');
         }
-        if (state.sortModel !== undefined) {
-          this.sortModel = [...state.sortModel];
+        let sortChanged = false;
+        let filterChanged = false;
+        if (state.sortModel !== undefined && !sameEditValue(state.sortModel, this.sortModel)) {
+          this.sortModel = copyPlain(state.sortModel);
+          sortChanged = true;
         }
         if (state.filterModel !== undefined) {
-          this.filterModel = normalizeFilters(state.filterModel);
+          const filterModel = normalizeFilters(state.filterModel);
+          if (!sameEditValue(filterModel, this.filterModel)) {
+            this.filterModel = filterModel;
+            filterChanged = true;
+          }
         }
-        if (state.quickFilterText !== undefined) {
+        if (state.quickFilterText !== undefined && state.quickFilterText !== this.quickFilterText) {
           this.quickFilterText = state.quickFilterText;
+          filterChanged = true;
         }
         if (state.pagination) {
+          this.pendingPage = undefined;
           if (state.pagination.pageSize) {
             this.rowModel.setPageSize(state.pagination.pageSize);
           }
           if (state.pagination.currentPage !== undefined) {
-            this.rowModel.setCurrentPage(state.pagination.currentPage);
+            // Client-side rows: paged once the restored filters and sort are applied below
+            if (this.rowModel.getMode() === 'clientSide') {
+              this.pendingPage = state.pagination.currentPage;
+            } else {
+              this.rowModel.setCurrentPage(state.pagination.currentPage);
+            }
           }
         }
         if (this.rowModel.getMode() === 'serverSide') {
@@ -4325,7 +5205,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.recomputeAndRender();
         }
+        this.validateModelColumnIds(
+          'applyState',
+          state.columns,
+          state.sortModel !== undefined,
+          state.filterModel !== undefined,
+        );
         if (pivotChanged) this.emitPivotChanged();
+        this.withSource('state', () => {
+          if (sortChanged) this.emitSortChanged();
+          if (filterChanged) this.emitFilterChanged();
+        });
         this.emitStateChanged();
       },
 
@@ -4346,7 +5236,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.filterModel = {};
         this.quickFilterText = '';
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
           void this.fetchServerSideRows();
@@ -4403,15 +5293,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setServerSideDatasource: (
         datasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null,
       ) => {
+        // Rows of the previous datasource must not land after this one took over
+        this.invalidateServerRequests();
         this.serverDatasource = datasource;
         this.options.serverSideDatasource = datasource;
         this.errorMessage = null;
-        this.rowModel.resetPage();
+        this.resetPage();
         if (datasource) {
           this.rowModel.setMode('serverSide');
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
+            this.currentPageSize(),
           );
           this.selectionController.setRetainMissing(true);
           this.options.rowModelType = 'serverSide';
@@ -4441,8 +5333,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         this.renderer.renderBody(undefined, 'expand');
         const payload = { api: this.api, node, data: node.data, expanded };
-        this.options.onRowDetailToggled?.(payload);
-        this.eventBus.emit('rowDetailToggled', payload);
+        this.emit('rowDetailToggled', payload);
       },
 
       toggleRowExpanded: (rowId: string) => {
@@ -4485,13 +5376,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.treeExpandedOverrides.set(rowId, expanded);
         }
-        this.recomputeDataOnly(undefined, 'expand');
+        this.recomputeExpansion();
         const updated = this.rowModel.getNodeById(rowId) ?? node;
         const label = updated.treeGroupKey ?? updated.id;
         this.renderer.announce(this.t(expanded ? 'nodeExpanded' : 'nodeCollapsed', { label }));
         const payload = { api: this.api, node: updated, data: updated.data, expanded };
-        this.options.onTreeNodeToggled?.(payload);
-        this.eventBus.emit('treeNodeToggled', payload);
+        this.emit('treeNodeToggled', payload);
         this.emitTreeExpansionChanged('node', expanded, updated);
       },
 
@@ -4507,7 +5397,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.treeExpandAllMode = 'all';
         this.treeExpandedOverrides.clear();
         this.treeFilterCollapsedIds.clear();
-        this.recomputeDataOnly(undefined, 'expand');
+        this.recomputeExpansion();
         this.renderer.announce(this.t('expandedAll'));
         this.emitTreeExpansionChanged('expandAll', true);
       },
@@ -4522,7 +5412,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             this.treeFilterCollapsedIds.add(id);
           }
         }
-        this.recomputeDataOnly(undefined, 'expand');
+        this.recomputeExpansion();
         this.renderer.announce(this.t('collapsedAll'));
         this.emitTreeExpansionChanged('collapseAll', false);
       },
@@ -4624,6 +5514,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (this.destroyed) return;
         // The app changed rows (or what its getters read) in place: search them afresh
         this.rowModel.quickFilterCache.clear();
+        // The cells read something the grid does not see: cached find counts are stale
+        this.findCacheKey = '';
         this.renderer.refreshCells(
           params?.rowIds ? new Set(params.rowIds.map(String)) : undefined,
           params?.columns ? new Set(params.columns) : undefined,
@@ -4631,6 +5523,23 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       on: (event, listener) => {
+        // gridReady fires once, inside createGrid: a listener added after that gets it on
+        // the next microtask (unless it is removed or the grid destroyed before then)
+        const ready = this.readyPayload;
+        if (event === 'gridReady' && ready) {
+          let active = true;
+          queueMicrotask(() => {
+            if (!active || this.destroyed) return;
+            try {
+              (listener as (payload: GridEventMap<TData>['gridReady']) => void)(ready);
+            } catch (err) {
+              console.error('[stramien] gridReady listener failed.', err);
+            }
+          });
+          return () => {
+            active = false;
+          };
+        }
         const off = this.eventBus.on(event, listener);
         if (event === 'rowsNearEnd') this.renderer.scheduleVisibleEndCheck();
         return off;
@@ -4645,11 +5554,67 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.pluginEntries.clear();
         this.stopRefreshTimers();
         this.clearAsyncQueue();
-        this.activeAbortController?.abort();
+        this.invalidateServerRequests();
         this.eventBus.clear();
         this.renderer.destroy();
+        // An api reference the app keeps must not hold the data set
+        this.options.rowData = [];
+        this.rowModel.clear();
+        this.pinnedTopRows = [];
+        this.pinnedBottomRows = [];
+        this.options.pinnedTopRowData = undefined;
+        this.options.pinnedBottomRowData = undefined;
+        this.findCells = [];
+        this.findTotal = 0;
+        this.findActive = null;
+        this.findRowsRef = null;
+        this.findRowCache.clear();
+        // The generated pivot columns keep reading the node keys through this holder
+        this.pivotBuild?.keys.keyOf.clear();
+        this.pivotBuild = null;
+        this.undoRedoStack.clear();
+        this.apiClosed = true;
       },
+    });
+  }
+
+  /**
+   * Wraps every API method that is not a read so that, once `destroy()` has finished, it does
+   * nothing and returns its empty value (see {@link ClosedApiResults}). The first such call logs
+   * one warning per grid. Reads keep answering from the released state.
+   */
+  private guardApi(api: GridApi<TData>): GridApi<TData> {
+    const closedResults: ClosedApiResults<TData> = {
+      applyTransaction: () => ({ add: [], update: [], remove: [] }),
+      ensureRowVisible: () => false,
+      ensureIndexVisible: () => false,
+      undoCellEditing: () => false,
+      redoCellEditing: () => false,
+      registerPlugin: () => () => {},
+      on: () => () => {},
     };
+    const results = closedResults as Partial<Record<string, () => unknown>>;
+    const guarded: Record<string, unknown> = {};
+    for (const [name, method] of Object.entries(api) as [
+      string,
+      (...args: unknown[]) => unknown,
+    ][]) {
+      if (name === 'destroy' || isReadMethod(name)) {
+        guarded[name] = method;
+        continue;
+      }
+      guarded[name] = (...args: unknown[]) => {
+        if (!this.apiClosed) return method(...args);
+        if (!this.apiClosedWarned) {
+          this.apiClosedWarned = true;
+          console.warn(
+            `[stramien] api.${name}() was called after the grid was destroyed. API calls on a destroyed grid do nothing.`,
+          );
+        }
+        return results[name]?.();
+      };
+    }
+    return guarded as unknown as GridApi<TData>;
   }
 }
 

@@ -170,10 +170,14 @@ describe('localeText', () => {
       pagination: false,
     });
     const groupCells = [
-      ...el.querySelectorAll('.st-row-tree-group [data-st-col-id="name"] .st-tree-content'),
+      ...el.querySelectorAll(
+        '.st-row-tree-group [data-st-col-id="__st_auto_group__"] .st-tree-content',
+      ),
     ];
     expect(groupCells.map((c) => c.textContent?.trim())).toContain('(Leeg)');
-    el.querySelectorAll<HTMLButtonElement>('.st-menu-btn')[1]!.click();
+    el.querySelector<HTMLButtonElement>(
+      '.st-header-cell[data-st-col-id="score"] .st-menu-btn',
+    )!.click();
     const menu = el.querySelector('.st-popover')!.textContent ?? '';
     expect(menu).toContain('Groeperen op Score');
     expect(menu).toContain('Niet groeperen op Team');

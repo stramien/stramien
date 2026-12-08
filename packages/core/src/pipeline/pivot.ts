@@ -88,6 +88,50 @@ const isPivotColId = (colId: string) =>
 export { isPivotColId };
 
 /**
+ * A column the grid adds for the row keys: pivot mode's group column, or the automatic group
+ * column of row grouping. Group rows show their key path (in copies, exports and sorting too);
+ * data rows leave it blank.
+ */
+export function buildGroupColumn<TData>(
+  colId: string,
+  headerName: string,
+  blankText: () => string,
+): ResolvedColDef<TData, unknown> {
+  return {
+    colId,
+    field: colId,
+    headerName,
+    width: 220,
+    minWidth: 80,
+    maxWidth: 1000,
+    resizable: true,
+    movable: false,
+    sortable: true,
+    pinned: 'left',
+    hide: false,
+    searchable: false,
+    wrapText: false,
+    autoHeight: false,
+    filter: false,
+    editable: false,
+    headerGroupPath: [],
+    pivotRole: 'group',
+    // The key of each level, with its ancestors' keys for copies and exports
+    valueFormatter: ({ node }) =>
+      node?.isGroupRow
+        ? (node.treePath ?? [])
+            .map((key) => (key === BLANK_SET_KEY ? blankText() : key))
+            .join(' › ')
+        : '',
+    comparator: (a, b) =>
+      String(a ?? '').localeCompare(String(b ?? ''), undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      }),
+  };
+}
+
+/**
  * The columns of a pivot table: a group column for the row keys, the total columns, and one
  * column per pivot key and value column. Each carries an `aggFunc` that aggregates only the
  * rows with its key (read from the group's rows split by key once, not rescanned per column), so the row grouping tree fills the group rows, and `pinnedBottomSummary`
@@ -242,34 +286,11 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   }
 
   const groupHeader = groupColumns.map((c) => c.headerName).join(' › ');
-  const groupCol: ResolvedColDef<TData, unknown> = {
-    colId: PIVOT_GROUP_COL_ID,
-    field: PIVOT_GROUP_COL_ID,
-    headerName: groupHeader || text.total,
-    width: 220,
-    minWidth: 80,
-    maxWidth: 1000,
-    resizable: true,
-    movable: false,
-    sortable: true,
-    pinned: 'left',
-    hide: false,
-    searchable: false,
-    wrapText: false,
-    autoHeight: false,
-    filter: false,
-    editable: false,
-    headerGroupPath: [],
-    pivotRole: 'group',
-    // The key of each level, with its ancestors' keys for copies and exports
-    valueFormatter: ({ node }) =>
-      (node?.treePath ?? []).map((key) => (key === BLANK_SET_KEY ? text.blank : key)).join(' › '),
-    comparator: (a, b) =>
-      String(a ?? '').localeCompare(String(b ?? ''), undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      }),
-  };
+  const groupCol = buildGroupColumn<TData>(
+    PIVOT_GROUP_COL_ID,
+    groupHeader || text.total,
+    () => text.blank,
+  );
 
   const columns = [
     groupCol,

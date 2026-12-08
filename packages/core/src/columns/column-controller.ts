@@ -1,5 +1,6 @@
 import {
   type AggFunc,
+  type AutoGroupColumnDef,
   type BuiltInAggFunc,
   type ColDef,
   type ColumnDefItem,
@@ -11,11 +12,14 @@ import {
   type ResponsivePinningConfig,
   type RowSelectionConfig,
 } from '../api/types.js';
+import { buildGroupColumn } from '../pipeline/pivot.js';
 import { isUtilityColumn } from './utility-columns.js';
 
 export const SELECTION_COL_ID = '__st_selection__';
 export const DETAIL_COL_ID = '__st_detail__';
 export const ROW_NUMBER_COL_ID = '__st_row_number__';
+/** The automatic group column of row grouping (`GridOptions.autoGroupColumn`). */
+export const AUTO_GROUP_COL_ID = '__st_auto_group__';
 
 const DEFAULT_COL_WIDTH = 160;
 const DEFAULT_MIN_WIDTH = 64;
@@ -177,6 +181,130 @@ export class ColumnController<TData = Record<string, unknown>> {
   private pivotActive = false;
   /** The columns pivot mode generates (group column, totals, result columns), in order. */
   private pivotGenerated: ResolvedColDef<TData, unknown>[] = [];
+  /** Explicit colIds already warned about as used by more than one column (once per id). */
+  private duplicateColIdsWarned = new Set<string>();
+  /** `autoGroupColumn`: off with `false`, otherwise its settings. */
+  private autoGroupConfig: AutoGroupColumnDef | null = {};
+  /** `treeColumnId`: while it is displayed and not grouped, the automatic column stays away. */
+  private treeColumnId: string | undefined;
+  private autoGroupBlankText: () => string = () => '';
+  /**
+   * The automatic group column while rows are configured to group (and it is on). It sits after
+   * the utility columns; isDisplayed() shows it only while it is in effect.
+   */
+  private autoGroupCol: ResolvedColDef<TData, unknown> | null = null;
+  /** The width that fits the group keys (setAutoGroupContentWidth), `0` before it is known. */
+  private autoGroupContentWidth = 0;
+
+  /**
+   * Configures the automatic group column of row grouping: `autoGroupColumn`, `treeColumnId`
+   * and the text of empty keys.
+   */
+  setAutoGroupConfig(
+    config: boolean | AutoGroupColumnDef | undefined,
+    treeColumnId: string | undefined,
+    blankText: () => string,
+  ): void {
+    this.autoGroupConfig =
+      config === false ? null : typeof config === 'object' && config !== null ? config : {};
+    this.treeColumnId = treeColumnId;
+    this.autoGroupBlankText = blankText;
+    this.refreshAutoGroup();
+    // A new treeColumnId can show or hide the column without adding or dropping it
+    this.relayout();
+  }
+
+  /**
+   * Whether the automatic group column shows the hierarchy: row grouping applies outside pivot
+   * mode, and `treeColumnId` is unset, not displayed or itself grouped.
+   */
+  isAutoGroupInEffect(): boolean {
+    if (!this.autoGroupCol || this.pivotActive) return false;
+    const groupIds = this.getActiveRowGroupColumnIds();
+    if (groupIds.length === 0) return false;
+    const treeId = this.treeColumnId;
+    if (!treeId || groupIds.includes(treeId)) return true;
+    const tree = this.getColumn(treeId);
+    return !tree || this.isSystemColumn(tree) || !this.isDisplayed(tree);
+  }
+
+  /**
+   * The width that fits the group keys, used unless `autoGroupColumn.width` or the user sets
+   * one. Returns true when the column's width changed.
+   */
+  setAutoGroupContentWidth(width: number): boolean {
+    this.autoGroupContentWidth = Math.max(0, Math.round(width));
+    const col = this.autoGroupCol;
+    if (!col) return false;
+    const before = col.width;
+    this.applyAutoGroupWidth(col);
+    if (col.width === before) return false;
+    this.relayout();
+    return true;
+  }
+
+  private applyAutoGroupWidth(col: ResolvedColDef<TData, unknown>): void {
+    const fixed = this.autoGroupConfig?.width;
+    if (this.userWidths.has(col.colId) || this.manualWidths.has(col.colId)) return;
+    const width =
+      typeof fixed === 'number' && Number.isFinite(fixed) && fixed > 0
+        ? fixed
+        : this.autoGroupContentWidth || col.width;
+    col.width = Math.round(Math.min(col.maxWidth, Math.max(col.minWidth, width)));
+    this.baseWidths.set(col.colId, col.width);
+  }
+
+  /**
+   * Creates, updates or drops the automatic group column: it exists while row grouping applies
+   * outside pivot mode (and it is on), right after the utility columns.
+   */
+  private refreshAutoGroup(): boolean {
+    const config = this.autoGroupConfig;
+    const groupCols = this.getActiveRowGroupColumnIds()
+      .map((id) => this.getColumn(id))
+      .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
+    const rest = this.columns.filter((c) => c.colId !== AUTO_GROUP_COL_ID);
+    if (!config || groupCols.length === 0 || this.pivotActive) {
+      if (this.autoGroupCol) {
+        this.columns = rest;
+        this.autoGroupCol = null;
+        this.manualWidths.delete(AUTO_GROUP_COL_ID);
+        this.userWidths.delete(AUTO_GROUP_COL_ID);
+        return true;
+      }
+      return false;
+    }
+    const added = !this.autoGroupCol;
+    const headerName = config.headerName ?? groupCols.map((c) => c.headerName).join(' › ');
+    const col =
+      this.autoGroupCol ??
+      buildGroupColumn<TData>(AUTO_GROUP_COL_ID, headerName, () => this.autoGroupBlankText());
+    col.headerName = headerName;
+    // Exports write the data rows, where it is blank; the grouped columns carry the keys
+    col.suppressCsvExport = true;
+    const minWidth = config.minWidth;
+    col.minWidth =
+      typeof minWidth === 'number' && Number.isFinite(minWidth) && minWidth > 0
+        ? Math.round(minWidth)
+        : 80;
+    col.maxWidth = Math.max(col.minWidth, 1000);
+    this.autoGroupCol = col;
+    this.applyAutoGroupWidth(col);
+    let at = 0;
+    while (at < rest.length && isUtilityColumn(rest[at]!)) at++;
+    rest.splice(at, 0, col);
+    this.columns = rest;
+    return added;
+  }
+
+  /** Warns (once per id) that two column definitions ask for the same explicit colId. */
+  private warnDuplicateColId(colId: string): void {
+    if (this.duplicateColIdsWarned.has(colId)) return;
+    this.duplicateColIdsWarned.add(colId);
+    console.warn(
+      `Stramien: more than one column definition uses colId "${colId}". The first keeps it; the others get a suffix (${colId}_1, ...). Give each column a unique colId.`,
+    );
+  }
 
   /** Forget user column changes; the next setColumnDefs uses the definitions as written. */
   resetUserState(): void {
@@ -273,6 +401,7 @@ export class ColumnController<TData = Record<string, unknown>> {
 
   private isDisplayed(col: ResolvedColDef<TData, unknown>): boolean {
     if (col.isRowNumberColumn) return true;
+    if (col === this.autoGroupCol) return this.isAutoGroupInEffect();
     if (this.pivotActive) return col.pivotRole !== undefined && !col.hide;
     return !col.hide && !this.groupHidden.has(col.colId) && col.pivotRole === undefined;
   }
@@ -300,6 +429,8 @@ export class ColumnController<TData = Record<string, unknown>> {
   setPivotActive(active: boolean): boolean {
     if (active === this.pivotActive) return false;
     this.pivotActive = active;
+    // Pivot mode has its own group column; the automatic one comes back after it
+    this.refreshAutoGroup();
     if (!active) this.setPivotGeneratedColumns([]);
     else this.relayout();
     return true;
@@ -324,7 +455,10 @@ export class ColumnController<TData = Record<string, unknown>> {
       if (w !== undefined) col.width = w;
       this.baseWidths.set(col.colId, col.width);
     }
-    this.columns = [...this.columns.filter((c) => c.pivotRole === undefined), ...cols];
+    this.columns = [
+      ...this.columns.filter((c) => c.pivotRole === undefined || c === this.autoGroupCol),
+      ...cols,
+    ];
     this.pivotGenerated = cols;
     this.relayout();
   }
@@ -407,6 +541,7 @@ export class ColumnController<TData = Record<string, unknown>> {
       col.rowGroup = idx >= 0;
       col.rowGroupIndex = idx >= 0 ? idx : undefined;
     }
+    const autoChanged = this.refreshAutoGroup();
     let nextHidden =
       this.rowGroupEnabled && this.hideGroupedColumns ? this.rowGroupIds : ([] as string[]);
     // Never hide every column: when all displayed data columns are grouped, keep them visible
@@ -420,7 +555,7 @@ export class ColumnController<TData = Record<string, unknown>> {
     const changed =
       nextHidden.length !== this.groupHidden.size ||
       nextHidden.some((id) => !this.groupHidden.has(id));
-    if (!changed) return false;
+    if (!changed && !autoChanged) return false;
     this.groupHidden = new Set(nextHidden);
     if (relayout) {
       if (this.viewportWidth > 0) this.applyFlexWidths(this.viewportWidth);
@@ -571,6 +706,7 @@ export class ColumnController<TData = Record<string, unknown>> {
       return acc;
     };
 
+    const leaves: { merged: ColDef<TData, any>; groupPath: HeaderGroupMeta[] }[] = [];
     const visit = (items: ColumnDefItem<TData>[], groupPath: HeaderGroupMeta[]) => {
       for (const item of items) {
         if (isColGroupDef(item)) {
@@ -584,65 +720,74 @@ export class ColumnController<TData = Record<string, unknown>> {
         }
 
         const typeDef = resolveTypeDefs(item.type ?? defaultColDef?.type);
-        const merged: ColDef<TData, any> = {
-          ...defaultColDef,
-          ...typeDef,
-          ...item,
-        };
-
-        const baseId = merged.colId ?? merged.field ?? `col_${leafIdx}`;
-        leafIdx++;
-        let colId = baseId;
-        let suffix = 1;
-        while (usedIds.has(colId)) {
-          colId = `${baseId}_${suffix++}`;
-        }
-        usedIds.add(colId);
-
-        // An explicit width below the default minimum (a 44px grip) stays, unless minWidth is set
-        const minWidth = Math.max(
-          36,
-          merged.minWidth ??
-            (merged.width !== undefined
-              ? Math.min(DEFAULT_MIN_WIDTH, merged.width)
-              : DEFAULT_MIN_WIDTH),
-        );
-        const maxWidth = Math.max(minWidth, merged.maxWidth ?? DEFAULT_MAX_WIDTH);
-        const rawWidth = merged.width ?? DEFAULT_COL_WIDTH;
-        const width = Math.min(maxWidth, Math.max(minWidth, rawWidth));
-        // fitColumns only grows a column: never below the width it was given
-        fitFloors.set(colId, merged.width !== undefined ? width : minWidth);
-        // A row-drag grip that shows no value: no column menu, and fitColumns leaves it alone
-        const gripOnly =
-          merged.rowDrag === true && merged.field === undefined && merged.valueGetter === undefined;
-
-        resolved.push({
-          ...merged,
-          colId,
-          headerName:
-            merged.headerName !== undefined
-              ? merged.headerName
-              : merged.field
-                ? humanizeField(merged.field)
-                : colId,
-          width,
-          minWidth,
-          maxWidth,
-          resizable: merged.resizable ?? true,
-          movable: merged.movable ?? true,
-          sortable: merged.sortable ?? true,
-          pinned: merged.pinned ?? null,
-          hide: merged.hide ?? false,
-          searchable: merged.searchable ?? true,
-          wrapText: merged.wrapText ?? false,
-          autoHeight: merged.autoHeight ?? false,
-          headerGroupPath: groupPath,
-          ...(gripOnly ? { noHeaderMenu: true } : {}),
-        });
+        leaves.push({ merged: { ...defaultColDef, ...typeDef, ...item }, groupPath });
       }
     };
-
     visit(columnDefs, []);
+
+    // Explicit colIds are reserved first, so a column that asks for an id keeps it; ids
+    // derived from a field (or generated) take a suffix around them instead.
+    const explicitIds = new Set<string>();
+    for (const { merged } of leaves) {
+      if (merged.colId != null && !usedIds.has(merged.colId)) explicitIds.add(merged.colId);
+    }
+
+    for (const { merged, groupPath } of leaves) {
+      // A null colId (from JS or a framework binding) counts as not given
+      const explicit = merged.colId ?? undefined;
+      const baseId = explicit ?? merged.field ?? `col_${leafIdx}`;
+      leafIdx++;
+      let colId = baseId;
+      if (explicit === undefined || usedIds.has(explicit)) {
+        if (explicit !== undefined && explicitIds.has(explicit)) this.warnDuplicateColId(explicit);
+        let suffix = 1;
+        while (usedIds.has(colId) || explicitIds.has(colId)) {
+          colId = `${baseId}_${suffix++}`;
+        }
+      }
+      usedIds.add(colId);
+
+      // An explicit width below the default minimum (a 44px grip) stays, unless minWidth is set
+      const minWidth = Math.max(
+        36,
+        merged.minWidth ??
+          (merged.width !== undefined
+            ? Math.min(DEFAULT_MIN_WIDTH, merged.width)
+            : DEFAULT_MIN_WIDTH),
+      );
+      const maxWidth = Math.max(minWidth, merged.maxWidth ?? DEFAULT_MAX_WIDTH);
+      const rawWidth = merged.width ?? DEFAULT_COL_WIDTH;
+      const width = Math.min(maxWidth, Math.max(minWidth, rawWidth));
+      // fitColumns only grows a column: never below the width it was given
+      fitFloors.set(colId, merged.width !== undefined ? width : minWidth);
+      // A row-drag grip that shows no value: no column menu, and fitColumns leaves it alone
+      const gripOnly =
+        merged.rowDrag === true && merged.field === undefined && merged.valueGetter === undefined;
+
+      resolved.push({
+        ...merged,
+        colId,
+        headerName:
+          merged.headerName !== undefined
+            ? merged.headerName
+            : merged.field
+              ? humanizeField(merged.field)
+              : colId,
+        width,
+        minWidth,
+        maxWidth,
+        resizable: merged.resizable ?? true,
+        movable: merged.movable ?? true,
+        sortable: merged.sortable ?? true,
+        pinned: merged.pinned ?? null,
+        hide: merged.hide ?? false,
+        searchable: merged.searchable ?? true,
+        wrapText: merged.wrapText ?? false,
+        autoHeight: merged.autoHeight ?? false,
+        headerGroupPath: groupPath,
+        ...(gripOnly ? { noHeaderMenu: true } : {}),
+      });
+    }
 
     // Grouping declared by the definitions, in definition order: columns with a
     // `rowGroupIndex` first (by index), then the other `rowGroup: true` columns.
@@ -1142,7 +1287,8 @@ export class ColumnController<TData = Record<string, unknown>> {
     this.columns = ordered;
     this.recordUserOrder();
     this.refreshRowGroups(false);
-    this.updatePinningCollapse();
+    // Shown, hidden or pinned columns change the room flex and fitted columns share
+    this.relayout();
     return true;
   }
 }

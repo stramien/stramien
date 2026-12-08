@@ -144,7 +144,8 @@ describe('find', () => {
     expect(amsterdam).toBeDefined();
     const arnhem = api.getDisplayedRows().find((n) => n.isGroupRow && n.treeGroupKey === 'Arnhem')!;
     api.setTreeNodeExpanded(arnhem.id, false);
-    expect(api.findGetTotalMatches()).toBe(all - 1);
+    // Matches inside a collapsed group still count
+    expect(api.findGetTotalMatches()).toBe(all);
     api.setTreeNodeExpanded(arnhem.id, true);
     expect(api.findGetTotalMatches()).toBe(all);
 

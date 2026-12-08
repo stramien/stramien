@@ -1,5 +1,6 @@
 import type { CellRendererParams, ColDef, ColumnDefItem } from '../api/types.js';
 import { markAverageInput } from '../values/cell-value.js';
+import { isSafeNavigationUrl } from '../values/url-safety.js';
 import {
   booleanColumn,
   markVanillaRenderer,
@@ -72,7 +73,8 @@ function kindOf(value: unknown): Kind {
 
 /** Opens http(s) links in a new tab; anything else (never a `javascript:` URL) is text. */
 const linkRenderer = markVanillaRenderer(({ value }: CellRendererParams<unknown, unknown>) => {
-  const href = typeof value === 'string' && URL_RE.test(value) ? value : null;
+  const href =
+    typeof value === 'string' && URL_RE.test(value) && isSafeNavigationUrl(value) ? value : null;
   if (!href) return value == null ? '' : String(value);
   const a = document.createElement('a');
   a.className = 'st-cell-value st-cell-link';

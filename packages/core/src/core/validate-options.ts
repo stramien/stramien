@@ -1,0 +1,363 @@
+/**
+ * Development-time checks of grid options, column definitions and sort and filter models.
+ * TypeScript catches all of these, so they are for plain JavaScript, JSON or server-driven
+ * configs and `as any` ports from AG Grid. Every problem logs one console warning (once per
+ * page) and nothing is changed: the grid behaves as it would without the check. Off when
+ * `process.env.NODE_ENV` is `'production'`, so bundlers that replace it can drop the checks.
+ */
+
+// Core has no @types/node: declare just what the production check reads
+declare const process: { env: Record<string, string | undefined> };
+
+const PREFIX = '[stramien]';
+const warned = new Set<string>();
+
+function warnOnce(message: string): void {
+  if (warned.has(message)) return;
+  warned.add(message);
+  console.warn(`${PREFIX} ${message}`);
+}
+
+/** Forgets the warnings given so far, so they are given again. For tests. @internal */
+export function resetOptionWarnings(): void {
+  warned.clear();
+}
+
+/**
+ * Whether the checks run: not when `process.env.NODE_ENV` is `'production'`. Bundlers replace
+ * `process.env.NODE_ENV` by its value, but not `typeof process`, so a `typeof` guard would stay
+ * true in a production browser bundle; the replaced expression decides here on its own. In a
+ * browser without the replacement, reading `process` throws and the checks run.
+ * @internal
+ */
+export function optionValidationEnabled(): boolean {
+  try {
+    return process.env.NODE_ENV !== 'production';
+  } catch {
+    return true;
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const show = (v: unknown): string => {
+  if (typeof v === 'string') return `"${v}"`;
+  if (typeof v === 'function') return 'a function';
+  try {
+    return JSON.stringify(v) ?? String(v);
+  } catch {
+    return String(v);
+  }
+};
+
+/**
+ * Grid options of AG Grid (and other common names) that Stramien spells differently or does
+ * not need, with what to use instead. Exported for tests. @internal
+ */
+export const OPTION_HINTS: Record<string, string> = {
+  domLayout: "use heightMode: 'content' for AG Grid's domLayout: 'autoHeight'",
+  autoGroupColumnDef: 'use autoGroupColumn: { headerName, width, minWidth }',
+  groupDisplayType: 'use autoGroupColumn, or treeColumnId to show groups in one of your columns',
+  grandTotalRow: 'use pinnedBottomSummary',
+  getRowStyle: 'use getRowClass with CSS',
+  rowStyle: 'use getRowClass with CSS',
+  rowClass: 'use getRowClass',
+  getRowNodeId: 'use getRowId',
+  immutableData: 'use getRowId',
+  enableRangeSelection: 'use cellSelection: true',
+  enableFillHandle: "use cellSelection: { handle: { mode: 'fill' } }",
+  rowMultiSelectWithClick: 'use rowSelection: { enableClickSelection: true }',
+  suppressRowClickSelection: 'use rowSelection: { enableClickSelection: false }',
+  isRowSelectable: 'use rowSelection: { isRowSelectable }',
+  overlayNoRowsTemplate: 'use noRowsMessage',
+  noRowsOverlayComponent: 'use noRowsMessage',
+  overlayLoadingTemplate: 'use loading, or loadingSkeleton',
+  loadingOverlayComponent: 'use loading, or loadingSkeleton',
+  datasource: 'use serverSideDatasource',
+  statusBar: 'cellSelectionSummary shows Sum / Avg / Min / Max / Count of the selected cells',
+  sideBar: 'use filterPanel for a filter sidebar, columnChooser for a column picker',
+  includeHiddenColumnsInQuickFilter: 'not needed: the global search reads hidden columns too',
+  suppressCsvExport: 'use csvExport: false',
+  suppressExcelExport: 'use excelExport: false',
+  suppressMovableColumns: 'use defaultColDef: { movable: false }',
+  defaultCsvExportParams: 'use csvExport: { ...params }',
+  defaultExcelExportParams: 'use excelExport: { ...params }',
+  components: 'register named editors in cellEditors; a cellRenderer is given on the column',
+  frameworkComponents:
+    'register named editors in cellEditors; a cellRenderer is given on the column',
+  getLocaleText: 'use localeText',
+  onFirstDataRendered: 'use onGridReady: client-side rows are rendered before it fires',
+  onColumnVisible: 'use onColumnVisibilityChanged',
+  onStateUpdated: 'use onStateChanged',
+  onColumnPivotChanged: 'use onPivotChanged',
+  onColumnPivotModeChanged: 'use onPivotChanged',
+  onRangeSelectionChanged: 'use onCellSelectionChanged',
+  onCellEditingStopped: 'use onCellValueChanged',
+};
+
+/** Levenshtein distance, capped: returns `max + 1` once it is over `max`. */
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const v = Math.min((prev[j] ?? 0) + 1, (cur[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost);
+      cur.push(v);
+      if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length] ?? max + 1;
+}
+
+/** The known option a misspelled one most likely means, if one is close. */
+function closestKey(key: string, known: ReadonlySet<string>): string | undefined {
+  const lower = key.toLowerCase();
+  let best: string | undefined;
+  let bestDistance = key.length >= 8 ? 2 : 1;
+  for (const k of known) {
+    if (k.toLowerCase() === lower) return k;
+    const d = editDistance(lower, k.toLowerCase(), bestDistance);
+    if (d <= bestDistance && (best === undefined || d < bestDistance)) {
+      best = k;
+      bestDistance = d;
+    }
+  }
+  return key.length >= 4 ? best : undefined;
+}
+
+function unknownOptionMessage(key: string, known: ReadonlySet<string>): string {
+  const head = `Unknown grid option "${key}"`;
+  const hint = Object.hasOwn(OPTION_HINTS, key) ? OPTION_HINTS[key] : undefined;
+  if (hint) return `${head}: ${hint}.`;
+  const close = closestKey(key, known);
+  if (close) return `${head}. Did you mean "${close}"?`;
+  if (/^suppress[A-Z]/.test(key)) {
+    return `${head}. Stramien has no suppress* grid options: features are turned on and off with their own option (for example csvExport: false), and per column on the column definition.`;
+  }
+  return `${head}; it is ignored.`;
+}
+
+const ROW_SELECTION_MODES: Record<string, 'single' | 'multiple'> = {
+  multiRow: 'multiple',
+  singleRow: 'single',
+  multi: 'multiple',
+};
+
+function validateRowSelection(value: unknown): void {
+  if (value === undefined || value === null || value === false) return;
+  if (value === 'single' || value === 'multiple') return;
+  if (typeof value === 'string') {
+    const hint = Object.hasOwn(ROW_SELECTION_MODES, value) ? ROW_SELECTION_MODES[value] : undefined;
+    warnOnce(
+      hint
+        ? `rowSelection "${value}" is AG Grid's name: use rowSelection: '${hint}'.`
+        : `rowSelection ${show(value)} is not a selection mode: use 'single' or 'multiple'.`,
+    );
+    return;
+  }
+  if (!isRecord(value)) {
+    warnOnce(
+      `rowSelection ${show(value)} is not valid: use 'single', 'multiple' or { mode: 'single' | 'multiple', ... }.`,
+    );
+    return;
+  }
+  const mode = value.mode;
+  if (mode === 'single' || mode === 'multiple') return;
+  const hint =
+    typeof mode === 'string' && Object.hasOwn(ROW_SELECTION_MODES, mode)
+      ? ROW_SELECTION_MODES[mode]
+      : undefined;
+  warnOnce(
+    hint
+      ? `rowSelection.mode "${mode}" is AG Grid's name: use mode: '${hint}' (checkboxes and the header checkbox are on by default only for 'multiple').`
+      : `rowSelection.mode ${show(mode)} is not a selection mode: use 'single' or 'multiple'.`,
+  );
+}
+
+const FILTER_TYPES: readonly string[] = ['text', 'number', 'date', 'set'];
+const AG_FILTERS: Record<string, string> = {
+  agTextColumnFilter: 'text',
+  agNumberColumnFilter: 'number',
+  agDateColumnFilter: 'date',
+  agSetColumnFilter: 'set',
+};
+
+/** Names of `createBuiltInColumnTypes()` (column-types.ts), for a hint when they are missing. */
+const BUILT_IN_TYPE_NAMES: readonly string[] = [
+  'currency',
+  'accounting',
+  'percent',
+  'bar',
+  'badge',
+  'boolean',
+  'sparkline',
+  'relativeTime',
+  'image',
+  'rating',
+];
+const AG_COLUMN_TYPES: Record<string, string> = {
+  numericColumn: "use dataType: 'number' and align: 'right'",
+  rightAligned: "use align: 'right'",
+};
+
+function describeColumn(def: Record<string, unknown>, fallback: string): string {
+  const id = def.colId ?? def.field ?? def.headerName;
+  return typeof id === 'string' && id !== '' ? `column "${id}"` : fallback;
+}
+
+function validateColDef(
+  def: Record<string, unknown>,
+  where: string,
+  columnTypes: Record<string, unknown> | undefined,
+): void {
+  const pinned = def.pinned;
+  if (pinned !== undefined && pinned !== null && pinned !== 'left' && pinned !== 'right') {
+    warnOnce(
+      pinned === true
+        ? `pinned: true on ${where}: use pinned: 'left' (or 'right').`
+        : pinned === false
+          ? `pinned: false on ${where}: use pinned: null for an unpinned column.`
+          : `pinned ${show(pinned)} on ${where} is not valid: use 'left', 'right' or null.`,
+    );
+  }
+
+  const filter = def.filter;
+  if (filter !== undefined && filter !== null && typeof filter !== 'boolean') {
+    const type = isRecord(filter) ? filter.type : filter;
+    if (!(typeof type === 'string' && FILTER_TYPES.includes(type))) {
+      const agFilter =
+        typeof type === 'string' && Object.hasOwn(AG_FILTERS, type) ? AG_FILTERS[type] : undefined;
+      warnOnce(
+        agFilter
+          ? `filter "${type}" on ${where} is AG Grid's name: use filter: '${agFilter}'.`
+          : typeof filter === 'function'
+            ? `filter on ${where} is a component: use filter: { type, predicate } for a custom filter.`
+            : `filter ${show(type)} on ${where} is not a filter type: use true, 'text', 'number', 'date', 'set' or { type, predicate }.`,
+      );
+    }
+  }
+
+  const typeSpec = def.type;
+  if (typeSpec !== undefined && typeSpec !== null) {
+    const names = Array.isArray(typeSpec) ? typeSpec : [typeSpec];
+    for (const name of names) {
+      if (typeof name === 'string' && columnTypes && Object.hasOwn(columnTypes, name)) continue;
+      const agHint =
+        typeof name === 'string' && Object.hasOwn(AG_COLUMN_TYPES, name)
+          ? AG_COLUMN_TYPES[name]
+          : undefined;
+      const builtIn = typeof name === 'string' && BUILT_IN_TYPE_NAMES.includes(name);
+      warnOnce(
+        agHint
+          ? `Column type "${name}" on ${where} is AG Grid's: ${agHint}.`
+          : builtIn
+            ? `Unknown column type "${name}" on ${where}: pass columnTypes: createBuiltInColumnTypes() to use the built-in types.`
+            : `Unknown column type ${show(name)} on ${where}: define it in columnTypes. The type is ignored.`,
+      );
+    }
+  }
+}
+
+/**
+ * Checks column definitions, `defaultColDef` and the `columnTypes` presets: `pinned`,
+ * `filter` and `type` values. Warns once per problem; changes nothing.
+ */
+export function validateColumnDefs(
+  columnDefs: unknown,
+  defaultColDef: unknown,
+  columnTypes: unknown,
+): void {
+  if (!optionValidationEnabled()) return;
+  const types = isRecord(columnTypes) ? columnTypes : undefined;
+  if (isRecord(defaultColDef)) validateColDef(defaultColDef, 'defaultColDef', types);
+  if (types) {
+    for (const [name, preset] of Object.entries(types)) {
+      if (isRecord(preset)) validateColDef(preset, `column type "${name}"`, types);
+    }
+  }
+  if (!Array.isArray(columnDefs)) return;
+  const visit = (items: unknown[], path: string) => {
+    items.forEach((item, i) => {
+      if (!isRecord(item)) return;
+      const itemPath = `${path}[${i}]`;
+      if (Array.isArray(item.children)) {
+        visit(item.children, `${itemPath}.children`);
+        return;
+      }
+      validateColDef(item, describeColumn(item, `columnDefs${itemPath}`), types);
+    });
+  };
+  visit(columnDefs, '');
+}
+
+/** Checks the `sort` of every sort model item (`'asc'` or `'desc'`). Changes nothing. */
+export function validateSortModel(model: unknown, source: string): void {
+  if (!optionValidationEnabled() || model === undefined || model === null) return;
+  if (!Array.isArray(model)) {
+    warnOnce(`${source}: the sort model must be an array of { colId, sort }.`);
+    return;
+  }
+  for (const item of model) {
+    if (!isRecord(item) || typeof item.colId !== 'string') {
+      warnOnce(`${source}: sort model item ${show(item)} needs a colId and a sort.`);
+      continue;
+    }
+    const sort = item.sort;
+    if (sort === 'asc' || sort === 'desc') continue;
+    const lower = typeof sort === 'string' ? sort.toLowerCase() : undefined;
+    warnOnce(
+      lower === 'asc' || lower === 'desc'
+        ? `${source}: sort "${sort}" for column "${item.colId}" must be lower case: use '${lower}'.`
+        : `${source}: sort ${show(sort)} for column "${item.colId}" is not valid: use 'asc' or 'desc', or leave the column out of the model.`,
+    );
+  }
+}
+
+/**
+ * Warns about the column ids in `ids` for which `hasColumn` is false (an unknown colId in a
+ * sort model, filter model or restored state). Changes nothing.
+ */
+export function validateColumnIds(
+  ids: Iterable<string>,
+  source: string,
+  hasColumn: (colId: string) => boolean,
+): void {
+  if (!optionValidationEnabled()) return;
+  for (const id of ids) {
+    if (typeof id !== 'string' || hasColumn(id)) continue;
+    warnOnce(
+      `${source}: no column has the id "${id}". A column's id is its colId, or its field when it has none.`,
+    );
+  }
+}
+
+/**
+ * Checks grid options: unknown keys (with the Stramien name for AG Grid options and a
+ * suggestion for typos), `rowSelection`, the column definitions and `initialSortModel`.
+ * `options` holds the keys to check (all options, or an update); `merged` is the whole set
+ * after it, for `columnTypes`. `knownKeys` are the option names. Changes nothing.
+ */
+export function validateGridOptions(
+  options: object,
+  merged: object,
+  knownKeys: ReadonlySet<string>,
+): void {
+  if (!optionValidationEnabled() || !isRecord(options)) return;
+  for (const key of Object.keys(options)) {
+    if (!knownKeys.has(key)) warnOnce(unknownOptionMessage(key, knownKeys));
+  }
+  if ('rowSelection' in options) validateRowSelection(options.rowSelection);
+  if ('columnDefs' in options || 'defaultColDef' in options || 'columnTypes' in options) {
+    // The whole set: new columnTypes can make the existing columns' types unknown
+    const all = merged as Record<string, unknown>;
+    validateColumnDefs(all.columnDefs, all.defaultColDef, all.columnTypes);
+  }
+  if ('initialSortModel' in options)
+    validateSortModel(options.initialSortModel, 'initialSortModel');
+}

@@ -166,8 +166,8 @@ export const DEFAULT_LOCALE_TEXT = {
   groupBarNoRows: 'No grouping',
   groupBarNoColumns: 'None',
   groupBarNoValues: 'Count of rows',
-  groupBarAddRows: 'Add a column to the rows',
-  groupBarAddColumns: 'Add a column to the columns',
+  groupBarAddRows: 'Group rows by…',
+  groupBarAddColumns: 'Split columns by…',
   groupBarAddValues: 'Add a value',
   /** Group bar. Placeholders: `{column}`. */
   groupBarRemove: 'Remove {column}',

@@ -2,8 +2,9 @@ import type { RowNode, RowSelectionConfig } from '../api/types.js';
 
 export type HeaderCheckboxState = 'checked' | 'unchecked' | 'indeterminate';
 
+/** The full selection config of a `rowSelection` option; null for no selection (`false`). */
 export function normalizeSelectionConfig<TData>(
-  input?: 'single' | 'multiple' | RowSelectionConfig<TData>,
+  input?: 'single' | 'multiple' | RowSelectionConfig<TData> | false,
 ): RowSelectionConfig<TData> | null {
   if (!input) return null;
   if (typeof input === 'string') {

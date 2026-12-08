@@ -135,6 +135,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly treeData = input<boolean | undefined>(undefined);
   readonly getDataPath = input<((data: TData) => string[]) | undefined>(undefined);
   readonly treeColumnId = input<string | undefined>(undefined);
+  readonly autoGroupColumn = input<GridOptions<TData>['autoGroupColumn']>(undefined);
   readonly groupDefaultExpanded = input<number | undefined>(undefined);
   readonly treeShowChildCount = input<boolean | undefined>(undefined);
   readonly treeIndentPx = input<number | undefined>(undefined);
@@ -154,9 +155,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly columnChooser = input<boolean | undefined>(undefined);
   readonly csvExport = input<boolean | CsvExportParams | undefined>(undefined);
   readonly excelExport = input<boolean | ExcelExportParams | undefined>(undefined);
-  readonly rowSelection = input<'single' | 'multiple' | RowSelectionConfig<TData> | undefined>(
-    undefined,
-  );
+  readonly rowSelection = input<
+    'single' | 'multiple' | RowSelectionConfig<TData> | false | undefined
+  >(undefined);
   readonly pagination = input<boolean | undefined>(undefined);
   readonly paginationPageSize = input<number | undefined>(undefined);
   readonly paginationPageSizeSelector = input<number[] | false | undefined>(undefined);
@@ -177,6 +178,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly fitColumns = input<boolean | undefined>(undefined);
   readonly getRowHeight = input<GridOptions<TData>['getRowHeight']>(undefined);
   readonly getRowHref = input<GridOptions<TData>['getRowHref']>(undefined);
+  readonly allowedUrlSchemes = input<string[] | undefined>(undefined);
   readonly getRowClass = input<GridOptions<TData>['getRowClass']>(undefined);
   readonly isExternalFilterPresent =
     input<GridOptions<TData>['isExternalFilterPresent']>(undefined);
@@ -382,6 +384,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       treeData: this.treeData(),
       getDataPath: this.getDataPath(),
       treeColumnId: this.treeColumnId(),
+      autoGroupColumn: this.autoGroupColumn(),
       groupDefaultExpanded: this.groupDefaultExpanded(),
       treeShowChildCount: this.treeShowChildCount(),
       treeIndentPx: this.treeIndentPx(),
@@ -421,6 +424,7 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
       fitColumns: this.fitColumns(),
       getRowHeight: this.getRowHeight(),
       getRowHref: this.getRowHref(),
+      allowedUrlSchemes: this.allowedUrlSchemes(),
       getRowClass: this.getRowClass(),
       isExternalFilterPresent: this.isExternalFilterPresent(),
       doesExternalFilterPass: this.doesExternalFilterPass(),

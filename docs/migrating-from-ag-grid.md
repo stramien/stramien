@@ -2,6 +2,8 @@
 
 Most AG Grid column and grid options have the same name in Stramien: `field`, `headerName`, `width`, `minWidth`, `flex`, `pinned`, `hide`, `sortable`, `resizable`, `valueGetter`, `valueFormatter`, `editable`, `rowGroup`, `aggFunc`, `treeData`, `getDataPath`, `masterDetail`, `pagination`, `paginationPageSize`, `getRowId`, `applyTransaction`, `onGridReady`, `onCellValueChanged` and `onSelectionChanged` all work as you would expect. This page lists what is different.
 
+In development the grid logs a console warning for many AG Grid names it does not use, such as `domLayout`, `autoGroupColumnDef`, `filter: 'agTextColumnFilter'`, `rowSelection: { mode: 'multiRow' }` and `pinned: true`. The warning names the Stramien replacement.
+
 ## Column definitions
 
 | AG Grid | Stramien |
@@ -37,13 +39,13 @@ Most AG Grid column and grid options have the same name in Stramien: `field`, `h
 | Side bar with the filters tool panel | `filterPanel`: a filter sidebar with counts per value (faceted), min–max and from–to, a drawer on narrow grids. |
 | `cellSelection: { handle: { mode: 'fill' } }`, `setFillValue`, `suppressFillHandle` | The same names, without an Enterprise licence: `direction` and `suppressClearOnFillReduction` too. `setFillValue` also gets the built-in `value`, and returns `false` for it as in AG Grid. Mouse, pen and touch; the grid doesn't scroll by itself while you drag past its edge. |
 | Status bar `agAggregationComponent` | Built in: `cellSelectionSummary` shows Sum / Avg / Min / Max / Count of the selected cells. |
-| Infinite row model with `getRows({ startRow })` | For cursor APIs: `serverSideDatasource: { getRowsAfter({ cursor }) }`. For offsets, `getRows` with pagination. |
+| Infinite row model with `getRows({ startRow })` | For cursor APIs: `serverSideDatasource: { getRowsAfter({ cursor }) }`. For offsets, `getRows`: without `pagination` it loads blocks from `startRow` as the user scrolls. |
 | `getContextMenuItems` | The same idea: `getContextMenuItems({ data, node, colDef, value, defaultItems })` returns `'copy'`, `'copyWithHeaders'`, `'exportCsv'`, `'exportExcel'`, `'separator'` and `{ label, action, disabled, danger, shortcut }` items. No sub-menus. |
 | Row click handlers that open a page | `getRowHref`: real links, with middle-click and Ctrl/Cmd-click opening a new tab. |
 | `asyncTransactionWaitMillis` | The same, for `applyTransactionAsync`. The queue is also held while the page is hidden. |
 | `rowSelection: { mode: 'multiRow' }` | `rowSelection: 'multiple'` or `{ mode: 'multiple', checkboxes, headerCheckbox, … }` |
 | `rowNumbers`, `rowNumbers: { suppressCellSelectionIntegration }` | The same, without an Enterprise licence. Stramien adds `width`; AG Grid's row resizer and `exportRowNumbers` are not there (row numbers are never exported). |
-| `autoGroupColumnDef` | `treeColumnId`: the column that shows the group key and toggle. |
+| `autoGroupColumnDef` | `autoGroupColumn: { headerName, width, minWidth }` for the automatic group column (on by default), or `treeColumnId` to show the group key and toggle in one of your own columns. |
 | `pivotMode`, `pivot`, `pivotIndex`, `enablePivot`, `pivotRowTotals` | The same names, without an Enterprise licence. Value columns are the columns with an `aggFunc`. Grand totals: `pinnedBottomSummary` instead of `grandTotalRow`. `pivotMaxColumns` caps the generated columns (200). No `pivotDefaultExpanded`, no column group totals, no server-side pivoting. |
 | `api.setPivotMode()`, `setPivotColumns()`, `getPivotColumns()`, `getPivotResultColumns()` | The same names. `columnPivotChanged` / `columnPivotModeChanged` → one `pivotChanged` event. |
 | `rowGroupPanelShow`, `pivotPanelShow` | The same names and values, shown as one bar above the header: chips with **+** and **×** instead of drag and drop, and the values (with an aggFunc picker) in the same bar instead of the side bar's columns tool panel. No reordering of chips yet. |

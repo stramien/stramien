@@ -1,6 +1,7 @@
 export type {
   AggFunc,
   AggFuncParams,
+  AutoGroupColumnDef,
   BuiltInAggFunc,
   CardLayoutConfig,
   CellClassParams,
@@ -67,6 +68,7 @@ export type {
   GridApi,
   GridDensity,
   GridEventMap,
+  GridEventSource,
   GridLayout,
   GridOptions,
   GridPlugin,

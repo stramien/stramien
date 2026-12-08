@@ -190,7 +190,13 @@ describe('pivot mode', () => {
     const saved = api.getState();
     api.applyState({ pivot: { mode: false, columns: [] } });
     expect(api.isPivotMode()).toBe(false);
-    expect(api.getColumns().some((c) => c.pivotRole)).toBe(false);
+    // Only the automatic group column of the remaining row grouping is generated now
+    expect(
+      api
+        .getColumns()
+        .filter((c) => c.pivotRole)
+        .map((c) => c.colId),
+    ).toEqual(['__st_auto_group__']);
     api.applyState(saved);
     expect(api.getPivotColumns()).toEqual(['year']);
     expect(shown(api)).toEqual(['Region', '2024', '2025', '(Blank)']);

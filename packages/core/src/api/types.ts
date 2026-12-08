@@ -951,10 +951,17 @@ export interface ResponsivePinningConfig {
 
 export type RowModelType = 'clientSide' | 'serverSide';
 
+/**
+ * Request of `ServerSideDatasource.getRows`: the rows from `startRow` up to (not including)
+ * `endRow`. With `pagination` that is one page; without it, a block of `max(50,
+ * paginationPageSize)` rows, the next one starting where the previous block ended.
+ */
 export interface ServerSideGetRowsRequest {
   startRow: number;
   endRow: number;
+  /** The page (with `pagination`) or block number, from 0. */
   page: number;
+  /** Rows asked for: `endRow - startRow`. */
   pageSize: number;
   sortModel: SortModelItem[];
   filterModel: FilterModel;
@@ -964,6 +971,10 @@ export interface ServerSideGetRowsRequest {
 
 export interface ServerSideGetRowsResult<TData = Record<string, unknown>> {
   rows: TData[];
+  /**
+   * All matching rows on the server. Without `pagination`, loading on scroll stops once this
+   * many rows are loaded, or at a block with fewer rows than asked.
+   */
   totalRows: number;
   distinctValues?: Record<string, string[]>;
 }
@@ -1017,7 +1028,11 @@ export type ColumnTypeDef<TData = Record<string, unknown>> = Partial<ColDef<TDat
  * (`ColDef<Row, number>`) or build the column with {@link colDef}, which infers it from the field.
  */
 export interface ColDef<TData = Record<string, unknown>, TValue = any> {
-  /** Unique column ID (defaults to `field`). */
+  /**
+   * Unique column ID (defaults to `field`). An explicit `colId` wins over IDs derived from
+   * `field` or generated: those get a suffix (`name_1`) around it. When two columns ask for
+   * the same `colId`, the first keeps it, the other gets a suffix and a warning is logged.
+   */
   colId?: string;
   /**
    * Data property name (supports dot-paths such as `'address.city'`). A path with a
@@ -1309,14 +1324,25 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
    */
   noHeaderMenu?: boolean;
   /**
-   * Set on the columns pivot mode generates: `'group'` (the row keys), `'result'` (one value
-   * column under one pivot key) or `'total'` (a value column over all pivot keys).
+   * Set on the columns the grid generates: `'group'` (the row keys: pivot mode's group column,
+   * or the automatic group column of row grouping), `'result'` (one value column under one
+   * pivot key) or `'total'` (a value column over all pivot keys).
    */
   pivotRole?: 'group' | 'result' | 'total';
   /** On a `'result'` column: the pivot key path it shows, outermost first (display text). */
   pivotKeys?: string[];
   /** On `'result'` and `'total'` columns: the value column they aggregate. */
   pivotValueColId?: string;
+}
+
+/** Settings of the automatic group column (`GridOptions.autoGroupColumn`). */
+export interface AutoGroupColumnDef {
+  /** The header text. Defaults to the grouped columns' headers joined by ` › `. */
+  headerName?: string;
+  /** A fixed width in pixels. Defaults to a width estimated from the longest group key. */
+  width?: number;
+  /** The narrowest the user can make the column. Defaults to `80`. */
+  minWidth?: number;
 }
 
 export interface GlobalSearchConfig {
@@ -1388,15 +1414,34 @@ export interface SelectionChangedEvent<TData = Record<string, unknown>> {
   selectedRows: TData[];
 }
 
+/**
+ * Who made the change a sort, filter or column event reports:
+ * - `'ui'`: the user, with the grid's own controls (a header click, a filter, the column menu,
+ *   dragging a column or its resize handle, the toolbar).
+ * - `'api'`: a call of a `GridApi` method, also one made by an event listener or a plugin.
+ * - `'state'`: `api.applyState()`.
+ *
+ * An app that keeps the sort or filter in the URL or in storage can skip its own restores
+ * (`'state'`, or `'api'` when it calls `setSortModel` itself).
+ */
+export type GridEventSource = 'api' | 'ui' | 'state';
+
 export interface SortChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   sortModel: SortModelItem[];
+  /** Who changed the sort: the user (`'ui'`), an API call (`'api'`) or `applyState` (`'state'`). */
+  source: GridEventSource;
 }
 
 export interface FilterChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   filterModel: FilterModel;
   quickFilterText: string;
+  /**
+   * Who changed the filters: the user (`'ui'`), an API call (`'api'`, also
+   * `onFilterChanged()` after an external filter changed) or `applyState` (`'state'`).
+   */
+  source: GridEventSource;
 }
 
 export interface ColumnResizedEvent<TData = Record<string, unknown>> {
@@ -1404,6 +1449,8 @@ export interface ColumnResizedEvent<TData = Record<string, unknown>> {
   colId: string;
   width: number;
   finished: boolean;
+  /** `'ui'` for the resize handle and auto-size from the header, `'api'` for API calls. */
+  source: GridEventSource;
 }
 
 export interface ColumnMovedEvent<TData = Record<string, unknown>> {
@@ -1411,18 +1458,24 @@ export interface ColumnMovedEvent<TData = Record<string, unknown>> {
   colId: string;
   toIndex: number;
   pinned: PinnedDirection;
+  /** `'ui'` for a header drag or the column menu, `'api'` for `moveColumn()`. */
+  source: GridEventSource;
 }
 
 export interface ColumnPinnedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   colId: string;
   pinned: PinnedDirection;
+  /** `'ui'` for the column menu, `'api'` for `setColumnPinned()`. */
+  source: GridEventSource;
 }
 
 export interface ColumnVisibilityChangedEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
   colId: string;
   visible: boolean;
+  /** `'ui'` for the column menu and its column list, `'api'` for `setColumnVisible()`. */
+  source: GridEventSource;
 }
 
 export interface PaginationChangedEvent<TData = Record<string, unknown>> {
@@ -1506,7 +1559,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * Precedence: `defaultColDef` -> `columnTypes` (left-to-right) -> `colDef`.
    */
   columnTypes?: Record<string, ColumnTypeDef<TData>>;
-  /** Stable unique row ID extractor. Required for `applyTransaction` and preserving selection/expansion across updates. */
+  /**
+   * Stable unique row ID extractor. Required for `applyTransaction` and preserving
+   * selection/expansion across updates. Duplicate IDs log a warning (once per grid): lookups
+   * by ID then reach only one of the rows.
+   */
   getRowId?: (params: { data: TData; index: number }) => string;
   /**
    * How long `applyTransactionAsync` collects transactions before applying them together, in
@@ -1544,9 +1601,23 @@ export interface GridOptions<TData = Record<string, unknown>> {
   getDataPath?: (data: TData) => string[];
   /**
    * Column ID that renders tree indentation, expand/collapse toggles, and child counts.
-   * Defaults to the first visible non-utility column.
+   * Defaults to the first visible non-utility column. With row grouping, the automatic group
+   * column (`autoGroupColumn`) takes over while this column is unset, hidden or itself grouped.
    */
   treeColumnId?: string;
+  /**
+   * Row grouping: an automatic group column for the group keys, child counts and toggles,
+   * placed first (pinned left). It is used while `treeColumnId` is unset, not displayed, or
+   * itself one of the grouped columns, so the keys never show under an unrelated column's
+   * header. Its header joins the grouped columns' headers (`Region › Product`). Its width is
+   * estimated from the longest key (at most 400px) when the grouping changes or the first rows
+   * arrive; a width the user drags stays. Leaf rows leave it blank, and it is left out of the
+   * column state and of CSV and Excel exports (the grouped columns carry the keys there). `false` puts the keys in `treeColumnId` or
+   * the first displayed column that is not grouped, as before. An object keeps the column and
+   * sets its `headerName`, `width` and `minWidth`. Not used in pivot mode, which has its own
+   * group column, nor with tree data. Defaults to `true`.
+   */
+  autoGroupColumn?: boolean | AutoGroupColumnDef;
   /**
    * Number of tree levels expanded by default (`0` = all collapsed, `1` = root level expanded,
    * `-1` = all levels expanded). Defaults to `0`.
@@ -1671,7 +1742,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
   excelExport?: boolean | ExcelExportParams;
 
   // Selection
-  rowSelection?: 'single' | 'multiple' | RowSelectionConfig<TData>;
+  /**
+   * Row selection: `'single'`, `'multiple'` (with checkboxes) or a `RowSelectionConfig`.
+   * `false` (or leaving it out) means no row selection. Default: off.
+   */
+  rowSelection?: 'single' | 'multiple' | RowSelectionConfig<TData> | false;
 
   // Pagination & Virtualization
   pagination?: boolean;
@@ -1711,6 +1786,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
   cellSelectionSummary?: boolean;
 
   // Initial state
+  /**
+   * State to restore when the grid is created (from `getState()`, often saved in storage).
+   * Invalid fields and entries are dropped with one console warning; the rest is applied.
+   * With client-side rows the saved page waits for the first rows when there are none yet.
+   */
   initialState?: Partial<GridState>;
   initialSortModel?: SortModelItem[];
   initialFilterModel?: FilterModel;
@@ -1761,8 +1841,19 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * tab, and Enter on the link cell follows it (Ctrl/Cmd+Enter: new tab) unless the cell is
    * editable. In a single-page app, call `event.preventDefault()` in `onCellClicked` or
    * `onRowClicked` and navigate with your router.
+   *
+   * Only relative, `http(s)`, `mailto` and `tel` URLs, plus the schemes in
+   * `allowedUrlSchemes`, are used; any other URL (such as `javascript:`) gives the row no
+   * link, and the grid warns once in the console.
    */
   getRowHref?: (params: RowHrefParams<TData>) => string | null | undefined;
+  /**
+   * Extra URL schemes `getRowHref` may return besides relative, `http(s)`, `mailto` and
+   * `tel` URLs, e.g. `['myapp']` for a custom app protocol (case and a trailing `:` don't
+   * matter). Only list schemes you trust: never `javascript`, and `data` only for URLs you
+   * build yourself.
+   */
+  allowedUrlSchemes?: string[];
   /**
    * CSS class(es) for a body row, from its data, e.g. `({ data }) => data.overdue ? 'overdue'
    * : undefined`. Set on the row in every zone (pinned and center), and updated when the
@@ -1886,6 +1977,10 @@ export interface GridOptions<TData = Record<string, unknown>> {
   plugins?: GridPlugin<TData>[];
 
   // Event callbacks
+  /**
+   * Called once, inside `createGrid`, when the grid is built. It comes before every other
+   * event: the events raised while building (such as the first `modelUpdated`) follow it.
+   */
   onGridReady?: (event: GridReadyEvent<TData>) => void;
   onRowClicked?: (event: RowClickedEvent<TData>) => void;
   onCellClicked?: (event: CellClickedEvent<TData>) => void;
@@ -1916,8 +2011,9 @@ export interface GridOptions<TData = Record<string, unknown>> {
 
   // Find
   /**
-   * Text to find in the displayed cells: matches are highlighted (ignoring case and accents)
-   * without filtering any row. Step through them with `api.findNext()` / `findPrevious()`.
+   * Text to find in the displayed columns: matches are highlighted (ignoring case and accents)
+   * without filtering any row. Rows inside collapsed groups count too. Step through them with
+   * `api.findNext()` / `findPrevious()`, which expand the groups a match is in.
    */
   findSearchValue?: string;
   /**
@@ -1977,8 +2073,16 @@ export interface RowDataTransactionResult<TData = Record<string, unknown>> {
 /** Imperative API returned by `createGrid()` and emitted via the `gridReady` event. */
 export interface GridApi<TData = Record<string, unknown>> {
   // Data
+  /**
+   * Replaces all rows. Undo/redo steps for rows that left the data or now hold another value
+   * are dropped; steps for rows that came back with the same id and value (copies) stay.
+   */
   setRowData: (rowData: TData[]) => void;
-  /** Incrementally adds, updates, or removes rows by `getRowId` with surgical in-place DOM patching. */
+  /**
+   * Incrementally adds, updates, or removes rows by `getRowId` (by object without it) with
+   * surgical in-place DOM patching. Only the rows it names are read, for change flashes and
+   * find matches; filtering, sorting and grouping still run over all rows.
+   */
   applyTransaction: (transaction: RowDataTransaction<TData>) => RowDataTransactionResult<TData>;
   /**
    * Queues a transaction and applies the queue together after `asyncTransactionWaitMillis`,
@@ -2008,8 +2112,9 @@ export interface GridApi<TData = Record<string, unknown>> {
   getTotalRowCount: () => number;
   /**
    * Whether the server has matching rows that the grid has not loaded: rows on other pages of
-   * a server-side datasource, or a next page of a cursor datasource. Always `false` in the
-   * client-side row model, where the grid holds all rows.
+   * a paged server-side datasource, a next block of an offset datasource without pagination,
+   * or a next page of a cursor datasource. Always `false` in the client-side row model, where
+   * the grid holds all rows.
    */
   hasMoreRows: () => boolean;
 
@@ -2023,13 +2128,23 @@ export interface GridApi<TData = Record<string, unknown>> {
   onFilterChanged: () => void;
   /** Whether a row passes the external filter (`true` when none is present). */
   doesRowPassExternalFilter: (node: RowNode<TData>) => boolean;
+  /**
+   * Replaces all column filters. A model with the same content as the current one changes
+   * nothing: no reload, no page reset and no `filterChanged` or `stateChanged`.
+   */
   setFilterModel: (model: FilterModel) => void;
+  /** A copy of the column filters: changing it does not change the grid. */
   getFilterModel: () => FilterModel;
   setColumnFilter: (colId: string, model: ColumnFilterModel | null) => void;
   clearAllFilters: () => void;
 
   // Sorting
+  /**
+   * Replaces the sort. A model with the same columns and directions as the current one changes
+   * nothing: no reload and no `sortChanged` or `stateChanged`.
+   */
   setSortModel: (model: SortModelItem[]) => void;
+  /** A copy of the sort: changing it does not change the grid. */
   getSortModel: () => SortModelItem[];
   toggleColumnSort: (colId: string, multiSort?: boolean) => void;
 
@@ -2091,7 +2206,15 @@ export interface GridApi<TData = Record<string, unknown>> {
   // Inline Editing & Undo/Redo
   startEditingCell: (params: { rowId: string; colId: string }) => void;
   stopEditing: (cancel?: boolean) => void;
+  /**
+   * Undoes the last edit step (one edit, paste or fill). A cell whose value changed since the
+   * step (by a transaction or the app) keeps its newer value. Returns whether a cell changed.
+   * Arrays and plain objects compare by content. New `rowData` and `setRowData` keep the steps
+   * whose rows came back with the same id and value; each server-side load of fresh rows clears
+   * the history.
+   */
   undoCellEditing: () => boolean;
+  /** Redoes the last undone step, skipping cells that changed since the undo. */
   redoCellEditing: () => boolean;
   canUndo: () => boolean;
   canRedo: () => boolean;
@@ -2110,6 +2233,11 @@ export interface GridApi<TData = Record<string, unknown>> {
 
   // State Persistence
   getState: () => GridState;
+  /**
+   * Restores the given parts of the state. Invalid fields and entries are dropped with one
+   * console warning; the rest is applied. With client-side rows the page is applied after the
+   * restored filters and sort, and waits for the first rows when the grid has none.
+   */
   applyState: (state: Partial<GridState>) => void;
   resetState: () => void;
 
@@ -2187,11 +2315,18 @@ export interface GridApi<TData = Record<string, unknown>> {
   getPivotResultColumns: () => ResolvedColDef<TData, unknown>[];
 
   // Find (findSearchValue)
-  /** Makes the next match active (after the last, the first) and scrolls to it. */
+  /**
+   * Makes the next match active (after the last, the first), expands the collapsed groups it
+   * is in and scrolls to it. When the active match is hidden in a collapsed group (typing made
+   * it active), shows that one first.
+   */
   findNext: () => void;
-  /** Makes the previous match active (before the first, the last) and scrolls to it. */
+  /**
+   * Makes the previous match active (before the first, the last), expands the collapsed groups
+   * it is in and scrolls to it. A hidden active match is shown first, as with `findNext`.
+   */
   findPrevious: () => void;
-  /** Makes match number `matchNumber` (from 1) active and scrolls to it. */
+  /** Makes match number `matchNumber` (from 1) active, expands its groups and scrolls to it. */
   findGoTo: (matchNumber: number) => void;
   /** No active match; the matches stay highlighted. */
   findClearActive: () => void;
@@ -2222,9 +2357,19 @@ export interface GridApi<TData = Record<string, unknown>> {
    * but the next global search reads every row's text afresh.
    */
   refreshCells: (params?: RefreshCellsParams) => void;
+  /**
+   * Subscribes to a grid event and returns the function that unsubscribes. `gridReady` fires
+   * once, inside `createGrid`: a `gridReady` listener added after that is called once on the
+   * next microtask, unless it is removed or the grid destroyed first.
+   */
   on: <K extends keyof GridEventMap<TData>>(
     event: K,
     listener: (payload: GridEventMap<TData>[K]) => void,
   ) => () => void;
+  /**
+   * Removes the grid and lets go of its rows. Afterwards the methods that change something do
+   * nothing and return their empty value (the first such call logs a warning); read methods
+   * (`get…`, `is…`, `has…`, `can…`) still answer, with no rows.
+   */
   destroy: () => void;
 }
