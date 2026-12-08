@@ -53,6 +53,7 @@ import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnMenus } from './column-menus.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import { escapeAttr } from './dom-utils.js';
+import { ExportControls } from './export-controls.js';
 import { type CellBounds, FillHandleView } from './fill-handle-view.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
 import { FilterPopover } from './filter-popover.js';
@@ -359,9 +360,6 @@ export interface RendererCallbacks<TData> {
   getPluginToolbarItems: () => GridPluginToolbarItem[];
 }
 
-/** How long the toolbar shows the confirmation of an export. */
-const EXPORT_STATUS_MS = 4000;
-
 let popoverIdCounter = 0;
 
 /** The DOM of one rendered pinned row, kept across renders while its id and columns stay. */
@@ -504,13 +502,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private resultCountEl: HTMLSpanElement | null = null;
   private clearFiltersBtn: HTMLButtonElement | null = null;
   private columnChooserBtn: HTMLButtonElement | null = null;
-  private exportCsvBtn: HTMLButtonElement | null = null;
-  private exportExcelBtn: HTMLButtonElement | null = null;
-  /** Toolbar text confirming the last export; clears itself after a few seconds. */
-  private exportStatusEl: HTMLSpanElement | null = null;
-  private exportStatusTimer: ReturnType<typeof setTimeout> | null = null;
-  /** An Excel workbook is being built: further Excel exports wait for it. */
-  private excelExportPending = false;
   private expandAllTreeBtn: HTMLButtonElement | null = null;
   private collapseAllTreeBtn: HTMLButtonElement | null = null;
   private pluginToolbarEl: HTMLDivElement | null = null;
@@ -670,6 +661,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private card!: CardLayout<TData>;
   /** `find`: the toolbar find box and the match highlights. */
   private findView: FindView<TData> | null = null;
+  /** `csvExport` / `excelExport`: the toolbar's export buttons and status. */
+  private exportControls!: ExportControls<TData>;
   /** Column of the last focused body cell (cards skip hidden fields in that direction). */
   private lastFocusedColIndex = 0;
   /** Holds the filter panel and the surface side by side. */
@@ -732,6 +725,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
       focusGridCell: (pos) => this.focusGridCell(pos),
     });
+    this.exportControls = new ExportControls<TData>(this.ctx, {
+      getCsvExportEnabled: () => this.callbacks.getCsvExportEnabled(),
+      getExcelExportEnabled: () => this.callbacks.getExcelExportEnabled(),
+      onExportCsv: () => this.callbacks.onExportCsv(),
+      onExportExcel: () => this.callbacks.onExportExcel(),
+    });
     this.findView = new FindView<TData>(this.ctx, {
       getFindSearchValue: () => this.callbacks.getFindSearchValue(),
       onFindInput: (text) => this.callbacks.onFindInput(text),
@@ -765,7 +764,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getApi: () => this.callbacks.getApi(),
       closePopover: () => this.popoverHost.close(),
       focusGridCell: (pos, preventScroll) => this.focusGridCell(pos, preventScroll),
-      runExport: (kind) => (kind === 'csv' ? this.exportCsv() : this.exportExcel()),
+      runExport: (kind) => this.exportControls.run(kind),
     });
     this.groupBarView = new GroupBarView<TData>(this.ctx, {
       el: this.groupBarEl,
@@ -2625,23 +2624,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.columnMenus.openChooser(chooserBtn);
       });
 
-      const exportBtn = document.createElement('button');
-      exportBtn.type = 'button';
-      exportBtn.className = 'st-toolbar-btn st-export-csv-btn';
-      exportBtn.textContent = this.t('exportCsv');
-      exportBtn.addEventListener('click', () => this.exportCsv());
-
-      const excelBtn = document.createElement('button');
-      excelBtn.type = 'button';
-      excelBtn.className = 'st-toolbar-btn st-export-excel-btn';
-      excelBtn.textContent = this.t('exportExcel');
-      excelBtn.addEventListener('click', () => this.exportExcel());
-
-      const exportStatus = document.createElement('span');
-      exportStatus.className = 'st-export-status';
-      // Read out through the grid's live region; this is the visible copy
-      exportStatus.setAttribute('aria-hidden', 'true');
-      exportStatus.hidden = true;
+      const exportEls = this.exportControls.buttons();
 
       const expandAllBtn = document.createElement('button');
       expandAllBtn.type = 'button';
@@ -2675,9 +2658,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         layoutGroup,
         pluginToolbarEl,
         chooserBtn,
-        exportBtn,
-        excelBtn,
-        exportStatus,
+        ...exportEls,
       );
       this.filterPanelBtn = filtersBtn;
       this.pluginToolbarEl = pluginToolbarEl;
@@ -2690,9 +2671,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.resultCountEl = countSpan;
       this.clearFiltersBtn = clearFiltersBtn;
       this.columnChooserBtn = chooserBtn;
-      this.exportCsvBtn = exportBtn;
-      this.exportExcelBtn = excelBtn;
-      this.exportStatusEl = exportStatus;
       this.expandAllTreeBtn = expandAllBtn;
       this.collapseAllTreeBtn = collapseAllBtn;
       this.toolbarBuilt = true;
@@ -2744,77 +2722,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.columnChooserBtn) {
       this.columnChooserBtn.hidden = !showChooser;
     }
-    if (this.exportCsvBtn) {
-      this.exportCsvBtn.hidden = !showExport;
-    }
-    if (this.exportExcelBtn) this.exportExcelBtn.hidden = !showExcel;
+    this.exportControls.sync();
     if (this.expandAllTreeBtn) this.expandAllTreeBtn.hidden = !showTreeButtons;
     if (this.collapseAllTreeBtn) this.collapseAllTreeBtn.hidden = !showTreeButtons;
     this.syncPluginToolbarItems(pluginToolbarItems);
-  }
-
-  /** Downloads the CSV export and confirms it. */
-  private exportCsv(): void {
-    this.confirmExport(this.callbacks.onExportCsv());
-  }
-
-  /**
-   * Starts the Excel export: the toolbar button is `aria-busy` until the workbook is built,
-   * and the download is confirmed then, or the failure announced (it is already logged). A
-   * second request while one is building is ignored.
-   */
-  private exportExcel(): void {
-    if (this.excelExportPending) return;
-    const done = () => {
-      this.excelExportPending = false;
-      this.exportExcelBtn?.removeAttribute('aria-busy');
-    };
-    this.excelExportPending = true;
-    this.exportExcelBtn?.setAttribute('aria-busy', 'true');
-    let pending: Promise<ExportOutcome | null>;
-    try {
-      // The sheet is built at once (a value getter may throw); only the deflating is async
-      pending = this.callbacks.onExportExcel();
-    } catch (err) {
-      done();
-      throw err;
-    }
-    void pending
-      .then(
-        (outcome) => {
-          if (!this.destroyed) this.confirmExport(outcome);
-        },
-        () => {
-          if (!this.destroyed) this.showExportStatus(this.t('exportFailed'));
-        },
-      )
-      .finally(done);
-  }
-
-  /** Announces a finished export and shows it in the toolbar for a few seconds. */
-  private confirmExport(outcome: ExportOutcome | null): void {
-    if (!outcome) return;
-    this.showExportStatus(
-      this.t('exportDone', {
-        count: outcome.rowCount.toLocaleString(),
-        fileName: outcome.fileName,
-      }),
-    );
-  }
-
-  /** Announces an export's outcome and shows it in the toolbar for a few seconds. */
-  private showExportStatus(message: string): void {
-    this.announce(message);
-    const status = this.exportStatusEl;
-    if (!status) return;
-    status.textContent = message;
-    status.hidden = false;
-    if (this.exportStatusTimer) clearTimeout(this.exportStatusTimer);
-    this.exportStatusTimer = setTimeout(() => {
-      this.exportStatusTimer = null;
-      status.hidden = true;
-      status.textContent = '';
-    }, EXPORT_STATUS_MS);
   }
 
   private syncPluginToolbarItems(items: GridPluginToolbarItem[]): void {
@@ -6374,7 +6285,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.cellRange.cancelRangeSummary();
     if (this.hScrollLeaderTimer !== null) clearTimeout(this.hScrollLeaderTimer);
     if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
-    if (this.exportStatusTimer) clearTimeout(this.exportStatusTimer);
+    this.exportControls.destroy();
     this.floatingFilterRow.destroy();
     // Gestures in progress stop their frame loops and timers and fire no callback
     for (const cancelGesture of [...this.activeGestures]) cancelGesture();
