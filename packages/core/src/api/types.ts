@@ -157,6 +157,8 @@ export interface RowNode<TData = Record<string, unknown>> {
   /**
    * Segment label for this tree node (the last entry in `treePath`). For a row grouping group
    * row, the group key: the grouped column's displayed text, or `'(Blank)'` for empty values.
+   * A `dataType: 'number'` column without a `valueFormatter` keys on the raw number
+   * (`'12345.678'`), which the group row shows in the grid's `locale`.
    */
   treeGroupKey?: string;
 }

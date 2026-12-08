@@ -86,13 +86,13 @@ import {
   getCellSetKey,
   getFormattedCellValue,
   getRawCellValue,
+  groupKeyLabel,
   matchesColumnFilter,
   normalizeFilterModel,
   parseLocalDate,
   resolveColumnFilterType,
   sameCellValue,
   setFieldValue,
-  setKeyLabel,
 } from '../pipeline/filter-engine.js';
 import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
@@ -1199,7 +1199,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       maxColumns: this.options.pivotMaxColumns ?? 200,
       text: {
         blank: this.t('blankValue'),
-        keyLabel: (col, key) => setKeyLabel(col, key, this.t),
+        keyLabel: (col, key) => groupKeyLabel(col, key, this.t, this.options.locale),
         count: this.t('pivotAggCount'),
         total: this.t('pivotTotal'),
         valueHeader: (col) => {
@@ -1623,10 +1623,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
-   * The text a row group key at `level` shows: the translated `blankValue` for `(Blank)` and
-   * the translated label of a `booleanColumn()` key (keys stay the same in every language, so
-   * group ids and their expanded state survive a language switch). Tree data paths show as
-   * they are, apart from `(Blank)`.
+   * The text a row group key at `level` shows: the translated `blankValue` for `(Blank)`, the
+   * translated label of a `booleanColumn()` key, and the number of an unformatted number column
+   * in the grid's `locale` (keys stay the same in every language and locale, so group ids and
+   * their expanded state survive a switch). Tree data paths show as they are, apart from
+   * `(Blank)`.
    */
   private readonly groupKeyText = (key: string, level: number): string => {
     let col: ResolvedColDef<TData, unknown> | undefined;
@@ -1634,7 +1635,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       const id = this.columnController.getActiveRowGroupColumnIds()[level];
       col = id === undefined ? undefined : this.columnController.getColumn(id);
     }
-    return setKeyLabel(col, key, this.t);
+    return groupKeyLabel(col, key, this.t, this.options.locale);
   };
 
   /** The text a group row's key shows (see {@link groupKeyText}); `''` without a key. */
@@ -1647,9 +1648,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private autoGroupSizedFor = '';
 
   /**
-   * Sizes the automatic group column to its longest key: the key text at its level's indent,
-   * plus the toggle, the child count and the padding, and at least its header. Only when the
-   * grouping changes (or the first rows arrive), so data updates and filters do not move it.
+   * Sizes the automatic group column to its longest key: the text it shows at its level's
+   * indent, plus the toggle, the child count and the padding, and at least its header. Only
+   * when the grouping or the locale changes (or the first rows arrive), so data updates and
+   * filters do not move it.
    * jsdom and SSR cannot measure text, so this estimates about 7.5px a character at the default
    * font size. Returns true when the width changed.
    */
@@ -1662,7 +1664,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       .getActiveRowGroupColumnIds()
       .map((id) => cc.getColumn(id))
       .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-    const key = `${groupCols.map((c) => c.colId).join('\u0001')}\u0002${col.headerName}\u0002${nodes.length > 0}`;
+    const key = `${groupCols.map((c) => c.colId).join('\u0001')}\u0002${col.headerName}\u0002${nodes.length > 0}\u0002${this.options.locale ?? ''}`;
     if (key === this.autoGroupSizedFor) return false;
     this.autoGroupSizedFor = key;
     const charPx = 7.5;
@@ -1676,7 +1678,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       let longest = 0;
       for (const node of nodes) {
         const raw = getRawCellValue(node, group, this.api);
-        const len = setKeyLabel(group, getCellSetKey(node, group, raw, this.api), this.t).length;
+        const len = groupKeyLabel(
+          group,
+          getCellSetKey(node, group, raw, this.api),
+          this.t,
+          this.options.locale,
+        ).length;
         if (len > longest) longest = len;
       }
       widest = Math.max(widest, level * indent + longest * charPx + chrome);

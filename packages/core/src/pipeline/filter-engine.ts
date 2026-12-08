@@ -20,6 +20,7 @@ import type { Translate } from '../i18n/locale-text.js';
 import {
   formatLocalDate,
   getFormattedCellValue,
+  getNumberFormat,
   getRawCellValue,
   getSetKeyCodec,
   isPlainNumberText,
@@ -364,6 +365,27 @@ export function setKeyLabel<TData>(
   if (key === BLANK_SET_KEY) return t('blankValue');
   const codec = colDef ? getSetKeyCodec(colDef.valueFormatter) : undefined;
   return codec ? codec.label(key, t) : key;
+}
+
+/**
+ * The text a row group or pivot key shows: {@link setKeyLabel}, except that a number in a
+ * `dataType: 'number'` column without a `valueFormatter` shows as its cells do, in the grid's
+ * `locale` (`1234,5` for the key `1234.5` in `'de-DE'`). The key itself stays the raw number,
+ * so group ids and pivot column ids do not depend on the locale.
+ */
+export function groupKeyLabel<TData>(
+  colDef: ResolvedColDef<TData, unknown> | undefined,
+  key: string,
+  t: Translate,
+  locale: string | undefined,
+): string {
+  if (colDef && !colDef.valueFormatter && colDef.dataType === 'number') {
+    // Only the keys `String(value)` gives for a finite number, as the cells format numbers
+    // only; text such as `'007'` shows as it is
+    const n = Number(key);
+    if (Number.isFinite(n) && String(n) === key) return getNumberFormat(locale)(n);
+  }
+  return setKeyLabel(colDef, key, t);
 }
 
 /**
