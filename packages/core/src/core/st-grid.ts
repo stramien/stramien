@@ -313,6 +313,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // Catch up on the ticks skipped while hidden
     const all = new Set<string>();
     for (const ids of this.refreshColumns.values()) for (const id of ids) all.add(id);
+    this.rowModel.quickFilterCache.clear();
     this.renderer.refreshCells(undefined, all);
   };
 
@@ -1464,8 +1465,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     if (applied.length === 0) return applied;
 
-    // The rows changed in place: their search text must be read again
-    this.rowModel.quickFilterCache.invalidate(applied.map((c) => c.node));
+    // The rows changed in place: their search text must be read again (all rows when a
+    // valueSetter ran, as it may write anywhere)
+    if (applied.some((c) => c.colDef.valueSetter)) this.rowModel.quickFilterCache.clear();
+    else this.rowModel.quickFilterCache.invalidate(applied.map((c) => c.node));
     this.recomputeDataOnly(changes);
 
     for (const { node, colDef, oldValue, newValue } of applied) {
@@ -2877,6 +2880,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.refreshTimers.push(
         setInterval(() => {
           if (this.destroyed || document.visibilityState === 'hidden') return;
+          // A ticking formatter (a countdown, "5 minutes ago") changes the searched text too
+          this.rowModel.quickFilterCache.clear();
           this.renderer.refreshCells(undefined, ids);
         }, interval),
       );
@@ -3233,9 +3238,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  private handleToggleRowSelection(node: RowNode<TData>, shiftKey: boolean): void {
-    // Only the model's own rows: group rows and pinned rows are not selectable
-    if (node.isGroupRow || this.rowModel.getNodeById(node.id) !== node) return;
+  private handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void {
+    // The model's current node for the row: group and pinned rows are not selectable
+    const node = clicked.isGroupRow ? undefined : this.rowModel.getNodeById(clicked.id);
+    if (!node || node.isGroupRow) return;
     const changed = shiftKey
       ? this.selectionController.selectRangeTo(
           node,
@@ -3443,8 +3449,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => {
-        // Locale, column types and the like change how cells read: search rows afresh
-        if (Object.keys(partial).some((key) => key !== 'quickFilterText')) {
+        // Locale, column types and the like change how cells read: search rows afresh. Event
+        // handlers (adapters pass new ones on a re-render) and the search text itself do not.
+        const options = this.options as Record<string, unknown>;
+        if (
+          Object.entries(partial).some(
+            ([key, value]) =>
+              key !== 'quickFilterText' && !/^on[A-Z]/.test(key) && value !== options[key],
+          )
+        ) {
           this.rowModel.quickFilterCache.clear();
         }
         const prevRowData = this.options.rowData;

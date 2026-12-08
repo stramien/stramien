@@ -106,15 +106,14 @@ export function buildQuickFilterHaystack<TData>(
  * Each row's normalized quick-filter text, kept between filter runs so a new search query
  * does not read and format every cell again. A grid owns one (in its row model).
  *
- * Rows are keyed by node: new row data builds new nodes, so it is searched afresh. Entries
- * also drop when the columns (by identity) or the locale differ from the previous run. The
+ * Rows are keyed by node and the data object it holds: new row data is searched afresh.
+ * Entries also drop when the columns (by identity) or the locale differ from the last run. The
  * grid calls `invalidate` for rows it changes in place (cell edits) and `clear` when
- * anything else the text depends on may have changed (options, `refreshCells`).
- *
- * @internal
+ * anything else the text depends on may have changed (options, `refreshCells`). Not part of
+ * the public API.
  */
 export class QuickFilterCache<TData = unknown> {
-  private haystacks = new WeakMap<RowNode<TData>, string>();
+  private haystacks = new WeakMap<RowNode<TData>, { data: TData; text: string }>();
   private columns: readonly ResolvedColDef<TData, unknown>[] = [];
   private locale: string | undefined;
 
@@ -140,14 +139,17 @@ export class QuickFilterCache<TData = unknown> {
     this.locale = locale;
   }
 
-  /** The row's search text, built on first use. */
-  get(node: RowNode<TData>, columns: ResolvedColDef<TData, unknown>[], api: GridApi<TData>) {
-    let haystack = this.haystacks.get(node);
-    if (haystack === undefined) {
-      haystack = buildQuickFilterHaystack(node, columns, api);
-      this.haystacks.set(node, haystack);
-    }
-    return haystack;
+  /** The row's search text, built on first use and again when the node holds other data. */
+  get(
+    node: RowNode<TData>,
+    columns: ResolvedColDef<TData, unknown>[],
+    api: GridApi<TData>,
+  ): string {
+    const hit = this.haystacks.get(node);
+    if (hit && hit.data === node.data) return hit.text;
+    const text = buildQuickFilterHaystack(node, columns, api);
+    this.haystacks.set(node, { data: node.data, text });
+    return text;
   }
 }
 

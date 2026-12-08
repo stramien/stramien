@@ -10,6 +10,7 @@ import {
   SelectionController,
   type SetFilterModel,
 } from '../src/index.js';
+import { QuickFilterCache } from '../src/pipeline/filter-engine.js';
 
 type Row = { id: number; name: string; city: string };
 
@@ -177,6 +178,37 @@ describe('quick-filter haystack cache (C87)', () => {
     api.setRowData([{ id: 3, name: 'other', city: 'c' }]);
     expect(api.getFilteredRows()).toHaveLength(0);
   });
+
+  it('a transaction update moves a row out of and into the search result', () => {
+    const { api } = searchGrid(10);
+    api.setQuickFilter('name 3');
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['3']);
+    api.applyTransaction({ update: [{ id: 3, name: 'renamed', city: 'c' }] });
+    expect(api.getFilteredRows()).toHaveLength(0);
+    api.applyTransaction({ update: [{ id: 4, name: 'name 3b', city: 'c' }] });
+    expect(api.getFilteredRows().map((n) => n.id)).toEqual(['4']);
+  });
+
+  it('a node that now holds another data object is searched afresh', () => {
+    const nodes = makeNodes(3);
+    const cache = new QuickFilterCache<Row>();
+    const cols = [cityCol];
+    expect(
+      filterRowNodes(nodes, cols, {}, 'city 1', dummyApi, true, null, 'en', cache),
+    ).toHaveLength(1);
+    nodes[1]!.data = { id: 1, name: 'x', city: 'elsewhere' };
+    expect(
+      filterRowNodes(nodes, cols, {}, 'city 1', dummyApi, true, null, 'en', cache),
+    ).toHaveLength(0);
+  });
+
+  it('a new event handler from an adapter re-render keeps the cached text', () => {
+    const { api, searchText } = searchGrid(100);
+    api.setQuickFilter('name');
+    api.updateOptions({ onSelectionChanged: () => {}, quickFilterText: 'name 1' });
+    expect(searchText).toHaveBeenCalledTimes(100);
+    expect(api.getFilteredRowCount()).toBe(19);
+  });
 });
 
 describe('row selection touches only the affected rows (C91)', () => {
@@ -265,6 +297,35 @@ describe('row selection touches only the affected rows (C91)', () => {
     expect(api.getAllRows().every((n) => n.selected)).toBe(true);
     api.deselectAll();
     expect(api.getAllRows().some((n) => n.selected)).toBe(false);
+  });
+
+  it('through the grid: checkbox clicks, shift-click and the header checkbox', () => {
+    const { api, el } = setup({ rowSelection: 'multiple', rowData: makeRows(8) });
+    const rowBox = (id: string) =>
+      el.querySelector<HTMLInputElement>(`.st-row[data-st-row-id="${id}"] .st-checkbox`)!;
+    const selectedIds = () =>
+      api
+        .getAllRows()
+        .filter((n) => n.selected)
+        .map((n) => n.id);
+
+    rowBox('1').click();
+    expect(selectedIds()).toEqual(['1']);
+    rowBox('4').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    expect(selectedIds()).toEqual(['1', '2', '3', '4']);
+    expect(api.getSelectedRows().map((r) => r.id)).toEqual([1, 2, 3, 4]);
+
+    // A click after the rows were rebuilt by a transaction still selects the current node
+    api.applyTransaction({ update: [{ id: 6, name: 'six', city: 'c' }] });
+    rowBox('6').click();
+    expect(api.getRowNode('6')!.selected).toBe(true);
+
+    const header = () => el.querySelector<HTMLInputElement>('.st-header-root .st-checkbox')!;
+    header().dispatchEvent(new Event('change'));
+    expect(selectedIds()).toHaveLength(8);
+    header().dispatchEvent(new Event('change'));
+    expect(selectedIds()).toEqual([]);
+    expect(api.getSelectedRows()).toEqual([]);
   });
 
   it('through the grid: a tree filler row cannot be selected by id', () => {
