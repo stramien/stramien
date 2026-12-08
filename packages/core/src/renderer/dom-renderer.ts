@@ -210,7 +210,6 @@ export interface RendererCallbacks<TData> {
   onExpandAllTreeNodes: () => void;
   onCollapseAllTreeNodes: () => void;
   isCellSelectionEnabled: () => boolean;
-  /** The selected cell block as inclusive display indices, with its fixed corner. */
   /**
    * Before rendering: lets the grid bring derived state up to date with changes that render
    * without a recompute (columns hidden, moved or pinned; rows loaded).
@@ -231,6 +230,7 @@ export interface RendererCallbacks<TData> {
   hasColSpanColumns: () => boolean;
   /** Whether clicking a row number selects the row's cells (`rowNumbers`). */
   isRowNumberCellSelection: () => boolean;
+  /** The selected cell block as inclusive display indices, with its fixed corner. */
   getCellRangeBounds: () => {
     top: number;
     bottom: number;
@@ -424,29 +424,6 @@ function supportsAnchorPositioning(): boolean {
   );
 }
 
-/**
- * Rows to render for a virtualized body. The scroll offset is clamped to the scrollable
- * range of the *current* row count, so a stale offset (e.g. after a filter shrank the list,
- * or after the browser clamped scrollTop) never yields a window below the last row.
- */
-export function computeVirtualRange(input: {
-  scrollTop: number;
-  viewportHeight: number;
-  rowHeight: number;
-  totalRows: number;
-  overscan: number;
-}): { start: number; end: number } {
-  const { viewportHeight, rowHeight, totalRows, overscan } = input;
-  if (totalRows <= 0 || rowHeight <= 0) return { start: 0, end: 0 };
-  const maxScrollTop = Math.max(0, totalRows * rowHeight - viewportHeight);
-  const scrollTop = Math.min(Math.max(0, input.scrollTop), maxScrollTop);
-  const visibleCount = Math.max(1, Math.ceil(viewportHeight / rowHeight));
-  const firstVisible = Math.min(totalRows - 1, Math.floor(scrollTop / rowHeight));
-  const start = Math.max(0, firstVisible - overscan);
-  const end = Math.min(totalRows, firstVisible + visibleCount + 1 + overscan);
-  return { start, end };
-}
-
 /** String shown in an inline text/number/date editor for a raw cell value. */
 function toEditorInputValue(rawVal: unknown, editorType: string): string {
   if (rawVal == null) return '';
@@ -615,13 +592,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private renderedRowIds: string[] = [];
   private renderedZoneColSig = '';
   private readonly rowPool = new Map<string, PooledRowEntry<TData>>();
-  /** Mouse drag selecting a cell block. */
   private findBoxEl: HTMLElement | null = null;
   private findInputEl: HTMLInputElement | null = null;
   private findCountEl: HTMLElement | null = null;
   private findPrevBtn: HTMLButtonElement | null = null;
   private findNextBtn: HTMLButtonElement | null = null;
   private findDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Mouse drag selecting a cell block. */
   private rangeDrag: { anchor: GridFocusPosition; moved: boolean; wholeRows?: boolean } | null =
     null;
   private suppressRowClick = false;

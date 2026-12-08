@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrid } from '../src/index.js';
-import { computeVirtualRange } from '../src/renderer/dom-renderer.js';
 
 let hosts: HTMLElement[] = [];
 
@@ -25,31 +24,6 @@ function bodyCell(el: HTMLElement, rowId: string, colId: string): HTMLElement {
     `.st-row[data-st-row-id="${rowId}"] .st-cell[data-st-col-id="${colId}"]`,
   ) as HTMLElement;
 }
-
-describe('computeVirtualRange', () => {
-  const base = { viewportHeight: 560, rowHeight: 40, overscan: 8 };
-
-  it('covers the last rows when scrolled to the bottom', () => {
-    // 1000 rows, viewport shows 14; max scrollTop is 1000*40-560 = 39440
-    const { start, end } = computeVirtualRange({ ...base, scrollTop: 39440, totalRows: 1000 });
-    expect(end).toBe(1000);
-    expect(start).toBeLessThanOrEqual(986);
-  });
-
-  it('clamps a stale scroll offset to the new row count', () => {
-    // a filter shrank 1000 rows to 271 while scrollTop was 20000
-    const { start, end } = computeVirtualRange({ ...base, scrollTop: 20000, totalRows: 271 });
-    expect(end).toBe(271);
-    expect(start).toBeLessThanOrEqual(271 - 14);
-  });
-
-  it('starts at 0 at the top', () => {
-    expect(computeVirtualRange({ ...base, scrollTop: 0, totalRows: 1000 })).toEqual({
-      start: 0,
-      end: 23,
-    });
-  });
-});
 
 describe('virtualization row height', () => {
   it('uses --st-row-height when a theme overrides it', () => {

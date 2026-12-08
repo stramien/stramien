@@ -74,6 +74,61 @@ describe('VirtualHeightIndex', () => {
     expect(atBottom.start).toBeLessThan(10_000 - 5);
     expect(atBottom.padTop).toBe(idx.getRowOffset(atBottom.start));
   });
+
+  // Ported from the removed `computeVirtualRange` helper (C19): these guard the windowing path
+  // the renderer actually uses.
+  describe('computeRange with uniform rows', () => {
+    const viewport = 560;
+    const overscan = 8;
+    function uniform(count: number): VirtualHeightIndex {
+      const idx = new VirtualHeightIndex();
+      idx.build(count, () => 40);
+      return idx;
+    }
+
+    it('covers the last rows when scrolled to the bottom', () => {
+      // 1000 rows, viewport shows 14; max scrollTop is 1000*40-560 = 39440
+      const range = uniform(1000).computeRange(39_440, viewport, overscan);
+      expect(range.end).toBe(1000);
+      expect(range.start).toBeLessThanOrEqual(986);
+      expect(range.padBottom).toBe(0);
+    });
+
+    it('clamps a stale scroll offset to the new row count', () => {
+      // A filter shrank 1000 rows to 271 while scrollTop was 20000.
+      const range = uniform(271).computeRange(20_000, viewport, overscan);
+      expect(range.clampedScrollTop).toBe(271 * 40 - viewport);
+      expect(range.end).toBe(271);
+      expect(range.start).toBeLessThanOrEqual(271 - 14);
+      expect(range.padBottom).toBe(0);
+    });
+
+    it('renders every row of a list shorter than the viewport, even with a stale offset', () => {
+      for (const scrollTop of [0, 20_000]) {
+        const range = uniform(5).computeRange(scrollTop, viewport, overscan);
+        expect(range).toEqual({
+          start: 0,
+          end: 5,
+          padTop: 0,
+          padBottom: 0,
+          totalHeight: 200,
+          clampedScrollTop: 0,
+        });
+      }
+    });
+
+    it('starts at 0 at the top', () => {
+      const range = uniform(1000).computeRange(0, viewport, overscan);
+      expect(range.start).toBe(0);
+      expect(range.end).toBe(23);
+      expect(range.padTop).toBe(0);
+    });
+
+    it('is the only windowing implementation (the duplicate helper is gone)', async () => {
+      const mod: Record<string, unknown> = await import('../src/renderer/dom-renderer.js');
+      expect(mod.computeVirtualRange).toBeUndefined();
+    });
+  });
 });
 
 describe('keyed row pool during virtual scrolling (#2)', () => {
