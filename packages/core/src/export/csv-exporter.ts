@@ -99,7 +99,8 @@ export function buildCsvString<TData>(
     const line = cols
       .map((col) => {
         const raw = getRawCellValue(node, col, api);
-        const formatted = getFormattedCellValue(node, col, raw, api);
+        // Columns without a valueFormatter export the raw number, not the display text
+        const formatted = getFormattedCellValue(node, col, raw, api, { implicitFormat: false });
         return toField(formatted, raw);
       })
       .join(separator);
@@ -120,7 +121,10 @@ export function buildTsvString<TData>(
       cols
         .map((col) => {
           const raw = getRawCellValue(node, col, api);
-          return getFormattedCellValue(node, col, raw, api).replace(/[\t\r\n]+/g, ' ');
+          return getFormattedCellValue(node, col, raw, api, { implicitFormat: false }).replace(
+            /[\t\r\n]+/g,
+            ' ',
+          );
         })
         .join('\t'),
     )

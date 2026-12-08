@@ -301,7 +301,8 @@ export function matchesColumnFilter<TData>(
     return (colDef.filter as CustomFilterDef<TData>).predicate!(raw, model, node);
   }
 
-  const formatted = getFormattedCellValue(node, colDef, raw, api);
+  // Set-filter keys and text filters read the raw number, so saved filter models stay valid
+  const formatted = getFormattedCellValue(node, colDef, raw, api, { implicitFormat: false });
   const matchOne = (m: ColumnFilterModel): boolean => {
     switch (m.filterType) {
       case 'text':

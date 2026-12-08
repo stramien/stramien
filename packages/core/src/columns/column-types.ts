@@ -6,6 +6,7 @@ import type {
   ColumnTypeDef,
   VanillaCellRendererFn,
 } from '../api/types.js';
+import { getGridLocale, getNumberFormat } from '../values/cell-value.js';
 import { toBooleanValue } from '../values/value-semantics.js';
 
 /**
@@ -209,6 +210,57 @@ export function percentColumn<TData = Record<string, unknown>>(
     // Excel's % multiplies by 100: a 0–100 value gets a literal percent sign instead
     excelNumberFormat:
       scale === 'percent' ? `${excelDecimals(formatter)}"%"` : `${excelDecimals(formatter)}%`,
+  };
+}
+
+export interface NumberColumnOptions {
+  /**
+   * Exactly this many decimals (`2`: `3.10`). Default: `undefined`, 0 to 2 decimals as needed
+   * (`3`, `3.1`, `3.14`).
+   */
+  decimals?: number;
+  /**
+   * BCP 47 locale. Default: `undefined`, the grid's `locale` option (else the runtime
+   * locale), so the column follows the grid when its locale changes.
+   */
+  locale?: string;
+  /**
+   * Thousands separators: `'min2'` (default) from five digits on, so years stay `2024` and
+   * `12345` shows as `12,345`; `true` always (`2,024`); `false` never.
+   */
+  grouping?: boolean | 'min2';
+  /** Horizontal alignment (default `'right'`). */
+  align?: 'left' | 'center' | 'right';
+}
+
+/**
+ * Number column preset: right-aligned tabular numerals, numeric sort/filter/editor and a
+ * locale-aware display format. Without options it shows what a `dataType: 'number'` column
+ * without a `valueFormatter` shows; the options fix the decimals, the locale or the grouping.
+ *
+ * Like any `valueFormatter`, its format is also the text that CSV export and copy produce
+ * (`12,345.00`), while plain `dataType: 'number'` columns export and copy the raw number.
+ */
+export function numberColumn<TData = Record<string, unknown>>(
+  options: NumberColumnOptions = {},
+): Partial<ColDef<TData, number>> {
+  const { decimals, locale, grouping = 'min2', align = 'right' } = options;
+  const fraction = decimals ? `.${'0'.repeat(decimals)}` : '';
+  return {
+    dataType: 'number',
+    filter: 'number',
+    cellEditor: 'number',
+    align,
+    cellClass: ({ value }: CellClassParams<TData, number>) => signClassFor(value, false),
+    valueFormatter: ({ value, api }) => {
+      const n = toFiniteNumber(value);
+      if (n === null) return '';
+      return getNumberFormat(locale ?? getGridLocale(api), { decimals, grouping })(n);
+    },
+    // Without fixed decimals, Excel's General format shows the number as it is
+    ...(decimals === undefined
+      ? {}
+      : { excelNumberFormat: `${grouping === false ? '' : '#,##'}0${fraction}` }),
   };
 }
 

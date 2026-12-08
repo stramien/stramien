@@ -103,7 +103,8 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   for (const node of rows) {
     const levels: KeyLevel<TData>[] = pivotColumns.map((col) => {
       const raw = getRawCellValue(node, col, api);
-      const formatted = getFormattedCellValue(node, col, raw, api);
+      // Keys match set-filter keys: the raw number, not its display format
+      const formatted = getFormattedCellValue(node, col, raw, api, { implicitFormat: false });
       const key = setFilterKey(raw, formatted);
       return {
         key,

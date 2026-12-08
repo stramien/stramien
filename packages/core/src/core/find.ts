@@ -33,7 +33,34 @@ export function findTextRanges(text: string, query: string): Array<[number, numb
     out.push([starts[at]!, ends[at + q.length - 1]!]);
     from = at + q.length;
   }
-  return out;
+  return out.length === 0 && /^\d+$/.test(q) ? digitRanges(text, q) : out;
+}
+
+/** Thousands separators of `Intl.NumberFormat` across locales (`,` `.` `'` `’` and spaces). */
+const GROUP_SEPARATOR = /[,.'’   ]/;
+
+/**
+ * Where an all-digit query occurs in `text` when separators between two digits are ignored,
+ * so `12345` highlights the shown `12,345` (find counts such a cell by its raw number).
+ */
+function digitRanges(text: string, q: string): Array<[number, number]> {
+  let kept = '';
+  const offsets: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    const between = /\d/.test(text[i - 1] ?? '') && /\d/.test(text[i + 1] ?? '');
+    if (between && GROUP_SEPARATOR.test(ch)) continue;
+    kept += ch;
+    offsets.push(i);
+  }
+  const out: Array<[number, number]> = [];
+  let from = 0;
+  for (;;) {
+    const at = kept.indexOf(q, from);
+    if (at === -1) return out;
+    out.push([offsets[at]!, offsets[at + q.length - 1]! + 1]);
+    from = at + q.length;
+  }
 }
 
 /** How often an already normalised query occurs in `text` (the fast path of a full scan). */

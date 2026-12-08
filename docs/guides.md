@@ -770,7 +770,7 @@ createGrid(el, { rowData: await fetch('/api/devices').then((r) => r.json()) });
 
 | Values | Column |
 | --- | --- |
-| numbers | right aligned, number filter |
+| numbers | right aligned, number filter, `12,345` in the grid's `locale`; `id`, `…Id` and `…_id` fields as written |
 | `true` / `false` | a check mark, set filter |
 | `YYYY-MM-DD` | date filter |
 | date-times, `Date` | "5 minutes ago" (`relativeTimeColumn`) |
@@ -1041,3 +1041,15 @@ cellSelection: {
 - `setFillValue({ initialValues, currentIndex, currentCellValue, direction, value, node, data, colDef, api })` returns your own value for a new cell, or `false` for the built-in `value`.
 - While you drag, the cells to be filled get `st-fill-preview` (a dashed outline) and the cells to be cleared `st-fill-clear`. The grid doesn't scroll by itself when you drag past its edge, so make the target rows visible first.
 
+## 42. Number Formats
+
+A `dataType: 'number'` column without a `valueFormatter` shows its numbers in the grid's `locale`: at most two decimals, and thousands separators from five digits on, so `12345` shows as `12,345` (`12.345` in German) and the year `2024` stays `2024`. CSV export, copy and set-filter values keep the raw `12345`, and search and find match both spellings. `numberColumn()` fixes the decimals, the locale or the grouping:
+
+```ts
+{ field: 'units', dataType: 'number' },                          // 12,345 · 3.14 · 2024
+{ field: 'weight', ...numberColumn({ decimals: 2 }) },            // 12,345.00
+{ field: 'year', ...numberColumn({ grouping: false }) },          // 12345
+{ field: 'score', ...numberColumn({ locale: 'de-DE', grouping: true }) }, // 2.024
+```
+
+Like any `valueFormatter`, `numberColumn()` (and `currencyColumn()`, `percentColumn()`) also formats what CSV export and copy produce.

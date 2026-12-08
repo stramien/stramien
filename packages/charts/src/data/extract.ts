@@ -151,6 +151,8 @@ function buildGridColumnMetas<TData>(api: GridApi<TData>): ChartColumnMeta<TData
       colDef,
       nodeToRaw: (node) => getRawCellValue(node, colDef, api),
       nodeToFormatted: (node, raw) => getFormattedCellValue(node, colDef, raw, api),
+      nodeToKeyText: (node, raw) =>
+        getFormattedCellValue(node, colDef, raw, api, { implicitFormat: false }),
     }));
 }
 
@@ -538,8 +540,10 @@ function getCategoryDisplay<TData>(
   if (!formatted && node.isGroupRow && node.treeGroupKey) {
     return { label: node.treeGroupKey, raw, key: node.treeGroupKey };
   }
-  // The key the grid's set filter gives the cell: the text as formatted, `(Blank)` when empty
-  return { label: formatted || '—', raw, key: setFilterKey(raw, text) };
+  // The key the grid's set filter gives the cell: the text as formatted (a number column
+  // without a formatter: the raw number), `(Blank)` when empty
+  const keyText = categoryMeta.nodeToKeyText ? categoryMeta.nodeToKeyText(node, raw) : text;
+  return { label: formatted || '—', raw, key: setFilterKey(raw, keyText) };
 }
 
 export function extractChartModel<TData = Record<string, unknown>>(

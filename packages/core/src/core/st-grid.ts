@@ -88,6 +88,7 @@ import {
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
+import { getNumberFormat } from '../values/cell-value.js';
 import { countMatches, type FindActive, type FindCell, findIndexOf, findMatchAt } from './find.js';
 
 function shallowEqual(a: unknown, b: unknown): boolean {
@@ -862,6 +863,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api);
   }
 
+  /**
+   * How often find's normalised query occurs in a cell. A number column without a
+   * `valueFormatter` shows `12,345`; when that text has no match, its raw `12345` is tried, so
+   * both spellings find the cell (matches are not added up: highlights index the shown text).
+   */
+  private findCellCount(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>, q: string) {
+    const count = countMatches(this.findCellText(node, col), q);
+    if (count > 0 || col.dataType !== 'number' || col.valueFormatter) return count;
+    const raw = getRawCellValue(node, col, this.api);
+    return typeof raw === 'number' ? countMatches(String(raw), q) : 0;
+  }
+
   /** Finds the matches again: every displayed cell over all pages, in display order. */
   private computeFind(): void {
     const q = normalizeForSearch(this.findQuery.trim());
@@ -883,7 +896,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       for (const { col, index } of cols) {
         // A covered cell (colSpan) is not shown
         if (zones && spanOwnerIndex(node, zones, index, this.api) !== index) continue;
-        const count = countMatches(this.findCellText(node, col), q);
+        const count = this.findCellCount(node, col, q);
         if (count === 0) continue;
         this.findCells.push({ rowId: node.id, colId: col.colId, count });
         this.findTotal += count;
@@ -1155,7 +1168,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const path: string[] = totalKey === null ? [] : [totalKey];
         for (const col of groupCols) {
           const raw = getRawCellValue(node, col, this.api);
-          path.push(setFilterKey(raw, getFormattedCellValue(node, col, raw, this.api)));
+          path.push(
+            setFilterKey(
+              raw,
+              getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+            ),
+          );
         }
         path.push(node.id);
         return path;
@@ -1176,7 +1194,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           const col = groupCols[level];
           const raw = col ? getRawCellValue(first, col, this.api) : undefined;
           (data as Record<string, unknown>)[PIVOT_GROUP_COL_ID] = col
-            ? setFilterKey(raw, getFormattedCellValue(first, col, raw, this.api))
+            ? setFilterKey(
+                raw,
+                getFormattedCellValue(first, col, raw, this.api, { implicitFormat: false }),
+              )
             : totalKey;
         }
       };
@@ -1281,7 +1302,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         formattedCells[col.colId] = String(aggValue ?? 0);
       } else if (col.aggFunc === 'avg' && typeof aggValue === 'number' && !col.valueFormatter) {
         // Without a formatter, show averages with at most two decimals instead of 0.333333…
-        formattedCells[col.colId] = String(roundAggregate(aggValue));
+        formattedCells[col.colId] = getFormattedCellValue(
+          dummyNode,
+          col,
+          roundAggregate(aggValue),
+          this.api,
+        );
       } else {
         formattedCells[col.colId] = getFormattedCellValue(dummyNode, col, aggValue, this.api);
       }
@@ -1518,7 +1544,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // One column, or columns sharing a formatter: format the totals like their cells
     const formatters = new Set([...numberCols].map((c) => c.valueFormatter));
     const col = formatters.size === 1 ? [...numberCols][0]! : null;
-    const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+    const plain = getNumberFormat(this.options.locale);
     const dummyNode: RowNode<TData> = {
       id: '__st_range_summary__',
       data: {} as TData,
@@ -1534,7 +1560,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           // fall through
         }
       }
-      return plain.format(value);
+      return plain(value);
     };
     // A formatter gets the average rounded to two decimals, not 133.33333333333334
     const avg = roundAggregate(out.avg);
@@ -1998,7 +2024,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const counts = new Map<string, Map<string, number>>(cols.map((c) => [c.colId, new Map()]));
     const keyOf = (node: RowNode<TData>, col: ResolvedColDef<TData, unknown>) => {
       const raw = getRawCellValue(node, col, this.api);
-      return setFilterKey(raw, getFormattedCellValue(node, col, raw, this.api));
+      return setFilterKey(
+        raw,
+        getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+      );
     };
     for (const node of searched) {
       let failedCol: string | null = null;
@@ -2107,7 +2136,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       out.max = format(max.raw);
       if (!isDate) {
         const avg = sum / numCount;
-        out.avg = col.valueFormatter ? format(avg) : String(roundAggregate(avg));
+        out.avg = format(col.valueFormatter ? avg : roundAggregate(avg));
       }
     }
     return out;
@@ -2394,7 +2423,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         single = { col, text: key === BLANK_SET_KEY ? this.t('blankValue') : key };
       } else {
         const raw = getRawCellValue(node, col, this.api);
-        single = { col, text: getFormattedCellValue(node, col, raw, this.api) };
+        // Copied text keeps the raw number of columns without a valueFormatter
+        single = {
+          col,
+          text: getFormattedCellValue(node, col, raw, this.api, { implicitFormat: false }),
+        };
       }
     }
 
@@ -2405,7 +2438,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       const cols = block.cols.filter((c) => !isUtilityColumn(c) && !c.hide);
       const body = block.rows.map((node) =>
         cols.map((col) =>
-          getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api),
+          getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api, {
+            implicitFormat: false,
+          }),
         ),
       );
       const header = withHeaders ? cols.map((c) => c.headerName) : null;
@@ -4436,6 +4471,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getRootElement: () => this.renderer.getRootElement(),
 
       getLocaleText: () => this.options.localeText,
+
+      getLocale: () => this.options.locale,
 
       registerPlugin: (plugin: GridPlugin<TData>) => this.registerPluginInternal(plugin),
 

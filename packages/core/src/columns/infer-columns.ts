@@ -24,6 +24,23 @@ const URL_RE = /^https?:\/\/[^\s]+$/i;
 /** Keys that field paths refuse (see `setFieldValue`), so they never become columns. */
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+/**
+ * Whether a field holds identifiers, which read as numbers but are not quantities: `id` (any
+ * case), or a name ending in `Id`, `ID`, `_id` or `_ID` (`customerId`, `order_id`), judged by
+ * the leaf of a dotted field. `paid` and `valid` are not identifiers.
+ */
+function isIdField(field: string): boolean {
+  const leaf = field.slice(field.lastIndexOf('.') + 1);
+  return /^id$/i.test(leaf) || /(?:[a-z\d](?:Id|ID)|_(?:id|ID))$/.test(leaf);
+}
+
+/**
+ * Identifiers show as typed (`12345`, not `12,345`): any `valueFormatter` opts a number column
+ * out of the implicit number format.
+ */
+const plainValue = ({ value }: { value: unknown }): string =>
+  value === null || value === undefined ? '' : String(value);
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -130,7 +147,13 @@ export function inferColumnDefs<TData = Record<string, unknown>>(
     const base: ColDef<TData, unknown> = { field };
     switch (kind) {
       case 'number':
-        return { ...base, dataType: 'number', filter: 'number', align: 'right' };
+        return {
+          ...base,
+          dataType: 'number',
+          filter: 'number',
+          align: 'right',
+          ...(isIdField(field) ? { valueFormatter: plainValue } : {}),
+        };
       case 'boolean':
         return {
           ...base,

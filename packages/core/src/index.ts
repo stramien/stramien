@@ -159,6 +159,8 @@ export {
   type ImageColumnOptions,
   imageColumn,
   markVanillaRenderer,
+  type NumberColumnOptions,
+  numberColumn,
   type PercentColumnOptions,
   percentColumn,
   type RatingColumnOptions,

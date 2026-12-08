@@ -1601,13 +1601,22 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   searchSyntax?: boolean;
   /**
-   * BCP 47 locale for numbers that people type: the floating number filter, number terms in
-   * the global search and pasted numbers. Its decimal separator is always decimal; the other
-   * separator followed by exactly three digits is a thousands separator, so `1,500` is 1500
-   * in `'en-US'` and `1.500` is 1500 in `'de-DE'` (where `1,5` is 1.5). After a zero integer
-   * part it is decimal (`0.001` is 0.001 in `'de-DE'`). Default: `undefined`,
-   * the runtime's default locale (the browser language). Column presets such as
-   * `currencyColumn` take their own `locale` for display.
+   * BCP 47 locale for numbers, shown and typed. Default: `undefined`, the runtime's default
+   * locale (the browser language).
+   *
+   * - **Shown:** a `dataType: 'number'` column without a `valueFormatter` shows numbers with
+   *   at most two decimals and thousands separators from five digits on (`12,345` and `3.14`
+   *   in `'en-US'`, `12.345` and `3,14` in `'de-DE'`; years such as `2024` stay as they are).
+   *   So do its averages in group rows, the summary row, the selected-cells summary and
+   *   column insights, and `numberColumn()` without its own `locale`. CSV export, copy and
+   *   set-filter values keep the raw number. Any `valueFormatter` replaces this format.
+   * - **Typed:** the floating number filter, number terms in the global search and pasted
+   *   numbers. Its decimal separator is always decimal; the other separator followed by
+   *   exactly three digits is a thousands separator, so `1,500` is 1500 in `'en-US'` and
+   *   `1.500` is 1500 in `'de-DE'` (where `1,5` is 1.5). After a zero integer part it is
+   *   decimal (`0.001` is 0.001 in `'de-DE'`).
+   *
+   * `currencyColumn` and `percentColumn` take their own `locale` for display.
    */
   locale?: string;
   columnChooser?: boolean;
@@ -2146,6 +2155,11 @@ export interface GridApi<TData = Record<string, unknown>> {
   setLoading: (loading: boolean) => void;
   getRootElement: () => HTMLElement;
   getLocaleText: () => LocaleText | undefined;
+  /**
+   * The grid's `locale` option (`undefined`: the runtime locale), the locale that number
+   * columns without a `valueFormatter` and typed numbers use.
+   */
+  getLocale: () => string | undefined;
   /** Registers a plugin imperatively and returns an unregister/destroy callback. */
   registerPlugin: (plugin: GridPlugin<TData>) => () => void;
   /**
