@@ -7,7 +7,7 @@
  */
 
 // Core has no @types/node: declare just what the production check reads
-declare const process: { env: Record<string, string | undefined> } | undefined;
+declare const process: { env: Record<string, string | undefined> };
 
 const PREFIX = '[stramien]';
 const warned = new Set<string>();
@@ -23,9 +23,19 @@ export function resetOptionWarnings(): void {
   warned.clear();
 }
 
-/** Whether the checks run: not when `process.env.NODE_ENV` is `'production'`. */
-function enabled(): boolean {
-  return !(typeof process !== 'undefined' && process.env.NODE_ENV === 'production');
+/**
+ * Whether the checks run: not when `process.env.NODE_ENV` is `'production'`. Bundlers replace
+ * `process.env.NODE_ENV` by its value, but not `typeof process`, so a `typeof` guard would stay
+ * true in a production browser bundle; the replaced expression decides here on its own. In a
+ * browser without the replacement, reading `process` throws and the checks run.
+ * @internal
+ */
+export function optionValidationEnabled(): boolean {
+  try {
+    return process.env.NODE_ENV !== 'production';
+  } catch {
+    return true;
+  }
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -54,7 +64,7 @@ export const OPTION_HINTS: Record<string, string> = {
   rowStyle: 'use getRowClass with CSS',
   rowClass: 'use getRowClass',
   getRowNodeId: 'use getRowId',
-  immutableData: 'use getRowId; new rowData is diffed by row id',
+  immutableData: 'use getRowId',
   enableRangeSelection: 'use cellSelection: true',
   enableFillHandle: "use cellSelection: { handle: { mode: 'fill' } }",
   rowMultiSelectWithClick: 'use rowSelection: { enableClickSelection: true }',
@@ -68,8 +78,8 @@ export const OPTION_HINTS: Record<string, string> = {
   statusBar: 'cellSelectionSummary shows Sum / Avg / Min / Max / Count of the selected cells',
   sideBar: 'use filterPanel for a filter sidebar, columnChooser for a column picker',
   includeHiddenColumnsInQuickFilter: 'not needed: the global search reads hidden columns too',
-  suppressCsvExport: 'use csvExport: false (it is off by default)',
-  suppressExcelExport: 'use excelExport: false (it is off by default)',
+  suppressCsvExport: 'use csvExport: false',
+  suppressExcelExport: 'use excelExport: false',
   suppressMovableColumns: 'use defaultColDef: { movable: false }',
   defaultCsvExportParams: 'use csvExport: { ...params }',
   defaultExcelExportParams: 'use excelExport: { ...params }',
@@ -84,7 +94,6 @@ export const OPTION_HINTS: Record<string, string> = {
   onColumnPivotModeChanged: 'use onPivotChanged',
   onRangeSelectionChanged: 'use onCellSelectionChanged',
   onCellEditingStopped: 'use onCellValueChanged',
-  onGridSizeChanged: 'the grid follows its container by itself',
 };
 
 /** Levenshtein distance, capped: returns `max + 1` once it is over `max`. */
@@ -144,7 +153,7 @@ function validateRowSelection(value: unknown): void {
   if (value === undefined || value === null || value === false) return;
   if (value === 'single' || value === 'multiple') return;
   if (typeof value === 'string') {
-    const hint = ROW_SELECTION_MODES[value];
+    const hint = Object.hasOwn(ROW_SELECTION_MODES, value) ? ROW_SELECTION_MODES[value] : undefined;
     warnOnce(
       hint
         ? `rowSelection "${value}" is AG Grid's name: use rowSelection: '${hint}'.`
@@ -160,7 +169,10 @@ function validateRowSelection(value: unknown): void {
   }
   const mode = value.mode;
   if (mode === 'single' || mode === 'multiple') return;
-  const hint = typeof mode === 'string' ? ROW_SELECTION_MODES[mode] : undefined;
+  const hint =
+    typeof mode === 'string' && Object.hasOwn(ROW_SELECTION_MODES, mode)
+      ? ROW_SELECTION_MODES[mode]
+      : undefined;
   warnOnce(
     hint
       ? `rowSelection.mode "${mode}" is AG Grid's name: use mode: '${hint}' (checkboxes and the header checkbox are on by default only for 'multiple').`
@@ -190,7 +202,7 @@ const BUILT_IN_TYPE_NAMES: readonly string[] = [
   'rating',
 ];
 const AG_COLUMN_TYPES: Record<string, string> = {
-  numericColumn: "use dataType: 'number' (numbers are right-aligned)",
+  numericColumn: "use dataType: 'number' and align: 'right'",
   rightAligned: "use align: 'right'",
 };
 
@@ -219,7 +231,8 @@ function validateColDef(
   if (filter !== undefined && filter !== null && typeof filter !== 'boolean') {
     const type = isRecord(filter) ? filter.type : filter;
     if (!(typeof type === 'string' && FILTER_TYPES.includes(type))) {
-      const agFilter = typeof type === 'string' ? AG_FILTERS[type] : undefined;
+      const agFilter =
+        typeof type === 'string' && Object.hasOwn(AG_FILTERS, type) ? AG_FILTERS[type] : undefined;
       warnOnce(
         agFilter
           ? `filter "${type}" on ${where} is AG Grid's name: use filter: '${agFilter}'.`
@@ -235,7 +248,10 @@ function validateColDef(
     const names = Array.isArray(typeSpec) ? typeSpec : [typeSpec];
     for (const name of names) {
       if (typeof name === 'string' && columnTypes && Object.hasOwn(columnTypes, name)) continue;
-      const agHint = typeof name === 'string' ? AG_COLUMN_TYPES[name] : undefined;
+      const agHint =
+        typeof name === 'string' && Object.hasOwn(AG_COLUMN_TYPES, name)
+          ? AG_COLUMN_TYPES[name]
+          : undefined;
       const builtIn = typeof name === 'string' && BUILT_IN_TYPE_NAMES.includes(name);
       warnOnce(
         agHint
@@ -257,7 +273,7 @@ export function validateColumnDefs(
   defaultColDef: unknown,
   columnTypes: unknown,
 ): void {
-  if (!enabled()) return;
+  if (!optionValidationEnabled()) return;
   const types = isRecord(columnTypes) ? columnTypes : undefined;
   if (isRecord(defaultColDef)) validateColDef(defaultColDef, 'defaultColDef', types);
   if (types) {
@@ -282,7 +298,7 @@ export function validateColumnDefs(
 
 /** Checks the `sort` of every sort model item (`'asc'` or `'desc'`). Changes nothing. */
 export function validateSortModel(model: unknown, source: string): void {
-  if (!enabled() || model === undefined || model === null) return;
+  if (!optionValidationEnabled() || model === undefined || model === null) return;
   if (!Array.isArray(model)) {
     warnOnce(`${source}: the sort model must be an array of { colId, sort }.`);
     return;
@@ -312,7 +328,7 @@ export function validateColumnIds(
   source: string,
   hasColumn: (colId: string) => boolean,
 ): void {
-  if (!enabled()) return;
+  if (!optionValidationEnabled()) return;
   for (const id of ids) {
     if (typeof id !== 'string' || hasColumn(id)) continue;
     warnOnce(
@@ -332,7 +348,7 @@ export function validateGridOptions(
   merged: object,
   knownKeys: ReadonlySet<string>,
 ): void {
-  if (!enabled() || !isRecord(options)) return;
+  if (!optionValidationEnabled() || !isRecord(options)) return;
   for (const key of Object.keys(options)) {
     if (!knownKeys.has(key)) warnOnce(unknownOptionMessage(key, knownKeys));
   }

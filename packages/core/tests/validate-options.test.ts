@@ -259,6 +259,44 @@ describe('option validation: correct configs are quiet', () => {
     expect(messages()).toEqual([]);
   });
 
+  it('row grouping: sorting the group column and restoring the state stays quiet', () => {
+    const api = grid({
+      columnDefs: [...columnDefs, { field: 'team', colId: 'teamGroup', rowGroup: true }],
+    });
+    api.setSortModel([{ colId: '__st_auto_group__', sort: 'desc' }]);
+    api.toggleColumnSort('age', true);
+    api.applyState(api.getState());
+    expect(api.getSortModel().length).toBeGreaterThan(0);
+    expect(messages()).toEqual([]);
+  });
+
+  it('tree data: sorting, filtering and restoring the state stays quiet', () => {
+    const api = grid({
+      treeData: true,
+      getDataPath: (r: Row) => [r.team, r.name],
+      initialSortModel: [{ colId: 'name', sort: 'asc' }],
+    });
+    api.setFilterModel({ name: { filterType: 'text', operator: 'contains', value: 'a' } });
+    api.applyState(api.getState());
+    expect(messages()).toEqual([]);
+  });
+
+  it('pivot mode: sort ids of generated pivot columns are not checked', () => {
+    const api = grid({
+      pivotMode: true,
+      columnDefs: [
+        { field: 'team', rowGroup: true },
+        { field: 'joined', pivot: true },
+        { field: 'age', aggFunc: 'sum' },
+      ],
+    });
+    const pivotId = api.getPivotResultColumns()[0]?.colId;
+    expect(pivotId).toBeDefined();
+    api.setSortModel([{ colId: pivotId as string, sort: 'asc' }]);
+    api.applyState(api.getState());
+    expect(messages()).toEqual([]);
+  });
+
   it('every AG Grid hint that says "use <option>" names a real grid option', () => {
     const known = new Set(Object.keys(OPTION_EFFECT));
     for (const [agName, hint] of Object.entries(OPTION_HINTS)) {

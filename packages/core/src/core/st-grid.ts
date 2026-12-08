@@ -391,6 +391,7 @@ import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
 import {
+  optionValidationEnabled,
   validateColumnDefs,
   validateColumnIds,
   validateGridOptions,
@@ -999,6 +1000,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     sort = true,
     filter = true,
   ): void {
+    if (!optionValidationEnabled()) return;
     if (this.columnController.getDataColumns().length === 0) return;
     if (this.columnController.isPivotActive() || this.options.pivotMode) return;
     const ids: string[] = [];
@@ -4084,7 +4086,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => {
-        validateGridOptions(partial, { ...this.options, ...partial }, KNOWN_OPTION_KEYS);
+        if (optionValidationEnabled()) {
+          validateGridOptions(partial, { ...this.options, ...partial }, KNOWN_OPTION_KEYS);
+        }
         // The options before this update (the merge below makes a new object). A key passed
         // as undefined means "back to the default", but only when it was set before: an
         // option that was never set must not undo what the api or the user changed.
