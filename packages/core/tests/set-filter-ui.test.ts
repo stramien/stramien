@@ -211,6 +211,34 @@ describe('floating set filter: cap', () => {
     expect(listOptions(el)).toHaveLength(500);
   }, 30_000);
 
+  it('returns focus to the select after Escape and after Apply', () => {
+    const { el, api } = setup({}, MANY);
+    const select = floatingSelect(el);
+    const openMore = () => {
+      select.focus();
+      select.value = select.options[select.options.length - 1]!.value;
+      select.dispatchEvent(new Event('change'));
+      expect(document.activeElement).toBe(search(el));
+    };
+    openMore();
+    search(el).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(popover(el).dataset.stPopoverOpen).not.toBe('true');
+    expect(document.activeElement).toBe(floatingSelect(el));
+
+    openMore();
+    // Clear every value, then find one past the cap and tick it
+    selectAll(el).checked = false;
+    selectAll(el).dispatchEvent(new Event('change'));
+    vi.useFakeTimers();
+    typeSearch(el, 'v090000');
+    vi.advanceTimersByTime(150);
+    listOptions(el)[0]!.querySelector('input')!.click();
+    apply(el);
+    expect(api.getFilterModel().name).toEqual({ filterType: 'set', values: ['v090000'] });
+    expect(document.activeElement).toBe(floatingSelect(el));
+    expect(floatingSelect(el).value).toBe('v090000');
+  }, 30_000);
+
   it('still shows a chosen value past the cap', () => {
     const { el, api } = setup({}, MANY);
     api.setColumnFilter('name', { filterType: 'set', values: ['v090000'] });

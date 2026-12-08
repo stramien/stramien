@@ -9349,6 +9349,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         cancelSearch();
         searchTimer = setTimeout(() => {
           searchTimer = null;
+          // The popover was closed (Clear, Escape) or the grid destroyed meanwhile
+          if (!listEl.isConnected) return;
           renderOptions(searchInput.value);
         }, SET_FILTER_SEARCH_DEBOUNCE_MS);
       });
@@ -9370,11 +9372,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
     clearBtn.className = 'st-btn';
     clearBtn.textContent = this.t('clearFilter');
     // Apply and Clear render the header again, which replaces the filter button: focus goes
-    // to the new one (after the popover closed), so a keyboard user keeps their place
+    // to the new one (after the popover closed), so a keyboard user keeps their place. Opened
+    // from the floating set select (its More… option), focus goes back to that select.
+    const fromFloating = trigger.classList.contains('st-floating-select');
+    const restoreFocus = () => {
+      const floating = fromFloating ? this.floatingControls.get(col.colId) : undefined;
+      if (floating?.isConnected) floating.focus({ preventScroll: true });
+      else this.restoreHeaderFocus(col.colId, returnTo ?? 'filter');
+    };
     clearBtn.addEventListener('click', () => {
       this.callbacks.onColumnFilterChange(col.colId, null);
       this.closePopover();
-      this.restoreHeaderFocus(col.colId, returnTo ?? 'filter');
+      restoreFocus();
     });
 
     const applyBtn = document.createElement('button');
@@ -9389,7 +9398,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       e.preventDefault();
       this.callbacks.onColumnFilterChange(col.colId, buildModel());
       this.closePopover();
-      this.restoreHeaderFocus(col.colId, returnTo ?? 'filter');
+      restoreFocus();
     });
 
     this.openPopover(trigger, form, { role: 'dialog', label: title.textContent ?? '' }, returnTo);
