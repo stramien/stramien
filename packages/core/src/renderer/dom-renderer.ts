@@ -438,6 +438,14 @@ function supportsAnchorPositioning(): boolean {
   );
 }
 
+/** Whether a context menu entry renders as an item (not a separator or an unknown name). */
+function isContextMenuEntry(item: unknown): boolean {
+  if (typeof item === 'object') return item !== null;
+  return (
+    item === 'copy' || item === 'copyWithHeaders' || item === 'exportCsv' || item === 'exportExcel'
+  );
+}
+
 /** The items of a menu that can take focus, in order. */
 function enabledMenuItems(list: HTMLElement): HTMLButtonElement[] {
   return [...list.querySelectorAll<HTMLButtonElement>('.st-menu-item:not(:disabled)')];
@@ -4561,7 +4569,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /**
    * Emits `cellContextMenu` for the body cell at `target` and opens the grid's menu there.
    * Returns false (browser menu) outside a data cell, in an editor, a detail panel or a link,
-   * and when the menu is off or has no items for the cell.
+   * and when the menu is off or has no items for the cell (separators alone are no items).
    */
   private openContextMenuForTarget(
     target: HTMLElement,
@@ -4584,7 +4592,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.callbacks.onCellContextMenu(node, col, rowIndex, event);
     if (isUtilityColumn(col)) return false;
     const items = this.callbacks.getContextMenuItems(node, col, rowIndex);
-    if (!items || items.length === 0) return false;
+    // Nothing to show (e.g. only separators): the browser's menu, and no selection change
+    if (!items || !items.some(isContextMenuEntry)) return false;
 
     // Like a spreadsheet: a right-click outside the selected block selects the cell
     const range = this.callbacks.getCellRangeBounds();
@@ -4600,17 +4609,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
       // No scroll: a scroll closes the menu (a partly hidden row would scroll into view)
       this.focusGridCell({ rowIndex, colIndex }, true);
     }
-    this.openContextMenu(cell, node.id, col.colId, items, point);
-    return true;
+    return this.openContextMenu(cell, node.id, col.colId, items, point);
   }
 
+  /** Builds and shows the context menu; false when no item rendered, so nothing opened. */
   private openContextMenu(
     cell: HTMLElement,
     rowId: string,
     colId: string,
     items: ContextMenuItemDef<TData>[],
     point: { x: number; y: number } | null,
-  ): void {
+  ): boolean {
     this.closeContextMenu(false);
     this.closePopover();
     const menu = this.contextMenuEl;
@@ -4618,6 +4627,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const list = document.createElement('div');
     list.className = 'st-menu-list';
     list.setAttribute('role', 'menu');
+    // Takes focus when no item is enabled, so Escape and Tab (wireMenuKeys) still close it
+    list.tabIndex = -1;
     list.setAttribute('aria-label', this.t('contextMenu'));
 
     // The row and column at the time the item is chosen (data may have changed meanwhile)
@@ -4711,8 +4722,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (list.lastElementChild?.classList.contains('st-menu-divider')) {
       list.lastElementChild.remove();
     }
-    const menuItems = () => enabledMenuItems(list);
-    if (menuItems().length === 0 && !list.querySelector('.st-menu-item')) return;
+    if (!list.querySelector('.st-menu-item')) return false;
 
     wireMenuKeys(list, () => this.closeContextMenu(true));
     menu.appendChild(list);
@@ -4748,7 +4758,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     window.addEventListener('blur', dismiss, { signal });
     window.addEventListener('resize', dismiss, { signal });
 
-    (menuItems()[0] ?? list).focus();
+    (enabledMenuItems(list)[0] ?? list).focus();
+    return true;
   }
 
   /** Places the context menu at a point, kept inside the window. */
@@ -8186,8 +8197,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private openAggFuncPopover(trigger: HTMLElement, col: ResolvedColDef<TData, unknown>): void {
     const list = document.createElement('div');
     list.className = 'st-menu-list';
+    // A menu holds only items: the visual title stays out of the accessibility tree
     const title = document.createElement('div');
     title.className = 'st-popover-title';
+    title.setAttribute('aria-hidden', 'true');
     title.textContent = col.headerName;
     list.appendChild(title);
     for (const fn of this.aggFuncsOf(col)) {
@@ -8195,7 +8208,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       item.type = 'button';
       item.className = 'st-menu-item';
       item.textContent = this.t(DomRenderer.AGG_KEYS[fn]);
-      item.setAttribute('aria-pressed', String(col.aggFunc === fn));
+      // One choice of several: arrow keys move between them (wireMenuKeys)
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(col.aggFunc === fn));
+      item.tabIndex = -1;
       item.addEventListener('click', () => {
         this.closePopover();
         this.callbacks.onSetColumnAggFunc(col.colId, fn);
@@ -8203,8 +8219,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
       });
       list.appendChild(item);
     }
-    this.openPopover(trigger, list);
-    list.querySelector<HTMLElement>('[aria-pressed="true"], .st-menu-item')?.focus();
+    wireMenuKeys(list, () => this.closePopover(true));
+    this.openPopover(trigger, list, {
+      role: 'menu',
+      label: trigger.getAttribute('aria-label') ?? col.headerName,
+    });
+    list.querySelector<HTMLElement>('[aria-checked="true"], .st-menu-item')?.focus();
   }
 
   /**
@@ -8329,7 +8349,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'st-menu-item';
-      btn.textContent = label;
+      const text = document.createElement('span');
+      text.className = 'st-menu-item-label';
+      text.textContent = label;
+      btn.appendChild(text);
       // Arrow keys move between the items (wireMenuKeys); Tab leaves the menu
       btn.tabIndex = -1;
       if (pressed !== undefined) {
@@ -8338,10 +8361,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
       } else {
         btn.setAttribute('role', 'menuitem');
       }
-      // A reason shows as a tooltip; an empty one only disables
+      // A reason shows as a second line in the item (a tooltip never shows on touch, nor on
+      // a disabled button in most browsers) and is part of its name; an empty one only disables
       if (disabledReason !== undefined) {
         btn.disabled = true;
-        if (disabledReason) btn.title = disabledReason;
+        if (disabledReason) {
+          const note = document.createElement('span');
+          note.className = 'st-menu-item-note';
+          note.textContent = disabledReason;
+          btn.appendChild(note);
+        }
       }
       btn.addEventListener('click', () => {
         onClick();
