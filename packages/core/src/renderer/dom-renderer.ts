@@ -1449,20 +1449,63 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private collectRowPatches(
     rowId: string,
-    flatCols: ResolvedColDef<TData, unknown>[],
+    cols: Iterable<ResolvedColDef<TData, unknown>>,
     cellChanges: Map<string, CellChangePatch>,
-  ): Array<{ colId: string; patch: CellChangePatch }> | undefined {
+  ): Array<{ col: ResolvedColDef<TData, unknown>; patch: CellChangePatch }> | undefined {
     const allChanged = cellChanges.has(ALL_ROWS_CHANGED);
     const rowChanged = allChanged || cellChanges.has(`${rowId}\u0001`);
-    let out: Array<{ colId: string; patch: CellChangePatch }> | undefined;
-    for (const col of flatCols) {
+    let out: Array<{ col: ResolvedColDef<TData, unknown>; patch: CellChangePatch }> | undefined;
+    for (const col of cols) {
       const refresh = allChanged ? !isUtilityColumn(col) : rowChanged && dependsOnRowData(col);
       const patch = cellChanges.get(`${rowId}\u0001${col.colId}`) ?? (refresh ? {} : undefined);
       if (!patch) continue;
       out ??= [];
-      out.push({ colId: col.colId, patch });
+      out.push({ col, patch });
     }
     return out;
+  }
+
+  /**
+   * Patches the cells of a pooled row that `cellChanges` touches among `cols` (see
+   * `collectRowPatches`). Only rendered cells are patched: a column without a cell in the row
+   * (outside the column window) renders fresh when it scrolls in. Returns whether any of
+   * `cols` had a patch, rendered or not.
+   */
+  private patchPooledRow(
+    entry: PooledRowEntry<TData>,
+    cols: Iterable<ResolvedColDef<TData, unknown>>,
+    cellChanges: Map<string, CellChangePatch>,
+  ): boolean {
+    const patches = this.collectRowPatches(entry.rowId, cols, cellChanges);
+    if (!patches) return false;
+    for (const { col, patch } of patches) {
+      const cellEl = entry.cellElsByColId.get(col.colId);
+      if (cellEl) this.patchPooledCell(entry, col, cellEl, patch.flash);
+    }
+    return true;
+  }
+
+  /**
+   * Renders one cell of a pooled row again from the row's current data, unless it is the
+   * cell being edited. A framework component mounted for it is registered with the row, so
+   * evicting the row destroys it. Returns whether the cell was patched.
+   */
+  private patchPooledCell(
+    entry: PooledRowEntry<TData>,
+    col: ResolvedColDef<TData, unknown>,
+    cellEl: HTMLDivElement,
+    flash?: CellFlashDirection,
+  ): boolean {
+    // Do not clobber a cell actively being edited by the user
+    if (this.editingCell?.rowId === entry.rowId && this.editingCell.colId === col.colId) {
+      return false;
+    }
+    const handleKey = `${entry.rowId}\u0001${col.colId}`;
+    this.patchSingleCellElement(cellEl, entry.node, col, handleKey, flash);
+    if (this.mountedHandleMap.has(handleKey) && !entry.cellHandleKeys.includes(handleKey)) {
+      entry.cellHandleKeys.push(handleKey);
+    }
+    return true;
   }
 
   renderHeaderGroups(): void {
@@ -2036,37 +2079,27 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (let i = 0; i < visibleSlice.length; i++) {
       if (visibleSlice[i]!.id !== this.renderedRowIds[i]) return false;
     }
-    // A changed row with an open detail panel needs that panel rendered again: leave it to
-    // renderBody, which reconciles detail panels
+    const entries: PooledRowEntry<TData>[] = [];
     for (const node of visibleSlice) {
-      if (this.rowPool.get(node.id)?.expanded && isRowChanged(cellChanges, node.id)) {
-        return false;
-      }
+      // renderBody pools every row it renders: a row without an entry is left to it
+      const entry = this.rowPool.get(node.id);
+      if (!entry) return false;
+      // A changed row with an open detail panel needs that panel rendered again: leave it to
+      // renderBody, which reconciles detail panels
+      if (entry.expanded && isRowChanged(cellChanges, node.id)) return false;
+      entries.push(entry);
     }
 
-    const flatCols = this.callbacks.getDisplayedColumnsFlat();
-    const colById = new Map<string, { col: ResolvedColDef<TData, unknown>; flatIdx: number }>();
-    flatCols.forEach((col, flatIdx) => {
-      colById.set(col.colId, { col, flatIdx });
-    });
-
-    // Keep pooled node references & row selection visuals in sync
-    visibleSlice.forEach((node, idx) => {
-      const entry = this.rowPool.get(node.id);
-      if (entry) {
-        entry.node = node;
-        entry.rowIdx = win.start + idx;
-        this.syncRowNumberCell(entry);
-        this.applyRowSpans(entry);
-        // New data can mean new row classes, also from fields that have no column
-        this.syncUserRowClasses(entry);
-      }
-      const rowEls = this.bodyViewportEl.querySelectorAll<HTMLElement>(
-        `.st-row[data-st-row-id="${escapeAttr(node.id)}"]`,
-      );
-      for (const rowEl of rowEls) {
-        // A grid nested in a detail panel can use the same row ids
-        if (!this.ownsCell(rowEl)) continue;
+    entries.forEach((entry, idx) => {
+      const node = visibleSlice[idx]!;
+      // Keep pooled node references & row selection visuals in sync
+      entry.node = node;
+      entry.rowIdx = win.start + idx;
+      this.syncRowNumberCell(entry);
+      this.applyRowSpans(entry);
+      // New data can mean new row classes, also from fields that have no column
+      this.syncUserRowClasses(entry);
+      for (const rowEl of entry.linkedRows) {
         this.applyRowHeight(rowEl, node);
         rowEl.classList.toggle('st-row-selected', node.selected);
         if (rowEl.getAttribute('role') === 'row') {
@@ -2083,44 +2116,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return true;
     }
 
-    const rowById = new Map<string, { node: RowNode<TData>; rowIdx: number }>();
-    visibleSlice.forEach((node, idx) => {
-      rowById.set(node.id, { node, rowIdx: win.start + idx });
-    });
-
-    const patches: Array<[string, CellChangePatch]> = [];
-    for (const rowId of rowById.keys()) {
-      for (const { colId, patch } of this.collectRowPatches(rowId, flatCols, cellChanges) ?? []) {
-        patches.push([`${rowId}\u0001${colId}`, patch]);
+    const colById = new Map<string, ResolvedColDef<TData, unknown>>();
+    for (const col of this.callbacks.getDisplayedColumnsFlat()) colById.set(col.colId, col);
+    for (const entry of entries) {
+      // Only the row's rendered cells: with the column window on, most columns of a wide grid
+      // have none
+      const renderedCols: ResolvedColDef<TData, unknown>[] = [];
+      for (const colId of entry.cellElsByColId.keys()) {
+        const col = colById.get(colId);
+        if (col) renderedCols.push(col);
       }
-    }
-
-    for (const [key, patch] of patches) {
-      const sep = key.indexOf('\u0001');
-      const rowId = key.slice(0, sep);
-      const colId = key.slice(sep + 1);
-      // Do not clobber a cell actively being edited by the user
-      if (
-        this.editingCell &&
-        this.editingCell.rowId === rowId &&
-        this.editingCell.colId === colId
-      ) {
-        continue;
-      }
-      const rowInfo = rowById.get(rowId);
-      const colInfo = colById.get(colId);
-      if (!rowInfo || !colInfo) continue;
-
-      const entry = this.rowPool.get(rowId);
-      const cellEl =
-        entry?.cellElsByColId.get(colId) ??
-        this.ownQuery<HTMLDivElement>(
-          this.bodyViewportEl,
-          `.st-row[data-st-row-id="${escapeAttr(rowId)}"] .st-cell[data-st-col-id="${escapeAttr(colId)}"]`,
-        );
-      if (!cellEl) continue;
-
-      this.patchSingleCellElement(cellEl, rowInfo.node, colInfo.col, key, patch.flash);
+      this.patchPooledRow(entry, renderedCols, cellChanges);
     }
 
     return true;
@@ -2148,13 +2154,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         if (colIds && !colIds.has(colId)) continue;
         const col = colById.get(colId);
         if (!col || isUtilityColumn(col)) continue;
-        if (this.editingCell?.rowId === entry.rowId && this.editingCell.colId === colId) continue;
-        const handleKey = `${entry.rowId}\u0001${colId}`;
-        this.patchSingleCellElement(cellEl, entry.node, col, handleKey);
-        if (this.mountedHandleMap.has(handleKey) && !entry.cellHandleKeys.includes(handleKey)) {
-          entry.cellHandleKeys.push(handleKey);
-        }
-        patched = true;
+        if (this.patchPooledCell(entry, col, cellEl)) patched = true;
       }
     }
     if (!rowIds && !colIds) this.renderPinnedRows();
@@ -3514,11 +3514,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   private findBodyCell(rowId: string, colId: string): HTMLDivElement | null {
+    // A pooled row holds all its rendered cells: a column it has none for is not rendered
+    // (outside the column window), so searching the DOM would only miss
     const entry = this.rowPool.get(rowId);
-    if (entry) {
-      const cell = entry.cellElsByColId.get(colId);
-      if (cell) return cell;
-    }
+    if (entry) return entry.cellElsByColId.get(colId) ?? null;
     return this.ownQuery<HTMLDivElement>(
       this.bodyViewportEl,
       `.st-row[data-st-row-id="${escapeAttr(rowId)}"] .st-cell[data-st-col-id="${escapeAttr(colId)}"]`,
@@ -3823,8 +3822,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const hasAutoHeight = this.callbacks.hasAutoHeightColumns();
 
     const flatCols = this.callbacks.getDisplayedColumnsFlat();
-    const colById = new Map<string, ResolvedColDef<TData, unknown>>();
-    for (const col of flatCols) colById.set(col.colId, col);
     this.colWindow = this.computeColumnWindow(zones.center, prevScrollLeft);
 
     const desiredLeft: HTMLElement[] = [];
@@ -3878,33 +3875,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.syncTreeRowState(entry);
 
         // Patch only specifically changed cells on this reused row
-        const rowPatches =
+        const rowPatched =
           cellChanges && cellChanges.size > 0
-            ? this.collectRowPatches(node.id, flatCols, cellChanges)
-            : undefined;
-        if (rowPatches) {
-          for (const { colId, patch } of rowPatches) {
-            if (
-              this.editingCell &&
-              this.editingCell.rowId === node.id &&
-              this.editingCell.colId === colId
-            ) {
-              continue;
-            }
-            const cellEl = entry.cellElsByColId.get(colId);
-            const col = colById.get(colId);
-            if (!cellEl || !col) continue;
-            const handleKey = `${node.id}\u0001${colId}`;
-            this.patchSingleCellElement(cellEl, node, col, handleKey, patch.flash);
-            if (this.mountedHandleMap.has(handleKey) && !entry.cellHandleKeys.includes(handleKey)) {
-              entry.cellHandleKeys.push(handleKey);
-            }
-          }
-        }
+            ? this.patchPooledRow(entry, flatCols, cellChanges)
+            : false;
 
         // Reconcile Master-Detail expansion state on reused row. An open panel of a row
         // whose data changed gets the new data (in place when its component supports it).
-        if (shouldBeExpanded && entry.expanded && rowPatches) {
+        if (shouldBeExpanded && entry.expanded && rowPatched) {
           if (entry.detailHandle?.update) {
             const detailParams: DetailCellRendererParams<TData> = {
               data: node.data,
