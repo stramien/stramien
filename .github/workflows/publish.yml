@@ -74,6 +74,14 @@ jobs:
       - name: Build libraries
         run: pnpm build
 
+      # Packs every package and runs publint, attw and a require() check on the tarballs
+      - name: Check package shape
+        run: pnpm check:packages
+
+      # Fails the release when a bundle grows past its budget in .size-limit.json
+      - name: Size limit
+        run: pnpm size
+
       - name: Test
         run: pnpm test
 

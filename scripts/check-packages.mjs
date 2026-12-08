@@ -113,7 +113,8 @@ try {
     );
     for (const [subpath, target] of Object.entries(manifest.exports ?? {})) {
       if (typeof target !== 'object' || subpath === './package.json') continue;
-      const specifier = subpath === '.' ? `@stramien/${pkg}` : `@stramien/${pkg}/${subpath.slice(2)}`;
+      const specifier =
+        subpath === '.' ? `@stramien/${pkg}` : `@stramien/${pkg}/${subpath.slice(2)}`;
       check(`${specifier}: require.resolve()`, () => {
         requireFromConsumer.resolve(specifier);
       });
