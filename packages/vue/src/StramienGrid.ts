@@ -571,7 +571,9 @@ export const StramienGrid = defineComponent({
       default: undefined,
     },
     rowSelection: {
-      type: [String, Object] as PropType<'single' | 'multiple' | RowSelectionConfig<any>>,
+      type: [String, Object, Boolean] as PropType<
+        'single' | 'multiple' | RowSelectionConfig<any> | false
+      >,
       default: undefined,
     },
     pagination: { type: Boolean as PropType<boolean | undefined>, default: undefined },

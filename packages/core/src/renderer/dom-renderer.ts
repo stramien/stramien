@@ -723,6 +723,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private filterPanel: FilterPanel<TData> | null = null;
   /** The panel shows (wide grid) or the drawer is open (narrow grid). */
   private filterPanelOpen: boolean | null = null;
+  /** The `filterPanel` config the panel was last placed with, to follow later changes. */
+  private filterPanelCfg: { position: 'left' | 'right'; open: boolean } | null = null;
   private filterDrawerOpen = false;
   private filterPanelBtn: HTMLButtonElement | null = null;
   /** `animateRows`: running row animations, cancelled by the next render. */
@@ -3793,10 +3795,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (this.filterPanel) {
         this.filterPanel.destroy();
         this.filterPanel = null;
+        this.filterPanelCfg = null;
         this.rootEl.classList.remove('st-has-filter-panel', 'st-filter-drawer-mode');
       }
       return;
     }
+    const last = this.filterPanelCfg;
+    // A new `open` in the options (updateOptions) shows or hides the panel again
+    if (this.filterPanel && last && last.open !== cfg.open) this.filterPanelOpen = cfg.open;
+    const moved = last !== null && last.position !== cfg.position;
+    this.filterPanelCfg = cfg;
     if (!this.filterPanel) {
       this.filterPanel = new FilterPanel<TData>({
         getColumns: () => this.callbacks.getFilterPanelColumns(),
@@ -3821,7 +3829,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     panel.el.hidden = !shown;
     if (drawer) {
       if (panel.el.parentElement !== this.rootEl) this.rootEl.appendChild(panel.el);
-    } else if (panel.el.parentElement !== this.mainEl) {
+    } else if (panel.el.parentElement !== this.mainEl || moved) {
       if (cfg.position === 'right') this.mainEl.appendChild(panel.el);
       else this.mainEl.insertBefore(panel.el, this.surfaceEl);
     }

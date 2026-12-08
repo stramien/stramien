@@ -1572,7 +1572,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
   excelExport?: boolean | ExcelExportParams;
 
   // Selection
-  rowSelection?: 'single' | 'multiple' | RowSelectionConfig<TData>;
+  /**
+   * Row selection: `'single'`, `'multiple'` (with checkboxes) or a `RowSelectionConfig`.
+   * `false` (or leaving it out) means no row selection. Default: off.
+   */
+  rowSelection?: 'single' | 'multiple' | RowSelectionConfig<TData> | false;
 
   // Pagination & Virtualization
   pagination?: boolean;

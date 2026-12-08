@@ -139,10 +139,6 @@ function toAggregatableNumbers(values: unknown[]): number[] {
   return out;
 }
 
-/**
- * Options the renderer reads lazily on every render. Changing one through updateOptions
- * needs a re-render but no data recomputation.
- */
 /** A copy of a filter model with every column filter normalised (see normalizeFilterModel). */
 function normalizeFilters(model: FilterModel): FilterModel {
   const out: FilterModel = {};
@@ -150,29 +146,176 @@ function normalizeFilters(model: FilterModel): FilterModel {
   return out;
 }
 
-const RENDER_ONLY_OPTION_KEYS = [
-  'getRowHeight',
-  'getRowHref',
-  'globalSearch',
-  'columnChooser',
-  'csvExport',
-  'excelExport',
-  'virtualization',
-  'detailRowHeight',
-  'detailCellRenderer',
-  'isRowMaster',
-  'expandOnRowClick',
-  'noRowsMessage',
-  'noMatchingRowsMessage',
-  'paginationPageSizeSelector',
-  'treeShowChildCount',
-  'treeIndentPx',
-  'treeExpandAllControl',
+/**
+ * What changing an option through updateOptions does, at least:
+ * - `data`: the rows change (row data, row ids, pinned rows).
+ * - `columns`: the column set is rebuilt.
+ * - `recompute`: the row pipeline (filter, sort, group, page) runs again.
+ * - `render`: the grid re-renders from the current rows, without recomputing them.
+ * - `appearance`: attributes and CSS variables on the grid root change.
+ * - `lazy`: read when it is used (an event, an edit, a menu); nothing to redo, or a
+ *   targeted refresh in updateOptions.
+ * - `initOnly`: read when the grid is created only.
+ */
+export type OptionEffect =
+  | 'data'
+  | 'columns'
+  | 'recompute'
+  | 'render'
+  | 'appearance'
+  | 'lazy'
+  | 'initOnly';
+
+/**
+ * The effect of every grid option (see OptionEffect). Exhaustive: a new GridOptions key
+ * fails the typecheck until it is classified here. updateOptions handles a changed option of
+ * each class; `undefined` means the option goes back to its default.
+ */
+export const OPTION_EFFECT = {
+  rowData: 'data',
+  getRowId: 'data',
+  pinnedTopRowData: 'data',
+  pinnedBottomRowData: 'data',
+  pinnedBottomSummary: 'data',
+
+  columnDefs: 'columns',
+  defaultColDef: 'columns',
+  columnTypes: 'columns',
+  rowSelection: 'columns',
+  masterDetail: 'columns',
+  rowNumbers: 'columns',
+
+  rowModelType: 'recompute',
+  serverSideDatasource: 'recompute',
+  treeData: 'recompute',
+  getDataPath: 'recompute',
+  treeColumnId: 'recompute',
+  groupDefaultExpanded: 'recompute',
+  groupHideGroupedColumns: 'recompute',
+  isExternalFilterPresent: 'recompute',
+  doesExternalFilterPass: 'recompute',
+  pivotMode: 'recompute',
+  pivotRowTotals: 'recompute',
+  pivotMaxColumns: 'recompute',
+  quickFilterText: 'recompute',
+  searchSyntax: 'recompute',
+  findSearchValue: 'recompute',
+  pagination: 'recompute',
+  paginationPageSize: 'recompute',
+  responsivePinning: 'recompute',
+  fitColumns: 'recompute',
+  layout: 'recompute',
+  galleryLayout: 'recompute',
+  cardLayout: 'recompute',
+
+  getRowHeight: 'render',
+  getRowHref: 'render',
+  globalSearch: 'render',
+  columnChooser: 'render',
+  csvExport: 'render',
+  excelExport: 'render',
+  virtualization: 'render',
+  detailRowHeight: 'render',
+  detailCellRenderer: 'render',
+  isRowMaster: 'render',
+  expandOnRowClick: 'render',
+  noRowsMessage: 'render',
+  noMatchingRowsMessage: 'render',
+  paginationPageSizeSelector: 'render',
+  treeShowChildCount: 'render',
+  treeIndentPx: 'render',
+  treeExpandAllControl: 'render',
+  localeText: 'render',
+  find: 'render',
+  rowGroupPanelShow: 'render',
+  pivotPanelShow: 'render',
+  filterPanel: 'render',
+  layoutToggle: 'render',
+
+  theme: 'appearance',
+  density: 'appearance',
+  loading: 'appearance',
+  rowHeight: 'appearance',
+  headerHeight: 'appearance',
+  ariaLabel: 'appearance',
+  heightMode: 'appearance',
+  maxHeight: 'appearance',
+  stickyHeader: 'appearance',
+
+  // getRowClass and rowClassRules refresh the row classes in place; plugins are synced
+  getRowClass: 'lazy',
+  rowClassRules: 'lazy',
+  plugins: 'lazy',
+  treeToggleLabel: 'lazy',
+  asyncTransactionWaitMillis: 'lazy',
+  singleClickEdit: 'lazy',
+  cellEditors: 'lazy',
+  undoRedoCellEditing: 'lazy',
+  undoRedoCellEditingLimit: 'lazy',
+  cellSelection: 'lazy',
+  cellSelectionSummary: 'lazy',
+  columnMenuInsights: 'lazy',
+  rowDragManaged: 'lazy',
+  truncatedTextTooltip: 'lazy',
+  copyHtml: 'lazy',
+  contextMenu: 'lazy',
+  getContextMenuItems: 'lazy',
+  enableCellChangeFlash: 'lazy',
+  loadingSkeleton: 'lazy',
+  animateRows: 'lazy',
+  componentMountAdapter: 'lazy',
+  rowsNearEndThreshold: 'lazy',
+  onGridReady: 'lazy',
+  onRowClicked: 'lazy',
+  onCellClicked: 'lazy',
+  onRowDragEnd: 'lazy',
+  onCellContextMenu: 'lazy',
+  onCellValueChanged: 'lazy',
+  onSelectionChanged: 'lazy',
+  onSortChanged: 'lazy',
+  onFilterChanged: 'lazy',
+  onColumnResized: 'lazy',
+  onColumnMoved: 'lazy',
+  onColumnPinned: 'lazy',
+  onColumnVisibilityChanged: 'lazy',
+  onPaginationChanged: 'lazy',
+  onStateChanged: 'lazy',
+  onRowDetailToggled: 'lazy',
+  onTreeNodeToggled: 'lazy',
+  onTreeExpansionChanged: 'lazy',
+  onPivotChanged: 'lazy',
+  onFindChanged: 'lazy',
+  onCellSelectionChanged: 'lazy',
+  onModelUpdated: 'lazy',
+  onThemeChanged: 'lazy',
+  onLocaleTextChanged: 'lazy',
+  onRowsNearEnd: 'lazy',
+
+  initialState: 'initOnly',
+  initialSortModel: 'initOnly',
+  initialFilterModel: 'initOnly',
+} as const satisfies Record<keyof GridOptions, OptionEffect>;
+
+type OptionKey = keyof typeof OPTION_EFFECT;
+
+/** The options of one effect class, in table order. */
+function optionKeys<E extends OptionEffect>(
+  effect: E,
+): { [K in OptionKey]: (typeof OPTION_EFFECT)[K] extends E ? K : never }[OptionKey][] {
+  return (Object.keys(OPTION_EFFECT) as OptionKey[]).filter(
+    (key) => OPTION_EFFECT[key] === effect,
+  ) as never;
+}
+
+/** Options the renderer reads on every render: a change re-renders without recomputing. */
+const RENDER_OPTION_KEYS = optionKeys('render');
+
+/** Render options whose toolbar or panel parts are built once and must be rebuilt. */
+const STATIC_CHROME_OPTION_KEYS = [
   'localeText',
-  'find',
-  'rowGroupPanelShow',
-  'pivotPanelShow',
-] as const satisfies readonly (keyof GridOptions)[];
+  'filterPanel',
+  'layoutToggle',
+] as const satisfies readonly (typeof RENDER_OPTION_KEYS)[number][];
 
 /** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
 function fillValueText(value: unknown): string {
@@ -3390,52 +3533,32 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => {
-        const prevRowData = this.options.rowData;
-        const prevColDefs = this.options.columnDefs;
-        const prevDefaultColDef = this.options.defaultColDef;
-        const prevColumnTypes = this.options.columnTypes;
-        const prevSelection = this.options.rowSelection;
-        const prevMasterDetail = this.options.masterDetail;
-        const prevPagination = this.options.pagination;
-        const prevPageSize = this.options.paginationPageSize;
+        // The options before this update (the merge below makes a new object). A key passed
+        // as undefined means "back to the default", but only when it was set before: an
+        // option that was never set must not undo what the api or the user changed.
+        const prev = this.options;
+        /** Whether `key` is passed and differs from its previous option value. */
+        const changed = <K extends keyof GridOptions<TData>>(
+          key: K,
+          same: (a: GridOptions<TData>[K], b: GridOptions<TData>[K]) => boolean = Object.is,
+        ): boolean => key in partial && !same(partial[key] as GridOptions<TData>[K], prev[key]);
+        /** Whether `key` is passed as undefined while it was set before. */
+        const unset = (key: keyof GridOptions<TData>): boolean =>
+          key in partial && partial[key] === undefined && prev[key] !== undefined;
+
+        const prevRowData = prev.rowData;
         const prevQuickFilter = this.quickFilterText;
         const prevTheme = this.theme;
         const prevDensity = this.density;
-        const prevRowHeight = this.options.rowHeight;
-        const prevFitColumns = Boolean(this.options.fitColumns);
         const prevLoading = this.loading;
         const prevRowModelType = this.rowModel.getMode();
         const prevDatasource = this.serverDatasource;
-        const prevPinnedTop = this.options.pinnedTopRowData;
-        const prevPinnedBottom = this.options.pinnedBottomRowData;
-        const prevPinnedSummary = this.options.pinnedBottomSummary;
-        const prevResponsivePinning = this.options.responsivePinning;
-        const prevGetRowId = this.options.getRowId;
-        const prevTreeData = this.options.treeData;
-        const prevGetDataPath = this.options.getDataPath;
-        const prevTreeColumnId = this.options.treeColumnId;
-        const prevGroupDefaultExpanded = this.options.groupDefaultExpanded;
-        const prevGroupHide = this.options.groupHideGroupedColumns;
-        const prevPivotTotals = this.options.pivotRowTotals;
-        const prevPivotMax = this.options.pivotMaxColumns;
-        const prevRowNumbers = this.options.rowNumbers;
-        const prevFindSearchValue = this.options.findSearchValue;
         // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
         // switched in the grid; only a new value applies
         const keepPivotMode =
           'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivotModeOption);
         const currentPivotMode = this.options.pivotMode;
         if ('pivotMode' in partial) this.pivotModeOption = partial.pivotMode;
-        const prevExternal = [
-          this.options.isExternalFilterPresent,
-          this.options.doesExternalFilterPass,
-        ] as const;
-        const prevRenderOnly = RENDER_ONLY_OPTION_KEYS.map((key) => this.options[key]);
-        const prevLayout = [
-          this.options.heightMode,
-          this.options.maxHeight,
-          this.options.stickyHeader,
-        ] as const;
 
         const prevSnapshot =
           this.rowModel.getMode() === 'clientSide' &&
@@ -3461,34 +3584,23 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         let needsServerFetch = false;
         let pinnedChanged = false;
 
-        if (partial.pinnedTopRowData !== undefined && partial.pinnedTopRowData !== prevPinnedTop) {
-          this.pinnedTopRows = [...partial.pinnedTopRowData];
+        if (changed('pinnedTopRowData')) {
+          this.pinnedTopRows = [...(partial.pinnedTopRowData ?? [])];
           pinnedChanged = true;
         }
-        if (
-          partial.pinnedBottomRowData !== undefined &&
-          partial.pinnedBottomRowData !== prevPinnedBottom
-        ) {
-          this.pinnedBottomRows = [...partial.pinnedBottomRowData];
+        if (changed('pinnedBottomRowData')) {
+          this.pinnedBottomRows = [...(partial.pinnedBottomRowData ?? [])];
           pinnedChanged = true;
         }
-        if (
-          partial.pinnedBottomSummary !== undefined &&
-          !shallowEqual(partial.pinnedBottomSummary, prevPinnedSummary)
-        ) {
-          pinnedChanged = true;
-        }
+        if (changed('pinnedBottomSummary', shallowEqual)) pinnedChanged = true;
 
-        if (
-          'responsivePinning' in partial &&
-          !shallowEqual(partial.responsivePinning, prevResponsivePinning)
-        ) {
+        if (changed('responsivePinning', shallowEqual)) {
           if (this.columnController.setResponsivePinning(this.options.responsivePinning)) {
             structuralChange = true;
           }
         }
 
-        if ('fitColumns' in partial && Boolean(partial.fitColumns) !== prevFitColumns) {
+        if ('fitColumns' in partial && Boolean(partial.fitColumns) !== Boolean(prev.fitColumns)) {
           this.columnController.setFitColumns(Boolean(partial.fitColumns));
           this.columnController.applyFlexWidths(this.renderer.getColumnFitWidth());
           structuralChange = true;
@@ -3498,22 +3610,26 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.undoRedoStack.setLimit(partial.undoRedoCellEditingLimit);
         }
 
-        if (partial.rowModelType !== undefined && partial.rowModelType !== prevRowModelType) {
-          this.rowModel.setMode(partial.rowModelType);
-          this.selectionController.setRetainMissing(partial.rowModelType === 'serverSide');
+        const nextRowModelType = partial.rowModelType ?? 'clientSide';
+        if (
+          (partial.rowModelType !== undefined || unset('rowModelType')) &&
+          nextRowModelType !== prevRowModelType
+        ) {
+          this.rowModel.setMode(nextRowModelType);
+          this.selectionController.setRetainMissing(nextRowModelType === 'serverSide');
           this.rowModel.resetPage();
           this.errorMessage = null;
           structuralChange = true;
-          if (partial.rowModelType === 'serverSide') {
+          if (nextRowModelType === 'serverSide') {
             needsServerFetch = true;
           }
         }
 
         if (
-          partial.serverSideDatasource !== undefined &&
-          partial.serverSideDatasource !== prevDatasource
+          (partial.serverSideDatasource !== undefined || unset('serverSideDatasource')) &&
+          (partial.serverSideDatasource ?? null) !== prevDatasource
         ) {
-          this.serverDatasource = partial.serverSideDatasource;
+          this.serverDatasource = partial.serverSideDatasource ?? null;
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
             this.options.paginationPageSize ?? 25,
@@ -3525,24 +3641,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           }
         }
 
-        if (
-          partial.rowSelection !== undefined &&
-          !shallowEqual(partial.rowSelection, prevSelection)
-        ) {
-          this.selectionController.setConfig(normalizeSelectionConfig(partial.rowSelection));
-          structuralChange = true;
+        // false and undefined both mean no selection
+        const selectionChanged = changed('rowSelection', (a, b) =>
+          !a && !b ? true : shallowEqual(a, b),
+        );
+        if (selectionChanged) {
+          this.selectionController.setConfig(normalizeSelectionConfig(this.options.rowSelection));
         }
 
         if (
-          (partial.columnDefs !== undefined && partial.columnDefs !== prevColDefs) ||
-          (partial.defaultColDef !== undefined &&
-            !shallowEqual(partial.defaultColDef, prevDefaultColDef)) ||
-          (partial.columnTypes !== undefined &&
-            !shallowEqual(partial.columnTypes, prevColumnTypes)) ||
-          (partial.rowSelection !== undefined &&
-            !shallowEqual(partial.rowSelection, prevSelection)) ||
-          (partial.masterDetail !== undefined && partial.masterDetail !== prevMasterDetail) ||
-          ('rowNumbers' in partial && !shallowEqual(partial.rowNumbers, prevRowNumbers))
+          (partial.columnDefs !== undefined && partial.columnDefs !== prev.columnDefs) ||
+          changed('defaultColDef', shallowEqual) ||
+          changed('columnTypes', shallowEqual) ||
+          selectionChanged ||
+          ('masterDetail' in partial &&
+            Boolean(partial.masterDetail) !== Boolean(prev.masterDetail)) ||
+          changed('rowNumbers', shallowEqual)
         ) {
           this.columnController.setRowNumbers(this.options.rowNumbers);
           this.columnController.setColumnDefs(
@@ -3558,8 +3672,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
 
         if (
-          (partial.pagination !== undefined && partial.pagination !== prevPagination) ||
-          (partial.paginationPageSize !== undefined && partial.paginationPageSize !== prevPageSize)
+          ('pagination' in partial && Boolean(partial.pagination) !== Boolean(prev.pagination)) ||
+          changed('paginationPageSize')
         ) {
           this.rowModel.configurePagination(
             Boolean(this.options.pagination) && !this.isCursorSource(),
@@ -3588,10 +3702,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         let externalFilterChanged = false;
         let queueFindValue: string | null = null;
         if (
-          (('isExternalFilterPresent' in partial &&
-            partial.isExternalFilterPresent !== prevExternal[0]) ||
-            ('doesExternalFilterPass' in partial &&
-              partial.doesExternalFilterPass !== prevExternal[1])) &&
+          (changed('isExternalFilterPresent') || changed('doesExternalFilterPass')) &&
           (this.externalFilterOn || this.getExternalFilter() !== null)
         ) {
           externalFilterChanged = true;
@@ -3599,11 +3710,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // Only a changed option: adapters pass every option on each update, and an unchanged
         // one must not undo what was typed in the find box. Applied after the rest of the
         // update, so the matches see the new rows and columns.
-        if ('findSearchValue' in partial && partial.findSearchValue !== prevFindSearchValue) {
+        if (changed('findSearchValue')) {
           queueFindValue = partial.findSearchValue ?? '';
         }
-        if (partial.quickFilterText !== undefined && partial.quickFilterText !== prevQuickFilter) {
-          this.quickFilterText = partial.quickFilterText;
+        if (
+          (partial.quickFilterText !== undefined || unset('quickFilterText')) &&
+          (partial.quickFilterText ?? '') !== prevQuickFilter
+        ) {
+          this.quickFilterText = partial.quickFilterText ?? '';
           this.treeFilterCollapsedIds.clear();
           this.rowModel.resetPage();
           structuralChange = true;
@@ -3613,18 +3727,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
 
         if (
-          ('treeData' in partial && Boolean(partial.treeData) !== Boolean(prevTreeData)) ||
-          ('groupDefaultExpanded' in partial &&
-            partial.groupDefaultExpanded !== prevGroupDefaultExpanded)
+          ('treeData' in partial && Boolean(partial.treeData) !== Boolean(prev.treeData)) ||
+          changed('groupDefaultExpanded')
         ) {
           this.treeExpandedOverrides.clear();
           this.treeExpandAllMode = null;
           this.treeFilterCollapsedIds.clear();
           structuralChange = true;
-        } else if (
-          ('getDataPath' in partial && partial.getDataPath !== prevGetDataPath) ||
-          ('treeColumnId' in partial && partial.treeColumnId !== prevTreeColumnId)
-        ) {
+        } else if (changed('getDataPath') || changed('treeColumnId')) {
           if (this.isHierarchyActive()) {
             structuralChange = true;
           }
@@ -3633,30 +3743,26 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // treeData, the row model type and groupHideGroupedColumns decide whether row grouping
         // applies and which columns it hides
         if (this.syncRowGroupEnv()) structuralChange = true;
-        if (
-          'groupHideGroupedColumns' in partial &&
-          partial.groupHideGroupedColumns !== prevGroupHide &&
-          this.isRowGroupingActive()
-        ) {
+        if (changed('groupHideGroupedColumns') && this.isRowGroupingActive()) {
           structuralChange = true;
         }
-        if (
-          this.isPivotActive() &&
-          (('pivotRowTotals' in partial && partial.pivotRowTotals !== prevPivotTotals) ||
-            ('pivotMaxColumns' in partial && partial.pivotMaxColumns !== prevPivotMax))
-        ) {
+        if (this.isPivotActive() && (changed('pivotRowTotals') || changed('pivotMaxColumns'))) {
           structuralChange = true;
         }
 
         if (partial.theme !== undefined) this.theme = partial.theme;
+        else if (unset('theme')) this.theme = 'auto';
         if (partial.density !== undefined) this.density = partial.density;
+        else if (unset('density')) this.density = 'default';
         if (partial.loading !== undefined) this.loading = partial.loading;
+        else if (unset('loading')) this.loading = false;
 
-        const getRowIdChanged = 'getRowId' in partial && partial.getRowId !== prevGetRowId;
+        const getRowIdChanged = changed('getRowId');
+        // Back to client-side rows: the row model takes the rows of the options again
         const rowDataChanged =
           this.rowModel.getMode() === 'clientSide' &&
-          ((partial.rowData !== undefined &&
-            (partial.rowData !== prevRowData || prevRowModelType !== 'clientSide')) ||
+          ((partial.rowData !== undefined && partial.rowData !== prevRowData) ||
+            prevRowModelType !== 'clientSide' ||
             getRowIdChanged);
         if (rowDataChanged) {
           if (partial.rowData !== undefined) {
@@ -3671,32 +3777,23 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           );
         }
 
-        const renderOnlyChanged = RENDER_ONLY_OPTION_KEYS.some(
-          (key, i) => key in partial && !shallowEqual(this.options[key], prevRenderOnly[i]),
-        );
+        const renderOnlyChanged = RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual));
+        const localeChanged = changed('localeText', shallowEqual);
+        // The toolbar, pagination and filter panel toggle are built once; rebuild them with
+        // the new text or controls
+        if (STATIC_CHROME_OPTION_KEYS.some((key) => changed(key, shallowEqual))) {
+          this.renderer.resetStaticChrome();
+        }
 
-        const localeChanged =
-          'localeText' in partial &&
-          !shallowEqual(
-            this.options.localeText,
-            prevRenderOnly[RENDER_ONLY_OPTION_KEYS.indexOf('localeText')],
-          );
-        // The toolbar and pagination are built once; rebuild them with the new text
-        if (localeChanged) this.renderer.resetStaticChrome();
-
-        const rowSizingChanged =
-          this.density !== prevDensity ||
-          ('rowHeight' in partial && partial.rowHeight !== prevRowHeight);
+        const rowSizingChanged = this.density !== prevDensity || changed('rowHeight');
         const layoutChanged =
-          ('heightMode' in partial && partial.heightMode !== prevLayout[0]) ||
-          ('maxHeight' in partial && partial.maxHeight !== prevLayout[1]) ||
-          ('stickyHeader' in partial && !shallowEqual(partial.stickyHeader, prevLayout[2]));
+          changed('heightMode') || changed('maxHeight') || changed('stickyHeader', shallowEqual);
         if (
           this.theme !== prevTheme ||
           rowSizingChanged ||
           layoutChanged ||
-          partial.headerHeight !== undefined ||
-          partial.ariaLabel !== undefined ||
+          changed('headerHeight') ||
+          changed('ariaLabel') ||
           localeChanged
         ) {
           this.applyAppearance();

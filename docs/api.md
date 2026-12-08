@@ -99,7 +99,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `rowSelection` | `'single' \| 'multiple' \| RowSelectionConfig<TData>` | `undefined` | Enables row selection. Config: `{ mode, checkboxes?, headerCheckbox?, selectAll?: 'all' \| 'filtered' \| 'currentPage', enableClickSelection?, isRowSelectable? }`. |
+| `rowSelection` | `'single' \| 'multiple' \| RowSelectionConfig<TData> \| false` | `undefined` | Enables row selection; `false` turns it off. Config: `{ mode, checkboxes?, headerCheckbox?, selectAll?: 'all' \| 'filtered' \| 'currentPage', enableClickSelection?, isRowSelectable? }`. |
 | `pagination` | `boolean` | `false` | Enables client-side or server-side pagination bar. |
 | `paginationPageSize` | `number` | `25` | Rows per page. |
 | `paginationPageSizeSelector` | `number[] \| false` | `[10, 25, 50, 100]` | Page size dropdown options, or `false` to hide. |
@@ -251,7 +251,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `setRowData(rows)` — Replaces all client-side rows. With `getRowId`, only the cells whose value changed are updated (see [Live Data Updates](./guides.md#2-live-data-updates)).
 - `applyTransaction({ add?, addIndex?, update?, remove? })` — Incrementally mutates rows with surgical in-place cell patching and change flashing; returns `{ add, update, remove }` affected `RowNode`s.
 - `applyTransactionAsync(tx, callback?)` / `flushAsyncTransactions()` — Queues transactions and applies them together after `asyncTransactionWaitMillis` (default 50 ms), merged per row id with `getRowId`. The queue is held while the page is hidden. See [Live Data Updates](./guides.md#2-live-data-updates).
-- `setColumnDefs(columnDefs)` / `updateOptions(partial)` — Dynamically updates columns or options. Column changes the user (or the API) made — width, order, pinning, visibility — are kept for columns that still exist; `resetState()` clears them.
+- `setColumnDefs(columnDefs)` / `updateOptions(partial)` — Dynamically updates columns or options. Column changes the user (or the API) made — width, order, pinning, visibility — are kept for columns that still exist; `resetState()` clears them. Every option can be changed this way, except `initialState`, `initialSortModel` and `initialFilterModel`, which only apply when the grid is created. An option passed as `undefined` goes back to its default (for example `rowSelection`, `pagination`, `paginationPageSize`, `masterDetail`, `pinnedTopRowData`, `theme`, `density`, `loading`, `rowModelType`, `serverSideDatasource` and `quickFilterText`), so a prop that a framework adapter drops turns the feature off. `rowData`, `columnDefs` and `layout` passed as `undefined` are ignored.
 - `getRowNode(id)` / `getDisplayedRows()` / `getFilteredRowCount()` / `getTotalRowCount()`
 - `getFilteredRows()` / `getAllRows()` — The row nodes that match the filters and the search, over all pages, and all row nodes the grid holds. `getDisplayedRows()` is the current page, with group rows. In the server-side row model the grid holds only the rows it loaded, so both return those, while `getFilteredRowCount()` is the total the server reported.
 - `hasMoreRows()` — Whether the server has matching rows the grid has not loaded: rows on other pages of a server-side datasource, or a next page of a cursor datasource, whose total the grid does not know. Always `false` in the client-side row model.

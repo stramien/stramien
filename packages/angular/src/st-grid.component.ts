@@ -154,9 +154,9 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
   readonly columnChooser = input<boolean | undefined>(undefined);
   readonly csvExport = input<boolean | CsvExportParams | undefined>(undefined);
   readonly excelExport = input<boolean | ExcelExportParams | undefined>(undefined);
-  readonly rowSelection = input<'single' | 'multiple' | RowSelectionConfig<TData> | undefined>(
-    undefined,
-  );
+  readonly rowSelection = input<
+    'single' | 'multiple' | RowSelectionConfig<TData> | false | undefined
+  >(undefined);
   readonly pagination = input<boolean | undefined>(undefined);
   readonly paginationPageSize = input<number | undefined>(undefined);
   readonly paginationPageSizeSelector = input<number[] | false | undefined>(undefined);
