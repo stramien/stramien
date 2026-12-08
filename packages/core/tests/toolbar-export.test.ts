@@ -95,6 +95,38 @@ describe('export labels and confirmation', () => {
     expect(labels).toContain('Export all rows to Excel');
   });
 
+  it('labels the context menu export as a selection export with onlySelected', () => {
+    const { el, api } = setup({
+      contextMenu: true,
+      rowSelection: 'multiple',
+      csvExport: { onlySelected: true },
+      excelExport: { onlySelected: true },
+    });
+    api.selectRow('2');
+    rightClick(el.querySelector<HTMLElement>('.st-cell[data-st-col-id="a"]')!);
+    const labels = menuItems(el);
+    expect(labels).toContain('Export selected rows as CSV');
+    expect(labels).toContain('Export selected rows to Excel');
+    expect(labels.join('|')).not.toContain('all rows');
+    const item = [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')].find(
+      (b) => b.textContent?.includes('CSV'),
+    )!;
+    item.click();
+    expect(announced(el)).toContain('Exported 1 row to export.csv');
+  });
+
+  it('labels each export item by its own config', () => {
+    const { el } = setup({
+      contextMenu: true,
+      rowSelection: 'multiple',
+      excelExport: { onlySelected: true },
+    });
+    rightClick(el.querySelector<HTMLElement>('.st-cell[data-st-col-id="a"]')!);
+    const labels = menuItems(el);
+    expect(labels).toContain('Export all rows as CSV');
+    expect(labels).toContain('Export selected rows to Excel');
+  });
+
   it('announces a toolbar CSV export with its row count and shows a short status', () => {
     vi.useFakeTimers();
     const { el } = setup({

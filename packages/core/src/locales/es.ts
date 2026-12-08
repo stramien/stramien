@@ -219,6 +219,8 @@ export const es: CompleteLocaleText = {
   contextMenuCopyWithHeaders: 'Copiar con encabezados',
   contextMenuExportCsv: 'Exportar todas las filas a CSV',
   contextMenuExportExcel: 'Exportar todas las filas a Excel',
+  contextMenuExportSelectedCsv: 'Exportar las filas seleccionadas a CSV',
+  contextMenuExportSelectedExcel: 'Exportar las filas seleccionadas a Excel',
 
   // Screen reader announcements
   copied: 'Copiado al portapapeles',

@@ -231,6 +231,8 @@ export const fr: CompleteLocaleText = {
   contextMenuCopyWithHeaders: 'Copier avec les en-têtes',
   contextMenuExportCsv: 'Exporter toutes les lignes en CSV',
   contextMenuExportExcel: 'Exporter toutes les lignes vers Excel',
+  contextMenuExportSelectedCsv: 'Exporter les lignes sélectionnées en CSV',
+  contextMenuExportSelectedExcel: 'Exporter les lignes sélectionnées vers Excel',
 
   // Screen reader announcements
   copied: 'Copié dans le presse-papiers',

@@ -223,6 +223,8 @@ export const de: CompleteLocaleText = {
   contextMenuCopyWithHeaders: 'Mit Spaltenüberschriften kopieren',
   contextMenuExportCsv: 'Alle Zeilen als CSV exportieren',
   contextMenuExportExcel: 'Alle Zeilen nach Excel exportieren',
+  contextMenuExportSelectedCsv: 'Ausgewählte Zeilen als CSV exportieren',
+  contextMenuExportSelectedExcel: 'Ausgewählte Zeilen nach Excel exportieren',
 
   // Screen reader announcements
   copied: 'In die Zwischenablage kopiert',

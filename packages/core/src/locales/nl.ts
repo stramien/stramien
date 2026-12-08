@@ -220,6 +220,8 @@ export const nl: CompleteLocaleText = {
   contextMenuCopyWithHeaders: 'Kopiëren met kolomnamen',
   contextMenuExportCsv: 'Alle rijen als CSV exporteren',
   contextMenuExportExcel: 'Alle rijen naar Excel exporteren',
+  contextMenuExportSelectedCsv: 'Geselecteerde rijen als CSV exporteren',
+  contextMenuExportSelectedExcel: 'Geselecteerde rijen naar Excel exporteren',
 
   // Screen reader announcements
   copied: 'Gekopieerd naar het klembord',

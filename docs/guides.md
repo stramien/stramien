@@ -650,7 +650,7 @@ A function that returns nothing gives that cell no tooltip of its own (cut-off t
 
 ## 18. Context Menu
 
-`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export all rows as CSV** (not with server-side rows, unless `csvExport` is set), and **Export all rows to Excel** with `excelExport`. The export items act on the whole grid (the rows that pass the filters), not on the selected cells. Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
+`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export all rows as CSV** (not with server-side rows, unless `csvExport` is set), and **Export all rows to Excel** with `excelExport`. The export items act on the whole grid (the rows that pass the filters), not on the selected cells. When `csvExport` or `excelExport` is `{ onlySelected: true }`, that item exports only the selected rows and reads **Export selected rows as CSV** or **Export selected rows to Excel** (`contextMenuExportSelectedCsv` / `contextMenuExportSelectedExcel` in `localeText`). Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
 
 To add your own items, use `getContextMenuItems`. It gets the cell (`data`, `node`, `colDef`, `value`, `rowIndex`, `api`) and the default items, and turns the menu on by itself:
 

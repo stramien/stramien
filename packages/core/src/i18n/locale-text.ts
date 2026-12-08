@@ -302,6 +302,8 @@ export const DEFAULT_LOCALE_TEXT = {
   contextMenuCopyWithHeaders: 'Copy with headers',
   contextMenuExportCsv: 'Export all rows as CSV',
   contextMenuExportExcel: 'Export all rows to Excel',
+  contextMenuExportSelectedCsv: 'Export selected rows as CSV',
+  contextMenuExportSelectedExcel: 'Export selected rows to Excel',
 
   // Screen reader announcements
   copied: 'Copied to clipboard',

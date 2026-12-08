@@ -550,6 +550,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
         return this.exportExcel(cfg);
       },
+      isExportOnlySelected: (kind) => {
+        const cfg = kind === 'csv' ? this.options.csvExport : this.options.excelExport;
+        return typeof cfg === 'object' && cfg !== null && Boolean(cfg.onlySelected);
+      },
       onResetState: () => this.api.resetState(),
       onRetryServerSide: () => this.api.refreshServerSide(),
       onCommitCellEdit: (rowId, colId, value, textEditorType) =>
@@ -733,11 +737,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       : this.columnController.getAllColumnsInDisplayOrder();
   }
 
-  /**
-   * The rows CSV and Excel export write: with row grouping the data rows in group order,
-   * collapsed groups included, and no group rows (the grouped columns, exported even while
-   * hidden by grouping, carry the keys); with server-side rows the loaded ones.
-   */
   /** Downloads the export rows as CSV; returns the file name and how many rows it holds. */
   private exportCsv(params?: CsvExportParams): ExportOutcome | null {
     if (typeof document === 'undefined' || typeof Blob === 'undefined') return null;
@@ -773,6 +772,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return onlySelected ? rows.filter((r) => r.selected).length : rows.length;
   }
 
+  /**
+   * The rows CSV and Excel export write: with row grouping the data rows in group order,
+   * collapsed groups included, and no group rows (the grouped columns, exported even while
+   * hidden by grouping, carry the keys); with server-side rows the loaded ones.
+   */
   private getExportRows(): RowNode<TData>[] {
     if (this.rowModel.getMode() === 'serverSide') return this.rowModel.getDisplayedNodes();
     // Pivot mode: the pivot table, every group row in order (the data rows are not in it)

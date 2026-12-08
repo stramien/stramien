@@ -294,6 +294,8 @@ export interface RendererCallbacks<TData> {
   onExportCsv: () => ExportOutcome | null;
   /** Starts the Excel download; settles once the workbook is built and handed to the browser. */
   onExportExcel: () => Promise<ExportOutcome | null>;
+  /** Whether that export's config has `onlySelected`, so its menu item names the selection. */
+  isExportOnlySelected: (kind: 'csv' | 'excel') => boolean;
   onResetState: () => void;
   onRetryServerSide: () => void;
   /**
@@ -4940,10 +4942,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
           }
         };
       } else if (item === 'exportCsv') {
-        label = this.t('contextMenuExportCsv');
+        label = this.t(
+          this.callbacks.isExportOnlySelected('csv')
+            ? 'contextMenuExportSelectedCsv'
+            : 'contextMenuExportCsv',
+        );
         run = () => this.exportCsv();
       } else if (item === 'exportExcel') {
-        label = this.t('contextMenuExportExcel');
+        label = this.t(
+          this.callbacks.isExportOnlySelected('excel')
+            ? 'contextMenuExportSelectedExcel'
+            : 'contextMenuExportExcel',
+        );
         run = () => this.exportExcel();
       } else if (typeof item === 'object' && item) {
         label = item.label;
