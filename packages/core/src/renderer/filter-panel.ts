@@ -162,7 +162,7 @@ export class FilterPanel<TData> {
     if (sig !== this.sectionSig) {
       this.sectionSig = sig;
       this.sections.clear();
-      this.bodyEl.innerHTML = '';
+      this.bodyEl.replaceChildren();
       for (const { col, kind } of columns) {
         const section = this.createSection(col, kind);
         this.sections.set(col.colId, section);
@@ -340,7 +340,7 @@ export class FilterPanel<TData> {
         document.activeElement instanceof HTMLInputElement && list.contains(document.activeElement)
           ? document.activeElement.value
           : null;
-      list.innerHTML = '';
+      list.replaceChildren();
       for (const { key, count } of shown) {
         const label = document.createElement('label');
         label.className = 'st-filter-value';
@@ -439,7 +439,7 @@ export class FilterPanel<TData> {
   private showCustom(custom: HTMLElement, colId: string): void {
     if (!custom.hidden && custom.childElementCount > 0) return;
     custom.hidden = false;
-    custom.innerHTML = '';
+    custom.replaceChildren();
     const text = document.createElement('span');
     text.textContent = this.deps.t('filterPanelCustom');
     const clear = document.createElement('button');

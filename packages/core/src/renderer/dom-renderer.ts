@@ -147,6 +147,14 @@ import {
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
+import {
+  CHEVRON_ICON,
+  DRAG_ICON,
+  FILTER_ICON,
+  MENU_ICON,
+  SEARCH_ICON,
+  svgIcon,
+} from './svg-icon.js';
 import { VirtualHeightIndex } from './virtual-height-index.js';
 
 export type RenderBodyMode = 'full' | 'scroll' | 'expand' | 'data';
@@ -421,16 +429,10 @@ export interface RendererCallbacks<TData> {
   getPluginToolbarItems: () => GridPluginToolbarItem[];
 }
 
-const SEARCH_ICON_SVG = `<svg class="st-search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M9 3.5a5.5 5.5 0 1 0 3.47 9.77l3.63 3.63a.75.75 0 1 0 1.06-1.06l-3.63-3.63A5.5 5.5 0 0 0 9 3.5ZM5 9a4 4 0 1 1 8 0 4 4 0 0 1-8 0Z" fill="currentColor"/></svg>`;
-const FILTER_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 3.25A.75.75 0 0 1 2.75 2.5h10.5a.75.75 0 0 1 .58 1.22L9.75 8.75v3.75a.75.75 0 0 1-1.15.63l-2-1.25a.75.75 0 0 1-.35-.63V8.75L2.17 3.72A.75.75 0 0 1 2 3.25Z" fill="currentColor"/></svg>`;
-const MENU_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="3.5" r="1.25" fill="currentColor"/><circle cx="8" cy="8" r="1.25" fill="currentColor"/><circle cx="8" cy="12.5" r="1.25" fill="currentColor"/></svg>`;
 /** Space between gallery cards (px), across and down. */
 const GALLERY_GAP = 14;
 /** How long the toolbar shows the confirmation of an export. */
 const EXPORT_STATUS_MS = 4000;
-
-const DRAG_ICON_SVG = `<svg width="12" height="14" viewBox="0 0 12 14" fill="none" aria-hidden="true"><circle cx="4" cy="3" r="1.2" fill="currentColor"/><circle cx="8" cy="3" r="1.2" fill="currentColor"/><circle cx="4" cy="7" r="1.2" fill="currentColor"/><circle cx="8" cy="7" r="1.2" fill="currentColor"/><circle cx="4" cy="11" r="1.2" fill="currentColor"/><circle cx="8" cy="11" r="1.2" fill="currentColor"/></svg>`;
-const CHEVRON_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6 3.75 10.25 8 6 12.25" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 let popoverIdCounter = 0;
 
@@ -894,7 +896,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   private buildShell(): void {
-    this.host.innerHTML = '';
+    this.host.replaceChildren();
 
     this.rootEl = document.createElement('div');
     this.rootEl.className = 'st-grid';
@@ -1557,13 +1559,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.headerRootEl.setAttribute('aria-rowindex', String(groupRows.length + 1));
     if (groupRows.length === 0) {
       this.headerGroupsRootEl.hidden = true;
-      this.headerGroupsRootEl.innerHTML = '';
+      this.headerGroupsRootEl.replaceChildren();
       this.refreshCachedSyncCenterEls();
       return;
     }
 
     this.headerGroupsRootEl.hidden = false;
-    this.headerGroupsRootEl.innerHTML = '';
+    this.headerGroupsRootEl.replaceChildren();
     const zones = this.callbacks.getColumnsByZone();
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     const flatIndexById = new Map<string, number>();
@@ -1716,7 +1718,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.pinnedRowDom.delete(container);
       if (container.hidden && !container.firstChild) return false;
       container.hidden = true;
-      container.innerHTML = '';
+      container.replaceChildren();
       return true;
     }
 
@@ -1758,7 +1760,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
 
     container.hidden = false;
-    container.innerHTML = '';
+    container.replaceChildren();
     const built: PinnedRowDom[] = [];
 
     rows.forEach((pinnedRow, pinnedIdx) => {
@@ -2326,7 +2328,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       active instanceof HTMLElement && active !== cellEl && cellEl.contains(active);
     const focusedAction = focusInside ? active.dataset.stAction : undefined;
 
-    if (!updateInPlace) cellEl.innerHTML = '';
+    if (!updateInPlace) cellEl.replaceChildren();
     cellEl.classList.toggle('st-cell-editable', this.callbacks.isCellEditable(node, col));
     this.populateBodyCellContent(
       cellEl,
@@ -2425,11 +2427,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.toolbarEl.hidden = false;
 
     if (!this.toolbarBuilt) {
-      this.toolbarEl.innerHTML = '';
+      this.toolbarEl.replaceChildren();
 
       const box = document.createElement('div');
       box.className = 'st-search-box';
-      box.innerHTML = SEARCH_ICON_SVG;
+      box.replaceChildren(svgIcon(SEARCH_ICON));
 
       const input = document.createElement('input');
       input.type = 'search';
@@ -2750,9 +2752,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const focusedControl =
       active && this.headerRootEl.contains(active) ? this.headerControlOf(active) : null;
 
-    this.headerLeftEl.innerHTML = '';
-    this.headerCenterInnerEl.innerHTML = '';
-    this.headerRightEl.innerHTML = '';
+    this.headerLeftEl.replaceChildren();
+    this.headerCenterInnerEl.replaceChildren();
+    this.headerRightEl.replaceChildren();
 
     let flatIdx = 0;
     const renderZone = (cols: ResolvedColDef<TData, unknown>[], container: HTMLElement) => {
@@ -2977,7 +2979,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       filterBtn.tabIndex = -1;
       filterBtn.setAttribute('aria-label', this.t('filterColumn', { column: col.headerName }));
       filterBtn.setAttribute('aria-haspopup', 'dialog');
-      filterBtn.innerHTML = FILTER_ICON_SVG;
+      filterBtn.replaceChildren(svgIcon(FILTER_ICON));
       if (filterModel[col.colId]) {
         filterBtn.classList.add('st-active');
       }
@@ -2994,7 +2996,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     menuBtn.tabIndex = -1;
     menuBtn.setAttribute('aria-label', this.t('columnActions', { column: col.headerName }));
     menuBtn.setAttribute('aria-haspopup', 'menu');
-    menuBtn.innerHTML = MENU_ICON_SVG;
+    menuBtn.replaceChildren(svgIcon(MENU_ICON));
     menuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.openColumnMenuPopover(col, menuBtn);
@@ -3392,9 +3394,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     this.floatingLayoutSignature = signature;
     this.floatingControls.clear();
-    this.floatingLeftEl.innerHTML = '';
-    this.floatingCenterInnerEl.innerHTML = '';
-    this.floatingRightEl.innerHTML = '';
+    this.floatingLeftEl.replaceChildren();
+    this.floatingCenterInnerEl.replaceChildren();
+    this.floatingRightEl.replaceChildren();
 
     this.floatingSummaryCells.clear();
     const buildZone = (
@@ -3609,7 +3611,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const signature = `${multi ?? ''}\u0001${more ? 'more' : ''}\u0001${values.join('\u0001')}`;
     if (select.dataset.stOptions !== signature) {
       select.dataset.stOptions = signature;
-      select.innerHTML = '';
+      select.replaceChildren();
       const add = (value: string, text: string, hidden = false) => {
         const opt = document.createElement('option');
         opt.value = value;
@@ -3845,9 +3847,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const clearToOverlay = (): SuspendedEdit | null => {
       const suspended = this.editingCell?.suspend() ?? null;
       this.destroyMountedComponents();
-      this.bodyLeftEl.innerHTML = '';
-      this.bodyCenterInnerEl.innerHTML = '';
-      this.bodyRightEl.innerHTML = '';
+      this.bodyLeftEl.replaceChildren();
+      this.bodyCenterInnerEl.replaceChildren();
+      this.bodyRightEl.replaceChildren();
       this.resetZoneVirtualPadding();
       this.linkedBodyRows = [];
       this.renderedRowIds = [];
@@ -3860,7 +3862,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (errorMessage) {
       const suspended = clearToOverlay();
       this.overlayEl.hidden = false;
-      this.overlayEl.innerHTML = '';
+      this.overlayEl.replaceChildren();
       const msg = document.createElement('span');
       msg.textContent = errorMessage;
       const retryBtn = document.createElement('button');
@@ -3883,7 +3885,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (loading && rows.length === 0) {
       const suspended = clearToOverlay();
       this.overlayEl.hidden = false;
-      this.overlayEl.innerHTML = '';
+      this.overlayEl.replaceChildren();
       const msg = document.createElement('span');
       msg.textContent = this.t('loading');
       this.overlayEl.appendChild(msg);
@@ -3894,7 +3896,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const suspended = clearToOverlay();
       this.scheduleVisibleEndCheck();
       this.overlayEl.hidden = false;
-      this.overlayEl.innerHTML = '';
+      this.overlayEl.replaceChildren();
       const msg = document.createElement('span');
       msg.textContent =
         totalRows > 0
@@ -3976,9 +3978,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     } else {
       suspended = this.editingCell?.suspend() ?? null;
       this.destroyMountedComponents();
-      this.bodyLeftEl.innerHTML = '';
-      this.bodyCenterInnerEl.innerHTML = '';
-      this.bodyRightEl.innerHTML = '';
+      this.bodyLeftEl.replaceChildren();
+      this.bodyCenterInnerEl.replaceChildren();
+      this.bodyRightEl.replaceChildren();
     }
 
     this.overlayEl.hidden = true;
@@ -4536,7 +4538,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (group.dataset.stSig === sig) return;
     group.dataset.stSig = sig;
     const hadFocus = group.contains(document.activeElement);
-    group.innerHTML = '';
+    group.replaceChildren();
     for (const layout of layouts) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -4572,7 +4574,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     btn.type = 'button';
     btn.className = 'st-row-drag-handle';
     btn.tabIndex = -1;
-    btn.innerHTML = DRAG_ICON_SVG;
+    btn.replaceChildren(svgIcon(DRAG_ICON));
     btn.setAttribute('aria-label', this.t('rowDragHandle'));
     this.syncRowDragHandle(btn, this.callbacks.getRowDragBlockedReason());
     btn.addEventListener('pointerdown', (e) => this.startRowDrag(rowId, e));
@@ -5093,7 +5095,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.closeContextMenu(false);
     this.closePopover();
     const menu = this.contextMenuEl;
-    menu.innerHTML = '';
+    menu.replaceChildren();
     const list = document.createElement('div');
     list.className = 'st-menu-list';
     list.setAttribute('role', 'menu');
@@ -5280,7 +5282,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     } else {
       menu.hidden = true;
     }
-    menu.innerHTML = '';
+    menu.replaceChildren();
     if ((restoreFocus || hadFocus) && cell.isConnected) cell.focus({ preventScroll: true });
   }
 
@@ -5451,7 +5453,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     btn.className = 'st-tree-expand-all-btn';
     // Not a tab stop: the tree column's menu has Expand all / Collapse all for the keyboard
     btn.tabIndex = -1;
-    btn.innerHTML = CHEVRON_ICON_SVG;
+    btn.replaceChildren(svgIcon(CHEVRON_ICON));
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.callbacks.getTreeExpandAllState().allExpanded) {
@@ -5493,7 +5495,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     btn.tabIndex = -1;
     btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
     btn.setAttribute('aria-label', label);
-    btn.innerHTML = CHEVRON_ICON_SVG;
+    btn.replaceChildren(svgIcon(CHEVRON_ICON));
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onToggleTreeNodeExpanded(rowId);
@@ -5878,7 +5880,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.surfaceEl.appendChild(this.loadMoreErrorEl);
     }
     const el = this.loadMoreErrorEl;
-    el.innerHTML = '';
+    el.replaceChildren();
     const msg = document.createElement('span');
     msg.textContent = message;
     const retry = document.createElement('button');
@@ -6273,7 +6275,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           'aria-label',
           this.t(expanded ? 'collapseRowDetails' : 'expandRowDetails'),
         );
-        btn.innerHTML = CHEVRON_ICON_SVG;
+        btn.replaceChildren(svgIcon(CHEVRON_ICON));
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
           this.callbacks.onToggleRowExpanded(entry.rowId);
@@ -6422,7 +6424,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const listeners = new AbortController();
 
     cellEl.classList.add('st-cell-editing');
-    cellEl.innerHTML = '';
+    cellEl.replaceChildren();
 
     /** The editor's DOM root inside the cell; refreshing the cell is skipped once it is gone. */
     let root: HTMLElement;
@@ -6792,7 +6794,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       destroyEditor();
       cellEl.classList.remove('st-cell-editing');
       if (refresh) {
-        cellEl.innerHTML = '';
+        cellEl.replaceChildren();
         const latestNode = api.getRowNode(rowId) ?? node;
         this.populateBodyCellContent(cellEl, latestNode, col, handleKey);
       }
@@ -7340,7 +7342,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.surfaceEl.appendChild(this.rangeSummaryEl);
     }
     const el = this.rangeSummaryEl;
-    el.innerHTML = '';
+    el.replaceChildren();
     const add = (label: string, value: string) => {
       const part = document.createElement('span');
       part.className = 'st-range-summary-item';
@@ -7867,7 +7869,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // stolen; build it again when the page-size selector comes or goes
     // (`paginationPageSizeSelector` changed at runtime)
     if (!this.paginationBuilt || sizes.length > 0 !== (this.paginationSelectEl !== null)) {
-      this.paginationEl.innerHTML = '';
+      this.paginationEl.replaceChildren();
 
       const leftGroup = document.createElement('div');
       leftGroup.className = 'st-pagination-group';
@@ -7943,7 +7945,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     if (this.paginationSelectEl && sizesKey !== this.paginationSizesKey) {
       this.paginationSizesKey = sizesKey;
-      this.paginationSelectEl.innerHTML = '';
+      this.paginationSelectEl.replaceChildren();
       for (const size of sizes) {
         const opt = document.createElement('option');
         opt.value = String(size);
@@ -8643,7 +8645,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     a11y?: { role: 'menu' | 'dialog'; label: string },
     returnTo?: HeaderControlRole,
   ): void {
-    this.popoverEl.innerHTML = '';
+    this.popoverEl.replaceChildren();
     this.popoverEl.appendChild(content);
     if (a11y) {
       this.popoverEl.setAttribute('role', a11y.role);
@@ -9079,7 +9081,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     listEl.className = 'st-set-list';
 
     const renderList = (query: string) => {
-      listEl.innerHTML = '';
+      listEl.replaceChildren();
       const q = query.trim().toLowerCase();
       const dataCols = this.callbacks
         .getAllColumns()
@@ -9717,7 +9719,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       };
 
       const renderOptions = (query: string) => {
-        listEl.innerHTML = '';
+        listEl.replaceChildren();
         const matches = matchesFor(query);
         const shown = Math.min(matches.length, SET_FILTER_LIST_CAP);
         for (let i = 0; i < shown; i++) {
@@ -9906,6 +9908,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.destroyMountedComponents();
     this.detailResizeObserver = null;
     this.pageLayout = null;
-    this.host.innerHTML = '';
+    this.host.replaceChildren();
   }
 }
