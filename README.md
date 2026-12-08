@@ -238,6 +238,40 @@ const grid = createGrid(document.getElementById('grid')!, {
 });
 ```
 
+## ESM Only
+
+The packages ship as ES modules only. There is no CommonJS build: the export maps have `types`, `import` and `default` conditions and no `require` condition (`@stramien/angular`, built by ng-packagr, has `types` and `default`). Vite, webpack 5, Next.js and the Angular CLI load them without any setup, and Node 22.12 and later can also `require()` them.
+
+Vitest works out of the box. Jest does not: it runs tests as CommonJS and leaves `node_modules` untransformed, so the first test stops with `Must use import to load ES Module`. There are two ways around that.
+
+The first is to run Jest in ESM mode. Start it with `NODE_OPTIONS=--experimental-vm-modules npx jest` and write the tests with `import` (`.mjs` files, or `.js` files in a package with `"type": "module"`). TypeScript tests also need ESM output from their transform, such as ts-jest's `useESM` option; see Jest's [ECMAScript Modules](https://jestjs.io/docs/ecmascript-modules) page.
+
+The second is to have Babel turn the Stramien packages into CommonJS. Stop Jest from skipping `@stramien/*` in `node_modules` and transform their `.js` and `.mjs` files with `babel-jest`:
+
+```js
+// jest.config.cjs
+module.exports = {
+  testEnvironment: 'jsdom',
+  transform: {
+    '^.+\\.m?js$': 'babel-jest',
+    // plus your TypeScript transform, e.g. '^.+\\.tsx?$': 'ts-jest'
+  },
+  // Works for npm and Yarn (node_modules/@stramien/...) and pnpm (node_modules/.pnpm/@stramien+...)
+  transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm/)?@stramien)'],
+  // Jest cannot parse CSS, so map `import '@stramien/core/styles.css'` to an empty module
+  moduleNameMapper: { '\\.css$': '<rootDir>/style-stub.cjs' },
+};
+```
+
+```js
+// babel.config.cjs: a project-wide config, because .babelrc files do not apply to node_modules
+module.exports = {
+  presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+};
+```
+
+`style-stub.cjs` holds one line, `module.exports = {};`. ESM mode needs the same `moduleNameMapper` entry if your tests import the stylesheet. Presets that set their own `transformIgnorePatterns`, such as `jest-preset-angular`, need `@stramien` added to the exceptions in their pattern.
+
 ## Documentation
 
 | Guide | Contents |
