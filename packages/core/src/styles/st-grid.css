@@ -93,30 +93,36 @@
     accent-color: var(--st-accent);
   }
 
-  /* Fallback for browsers without light-dark() when theme is auto */
-  @media (prefers-color-scheme: dark) {
-    .st-grid:not([data-st-theme="light"]):not([data-st-theme="inherit"]) {
-      --st-bg: var(--st-bg-dark);
-      --st-surface: var(--st-surface-dark);
-      --st-surface-elevated: var(--st-surface-elevated-dark);
-      --st-row-odd: var(--st-row-odd-dark);
-      --st-row-even: var(--st-row-even-dark);
-      --st-row-hover: var(--st-row-hover-dark);
-      --st-row-selected: var(--st-row-selected-dark);
-      --st-row-selected-hover: var(--st-row-selected-hover-dark);
-      --st-border-color: var(--st-border-dark);
-      --st-border-strong: var(--st-border-strong-dark);
-      --st-text-primary: var(--st-text-primary-dark);
-      --st-text-secondary: var(--st-text-secondary-dark);
-      --st-accent: var(--st-accent-dark);
-      --st-accent-subtle: var(--st-accent-subtle-dark);
-      --st-shadow-color: var(--st-shadow-dark);
-      --st-success: var(--st-success-dark);
-      --st-info: var(--st-info-dark);
-      --st-warning: var(--st-warning-dark);
-      --st-danger: var(--st-danger-dark);
-      --st-purple: var(--st-purple-dark);
-      --st-scrollbar-thumb: var(--st-scrollbar-thumb-dark);
+  /*
+   * Fallback for browsers without light-dark() when theme is auto. Only there: its selector
+   * outranks the light-dark() rule below, so outside @supports not it would pin every token to
+   * its -dark value under OS dark even when the grid's color-scheme is forced to light.
+   */
+  @supports not (color: light-dark(white, black)) {
+    @media (prefers-color-scheme: dark) {
+      .st-grid:not([data-st-theme="light"]):not([data-st-theme="inherit"]) {
+        --st-bg: var(--st-bg-dark);
+        --st-surface: var(--st-surface-dark);
+        --st-surface-elevated: var(--st-surface-elevated-dark);
+        --st-row-odd: var(--st-row-odd-dark);
+        --st-row-even: var(--st-row-even-dark);
+        --st-row-hover: var(--st-row-hover-dark);
+        --st-row-selected: var(--st-row-selected-dark);
+        --st-row-selected-hover: var(--st-row-selected-hover-dark);
+        --st-border-color: var(--st-border-dark);
+        --st-border-strong: var(--st-border-strong-dark);
+        --st-text-primary: var(--st-text-primary-dark);
+        --st-text-secondary: var(--st-text-secondary-dark);
+        --st-accent: var(--st-accent-dark);
+        --st-accent-subtle: var(--st-accent-subtle-dark);
+        --st-shadow-color: var(--st-shadow-dark);
+        --st-success: var(--st-success-dark);
+        --st-info: var(--st-info-dark);
+        --st-warning: var(--st-warning-dark);
+        --st-danger: var(--st-danger-dark);
+        --st-purple: var(--st-purple-dark);
+        --st-scrollbar-thumb: var(--st-scrollbar-thumb-dark);
+      }
     }
   }
 
@@ -1656,14 +1662,18 @@
   }
 
   .st-cell-editor-custom.st-cell-editor-invalid {
-    outline: 2px solid #dc2626;
+    outline: 2px solid var(--st-danger);
     outline-offset: -1px;
     border-radius: 5px;
   }
 
   .st-cell-editor-invalid {
+    /*
+     * Beats the editor's focus border color. Layered !important also beats app !important, so
+     * the value comes from --st-danger to stay themable.
+     */
     /* biome-ignore lint/complexity/noImportantStyles: overrides the editor's focus border color */
-    border-color: #dc2626 !important;
+    border-color: var(--st-danger) !important;
   }
 
   .st-cell-editor-error {
@@ -2359,10 +2369,11 @@
   }
 
   .st-grid.st-card-layout .st-card-image .st-image {
+    /* Layered !important beats app !important, so the size is set through --st-card-image-size */
     /* biome-ignore lint/complexity/noImportantStyles: a bigger picture than the table's inline size */
-    width: 76px !important;
+    width: var(--st-card-image-size, 76px) !important;
     /* biome-ignore lint/complexity/noImportantStyles: a bigger picture than the table's inline size */
-    height: 76px !important;
+    height: var(--st-card-image-size, 76px) !important;
   }
 
   .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-actions {
