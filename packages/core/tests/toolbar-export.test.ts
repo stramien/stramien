@@ -170,22 +170,26 @@ describe('export labels and confirmation', () => {
         },
       ],
     });
-    const errors: unknown[] = [];
-    const onError = (e: ErrorEvent) => {
-      errors.push(e.error);
-      e.preventDefault();
-    };
-    window.addEventListener('error', onError);
-    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
     const btn = el.querySelector<HTMLButtonElement>('.st-export-excel-btn')!;
     try {
       fail = true;
       btn.click();
+      // The failure is logged once (as exportDataAsExcel logs it), not left unhandled
+      await vi.waitFor(() => expect(btn.hasAttribute('aria-busy')).toBe(false));
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls[0]).toContainEqual(
+        expect.objectContaining({ message: 'getter failed' }),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(unhandled).not.toHaveBeenCalled();
     } finally {
-      window.removeEventListener('error', onError);
+      process.off('unhandledRejection', unhandled);
     }
-    expect(errors).toHaveLength(1);
-    expect(btn.hasAttribute('aria-busy')).toBe(false);
+    expect(downloads).toEqual([]);
+    expect(announced(el)).not.toContain('Exported');
     fail = false;
     btn.click();
     await vi.waitFor(() => expect(downloads).toEqual(['people.xlsx']));
