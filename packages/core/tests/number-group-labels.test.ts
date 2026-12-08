@@ -175,4 +175,21 @@ describe('pivot headers of number columns', () => {
     ].map((c) => c.textContent?.trim());
     expect(cells).toEqual(['1234,5', '12.345,68', '(Blank)']);
   });
+
+  it('exports the pivot keys and headers as they show', () => {
+    const { api } = grid({
+      locale: 'de-DE',
+      columnDefs: [
+        { field: 'amt', dataType: 'number', rowGroup: true },
+        { field: 'code', pivot: true },
+      ],
+      pivotMode: true,
+    });
+    expect(api.getDataAsCsv().split('\r\n')).toEqual([
+      'Amt,007,1234.5,(Blank)',
+      '"1234,5",2,,',
+      '"12.345,68",,1,',
+      '(Blank),,,1',
+    ]);
+  });
 });
