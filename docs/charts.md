@@ -152,6 +152,14 @@ A chart instance has `update(options)`, `refresh()`, `exportSvg(fileName?)`, `ex
 
 Without `values`, a chart plots the numeric columns of the grid (not a column named `id`), up to six. It leaves out columns on a very different scale from the first one, more than twenty times larger or smaller: revenue in the hundreds of thousands and a score from 1 to 10 share one axis, and the score would be a flat line at the bottom. Name the columns in `values` to plot them whatever their scale. A chart of a cell range plots the numeric columns in the range, up to six.
 
+When a category holds several rows (a grouped grid, or a region that appears on many rows), the chart draws one combined value a category, and its own pick follows each column's `aggFunc`:
+
+- When some columns add up (`aggFunc: 'sum'` or `'count'`), it plots only those. A column without an `aggFunc` would be summed, and a total of unit prices means nothing; an `avg` column, such as a margin, would be a flat line next to totals.
+- The yardstick for the scale is the largest of those columns, judged on the totals the chart draws, not on single rows. On the Sales showcase, grouped by region, that is Revenue; Units (a hundred times smaller) are left out.
+- Without any column that adds up, it plots the columns with an `aggFunc`, and without any `aggFunc` at all, every numeric column, summed.
+
+A chart-wide `aggFunc` combines every column alike, so then only the scale counts. A scatter chart plots a point a row and keeps the rule of the first column. Name the columns in `values` (or pick them in the panel) to plot an average or a price anyway.
+
 A value can be a column id or an object:
 
 ```ts
@@ -199,7 +207,7 @@ Rows with the same category are aggregated, so a chart of 100,000 rows by region
 | `defaultType` | `ChartType` | `'column'` | |
 | `allowedTypes` | `ChartType[]` | all seven | The types in the switcher, in this order. |
 | `fallbackScope` | `'filtered' \| 'displayed' \| 'all' \| 'selected'` | `'filtered'` | The rows to plot when no block of cells is selected. |
-| `panelSize` | `number` | `260` (bottom), `380` (right) | Height or width in pixels. The user can drag the edge. |
+| `panelSize` | `number` | `260` (bottom), `380` (right) | Height or width in pixels. The user can drag the edge. Without it, a bottom panel takes at most 45% of the grid's height (not below 170px), so that rows stay in sight; a grid with `heightMode: 'content'` keeps 260px. |
 | `toolbarButton` | `boolean` | `false` | A Chart button in the grid's toolbar. |
 | `contextMenu` | `boolean` | `true` | Add "Chart selection" to the context menu. See [Context menu](#context-menu). |
 | `contextMenuLabel` | `string` | "Chart selection" | |

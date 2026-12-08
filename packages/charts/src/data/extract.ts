@@ -88,8 +88,10 @@ export interface ExtractedChartModel<TData = Record<string, unknown>> {
 const MAX_UNAGGREGATED_POINTS = 1200;
 /** Most categories of a column or bar chart: beyond this the bars are thinner than a pixel. */
 const MAX_BAR_CATEGORIES = 300;
-/** A column the chart picks itself is left out below this share of the first one's scale. */
+/** A column the chart picks itself is left out below this share of the yardstick's scale. */
 const DEFAULT_SERIES_MIN_SCALE = 0.05;
+/** Most rows read to judge the scale of the columns the chart picks itself. */
+const DEFAULT_SERIES_SAMPLE = 2000;
 
 export function toFiniteNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -464,16 +466,30 @@ function pickCategory<TData>(
   api: GridApi<TData> | undefined,
 ): ChartColumnMeta<TData> | undefined {
   if (options.category) return resolveFieldMeta(options.category, metas);
-  const tentativeSeries = resolveNormalizedSeries(options, metas, nodes, null, undefined);
+  const tentativeSeries = resolveNormalizedSeries(
+    options,
+    metas,
+    nodes,
+    null,
+    undefined,
+    undefined,
+  );
   return pickDefaultCategory(metas, nodes, new Set(tentativeSeries.map((s) => s.field)), api);
 }
 
+/**
+ * The series of the chart: those the options name, else the numeric columns of a cell range,
+ * else numeric columns the chart picks itself. `groupBy` is the category the chart combines
+ * rows by; without it the chart plots a value a row (a scatter chart, or before a category is
+ * known).
+ */
 function resolveNormalizedSeries<TData>(
   options: ChartOptions<TData>,
   metas: ChartColumnMeta<TData>[],
   nodes: RowNode<TData>[],
   rangeColIds: string[] | null,
   categoryId: string | undefined,
+  groupBy: ChartColumnMeta<TData> | undefined,
 ): ChartSeriesDef<TData>[] {
   if (options.values && options.values.length > 0) {
     return options.values.map((v) => (typeof v === 'string' ? { field: v } : v));
@@ -488,15 +504,106 @@ function resolveNormalizedSeries<TData>(
     const nonId = numericMetas.filter((m) => !/^(id|_id)$/i.test(m.colId));
     const preferred = nonId.length > 0 ? nonId : numericMetas;
     // A cell range is the user's own pick of columns. Left to itself, the chart keeps to
-    // columns on the scale of the first one: revenue next to a score of 1 to 10 on one axis
-    // shows the score as a flat line.
-    const comparable = rangeColIds ? preferred : keepComparableScale(preferred, nodes);
+    // columns that add up and to columns on one scale: revenue next to a score of 1 to 10 on
+    // one axis shows the score as a flat line.
+    const comparable = rangeColIds
+      ? preferred
+      : pickDefaultSeries(preferred, nodes, groupBy, options.aggFunc);
     return comparable.slice(0, 6).map((m) => ({
       field: m.colId,
       label: m.headerName,
     }));
   }
   return [];
+}
+
+/** Whether a scale is within sight of the yardstick's: at most twenty times apart. */
+function isComparableScale(scale: number, base: number): boolean {
+  return scale >= base * DEFAULT_SERIES_MIN_SCALE && scale * DEFAULT_SERIES_MIN_SCALE <= base;
+}
+
+/**
+ * The columns a chart plots when it picks them itself. When a category holds several rows,
+ * the chart draws one combined value a category, so the pick follows how each column
+ * combines (its `aggFunc`):
+ *
+ * - When some columns add up (`aggFunc` `sum` or `count`), only those are plotted: a total of
+ *   unit prices (a column without an `aggFunc`, which the chart would sum) means nothing, and
+ *   an average sits as a flat line next to totals.
+ * - Else the columns with an `aggFunc`, if any; else all of them, summed.
+ * - The yardstick is the largest column that adds up, judged on the values the chart draws
+ *   (the per-category totals); columns more than twenty times larger or smaller are left out.
+ *
+ * A chart-wide `aggFunc` combines every column alike, so then only the scale is judged. With
+ * a row a category the values are plotted as they are, and the first column is the yardstick.
+ */
+function pickDefaultSeries<TData>(
+  metas: ChartColumnMeta<TData>[],
+  nodes: RowNode<TData>[],
+  groupBy: ChartColumnMeta<TData> | undefined,
+  chartAgg: ChartAggFunc | undefined,
+): ChartColumnMeta<TData>[] {
+  if (metas.length < 2 || !groupBy || chartAgg === 'none') return keepComparableScale(metas, nodes);
+  // An even spread of the rows; a total over the spread is scaled up to all rows
+  const stride = Math.max(1, Math.ceil(nodes.length / DEFAULT_SERIES_SAMPLE));
+  const groups = new Map<string, RowNode<TData>[]>();
+  let sampled = 0;
+  for (let i = 0; i < nodes.length; i += stride) {
+    const node = nodes[i]!;
+    // The label the chart buckets the rows on
+    const { label } = getCategoryDisplay(node, i, groupBy);
+    const rows = groups.get(label);
+    if (rows) rows.push(node);
+    else groups.set(label, [node]);
+    sampled++;
+  }
+  // A row a category: nothing is combined
+  if (groups.size === sampled) return keepComparableScale(metas, nodes);
+
+  const declaredAgg = (meta: ChartColumnMeta<TData>) => meta.colDef?.aggFunc ?? undefined;
+  const addsUp = (agg: unknown) => agg === 'sum' || agg === 'count';
+  let candidates = metas;
+  let yardsticks: ChartColumnMeta<TData>[] = [];
+  if (chartAgg === undefined) {
+    const declared = metas.filter((m) => declaredAgg(m) !== undefined);
+    const additive = declared.filter((m) => addsUp(declaredAgg(m)));
+    if (additive.length > 0) candidates = additive;
+    else if (declared.length > 0) candidates = declared;
+    yardsticks = additive;
+  } else if (addsUp(chartAgg)) {
+    yardsticks = metas;
+  }
+  if (candidates.length < 2) return candidates;
+
+  // How the chart combines the rows of a category (see the series models below)
+  const aggOf = (meta: ChartColumnMeta<TData>): ChartAggFunc => {
+    const agg = declaredAgg(meta);
+    return chartAgg ?? (typeof agg === 'string' ? agg : 'sum');
+  };
+  const scales = new Map<ChartColumnMeta<TData>, number>();
+  for (const meta of candidates) {
+    const agg = aggOf(meta);
+    let max = 0;
+    for (const rows of groups.values()) {
+      const nums: number[] = [];
+      for (const node of rows) {
+        const n = toFiniteNumber(meta.nodeToRaw(node));
+        if (n !== null) nums.push(n);
+      }
+      if (agg !== 'count' && nums.length === 0) continue;
+      let value = aggregateValues(nums, agg, rows.length);
+      if (addsUp(agg)) value *= stride;
+      if (Math.abs(value) > max) max = Math.abs(value);
+    }
+    scales.set(meta, max);
+  }
+  // The yardstick: the largest column that adds up, else the first one
+  const pool = yardsticks.length > 0 ? yardsticks : [candidates[0]!];
+  let anchor = pool[0]!;
+  for (const meta of pool) if (scales.get(meta)! > scales.get(anchor)!) anchor = meta;
+  const base = scales.get(anchor)!;
+  if (base === 0) return candidates;
+  return candidates.filter((m) => m === anchor || isComparableScale(scales.get(m)!, base));
 }
 
 /** The first column, and the ones whose largest value is within sight of the first one's. */
@@ -518,8 +625,7 @@ function keepComparableScale<TData>(
   if (base === 0) return metas;
   return metas.filter((meta, i) => {
     if (i === 0) return true;
-    const scale = scaleOf(meta);
-    return scale >= base * DEFAULT_SERIES_MIN_SCALE && scale * DEFAULT_SERIES_MIN_SCALE <= base;
+    return isComparableScale(scaleOf(meta), base);
   });
 }
 
@@ -731,7 +837,15 @@ function extractFromNodes<TData>(
     seriesDefs = resolved.seriesDefs;
   } else {
     categoryMeta = pickCategory(options, metas, nodes, api);
-    seriesDefs = resolveNormalizedSeries(options, metas, nodes, null, categoryMeta?.colId);
+    // A scatter chart plots a point a row, so it does not combine the rows of a category
+    seriesDefs = resolveNormalizedSeries(
+      options,
+      metas,
+      nodes,
+      null,
+      categoryMeta?.colId,
+      type === 'scatter' ? undefined : categoryMeta,
+    );
   }
 
   if (type === 'scatter') {

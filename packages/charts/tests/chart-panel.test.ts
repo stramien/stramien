@@ -983,6 +983,8 @@ describe('column pickers', () => {
         { field: 'revenue', dataType: 'number', aggFunc: 'sum' },
         { field: 'profit', dataType: 'number', aggFunc: 'avg' },
       ],
+      // Left to itself the chart plots the summed column only: an average is named
+      plugins: [gridCharts({ open: true, chartOptions: { values: ['revenue', 'profit'] } })],
     });
     const agg = aggSelect(el);
     expect(agg.value).toBe('');

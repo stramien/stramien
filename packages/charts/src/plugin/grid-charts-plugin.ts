@@ -45,6 +45,10 @@ const MIN_BOTTOM_HEIGHT = 170;
 const MAX_BOTTOM_HEIGHT = 540;
 const MIN_RIGHT_WIDTH = 260;
 const MAX_RIGHT_WIDTH = 700;
+/** Default height of a bottom panel, at most this share of the grid's height. */
+const DEFAULT_BOTTOM_HEIGHT = 260;
+const MAX_DEFAULT_BOTTOM_SHARE = 0.45;
+const DEFAULT_RIGHT_WIDTH = 380;
 const DRAWER_WIDTH_BREAKPOINT = 760;
 const DRAWER_HEIGHT_BREAKPOINT = 380;
 const TOOLBAR_ITEM_ID = 'stramien-charts-toggle';
@@ -97,6 +101,8 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
   /** The scope the chart was last given. */
   private appliedScope: ChartScope | null = null;
   private panelSize: number;
+  /** No size was asked for or dragged to: a bottom panel keeps to a share of the grid. */
+  private panelSizeIsDefault: boolean;
   private unsubscribes: Array<() => void> = [];
   private resizeObserver: ResizeObserver | null = null;
   private dragCleanup: (() => void) | null = null;
@@ -109,8 +115,10 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     this.currentType = this.allowedType(options.defaultType ?? 'column');
     this.currentStacked = Boolean(options.chartOptions?.stacked);
     this.currentScope = options.fallbackScope ?? 'filtered';
+    this.panelSizeIsDefault = options.panelSize === undefined;
     this.panelSize = this.clampPanelSize(
-      options.panelSize ?? (this.getPosition() === 'right' ? 380 : 260),
+      options.panelSize ??
+        (this.getPosition() === 'right' ? DEFAULT_RIGHT_WIDTH : DEFAULT_BOTTOM_HEIGHT),
     );
     if (options.open) {
       this.open(this.currentScope);
@@ -209,6 +217,7 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     // since then (resizing, the Stacked button, closing the panel) stays as it is.
     if (next.panelSize !== undefined && (explicit || next.panelSize !== prev.panelSize)) {
       this.panelSize = next.panelSize;
+      this.panelSizeIsDefault = false;
     }
     this.panelSize = this.clampPanelSize(this.panelSize);
     const nextStacked = next.chartOptions?.stacked;
@@ -877,6 +886,32 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
       : Math.max(MIN_BOTTOM_HEIGHT, Math.min(MAX_BOTTOM_HEIGHT, size));
   }
 
+  /**
+   * The size the panel shows: its size within the limits of its dock position. A bottom panel
+   * at its default height takes at most 45% of the grid's height, so that the rows stay in
+   * sight; a grid whose height follows its content has no height to take a share of.
+   */
+  private shownPanelSize(): number {
+    const size = this.clampPanelSize(this.panelSize);
+    if (!this.panelSizeIsDefault || this.getPosition() !== 'bottom') return size;
+    const h = this.host.rootEl.clientHeight;
+    if (h <= 0 || this.isContentHeight()) return size;
+    const cap = Math.max(MIN_BOTTOM_HEIGHT, Math.floor(h * MAX_DEFAULT_BOTTOM_SHARE));
+    return Math.min(size, cap);
+  }
+
+  /** Whether the grid's height follows its rows (`heightMode: 'content'`), panel included. */
+  private isContentHeight(): boolean {
+    return this.host.rootEl.dataset.stHeight === 'content';
+  }
+
+  /** Resizes the panel by hand: from the size it shows, which is no longer the default. */
+  private resizePanel(size: number): void {
+    this.panelSizeIsDefault = false;
+    this.panelSize = this.clampPanelSize(size);
+    this.applyPanelSize();
+  }
+
   private applyPanelSize(): void {
     if (!this.panelEl) return;
     if (this.panelEl.classList.contains('st-chart-panel-drawer')) {
@@ -884,7 +919,7 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
       this.panelEl.style.removeProperty('width');
       return;
     }
-    const size = this.clampPanelSize(this.panelSize);
+    const size = this.shownPanelSize();
     if (this.getPosition() === 'right') {
       this.panelEl.style.width = `${size}px`;
       this.panelEl.style.removeProperty('height');
@@ -906,7 +941,7 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     if (!this.panelEl) return;
     const w = this.host.rootEl.clientWidth;
     const h = this.host.rootEl.clientHeight;
-    const contentMode = this.host.rootEl.dataset.stHeightMode === 'content';
+    const contentMode = this.isContentHeight();
     const isDrawer =
       (this.getPosition() === 'right' && w > 0 && w < DRAWER_WIDTH_BREAKPOINT) ||
       (this.getPosition() === 'bottom' && !contentMode && h > 0 && h < DRAWER_HEIGHT_BREAKPOINT);
@@ -919,14 +954,12 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
       if (this.panelEl?.classList.contains('st-chart-panel-drawer')) return;
       e.preventDefault();
       const startPos = this.getPosition() === 'right' ? e.clientX : e.clientY;
-      const startSize = this.panelSize;
+      const startSize = this.shownPanelSize();
       const isRight = this.getPosition() === 'right';
 
       const onMove = (moveEvent: PointerEvent) => {
         const currentPos = isRight ? moveEvent.clientX : moveEvent.clientY;
-        const delta = startPos - currentPos;
-        this.panelSize = this.clampPanelSize(startSize + delta);
-        this.applyPanelSize();
+        this.resizePanel(startSize + startPos - currentPos);
       };
       const onUp = () => {
         cleanup();
@@ -951,13 +984,11 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
       const shrinkKey = isRight ? 'ArrowRight' : 'ArrowDown';
       if (e.key === growKey) {
         e.preventDefault();
-        this.panelSize = this.clampPanelSize(this.panelSize + 20);
-        this.applyPanelSize();
+        this.resizePanel(this.shownPanelSize() + 20);
         this.chart?.refresh();
       } else if (e.key === shrinkKey) {
         e.preventDefault();
-        this.panelSize = this.clampPanelSize(this.panelSize - 20);
-        this.applyPanelSize();
+        this.resizePanel(this.shownPanelSize() - 20);
         this.chart?.refresh();
       }
     });
