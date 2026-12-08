@@ -17,11 +17,19 @@ export class EventBus<TEventMap extends { [K in keyof TEventMap]: any }> {
     this.listeners.get(event)?.delete(listener);
   }
 
+  /**
+   * Calls every listener of `event`. A listener that throws is reported with `console.error`
+   * and the other listeners still run, so one bug cannot stop the rest.
+   */
   emit<K extends keyof TEventMap>(event: K, payload: TEventMap[K]): void {
     const bucket = this.listeners.get(event);
     if (!bucket) return;
     for (const listener of [...bucket]) {
-      listener(payload);
+      try {
+        listener(payload);
+      } catch (err) {
+        console.error(`[stramien] ${String(event)} listener failed.`, err);
+      }
     }
   }
 

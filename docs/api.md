@@ -342,6 +342,8 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `pivotChanged` | `{ api, pivotMode, pivotColumns }` — after pivot mode or the pivot columns changed through the API, a column menu or `applyState`. |
 | `findChanged` | `{ api, findSearchValue, activeMatch, totalMatches }` — after the find text, the active match or the number of matches changed (also when sorting, filtering or new data change the matches). |
 
+The `on<EventName>` option runs first, then the `api.on` listeners in the order they were added. An error thrown by one of them is logged with `console.error` and doesn't reach the code that caused the event. The other listeners still run, and the grid finishes its own work: an edit can still be undone, and server-side rows that loaded are not shown as a load error.
+
 ---
 
 ## Plugins

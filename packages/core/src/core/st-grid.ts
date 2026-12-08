@@ -239,6 +239,40 @@ function normalizeGlobalSearch(
   };
 }
 
+/**
+ * The `GridOptions` handler that goes with each grid event. Typed so that a new event without
+ * its `on*` option (or with a misspelled one) does not compile.
+ */
+const EVENT_OPTION = {
+  gridReady: 'onGridReady',
+  modelUpdated: 'onModelUpdated',
+  themeChanged: 'onThemeChanged',
+  localeTextChanged: 'onLocaleTextChanged',
+  rowClicked: 'onRowClicked',
+  cellClicked: 'onCellClicked',
+  cellContextMenu: 'onCellContextMenu',
+  rowDragEnd: 'onRowDragEnd',
+  selectionChanged: 'onSelectionChanged',
+  sortChanged: 'onSortChanged',
+  filterChanged: 'onFilterChanged',
+  columnResized: 'onColumnResized',
+  columnMoved: 'onColumnMoved',
+  columnPinned: 'onColumnPinned',
+  columnVisibilityChanged: 'onColumnVisibilityChanged',
+  paginationChanged: 'onPaginationChanged',
+  cellValueChanged: 'onCellValueChanged',
+  stateChanged: 'onStateChanged',
+  rowDetailToggled: 'onRowDetailToggled',
+  treeNodeToggled: 'onTreeNodeToggled',
+  cellSelectionChanged: 'onCellSelectionChanged',
+  treeExpansionChanged: 'onTreeExpansionChanged',
+  pivotChanged: 'onPivotChanged',
+  findChanged: 'onFindChanged',
+  rowsNearEnd: 'onRowsNearEnd',
+} as const satisfies {
+  [K in keyof GridEventMap]: `on${Capitalize<K>}` & keyof GridOptions;
+};
+
 /** A cell value about to be written. */
 interface PendingCellChange<TData> {
   node: RowNode<TData>;
@@ -618,8 +652,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           rowIndex,
           event,
         };
-        this.options.onCellContextMenu?.(payload);
-        this.eventBus.emit('cellContextMenu', payload);
+        this.emit('cellContextMenu', payload);
       },
       onUndo: () => this.api.undoCellEditing(),
       onRedo: () => this.api.redoCellEditing(),
@@ -634,8 +667,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           rowIndex: node.rowIndex,
           event,
         };
-        this.options.onCellClicked?.(payload);
-        this.eventBus.emit('cellClicked', payload);
+        this.emit('cellClicked', payload);
       },
       onToggleRowSelection: (node, shiftKey) => this.handleToggleRowSelection(node, shiftKey),
       onToggleHeaderCheckbox: () => this.handleToggleHeaderCheckbox(),
@@ -690,8 +722,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
 
     const readyPayload = { api: this.api };
-    this.options.onGridReady?.(readyPayload);
-    this.eventBus.emit('gridReady', readyPayload);
+    this.emit('gridReady', readyPayload);
   }
 
   private applyAppearance(): void {
@@ -1012,8 +1043,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       activeMatch: match,
       totalMatches: this.findTotal,
     };
-    this.options.onFindChanged?.(payload);
-    this.eventBus.emit('findChanged', payload);
+    this.emit('findChanged', payload);
   }
 
   /** The `pivotMode` option as last passed in; the mode in effect is `options.pivotMode`. */
@@ -1025,8 +1055,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       pivotMode: Boolean(this.options.pivotMode),
       pivotColumns: this.columnController.getPivotColumnIds(),
     };
-    this.options.onPivotChanged?.(payload);
-    this.eventBus.emit('pivotChanged', payload);
+    this.emit('pivotChanged', payload);
   }
 
   /** Tree data or row grouping: rows form a hierarchy built by the tree model. */
@@ -1112,8 +1141,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       expanded,
       expandedIds: this.rowModel.getExpandedTreeNodeIds(),
     };
-    this.options.onTreeExpansionChanged?.(payload);
-    this.eventBus.emit('treeExpansionChanged', payload);
+    this.emit('treeExpansionChanged', payload);
   }
 
   private hasActiveFilter(): boolean {
@@ -1417,10 +1445,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return { ok: true };
     }
 
-    const applied = this.applyCellValueChange(node, colDef, oldValue, newValue, 'edit');
-    if (applied && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push({ rowId, colId, oldValue, newValue });
-    }
+    this.applyCellValueChange(node, colDef, oldValue, newValue, 'edit');
     return { ok: true };
   }
 
@@ -1435,7 +1460,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
-   * Writes several cell values, re-renders once and then fires `cellValueChanged` for each.
+   * Writes several cell values, re-renders once, records them as one undo step (not for
+   * `undo`/`redo` themselves) and then fires `cellValueChanged` for each. The undo step comes
+   * before the events, so a throwing handler cannot leave the change un-undoable.
    * Returns the changes that were applied (a `valueSetter` can refuse one).
    */
   private applyCellValueChanges(
@@ -1479,6 +1506,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     this.recomputeDataOnly(changes);
 
+    if (source !== 'undo' && source !== 'redo' && (this.options.undoRedoCellEditing ?? true)) {
+      this.undoRedoStack.push(
+        applied.map(({ node, colDef, oldValue, newValue }) => ({
+          rowId: node.id,
+          colId: colDef.colId,
+          oldValue,
+          newValue,
+        })),
+      );
+    }
+
     for (const { node, colDef, oldValue, newValue } of applied) {
       const payload: CellValueChangedEvent<TData, unknown> = {
         api: this.api,
@@ -1490,8 +1528,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         newValue,
         source,
       };
-      this.options.onCellValueChanged?.(payload);
-      this.eventBus.emit('cellValueChanged', payload);
+      this.emit('cellValueChanged', payload);
     }
     return applied;
   }
@@ -1641,8 +1678,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         );
       }
       const payload = { api: this.api, range: next };
-      this.options.onCellSelectionChanged?.(payload);
-      this.eventBus.emit('cellSelectionChanged', payload);
+      this.emit('cellSelectionChanged', payload);
     }
     return had;
   }
@@ -1699,16 +1735,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const applied = this.applyCellValueChanges(list, 'paste');
     skipped += list.length - applied.length;
-    if (applied.length > 0 && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue }) => ({
-          rowId: node.id,
-          colId: colDef.colId,
-          oldValue,
-          newValue,
-        })),
-      );
-    }
     // Select what was pasted, so it can be checked or copied again
     this.setCellRangeInternal(
       { rowIndex: bounds.top, colIndex: bounds.left },
@@ -1877,16 +1903,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const applied = this.applyCellValueChanges(list, 'fill');
     skipped += list.length - applied.length;
-    if (applied.length > 0 && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue }) => ({
-          rowId: node.id,
-          colId: colDef.colId,
-          oldValue,
-          newValue,
-        })),
-      );
-    }
     // Select the result; the focus end is where the fill went, so that end is in view
     const upOrLeft = target.top < source.top || target.left < source.left;
     this.setCellRangeInternal(
@@ -2204,8 +2220,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       }),
     );
     const payload = { api: this.api, node, data: node.data, fromIndex, toIndex };
-    this.options.onRowDragEnd?.(payload);
-    this.eventBus.emit('rowDragEnd', payload);
+    this.emit('rowDragEnd', payload);
   }
 
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */
@@ -2309,6 +2324,28 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (toolbarMayHaveChanged && !this.destroyed) {
       this.renderer.refreshToolbar();
     }
+  }
+
+  /**
+   * Fires a grid event: first the `on*` handler from the options, then the `api.on`
+   * listeners. A handler that throws is reported with `console.error` and the others still
+   * run, so an app bug cannot cut the grid's own work short.
+   */
+  private emit<K extends keyof GridEventMap<TData>>(
+    event: K,
+    payload: GridEventMap<TData>[K],
+  ): void {
+    const handler = this.options[EVENT_OPTION[event]] as
+      | ((payload: GridEventMap<TData>[K]) => void)
+      | undefined;
+    if (handler) {
+      try {
+        handler(payload);
+      } catch (err) {
+        console.error(`[stramien] ${event} listener failed.`, err);
+      }
+    }
+    this.eventBus.emit(event, payload);
   }
 
   /**
@@ -2516,8 +2553,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   private emitStateChanged(): void {
     const payload = { api: this.api, state: this.api.getState() };
-    this.options.onStateChanged?.(payload);
-    this.eventBus.emit('stateChanged', payload);
+    this.emit('stateChanged', payload);
   }
 
   /** Whether the rows come from a cursor datasource (`getRowsAfter`). */
@@ -2564,8 +2600,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     const stale = () =>
       this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
+    // Only the request is guarded: an error while showing the rows (or in an app's event
+    // handler) is not a load error and must not offer Retry
+    let res: Awaited<ReturnType<CursorDatasource<TData>['getRowsAfter']>>;
     try {
-      const res = await ds.getRowsAfter({
+      res = await ds.getRowsAfter({
         cursor,
         pageSize: Math.max(1, this.options.paginationPageSize ?? 50),
         sortModel: [...this.sortModel],
@@ -2573,39 +2612,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
-      if (stale()) return;
-      this.cursorNext = res.nextCursor ?? null;
-      this.cursorHasMore = res.hasMore ?? (res.nextCursor !== null && res.nextCursor !== undefined);
-      // An empty page ends the list, even if the server says there is more (no endless loop)
-      if (res.rows.length === 0) this.cursorHasMore = false;
-      if (reset) {
-        this.loading = false;
-        // New results start at the top, not where the previous ones were scrolled to
-        this.renderer.resetBodyScroll();
-        this.rowModel.setServerPageData(
-          res.rows,
-          res.rows.length,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-          res.distinctValues,
-        );
-      } else {
-        this.cursorLoadingMore = false;
-        this.renderer.setLoadingMore(false);
-        this.rowModel.appendServerRows(
-          res.rows,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-          res.distinctValues,
-        );
-      }
-      this.syncSelectionAndExpansion();
-      if (this.syncInferredColumns()) this.renderer.renderAll();
-      else this.renderer.renderDataUpdate();
-      // A page shorter than the viewport: check again whether the end is still in view
-      this.rowsNearEndFiredCount = -1;
-      this.renderer.scheduleVisibleEndCheck();
-      this.emitModelUpdated();
     } catch (err) {
       if (stale()) return;
       const message = err instanceof Error ? err.message : this.t('loadError');
@@ -2618,7 +2624,41 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.renderer.setLoadingMore(false);
         this.renderer.setLoadMoreError(message);
       }
+      return;
     }
+    if (stale()) return;
+    this.cursorNext = res.nextCursor ?? null;
+    this.cursorHasMore = res.hasMore ?? (res.nextCursor !== null && res.nextCursor !== undefined);
+    // An empty page ends the list, even if the server says there is more (no endless loop)
+    if (res.rows.length === 0) this.cursorHasMore = false;
+    if (reset) {
+      this.loading = false;
+      // New results start at the top, not where the previous ones were scrolled to
+      this.renderer.resetBodyScroll();
+      this.rowModel.setServerPageData(
+        res.rows,
+        res.rows.length,
+        this.options.getRowId,
+        this.selectionController.getSelectedIds(),
+        res.distinctValues,
+      );
+    } else {
+      this.cursorLoadingMore = false;
+      this.renderer.setLoadingMore(false);
+      this.rowModel.appendServerRows(
+        res.rows,
+        this.options.getRowId,
+        this.selectionController.getSelectedIds(),
+        res.distinctValues,
+      );
+    }
+    this.syncSelectionAndExpansion();
+    if (this.syncInferredColumns()) this.renderer.renderAll();
+    else this.renderer.renderDataUpdate();
+    // A page shorter than the viewport: check again whether the end is still in view
+    this.rowsNearEndFiredCount = -1;
+    this.renderer.scheduleVisibleEndCheck();
+    this.emitModelUpdated();
   }
 
   private async fetchServerSideRows(): Promise<void> {
@@ -2644,8 +2684,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.errorMessage = null;
     this.renderer.setLoadingState(true);
 
+    const stale = () =>
+      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
+    // Only the request is guarded: an error while showing the rows (or in an app's event
+    // handler) is not a load error and must not offer Retry
+    let res: Awaited<ReturnType<ServerSideDatasource<TData>['getRows']>>;
     try {
-      const res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
+      res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
         startRow,
         endRow,
         page: pagination.currentPage,
@@ -2655,32 +2700,28 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         quickFilterText: this.quickFilterText,
         signal: controller.signal,
       });
-
-      if (this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted) {
-        return;
-      }
-
-      this.loading = false;
-      this.errorMessage = null;
-      this.rowModel.setServerPageData(
-        res.rows,
-        res.totalRows,
-        this.options.getRowId,
-        this.selectionController.getSelectedIds(),
-        res.distinctValues,
-      );
-      this.syncSelectionAndExpansion();
-      if (this.syncInferredColumns()) this.renderer.renderAll();
-      else this.renderer.renderDataUpdate();
-      this.emitModelUpdated();
     } catch (err) {
-      if (this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted) {
-        return;
-      }
+      if (stale()) return;
       this.loading = false;
       this.errorMessage = err instanceof Error ? err.message : this.t('loadError');
       this.renderer.renderBody();
+      return;
     }
+    if (stale()) return;
+
+    this.loading = false;
+    this.errorMessage = null;
+    this.rowModel.setServerPageData(
+      res.rows,
+      res.totalRows,
+      this.options.getRowId,
+      this.selectionController.getSelectedIds(),
+      res.distinctValues,
+    );
+    this.syncSelectionAndExpansion();
+    if (this.syncInferredColumns()) this.renderer.renderAll();
+    else this.renderer.renderDataUpdate();
+    this.emitModelUpdated();
   }
 
   private getSelectionScopeNodes(): RowNode<TData>[] {
@@ -3000,8 +3041,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       rowIndex: node.rowIndex,
       event,
     };
-    this.options.onRowClicked?.(payload);
-    this.eventBus.emit('rowClicked', payload);
+    this.emit('rowClicked', payload);
 
     const target = event.target as HTMLElement | null;
     if (target?.closest('button, a, input, select, textarea, .st-cell-editing')) return;
@@ -3117,8 +3157,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (rowCount === this.rowsNearEndFiredCount) return;
     this.rowsNearEndFiredCount = rowCount;
     const payload = { api: this.api, lastVisibleRowIndex, rowCount };
-    this.options.onRowsNearEnd?.(payload);
-    this.eventBus.emit('rowsNearEnd', payload);
+    this.emit('rowsNearEnd', payload);
   }
 
   private clearAsyncQueue(): void {
@@ -3176,20 +3215,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   private emitModelUpdated(): void {
     const payload = { api: this.api };
-    this.options.onModelUpdated?.(payload);
-    this.eventBus.emit('modelUpdated', payload);
+    this.emit('modelUpdated', payload);
   }
 
   private emitThemeChanged(theme: GridThemeMode): void {
     const payload = { api: this.api, theme };
-    this.options.onThemeChanged?.(payload);
-    this.eventBus.emit('themeChanged', payload);
+    this.emit('themeChanged', payload);
   }
 
   private emitLocaleTextChanged(): void {
     const payload = { api: this.api, localeText: this.options.localeText };
-    this.options.onLocaleTextChanged?.(payload);
-    this.eventBus.emit('localeTextChanged', payload);
+    this.emit('localeTextChanged', payload);
   }
 
   private emitSelectionChanged(): void {
@@ -3199,8 +3235,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       selectedNodes,
       selectedRows: selectedNodes.map((n) => n.data),
     };
-    this.options.onSelectionChanged?.(payload);
-    this.eventBus.emit('selectionChanged', payload);
+    this.emit('selectionChanged', payload);
   }
 
   private emitFilterChanged(): void {
@@ -3209,8 +3244,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       filterModel: { ...this.filterModel },
       quickFilterText: this.quickFilterText,
     };
-    this.options.onFilterChanged?.(payload);
-    this.eventBus.emit('filterChanged', payload);
+    this.emit('filterChanged', payload);
   }
 
   private emitPaginationChanged(): void {
@@ -3222,8 +3256,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       totalRows: state.totalRows,
       totalPages: state.totalPages,
     };
-    this.options.onPaginationChanged?.(payload);
-    this.eventBus.emit('paginationChanged', payload);
+    this.emit('paginationChanged', payload);
   }
 
   private createApi(): GridApi<TData> {
@@ -3834,8 +3867,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.recomputeAndRender();
         }
         const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.options.onSortChanged?.(payload);
-        this.eventBus.emit('sortChanged', payload);
+        this.emit('sortChanged', payload);
         this.emitStateChanged();
       },
 
@@ -3887,8 +3919,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           );
         }
         const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.options.onSortChanged?.(payload);
-        this.eventBus.emit('sortChanged', payload);
+        this.emit('sortChanged', payload);
         this.emitStateChanged();
       },
 
@@ -3982,8 +4013,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.renderer.updateColumnWidthsOnly(finished);
         }
         const payload = { api: this.api, colId, width: clamped, finished };
-        this.options.onColumnResized?.(payload);
-        this.eventBus.emit('columnResized', payload);
+        this.emit('columnResized', payload);
         if (finished) this.emitStateChanged();
       },
 
@@ -3991,8 +4021,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (!this.columnController.setColumnPinned(colId, pinned)) return;
         this.renderer.renderAll();
         const payload = { api: this.api, colId, pinned };
-        this.options.onColumnPinned?.(payload);
-        this.eventBus.emit('columnPinned', payload);
+        this.emit('columnPinned', payload);
         this.emitStateChanged();
       },
 
@@ -4001,8 +4030,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const col = this.columnController.getColumn(colId)!;
         this.renderer.renderAll();
         const payload = { api: this.api, colId, toIndex, pinned: col.pinned };
-        this.options.onColumnMoved?.(payload);
-        this.eventBus.emit('columnMoved', payload);
+        this.emit('columnMoved', payload);
         this.emitStateChanged();
       },
 
@@ -4010,8 +4038,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (!this.columnController.setColumnVisible(colId, visible)) return;
         this.renderer.renderAll();
         const payload = { api: this.api, colId, visible };
-        this.options.onColumnVisibilityChanged?.(payload);
-        this.eventBus.emit('columnVisibilityChanged', payload);
+        this.emit('columnVisibilityChanged', payload);
         this.emitStateChanged();
       },
 
@@ -4316,8 +4343,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         this.renderer.renderBody(undefined, 'expand');
         const payload = { api: this.api, node, data: node.data, expanded };
-        this.options.onRowDetailToggled?.(payload);
-        this.eventBus.emit('rowDetailToggled', payload);
+        this.emit('rowDetailToggled', payload);
       },
 
       toggleRowExpanded: (rowId: string) => {
@@ -4365,8 +4391,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const label = updated.treeGroupKey ?? updated.id;
         this.renderer.announce(this.t(expanded ? 'nodeExpanded' : 'nodeCollapsed', { label }));
         const payload = { api: this.api, node: updated, data: updated.data, expanded };
-        this.options.onTreeNodeToggled?.(payload);
-        this.eventBus.emit('treeNodeToggled', payload);
+        this.emit('treeNodeToggled', payload);
         this.emitTreeExpansionChanged('node', expanded, updated);
       },
 
