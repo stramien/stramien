@@ -48,8 +48,15 @@ jobs:
       - name: Size limit
         run: pnpm size
 
-      - name: Test
-        run: pnpm test
+      # Runs the unit tests with coverage and fails when a package drops below its threshold
+      # (coverage.thresholds in vitest.config.ts). Needs the build above: the Angular component
+      # tests load packages/angular/dist.
+      - name: Test with coverage
+        run: pnpm test:coverage
+
+      - name: Coverage summary
+        if: ${{ !cancelled() }}
+        run: pnpm --silent coverage:summary >> "$GITHUB_STEP_SUMMARY"
 
       - name: Typecheck
         run: pnpm typecheck

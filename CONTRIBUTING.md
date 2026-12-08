@@ -24,6 +24,8 @@ pnpm test
 | `pnpm build:demos` | Production-build all four playground apps |
 | `pnpm test` | Run Vitest unit & integration test suites |
 | `pnpm test:browser` | Run the real-browser tests in headless Chromium (see [Browser tests](#browser-tests)) |
+| `pnpm test:coverage` | Run the unit tests with coverage and check the per-package thresholds (see [Coverage](#coverage)). Run `pnpm build` first |
+| `pnpm coverage:summary` | Print the coverage of each package from the last `pnpm test:coverage` run as a Markdown table |
 | `pnpm typecheck` | Run TypeScript checks across all packages and demos |
 | `pnpm typecheck:tests` | Typecheck every package's tests against the source (`tsconfig.test.json`). Not yet part of `pnpm typecheck` or CI: some known test-only errors remain |
 | `pnpm lint` | Run Biome linter and formatter checks |
@@ -70,9 +72,19 @@ jsdom does no layout: every `getBoundingClientRect`, `clientHeight` and `offsetW
 - **Screenshots:** `page.screenshot()` saves to `.vitest-browser/screenshots/` (gitignored), as do the screenshots taken when a test fails. Do not pass a `path` option: it is resolved next to the test file and the image would land in the source tree. CI uploads them as an artifact when the job fails. Pixels differ between macOS and the Linux CI runner, so do not compare against committed baselines.
 - **CI:** the `browser-tests` job in `.github/workflows/ci.yml` installs Chromium (cached per Playwright version) and runs `pnpm test:browser`.
 
+### Coverage
+
+`pnpm test:coverage` runs the jsdom suite with V8 coverage over every package's `src`, prints a summary and writes an HTML report to `coverage/index.html` (gitignored). The browser tests are not counted.
+
+- **Build first.** The Angular component tests load the built package from `packages/angular/dist` and map it back to `src` through its source map. Without a fresh `pnpm build` they are skipped or measure stale code, and the Angular threshold fails.
+- **Thresholds are a ratchet.** `coverage.thresholds` in `vitest.config.ts` sets lines, statements, branches and functions for each package. The run fails when a package drops below its numbers, and the error names the package glob, for example `Coverage for lines (92.10%) does not meet "packages/core/src/**" threshold (93%)`.
+- **Raising the ratchet.** When your change raises coverage, run `pnpm test:coverage` and `pnpm coverage:summary`, then set each number you improved to the new value rounded down to a whole percent. Rounding down leaves room for the small run-to-run differences V8 reports (a few hundredths of a percent). Commit the new thresholds with the tests that earned them.
+- **Do not lower a threshold** to get a change through. If coverage drops, add tests for the code you added or changed. The one exception: deleting well-tested code can lower the percentage on its own. Then lower only that package's number and say why in the pull request.
+- **CI** runs `pnpm test:coverage` in the `verify` job, after the library build, and adds the per-package table to the job summary.
+
 ## Pull Requests
 
 1. Fork the repository and create a feature branch from `main`.
 2. Add or update unit tests in `packages/core/tests/` for new behavior or bug fixes (see [Writing Tests](#writing-tests)).
-3. Ensure `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm test:browser`, `pnpm typecheck`, and `pnpm build:demos` all pass.
+3. Ensure `pnpm lint`, `pnpm build`, `pnpm test:coverage` (which runs `pnpm test` with the coverage thresholds), `pnpm test:browser`, `pnpm typecheck`, and `pnpm build:demos` all pass.
 4. Open a pull request describing the change and why it helps.
