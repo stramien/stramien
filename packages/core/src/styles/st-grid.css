@@ -823,7 +823,10 @@
   .st-pinned-bottom-root {
     /* Both axes: overflow-y alone would make overflow-x compute to auto (scrollable) */
     overflow: hidden;
+    /* The same gutter as .st-body-viewport, thin included: a default-width gutter is wider
+       with classic scrollbars and would shift the right-pinned zone left of the body's */
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
   }
 
   .st-row-height-probe {
@@ -1271,7 +1274,9 @@
     flex-shrink: 0;
     background-color: var(--st-bg);
     overflow: hidden;
+    /* Thin, like the body viewport's gutter it lines up with */
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
   }
 
   .st-hscroll-spacer {
@@ -1304,12 +1309,25 @@
   /* Legacy WebKit fallback when standard scrollbar-color is unsupported */
   @supports not (scrollbar-color: auto) {
     .st-body-viewport,
-    .st-hscroll-viewport {
+    .st-hscroll-viewport,
+    .st-header-root,
+    .st-floating-root,
+    .st-header-groups-root,
+    .st-pinned-top-root,
+    .st-pinned-bottom-root,
+    .st-hscroll {
       scrollbar-width: auto;
     }
 
+    /* The rows that mirror the body's gutter reserve it at the same 8px */
     .st-body-viewport::-webkit-scrollbar,
-    .st-hscroll-viewport::-webkit-scrollbar {
+    .st-hscroll-viewport::-webkit-scrollbar,
+    .st-header-root::-webkit-scrollbar,
+    .st-floating-root::-webkit-scrollbar,
+    .st-header-groups-root::-webkit-scrollbar,
+    .st-pinned-top-root::-webkit-scrollbar,
+    .st-pinned-bottom-root::-webkit-scrollbar,
+    .st-hscroll::-webkit-scrollbar {
       width: 8px;
       height: 8px;
     }
