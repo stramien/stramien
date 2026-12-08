@@ -24,7 +24,7 @@ import {
   imports: [StramienGridComponent, StramienChartComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div role="tabpanel" [attr.aria-labelledby]="'tab-btn-' + id()">
+    <div role="region" [attr.aria-labelledby]="'tab-btn-' + id()">
       <div class="demo-showcase-intro">
         <h2>{{ sc().title }}</h2>
         <p>{{ sc().tagline }}</p>

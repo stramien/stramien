@@ -45,7 +45,7 @@ function showJson(): void {
 </script>
 
 <template>
-  <div role="tabpanel" :aria-labelledby="`tab-btn-${id}`">
+  <div role="region" :aria-labelledby="`tab-btn-${id}`">
     <div class="demo-showcase-intro">
       <h2>{{ sc.title }}</h2>
       <p>{{ sc.tagline }}</p>

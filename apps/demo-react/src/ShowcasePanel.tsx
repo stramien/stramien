@@ -1,7 +1,13 @@
 import { StramienChart } from '@stramien/charts/react';
 import { type GridApi, type GridDensity, type GridOptions, StramienGrid } from '@stramien/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEMO_THEME_BASE, type DemoThemeId, getDemoThemeClass } from './demo-data';
+import {
+  DEMO_THEME_BASE,
+  type DemoThemeId,
+  getDemoThemeClass,
+  revealDemoTab,
+  watchDemoTabOverflow,
+} from './demo-data';
 import {
   type AnyRow,
   INSTANT_SAMPLE,
@@ -27,25 +33,25 @@ export function useHashTab(): string {
   return tab;
 }
 
+/** The demo links; the current one is scrolled into view on narrow screens. */
 export function DemoTabs({ current }: { current: string }) {
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => watchDemoTabOverflow(listRef.current!), []);
+  useEffect(() => revealDemoTab(listRef.current!, current), [current]);
   return (
-    <div className="demo-tabs" role="tablist" aria-label="Demos">
+    <nav ref={listRef} className="demo-tabs" aria-label="Demos">
       {TABS.map((t) => (
-        <button
+        <a
           key={t.id}
           id={`tab-btn-${t.id}`}
-          type="button"
+          href={`#${t.id}`}
           className="demo-tab"
-          role="tab"
-          aria-selected={t.id === current}
-          onClick={() => {
-            window.location.hash = t.id;
-          }}
+          aria-current={t.id === current ? 'page' : undefined}
         >
           {t.title}
-        </button>
+        </a>
       ))}
-    </div>
+    </nav>
   );
 }
 
@@ -86,7 +92,7 @@ export function ShowcasePanel({
   };
 
   return (
-    <div role="tabpanel" aria-labelledby={`tab-btn-${id}`}>
+    <section aria-labelledby={`tab-btn-${id}`}>
       <div className="demo-showcase-intro">
         <h2>{sc.title}</h2>
         <p>{sc.tagline}</p>
@@ -153,6 +159,6 @@ export function ShowcasePanel({
         {/* A new key mounts a fresh grid for new instant rows (columns are picked again) */}
         <StramienGrid key={version} {...options} {...look} onGridReady={onGridReady} />
       </section>
-    </div>
+    </section>
   );
 }

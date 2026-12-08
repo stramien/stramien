@@ -1,11 +1,15 @@
 import {
+  afterNextRender,
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  type ElementRef,
   effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   actionsColumn,
@@ -53,11 +57,13 @@ import {
   LOCATIONS,
   loadSavedGridState,
   REGIONS,
+  revealDemoTab,
   SAMPLE_EMPLOYEES,
   STATUSES,
   saveGridState,
   TEAMS,
   WORK_MODES,
+  watchDemoTabOverflow,
 } from './demo-data';
 import { SalaryBarComponent } from './salary-bar.component';
 import { ShowcasePanelComponent } from './showcase-panel.component';
@@ -113,18 +119,17 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
         <p>One grid library, eight demos. Each tab shows a different side of it.</p>
       </header>
       <div class="demo-tabbar">
-      <div class="demo-tabs" role="tablist" aria-label="Demos">
+      <nav #tabList class="demo-tabs" aria-label="Demos">
         @for (t of tabs; track t.id) {
           <a
             [id]="'tab-btn-' + t.id"
             [href]="'#' + t.id"
             class="demo-tab"
-            role="tab"
-            [attr.aria-selected]="t.id === tab()"
+            [attr.aria-current]="t.id === tab() ? 'page' : null"
             >{{ t.title }}</a
           >
         }
-      </div>
+      </nav>
         <!-- Theme and density apply to every tab's grid -->
         <div class="demo-view-controls controls">
           <select [value]="theme()" (change)="onThemeChange($event)" aria-label="Grid theme">
@@ -154,7 +159,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
           <app-showcase-panel [id]="t" [theme]="theme()" [density]="density()" />
         }
       } @else {
-      <div role="tabpanel" aria-labelledby="tab-btn-employees">
+      <div role="region" aria-labelledby="tab-btn-employees">
       <header class="header">
         <div>
           <p class="demo-feature-list">
@@ -532,6 +537,7 @@ export class AppComponent {
     ...SHOWCASES.map((s) => ({ id: s.id, title: s.title })),
   ];
   readonly tab = signal(tabFromHash(window.location.hash));
+  private readonly tabList = viewChild.required<ElementRef<HTMLElement>>('tabList');
   private readonly onHashChange = () => {
     this.tab.set(tabFromHash(window.location.hash));
     if (this.tab() !== 'employees') this.stopLiveUpdates();
@@ -970,8 +976,15 @@ export class AppComponent {
     // The page follows the grid theme (Auto follows the OS, Dark forces a dark page)
     effect(() => applyDemoPageTheme(this.theme()));
     window.addEventListener('hashchange', this.onHashChange);
+    // On narrow screens the tab strip scrolls: fade the hidden edges, keep the current tab in view
+    let stopTabOverflow: (() => void) | null = null;
+    afterNextRender(() => {
+      stopTabOverflow = watchDemoTabOverflow(this.tabList().nativeElement);
+    });
+    afterRenderEffect(() => revealDemoTab(this.tabList().nativeElement, this.tab()));
     this.destroyRef.onDestroy(() => {
       this.stopLiveUpdates();
+      stopTabOverflow?.();
       window.removeEventListener('hashchange', this.onHashChange);
     });
   }

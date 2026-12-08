@@ -1154,3 +1154,66 @@ export function saveGridState(storageKey: string, state: GridState): void {
     // Ignore storage quota / private mode errors
   }
 }
+
+// ---------------------------------------------------------------- Demo tab strip
+
+/** Width in px of the faded edges of the demo tab strip (matches the CSS mask). */
+const DEMO_TAB_FADE_PX = 32;
+
+/**
+ * Marks the edges of the demo tab strip that hide tabs, so the CSS can fade
+ * them: `data-overflow-start` and `data-overflow-end` are present while tabs
+ * are cut off on that side. On a phone the strip scrolls sideways with its
+ * scrollbar hidden, so the fade is the only cue that more demos exist.
+ */
+export function updateDemoTabOverflow(list: HTMLElement): void {
+  const max = list.scrollWidth - list.clientWidth;
+  list.toggleAttribute('data-overflow-start', list.scrollLeft > 1);
+  list.toggleAttribute('data-overflow-end', list.scrollLeft < max - 1);
+}
+
+/**
+ * Scrolls the demo tab strip sideways so the tab `tab-btn-<tabId>` is fully
+ * visible and clear of the edge fades. Only the strip scrolls, never the page,
+ * so a row link followed further down the page does not jump back up.
+ */
+export function revealDemoTab(list: HTMLElement, tabId: string): void {
+  const tab = Array.from(list.children).find((el) => el.id === `tab-btn-${tabId}`);
+  if (tab) {
+    const strip = list.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    const max = Math.max(0, list.scrollWidth - list.clientWidth);
+    let target = list.scrollLeft;
+    if (box.left < strip.left + DEMO_TAB_FADE_PX) {
+      target -= strip.left + DEMO_TAB_FADE_PX - box.left;
+    } else if (box.right > strip.right - DEMO_TAB_FADE_PX) {
+      target += box.right - (strip.right - DEMO_TAB_FADE_PX);
+    }
+    target = Math.max(0, Math.min(max, Math.round(target)));
+    if (target !== list.scrollLeft) list.scrollLeft = target;
+  }
+  updateDemoTabOverflow(list);
+}
+
+/**
+ * Keeps the edge fades of the demo tab strip in step while it scrolls or
+ * resizes. Returns a function that stops watching.
+ */
+export function watchDemoTabOverflow(list: HTMLElement): () => void {
+  const update = () => updateDemoTabOverflow(list);
+  update();
+  list.addEventListener('scroll', update, { passive: true });
+  if (typeof ResizeObserver === 'undefined') {
+    window.addEventListener('resize', update);
+    return () => {
+      list.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }
+  const observer = new ResizeObserver(update);
+  observer.observe(list);
+  return () => {
+    list.removeEventListener('scroll', update);
+    observer.disconnect();
+  };
+}

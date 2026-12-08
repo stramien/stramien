@@ -360,9 +360,35 @@ body {
   color: var(--demo-text);
 }
 
-.demo-tab[aria-selected="true"] {
+.demo-tab[aria-current="page"] {
   border-bottom-color: var(--demo-accent);
   color: var(--demo-accent);
+}
+
+/* Drawn inside the tab: the strip's overflow clips anything outside it */
+.demo-tab:focus-visible {
+  outline: 2px solid var(--demo-accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+/* On narrow screens the strip scrolls with its scrollbar hidden: fade each edge that hides tabs */
+.demo-tabs[data-overflow-end] {
+  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+}
+
+.demo-tabs[data-overflow-start] {
+  mask-image: linear-gradient(to left, black calc(100% - 32px), transparent);
+}
+
+.demo-tabs[data-overflow-start][data-overflow-end] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black 32px,
+    black calc(100% - 32px),
+    transparent
+  );
 }
 
 .demo-employees-head {

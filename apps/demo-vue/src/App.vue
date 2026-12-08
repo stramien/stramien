@@ -21,7 +21,7 @@ import {
   StramienGrid,
   sparklineColumn,
 } from '@stramien/vue';
-import { computed, onBeforeUnmount, ref, watchEffect } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import {
   applyDemoPageTheme,
   applyRandomLiveTick,
@@ -43,11 +43,13 @@ import {
   LOCATIONS,
   loadSavedGridState,
   REGIONS,
+  revealDemoTab,
   SAMPLE_EMPLOYEES,
   STATUSES,
   saveGridState,
   TEAMS,
   WORK_MODES,
+  watchDemoTabOverflow,
 } from './demo-data';
 import SalaryBar from './SalaryBar.vue';
 import ShowcasePanel from './ShowcasePanel.vue';
@@ -625,8 +627,24 @@ const onHashChange = () => {
 };
 window.addEventListener('hashchange', onHashChange);
 
+// On narrow screens the tab strip scrolls: fade the hidden edges, keep the current tab in view
+const tabList = ref<HTMLElement | null>(null);
+let stopTabOverflow: (() => void) | null = null;
+onMounted(() => {
+  stopTabOverflow = watchDemoTabOverflow(tabList.value!);
+  revealDemoTab(tabList.value!, tab.value);
+});
+watch(
+  tab,
+  (id) => {
+    if (tabList.value) revealDemoTab(tabList.value, id);
+  },
+  { flush: 'post' },
+);
+
 onBeforeUnmount(() => {
   stopLiveUpdates();
+  stopTabOverflow?.();
   window.removeEventListener('hashchange', onHashChange);
 });
 </script>
@@ -638,18 +656,17 @@ onBeforeUnmount(() => {
       <p>One grid library, eight demos. Each tab shows a different side of it.</p>
     </header>
     <div class="demo-tabbar">
-    <div class="demo-tabs" role="tablist" aria-label="Demos">
+    <nav ref="tabList" class="demo-tabs" aria-label="Demos">
       <a
         v-for="t in TABS"
         :id="`tab-btn-${t.id}`"
         :key="t.id"
         :href="`#${t.id}`"
         class="demo-tab"
-        role="tab"
-        :aria-selected="t.id === tab"
+        :aria-current="t.id === tab ? 'page' : undefined"
         >{{ t.title }}</a
       >
-    </div>
+    </nav>
       <!-- Theme and density apply to every tab's grid -->
       <div class="demo-view-controls controls">
         <select :value="theme" aria-label="Grid theme" @change="onThemeChange">
@@ -681,7 +698,7 @@ onBeforeUnmount(() => {
       :theme="theme"
       :density="density"
     />
-    <div v-else role="tabpanel" aria-labelledby="tab-btn-employees">
+    <div v-else role="region" aria-labelledby="tab-btn-employees">
     <header class="header">
       <div>
         <p class="demo-feature-list">

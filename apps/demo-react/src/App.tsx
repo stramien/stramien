@@ -792,7 +792,7 @@ export function App() {
       {tab !== 'employees' ? (
         <ShowcasePanel key={tab} id={tab} theme={theme} density={density} />
       ) : (
-        <div role="tabpanel" aria-labelledby="tab-btn-employees">
+        <section aria-labelledby="tab-btn-employees">
           <div className="demo-employees-head">
             <p className="demo-feature-list">
               25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
@@ -901,7 +901,7 @@ export function App() {
               loading={firstBatchLoading}
             />
           </section>
-        </div>
+        </section>
       )}
     </main>
   );

@@ -40,11 +40,13 @@ import {
   LOCATIONS,
   loadSavedGridState,
   REGIONS,
+  revealDemoTab,
   SAMPLE_EMPLOYEES,
   STATUSES,
   saveGridState,
   TEAMS,
   WORK_MODES,
+  watchDemoTabOverflow,
 } from './demo-data';
 import { buildDetailCard } from './detail-card';
 import {
@@ -100,7 +102,7 @@ app.innerHTML = `
       <p>One grid library, eight demos. Each tab shows a different side of it.</p>
     </header>
     <div class="demo-tabbar">
-      <div class="demo-tabs" role="tablist" aria-label="Demos" id="demoTabs"></div>
+      <nav class="demo-tabs" aria-label="Demos" id="demoTabs"></nav>
       <div class="demo-view-controls">
         <select id="themeSelect" class="demo-select" aria-label="Grid theme">
           <optgroup label="Built-in">
@@ -121,7 +123,7 @@ app.innerHTML = `
         </select>
       </div>
     </div>
-    <div id="tab-employees" role="tabpanel" aria-labelledby="tab-btn-employees">
+    <div id="tab-employees" role="region" aria-labelledby="tab-btn-employees">
       <div class="demo-employees-head">
         <p class="demo-feature-list">
           25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row actions · Infinite scroll · 500–50k rows · Server-side 100k
@@ -143,7 +145,7 @@ app.innerHTML = `
       </div>
       <section id="grid" style="height: clamp(520px, calc(100dvh - 220px), 960px);"></section>
     </div>
-    <div id="tab-showcase" role="tabpanel" hidden>
+    <div id="tab-showcase" role="region" hidden>
       <div class="demo-showcase-intro">
         <h2 id="scTitle"></h2>
         <p id="scTagline"></p>
@@ -782,10 +784,10 @@ for (const tab of TABS) {
   link.href = `#${tab.id}`;
   link.id = `tab-btn-${tab.id}`;
   link.className = 'demo-tab';
-  link.setAttribute('role', 'tab');
   link.textContent = tab.title;
   tabsEl.appendChild(link);
 }
+watchDemoTabOverflow(tabsEl);
 
 const employeesPanel = document.getElementById('tab-employees')!;
 const showcasePanel = document.getElementById('tab-showcase')!;
@@ -874,8 +876,10 @@ function showTab(): void {
   const id = tabFromHash(location.hash);
   for (const tab of TABS) {
     const link = document.getElementById(`tab-btn-${tab.id}`)!;
-    link.setAttribute('aria-selected', tab.id === id ? 'true' : 'false');
+    if (tab.id === id) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   }
+  revealDemoTab(tabsEl, id);
   employeesPanel.hidden = id !== 'employees';
   showcasePanel.hidden = id === 'employees';
   if (id === 'employees') {
