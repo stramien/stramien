@@ -168,8 +168,11 @@ export type OptionEffect =
 
 /**
  * The effect of every grid option (see OptionEffect). Exhaustive: a new GridOptions key
- * fails the typecheck until it is classified here. updateOptions handles a changed option of
- * each class; `undefined` means the option goes back to its default.
+ * fails the typecheck until it is classified here. A `render` option needs nothing more:
+ * updateOptions re-renders when one changes. A new `data`, `columns`, `recompute` or
+ * `appearance` option also needs its handler in updateOptions, which applies it to the
+ * controllers (often only when it matters, e.g. pivot options while pivoting). In
+ * updateOptions `undefined` means the option goes back to its default.
  */
 export const OPTION_EFFECT = {
   rowData: 'data',
@@ -309,13 +312,6 @@ function optionKeys<E extends OptionEffect>(
 
 /** Options the renderer reads on every render: a change re-renders without recomputing. */
 const RENDER_OPTION_KEYS = optionKeys('render');
-
-/** Render options whose toolbar or panel parts are built once and must be rebuilt. */
-const STATIC_CHROME_OPTION_KEYS = [
-  'localeText',
-  'filterPanel',
-  'layoutToggle',
-] as const satisfies readonly (typeof RENDER_OPTION_KEYS)[number][];
 
 /** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
 function fillValueText(value: unknown): string {
@@ -3608,6 +3604,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
         if (partial.undoRedoCellEditingLimit !== undefined) {
           this.undoRedoStack.setLimit(partial.undoRedoCellEditingLimit);
+        } else if (unset('undoRedoCellEditingLimit')) {
+          this.undoRedoStack.setLimit(50);
         }
 
         const nextRowModelType = partial.rowModelType ?? 'clientSide';
@@ -3779,11 +3777,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
         const renderOnlyChanged = RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual));
         const localeChanged = changed('localeText', shallowEqual);
-        // The toolbar, pagination and filter panel toggle are built once; rebuild them with
-        // the new text or controls
-        if (STATIC_CHROME_OPTION_KEYS.some((key) => changed(key, shallowEqual))) {
-          this.renderer.resetStaticChrome();
-        }
+        // The toolbar and pagination are built once; rebuild them with the new text. The
+        // filter panel, its toolbar button and the layout buttons follow their options on
+        // every render, so filterPanel and layoutToggle need only the re-render.
+        if (localeChanged) this.renderer.resetStaticChrome();
 
         const rowSizingChanged = this.density !== prevDensity || changed('rowHeight');
         const layoutChanged =

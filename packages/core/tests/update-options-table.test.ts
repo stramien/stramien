@@ -165,6 +165,39 @@ describe('render options applied through updateOptions', () => {
     });
   }
 
+  it('filterPanel and layoutToggle: add and remove their toolbar controls next to others', async () => {
+    const { el, api } = grid({ globalSearch: true });
+    await settle();
+    expect(shows(el, '.st-search-input')).toBe(true);
+    expect(shows(el, '.st-filter-panel-btn')).toBe(false);
+    expect(shows(el, '.st-layout-toggle button')).toBe(false);
+    api.updateOptions({ filterPanel: true, layoutToggle: ['table', 'gallery'] });
+    await settle();
+    expect(shows(el, '.st-filter-panel-btn')).toBe(true);
+    expect(shows(el, '.st-layout-toggle button')).toBe(true);
+    expect(shows(el, '.st-filter-panel')).toBe(true);
+    api.updateOptions({ filterPanel: undefined, layoutToggle: undefined });
+    await settle();
+    expect(shows(el, '.st-search-input')).toBe(true);
+    expect(shows(el, '.st-filter-panel-btn')).toBe(false);
+    expect(shows(el, '.st-layout-toggle button')).toBe(false);
+    expect(el.querySelector('.st-filter-panel')).toBeNull();
+  });
+
+  it('filterPanel and layoutToggle: an equal config passed again keeps the toolbar', async () => {
+    const { el, api } = grid({
+      globalSearch: true,
+      filterPanel: { columns: ['a'] },
+      layoutToggle: ['table', 'gallery'],
+    });
+    await settle();
+    const input = el.querySelector('.st-search-input');
+    expect(input).not.toBeNull();
+    api.updateOptions({ filterPanel: { columns: ['a'] }, layoutToggle: ['table', 'gallery'] });
+    await settle();
+    expect(el.querySelector('.st-search-input')).toBe(input);
+  });
+
   it('filterPanel: moves the panel and opens it when its config changes', async () => {
     const { el, api } = grid({ filterPanel: { open: false } });
     await settle();
