@@ -129,18 +129,23 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
       pagination: true,
       paginationPageSize: 2,
       rowSelection: 'multiple',
+      contextMenu: true,
     });
     expect(el.querySelector('.st-search-box svg')).toBeTruthy();
     expect(el.querySelector('.st-filter-btn svg')).toBeTruthy();
     expect(el.querySelector('.st-menu-btn svg')).toBeTruthy();
 
     // Header popovers: filter and column menu
+    const popover = () => document.querySelector('.st-popover:not(.st-context-menu)');
     click(el.querySelector('.st-filter-btn'));
+    expect(popover()?.querySelector('input, select, button')).toBeTruthy();
     pressEscape();
     click(el.querySelector('.st-menu-btn'));
+    expect(popover()?.querySelector('[role="menuitem"]')).toBeTruthy();
     pressEscape();
     // Context menu on a body cell
-    contextMenu(el.querySelector('.st-cell'));
+    contextMenu(el.querySelector('.st-body-viewport .st-cell[data-st-col-id="country"]'));
+    expect(el.querySelector('.st-context-menu .st-menu-item')).toBeTruthy();
     pressEscape();
 
     // Re-render paths: sort, filter, search, grouping, paging
@@ -149,12 +154,15 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
     api.clearAllFilters();
     api.setQuickFilter('Asia');
     api.setQuickFilter('');
+    expect(el.querySelector('.st-pagination button')).toBeTruthy();
     api.setRowGroupColumns(['region']);
+    expect(el.querySelector('.st-group-chip')).toBeTruthy();
     api.goToNextPage();
     api.setRowGroupColumns([]);
     api.setPageSize(3);
     api.setRowData(ROWS.slice(0, 2));
     api.setRowData([]);
+    expect(el.querySelector<HTMLElement>('.st-overlay')?.hidden).toBe(false);
     api.setLoading(true);
     api.setLoading(false);
 
@@ -167,6 +175,7 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
       { field: 'country', enablePivot: true },
       { field: 'amount', aggFunc: 'sum' },
     ]);
+    expect(grouped.el.querySelector('.st-group-chip')).toBeTruthy();
     grouped.api.expandAllRows();
     grouped.api.collapseAllRows();
     grouped.api.setPivotMode(true);
@@ -182,6 +191,7 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
     const toggle = detail.el.querySelector('.st-detail-toggle-btn');
     expect(toggle?.querySelector('svg')).toBeTruthy();
     click(toggle);
+    expect(detail.el.querySelector('.st-detail-row')?.textContent).toContain('detail 1');
     click(detail.el.querySelector('.st-detail-toggle-btn'));
 
     const tree = mount(
@@ -194,7 +204,12 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
     );
     expect(tree.el.querySelector('.st-tree-expand-all-btn svg')).toBeTruthy();
     expect(tree.el.querySelector('.st-tree-toggle-btn svg')).toBeTruthy();
-    click(tree.el.querySelector('.st-tree-toggle-btn'));
+    const treeToggle = tree.el.querySelector('.st-tree-toggle-btn');
+    const wasExpanded = treeToggle?.getAttribute('aria-expanded');
+    click(treeToggle);
+    expect(tree.el.querySelector('.st-tree-toggle-btn')?.getAttribute('aria-expanded')).not.toBe(
+      wasExpanded,
+    );
     click(tree.el.querySelector('.st-tree-expand-all-btn'));
 
     const drag = mount({ rowDragManaged: true }, [
