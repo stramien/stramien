@@ -506,7 +506,8 @@ createGrid(el, {
 - **Select:** drag across cells, Shift+click to extend from the first cell, or Shift+arrow keys. A plain click or arrow key starts over; Escape clears. Sorting, filtering, changing page or changing columns clears the block too.
 - **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell, as before.
 - **Paste:** Ctrl/Cmd+V pastes a block copied from a spreadsheet (or the grid) from the top-left cell of the block, or the focused cell. A single value fills the whole selected block.
-  - Only editable cells change. Group rows, read-only cells, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
+  - Pasted columns go to data columns only: the selection checkbox and row-number columns are passed over, just as copy leaves them out, so a block copied with the checkbox column in the range pastes back into the same columns.
+  - Only editable cells change. Group rows, read-only cells, cells a `colSpan` covers, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
   - Values are read the way the column shows them, so the grid's own copied cells paste back as the same values:
     - Numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), with the separators of the grid's `locale`. `currencyColumn()`, `percentColumn()`, `numberColumn()`, `ratingColumn()` and `barColumn()` read their own format, in their own `locale`: `1.234 €` from `currencyColumn({ locale: 'de-DE', currency: 'EUR' })` is 1234 in any grid, `50%` in `percentColumn({ scale: 'unit' })` is 0.5 (plain `0.5` stays 0.5), a compact `$1.4M` is 1,400,000, and a rating copied as `4.6 (1,284)` is 4.6.
     - Dates as `YYYY-MM-DD`, an ISO date-time, or the text the column shows for a date (`31/12/2024` in a column whose `valueFormatter` shows `en-GB` dates). The cell keeps its kind of value: a `Date` stays a `Date`, a timestamp a number, text stays text. Text that is not a date, and days that do not exist (`2024-02-31`), are skipped.
@@ -995,7 +996,7 @@ columnDefs: [
 
 - The spanning cell is as wide as the columns it covers together, also after resizing them, and the covered cells are not shown. Spans are worked out again when the row's data changes, and when columns move, are hidden or are pinned.
 - A span stops at the edge of the column's zone: a column pinned left never covers center columns. A number below 2, or a callback that throws, spans nothing.
-- Keyboard: moving down or up into a covered cell lands on the spanning cell, and moving right from the spanning cell jumps past the span. Covered cells are never edited; Tab while editing skips them.
+- Keyboard: moving down or up into a covered cell lands on the spanning cell, and moving right from the spanning cell jumps past the span. Covered cells are never edited: Tab while editing skips them, and paste and the fill handle leave them as they are.
 - Screen readers hear the span (`aria-colspan`). Auto-sizing a column ignores cells that span it.
 - The data is unchanged: CSV and Excel export, copying a cell range, filters and the search still see every cell, covered ones included.
 - Grids with a `colSpan` column render all columns rather than only those in view, so a span can start left of the visible area. Spans apply to body rows; pinned and summary rows don't span.

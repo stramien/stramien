@@ -900,14 +900,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const cols = flat
       .map((col, index) => ({ col, index }))
       .filter(({ col }) => !isUtilityColumn(col));
-    const byZone = cols.some(({ col }) => col.colSpan !== undefined)
-      ? this.columnController.getDisplayedColumnsByZone()
-      : null;
-    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
+    const covered = this.spanCoverage();
     for (const node of nodes) {
       for (const { col, index } of cols) {
         // A covered cell (colSpan) is not shown
-        if (zones && spanOwnerIndex(node, zones, index, this.api) !== index) continue;
+        if (covered(node, index)) continue;
         const count = this.findCellCount(node, col, q);
         if (count === 0) continue;
         this.findCells.push({ rowId: node.id, colId: col.colId, count });
@@ -1630,7 +1627,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   /**
    * Pastes clipboard text into the editable cells from the top-left cell of the selected
-   * block (or the focused cell). A single value fills the whole block. One undo step.
+   * block (or the focused cell): clipboard columns go to the data columns at or after it,
+   * utility columns passed over, and cells a span covers are skipped. A single value fills
+   * the whole block. One undo step.
    */
   private handlePaste(text: string, focused: GridFocusPosition | null): void {
     const cfg = this.options.cellSelection;
@@ -1656,23 +1655,37 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       table[0]!.length === 1 &&
       (bounds.bottom > bounds.top || bounds.right > bounds.left);
     const height = fill ? bounds.bottom - bounds.top + 1 : table.length;
-    const width = fill ? bounds.right - bounds.left + 1 : Math.max(...table.map((r) => r.length));
+    // Clipboard columns map onto data columns only, the way copy leaves utility columns
+    // (selection, row number, ...) out: a copied block pastes back where it came from
+    const targets: number[] = [];
+    for (let i = bounds.left; i < cols.length && (!fill || i <= bounds.right); i++) {
+      if (!isUtilityColumn(cols[i]!)) targets.push(i);
+    }
+    const width = fill
+      ? targets.length
+      : Math.min(targets.length, Math.max(...table.map((r) => r.length)));
+    const covered = this.spanCoverage();
 
     const list: PendingCellChange<TData>[] = [];
     let skipped = 0;
+    const firstCol = targets[0] ?? bounds.left;
     let lastRow = bounds.top;
-    let lastCol = bounds.left;
+    let lastCol = firstCol;
     for (let r = 0; r < height; r++) {
       const node = rows[bounds.top + r];
       if (!node) break;
       for (let c = 0; c < width; c++) {
-        const col = cols[bounds.left + c];
-        if (!col) break;
+        const index = targets[c]!;
         const cellText = fill ? table[0]![0]! : table[r]?.[c];
         if (cellText === undefined) continue;
         lastRow = Math.max(lastRow, bounds.top + r);
-        lastCol = Math.max(lastCol, bounds.left + c);
-        const change = this.checkedCellChange(node, col, { text: cellText });
+        lastCol = Math.max(lastCol, index);
+        // A cell a span covers is not shown, so it is not edited
+        if (covered(node, index)) {
+          skipped++;
+          continue;
+        }
+        const change = this.checkedCellChange(node, cols[index]!, { text: cellText });
         if (change === 'skip') skipped++;
         else if (change) list.push(change);
       }
@@ -1692,7 +1705,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     // Select what was pasted, so it can be checked or copied again
     this.setCellRangeInternal(
-      { rowIndex: bounds.top, colIndex: bounds.left },
+      { rowIndex: bounds.top, colIndex: firstCol },
       { rowIndex: lastRow, colIndex: lastCol },
     );
     this.renderer.announce(
@@ -1738,6 +1751,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return { node, colDef: col, oldValue, newValue: value };
   }
 
+  /**
+   * Whether a cell is covered by another cell's column span (`colSpan`), so it is not shown:
+   * a test by flat displayed column index. Paste, fill and find all leave covered cells
+   * alone. Build it once per pass; it is always false when no displayed column spans.
+   */
+  private spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean {
+    const cols = this.columnController.getDisplayedColumnsFlat();
+    if (!cols.some((c) => c.colSpan !== undefined)) return () => false;
+    const byZone = this.columnController.getDisplayedColumnsByZone();
+    const zones = [byZone.left, byZone.center, byZone.right];
+    return (node, flatIndex) => spanOwnerIndex(node, zones, flatIndex, this.api) !== flatIndex;
+  }
+
   /** The fill handle's settings (`cellSelection.handle`), or null when there is none. */
   private fillHandleConfig(): FillHandleOptions<TData> | null {
     const cfg = this.options.cellSelection;
@@ -1769,12 +1795,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const fillable = (col: ResolvedColDef<TData, unknown> | undefined) =>
       Boolean(col && !col.suppressFillHandle && !isUtilityColumn(col));
     // Cells a span covers are not shown, so they are not filled either
-    const byZone = cols.some((c) => c.colSpan !== undefined)
-      ? this.columnController.getDisplayedColumnsByZone()
-      : null;
-    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
-    const covered = (node: RowNode<TData>, c: number) =>
-      zones !== null && spanOwnerIndex(node, zones, c, this.api) !== c;
+    const covered = this.spanCoverage();
 
     const vertical = target.top !== source.top || target.bottom !== source.bottom;
     const grows = vertical

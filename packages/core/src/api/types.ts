@@ -1178,7 +1178,8 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   /**
    * How many columns this cell covers, from here to the right (a number, or per row). The
    * covered cells are not shown. A span stops at the edge of the column's pinned zone. Export,
-   * copy and filters still see every cell.
+   * copy and filters still see every cell; paste, the fill handle and find leave covered cells
+   * alone.
    */
   colSpan?: number | ((params: ColSpanParams<TData, TValue>) => number);
   /** The fill handle leaves this column's cells alone. */
@@ -1660,8 +1661,10 @@ export interface GridOptions<TData = Record<string, unknown>> {
   /**
    * Select a block of cells by dragging, Shift+click or Shift+arrow keys. Ctrl/Cmd+C copies
    * it as tab-separated text; with `paste` (default on), Ctrl/Cmd+V pastes clipboard text
-   * into the editable cells from its top-left cell, as one undo step. A single copied value
-   * fills the whole block. Defaults to `false`.
+   * into the editable cells from its top-left cell, as one undo step: clipboard columns go to
+   * data columns only (the selection and row-number columns are passed over, as copy leaves
+   * them out), and cells a `colSpan` covers are skipped. A single copied value fills the whole
+   * block. Defaults to `false`.
    */
   cellSelection?: boolean | CellSelectionConfig<TData>;
   /**
