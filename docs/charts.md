@@ -158,7 +158,7 @@ When a category holds several rows (a grouped grid, or a region that appears on 
 - The yardstick for the scale is the largest of those columns, judged on the totals the chart draws, not on single rows. On the Sales showcase, grouped by region, that is Revenue; Units (a hundred times smaller) are left out.
 - Without any column that adds up, it plots the columns with an `aggFunc`, and without any `aggFunc` at all, every numeric column, summed.
 
-A chart-wide `aggFunc` combines every column alike, so then only the scale counts. A scatter chart plots a point a row and keeps the rule of the first column. Name the columns in `values` (or pick them in the panel) to plot an average or a price anyway.
+A chart-wide `aggFunc` (or the panel's aggregation) changes the values drawn and their scale, not which columns count as measures. A scatter chart plots a point a row and keeps the rule of the first column. Name the columns in `values` (or pick them in the panel) to plot an average or a price anyway.
 
 A value can be a column id or an object:
 

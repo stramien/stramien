@@ -205,7 +205,7 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     const prev = explicit ? this.options : this.declared;
     const prevFallback = this.options.fallbackScope ?? 'filtered';
     const prevPos = this.getPosition();
-    const prevSize = this.panelSize;
+    const prevSize = this.shownPanelSize();
     if (explicit) this.overrides = { ...this.overrides, ...next };
     else this.declared = { ...next };
     this.options = { ...this.declared, ...this.overrides };
@@ -231,7 +231,7 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
       this.currentScope = fallback;
     }
 
-    if (this.panelEl && (posChanged || this.panelSize !== prevSize)) {
+    if (this.panelEl && (posChanged || this.shownPanelSize() !== prevSize)) {
       if (posChanged) {
         this.panelEl.remove();
         this.mountPanelEl();
@@ -941,7 +941,7 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     if (!this.panelEl) return;
     const w = this.host.rootEl.clientWidth;
     const h = this.host.rootEl.clientHeight;
-    const contentMode = this.isContentHeight();
+    const contentMode = this.host.rootEl.dataset.stHeightMode === 'content';
     const isDrawer =
       (this.getPosition() === 'right' && w > 0 && w < DRAWER_WIDTH_BREAKPOINT) ||
       (this.getPosition() === 'bottom' && !contentMode && h > 0 && h < DRAWER_HEIGHT_BREAKPOINT);

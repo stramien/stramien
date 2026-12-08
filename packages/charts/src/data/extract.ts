@@ -531,11 +531,12 @@ function isComparableScale(scale: number, base: number): boolean {
  *   unit prices (a column without an `aggFunc`, which the chart would sum) means nothing, and
  *   an average sits as a flat line next to totals.
  * - Else the columns with an `aggFunc`, if any; else all of them, summed.
- * - The yardstick is the largest column that adds up, judged on the values the chart draws
- *   (the per-category totals); columns more than twenty times larger or smaller are left out.
+ * - The yardstick is the largest column that adds up (else the first one), judged on the
+ *   values the chart draws, such as the per-category totals; columns more than twenty times
+ *   larger or smaller are left out.
  *
- * A chart-wide `aggFunc` combines every column alike, so then only the scale is judged. With
- * a row a category the values are plotted as they are, and the first column is the yardstick.
+ * A chart-wide `aggFunc` changes the values drawn, not which columns are measures. With a row
+ * a category the values are plotted as they are, and the first column is the yardstick.
  */
 function pickDefaultSeries<TData>(
   metas: ChartColumnMeta<TData>[],
@@ -562,17 +563,11 @@ function pickDefaultSeries<TData>(
 
   const declaredAgg = (meta: ChartColumnMeta<TData>) => meta.colDef?.aggFunc ?? undefined;
   const addsUp = (agg: unknown) => agg === 'sum' || agg === 'count';
-  let candidates = metas;
-  let yardsticks: ChartColumnMeta<TData>[] = [];
-  if (chartAgg === undefined) {
-    const declared = metas.filter((m) => declaredAgg(m) !== undefined);
-    const additive = declared.filter((m) => addsUp(declaredAgg(m)));
-    if (additive.length > 0) candidates = additive;
-    else if (declared.length > 0) candidates = declared;
-    yardsticks = additive;
-  } else if (addsUp(chartAgg)) {
-    yardsticks = metas;
-  }
+  // Which columns are measures follows their own aggFunc, also when the user combines all
+  // values alike (the panel's aggregation): picking Average does not swap the columns
+  const declared = metas.filter((m) => declaredAgg(m) !== undefined);
+  const yardsticks = declared.filter((m) => addsUp(declaredAgg(m)));
+  const candidates = yardsticks.length > 0 ? yardsticks : declared.length > 0 ? declared : metas;
   if (candidates.length < 2) return candidates;
 
   // How the chart combines the rows of a category (see the series models below)

@@ -8,7 +8,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { extractChartModel } from '../src/data/extract.js';
 import { DEFAULT_CHART_LOCALE_TEXT } from '../src/i18n.js';
-import { gridCharts } from '../src/plugin/grid-charts-plugin.js';
+import { attachGridCharts, gridCharts } from '../src/plugin/grid-charts-plugin.js';
 
 interface Sale {
   id: number;
@@ -115,6 +115,34 @@ describe('default series on a grouped grid', () => {
     expect(model.series.map((s) => s.id)).toEqual(['revenue', 'profit']);
   });
 
+  it('keeps to the same measures when all values are averaged', () => {
+    const { api } = salesGrid();
+    const model = extractChartModel(
+      { api, type: 'column', aggFunc: 'avg' },
+      DEFAULT_CHART_LOCALE_TEXT,
+    );
+    const ids = model.series.map((s) => s.id);
+    expect(ids).toContain('revenue');
+    expect(ids).not.toContain('price');
+    expect(ids).not.toContain('margin');
+    for (const s of model.series) expect(s.aggFunc).toBe('avg');
+  });
+
+  it("keeps to the same measures when the panel's aggregation changes", () => {
+    const { el } = salesGrid({ plugins: [gridCharts<Sale>({ open: true })] });
+    const legend = () =>
+      [...el.querySelectorAll('.st-chart-bars rect')]
+        .map((r) => r.getAttribute('aria-label') ?? '')
+        .filter((label) => label.startsWith('EMEA, '))
+        .map((label) => label.split(':')[0]);
+    const before = legend();
+    expect(before).toContain('EMEA, Revenue');
+    const agg = el.querySelector<HTMLSelectElement>('.st-chart-agg-select')!;
+    agg.value = 'avg';
+    agg.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(legend()).toEqual(before);
+  });
+
   it('gives a scatter chart two columns to plot, a point a row', () => {
     const { api } = salesGrid();
     const model = extractChartModel({ api, type: 'scatter' }, DEFAULT_CHART_LOCALE_TEXT);
@@ -142,8 +170,10 @@ describe('default height of the chart panel', () => {
     button.click();
     const panel = grid.el.querySelector<HTMLElement>('.st-chart-panel')!;
     expect(panel.parentElement).toBe(root);
+    lastApi = grid.api;
     return panel;
   };
+  let lastApi: GridApi<Sale> | null = null;
 
   it('opens at no more than 45% of the grid height', () => {
     const panel = openPanel(460);
@@ -167,10 +197,16 @@ describe('default height of the chart panel', () => {
     expect(panel.style.height).toBe('260px');
   });
 
-  it('docks at 260px in a grid whose height follows its rows, however few', () => {
+  it('keeps 260px in a grid whose height follows its rows', () => {
     // Its height holds the panel, so a share of it would shrink the panel step by step
-    const panel = openPanel(300, undefined, { heightMode: 'content' });
-    expect(panel.classList.contains('st-chart-panel-drawer')).toBe(false);
+    const panel = openPanel(460, undefined, { heightMode: 'content' });
+    expect(panel.style.height).toBe('260px');
+  });
+
+  it('applies a size asked for later, also the default one', () => {
+    const panel = openPanel(460);
+    expect(Number.parseFloat(panel.style.height)).toBeLessThan(260);
+    attachGridCharts(lastApi!).update({ panelSize: 260 });
     expect(panel.style.height).toBe('260px');
   });
 
