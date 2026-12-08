@@ -16,6 +16,9 @@ import {
   exportSvgToPng,
   SVG_NS,
   seriesColorVar,
+  seriesDashArray,
+  sliceColorVar,
+  svgEl,
   triggerBlobDownload,
 } from './svg-utils.js';
 import type {
@@ -255,6 +258,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
           .map((el) => ({
             label: el.textContent ?? '',
             color: el.dataset.stColor ?? '',
+            dash: el.dataset.stDash,
             el,
           }));
     return buildExportSvg(this.svgEl, this.rootEl, {
@@ -671,7 +675,8 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
           // By position: a real category can have the same text as the "Other" slice
           id: String(i),
           label: cat,
-          color: seriesColorVar(i),
+          color: sliceColorVar(i, model.series[0]?.datums[i]?.isOther),
+          dash: undefined as string | undefined,
           toggleable: false,
           datum: model.series[0]?.datums[i] ?? undefined,
           active:
@@ -683,6 +688,8 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
           id: s.id,
           label: s.label,
           color: seriesColorVar(s.colorIndex, s.colorOverride),
+          // A line sample with the series' dash pattern, so the legend matches lines by more than colour
+          dash: model.type === 'line' ? (seriesDashArray(s.colorIndex) ?? '') : undefined,
           toggleable: model.series.length > 1,
           datum: undefined,
           active: false,
@@ -725,8 +732,27 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
 
       const swatch = document.createElement('span');
       swatch.className = 'st-chart-legend-swatch';
-      swatch.style.backgroundColor = item.color;
       swatch.setAttribute('aria-hidden', 'true');
+      if (item.dash === undefined) {
+        swatch.style.backgroundColor = item.color;
+      } else {
+        swatch.classList.add('st-chart-legend-swatch-line');
+        swatch.style.color = item.color;
+        btn.dataset.stDash = item.dash;
+        const sample = svgEl('svg', { width: 22, height: 9, viewBox: '0 0 22 9' });
+        const line = svgEl('line', {
+          x1: 1,
+          y1: 4.5,
+          x2: 21,
+          y2: 4.5,
+          stroke: 'currentColor',
+          'stroke-width': 2,
+          'stroke-linecap': 'round',
+        });
+        if (item.dash) line.setAttribute('stroke-dasharray', item.dash);
+        sample.appendChild(line);
+        swatch.appendChild(sample);
+      }
 
       const lbl = document.createElement('span');
       lbl.textContent = item.label;

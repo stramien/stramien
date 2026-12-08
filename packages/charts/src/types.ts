@@ -132,7 +132,11 @@ export interface ChartOptions<TData = Record<string, unknown>> {
   stacked?: boolean;
   /** Aggregation when grouping duplicate category values (default `'sum'`, or column `aggFunc`). */
   aggFunc?: ChartAggFunc;
-  /** Max slices shown in `pie` / `donut` before rolling the rest into `"Other"` (default `8`). */
+  /**
+   * Max slices shown in `pie` / `donut` before rolling the rest into `"Other"` (default `8`, at
+   * most `8`: the size of the palette, so no two slices share a colour). "Other" is drawn in the
+   * neutral `--st-chart-other`.
+   */
   maxSlices?: number;
   /** Chart header title. */
   title?: string;

@@ -135,7 +135,7 @@ import { StramienChartComponent } from '@stramien/angular/charts';
 | `xField` / `yField` / `sizeField` | `string` | | Columns of a `scatter` chart: X, Y and the size of the points. |
 | `stacked` | `boolean` | `false` | Stack the series of a `column`, `bar` or `area` chart. Positive values stack up from zero and negative values down from it. |
 | `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| 'none'` | the column's `aggFunc`, else `'sum'` | How rows with the same category become one value. |
-| `maxSlices` | `number` | `8` | Slices of a `pie` or `donut` before the rest becomes "Other" (its datum has `isOther: true`). |
+| `maxSlices` | `number` | `8` | Slices of a `pie` or `donut` before the rest becomes "Other" (its datum has `isOther: true`). At most `8`, the number of series colors, so no two slices share a color. "Other" is drawn in the neutral `--st-chart-other`. |
 | `title` / `subtitle` | `string` | | Shown above the chart, and in exported images. |
 | `legend` | `boolean` | on with several series, and for pie and donut | |
 | `gridlines` | `boolean` | `true` | |
@@ -273,4 +273,17 @@ gridCharts({ localeText: { chartStacked: 'Staplad', chartClose: 'Stäng diagramm
 
 ## Theming
 
-Charts use the grid's `--st-*` variables, so they follow the light, dark and custom themes. Series colors are `--st-chart-1` to `--st-chart-8`; `--st-chart-1` defaults to `--st-accent`.
+Charts use the grid's `--st-*` variables, so they follow the light, dark and custom themes. Series colors are `--st-chart-1` to `--st-chart-8`, and the "Other" slice of a pie or donut is `--st-chart-other`, a neutral gray. The default palette has a light and a dark value for each slot (`--st-chart-1-light`, `--st-chart-1-dark` and so on), and neighboring slots differ in hue and lightness, also for color-blind readers. In a line chart the lines also differ in pattern: series 1 is solid and series 2 to 8 each have their own dash pattern, which the legend shows as well.
+
+The series colors do not follow `--st-accent`, so a theme accent never lands on the same color as one of the slots. A theme that wants its accent as the first series, or its own palette, sets the slots on `.st-chart`:
+
+```css
+.my-theme .st-chart {
+  --st-chart-1: var(--st-accent);
+  --st-chart-2: #b45309;
+}
+```
+
+To change one slot in light and dark mode at once, set its `-light` and `-dark` values instead. Browsers without `light-dark()` get the light values, or the dark ones when the system is in dark mode.
+
+There are 8 series colors. A column, bar or line chart with more than 8 series reuses them from the start (series 9 has the color of series 1), so give such series their own `color`, or chart fewer at a time. A pie or donut never shows more than 8 slices.

@@ -10,6 +10,7 @@ import {
   setFilterKey,
 } from '@stramien/core';
 import { formatChartValue } from '../scales/nice-scale.js';
+import { CHART_PALETTE_SIZE } from '../svg-utils.js';
 import type {
   ChartAggFunc,
   ChartColumnMeta,
@@ -989,7 +990,8 @@ function extractFromNodes<TData>(
       .filter((s) => Number.isFinite(s.value) && s.value > 0)
       .sort((a, b) => b.value - a.value);
 
-    const maxSlices = Math.max(2, options.maxSlices ?? 8);
+    // Capped at the palette size: beyond it slice colours repeat ("Other" is neutral grey)
+    const maxSlices = Math.min(CHART_PALETTE_SIZE, Math.max(2, options.maxSlices ?? 8));
     let finalSlices = slices;
     if (slices.length > maxSlices) {
       const head = slices.slice(0, maxSlices - 1);

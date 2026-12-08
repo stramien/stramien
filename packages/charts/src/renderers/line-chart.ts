@@ -1,5 +1,5 @@
 import { niceLinearScale } from '../scales/nice-scale.js';
-import { seriesColorVar, svgEl, truncateLabel } from '../svg-utils.js';
+import { seriesColorVar, seriesDashArray, svgEl, truncateLabel } from '../svg-utils.js';
 import {
   bindDatumInteraction,
   drawHorizontalGridlines,
@@ -73,6 +73,8 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
 
   for (const ser of visibleSeries) {
     const color = seriesColorVar(ser.colorIndex, ser.colorOverride);
+    // Line series 2 on are dashed, by colour slot so that hiding a series keeps the others' patterns
+    const dash = isArea ? undefined : seriesDashArray(ser.colorIndex);
     const segments: Array<Array<{ x: number; y: number; lowerY: number; datumIdx: number }>> = [];
     let current: Array<{ x: number; y: number; lowerY: number; datumIdx: number }> = [];
 
@@ -120,16 +122,16 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
         const lineD = seg
           .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
           .join(' ');
-        linesG.appendChild(
-          svgEl('path', {
-            d: lineD,
-            fill: 'none',
-            stroke: color,
-            'stroke-width': '2',
-            'stroke-linecap': 'round',
-            'stroke-linejoin': 'round',
-          }),
-        );
+        const path = svgEl('path', {
+          d: lineD,
+          fill: 'none',
+          stroke: color,
+          'stroke-width': '2',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        });
+        if (dash) path.setAttribute('stroke-dasharray', dash);
+        linesG.appendChild(path);
       }
 
       for (const pt of seg) {
