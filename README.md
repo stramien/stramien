@@ -8,7 +8,7 @@ A modern, framework-agnostic TypeScript data grid built with a **zero-dependency
 
 ### Live Playgrounds
 
-Try all four identical interactive playgrounds directly on GitHub Pages. Each has eight tabs: Employees (the full feature tour), Devices, Products, Tasks, Sales, Charts, Audit log and Instant grid:
+Try all four identical interactive playgrounds directly on GitHub Pages. Each has the same tabs: Employees (the full feature tour), Devices, Products, Tasks, Sales, Charts, Pivot, Audit log and Instant grid:
 
 - **[Angular 22 Playground (Signals + Zoneless)](https://stramien.github.io/stramien/angular/)**
 - **[React 19 Playground (Portals)](https://stramien.github.io/stramien/react/)**
