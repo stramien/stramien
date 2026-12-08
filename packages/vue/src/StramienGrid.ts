@@ -439,6 +439,7 @@ const OPTION_KEYS = [
   'fitColumns',
   'getRowHeight',
   'getRowHref',
+  'allowedUrlSchemes',
   'getRowClass',
   'isExternalFilterPresent',
   'doesExternalFilterPass',
@@ -619,6 +620,7 @@ export const StramienGrid = defineComponent({
       type: Function as PropType<GridOptions<any>['getRowHref']>,
       default: undefined,
     },
+    allowedUrlSchemes: { type: Array as PropType<string[]>, default: undefined },
     getRowClass: {
       type: Function as PropType<GridOptions<any>['getRowClass']>,
       default: undefined,

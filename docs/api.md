@@ -138,6 +138,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | `rowHeight` | `number` | `40` | Default row height in pixels. |
 | `fitColumns` | `boolean` | `false` | The columns always fill the grid's width exactly, in proportion to their `width`, also when the grid resizes. A column the user resizes keeps that width and the others fit around it. See [Column widths](./guides.md#15-column-widths). |
 | `getRowHref` | `({ data, node, api }) => string \| undefined` | `undefined` | Makes rows links: the first column's text becomes a real link, and middle-click or Ctrl/Cmd-click on the row opens it in a new tab. See [Row links](./guides.md#14-row-links). |
+| `allowedUrlSchemes` | `string[]` | `undefined` | Extra URL schemes `getRowHref` may return, e.g. `['myapp']`. Without them only relative, `http(s)`, `mailto` and `tel` URLs make links; others (such as `javascript:`) are ignored with a console warning. See [Row links](./guides.md#14-row-links). |
 | `getRowClass` | `({ data, node, rowIndex, api }) => string \| string[] \| undefined` | `undefined` | CSS class(es) for a body row, from its data, in every zone. Updated when the row's data changes. See [Row styles](./guides.md#16-row-styles-from-data). |
 | `rowClassRules` | `Record<string, (params) => boolean>` | `undefined` | Classes that body rows get while their rule returns true. Combined with `getRowClass`. |
 | `truncatedTextTooltip` | `boolean` | `true` | Shows the full text on hover for cell and header text cut off with an ellipsis. See [Tooltips](./guides.md#17-tooltips). |

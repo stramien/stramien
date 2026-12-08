@@ -234,6 +234,7 @@ export const OPTION_EFFECT = {
 
   getRowHeight: 'render',
   getRowHref: 'render',
+  allowedUrlSchemes: 'render',
   globalSearch: 'render',
   columnChooser: 'render',
   csvExport: 'render',
@@ -384,6 +385,7 @@ import {
 } from '../selection/selection-controller.js';
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
+import { isSafeNavigationUrl } from '../values/url-safety.js';
 
 function normalizeGlobalSearch(
   input: boolean | GlobalSearchConfig | undefined,
@@ -535,6 +537,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** Set when a recompute generated different pivot columns: the header must render again. */
   private pivotColumnsChanged = false;
   private pivotDropWarned = false;
+  /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
+  private unsafeRowHrefWarned = false;
   /** The column objects the pivot build used: new definitions replace them. */
   private pivotSources: ResolvedColDef<TData, unknown>[] = [];
   private pinnedTopRows: TData[] = [];
@@ -3587,12 +3591,24 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  /** `getRowHref` of a row; group rows the grid builds have none. */
+  /**
+   * `getRowHref` of a row; group rows the grid builds have none. A URL with a scheme other
+   * than http(s), mailto, tel or one in `allowedUrlSchemes` (a `javascript:` URL from row
+   * data) is ignored, so neither the link nor `window.open` gets it.
+   */
   private rowHref(node: RowNode<TData>): string | undefined {
     const fn = this.options.getRowHref;
     if (!fn || node.isGroupRow) return undefined;
     const href = fn({ data: node.data, node, api: this.api });
-    return typeof href === 'string' && href !== '' ? href : undefined;
+    if (typeof href !== 'string' || href === '') return undefined;
+    if (isSafeNavigationUrl(href, this.options.allowedUrlSchemes)) return href;
+    if (!this.unsafeRowHrefWarned) {
+      this.unsafeRowHrefWarned = true;
+      console.warn(
+        `Stramien: ignored a getRowHref URL with an unsafe scheme (row ${node.id}). Links may be relative or use http(s), mailto or tel; list other schemes in allowedUrlSchemes.`,
+      );
+    }
+    return undefined;
   }
 
   private openInNewTab(href: string): void {

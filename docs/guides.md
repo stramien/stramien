@@ -586,6 +586,7 @@ getRowHref: ({ data }) => `/devices/${data.id}`,
 - Middle-click or Ctrl/Cmd-click anywhere else on the row opens the link in a new tab too. A plain click elsewhere does what it did before: select, expand, or nothing.
 - With the keyboard, Enter on the link cell follows the link, and Ctrl/Cmd+Enter opens it in a new tab. If that cell is editable, Enter edits it as usual.
 - Return nothing for rows without a page. Group rows the grid builds have no link.
+- Only relative, `http(s)`, `mailto` and `tel` URLs make links. The grid sets the link itself, out of reach of your framework's URL sanitizer, so it checks the scheme: any other URL (say, a `javascript:` URL taken from user content) gives the row no link and opens no tab, and the grid warns once in the console. For a custom app protocol, list its scheme: `allowedUrlSchemes: ['myapp']`.
 
 In a single-page app, keep the client-side router in charge of plain clicks: call `event.preventDefault()` in `onCellClicked` (or `onRowClicked`) and navigate yourself. Middle-click and Ctrl/Cmd-click still open a new tab.
 

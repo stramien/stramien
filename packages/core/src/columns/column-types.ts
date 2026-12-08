@@ -6,6 +6,7 @@ import type {
   ColumnTypeDef,
   VanillaCellRendererFn,
 } from '../api/types.js';
+import { isSafeImageUrl } from '../values/url-safety.js';
 
 /**
  * Shared brand symbol recognized by framework adapters (`@stramien/react`, `@stramien/vue`, etc.)
@@ -1092,14 +1093,6 @@ export function relativeTimeColumn<TData = Record<string, unknown>>(
     },
     cellRenderer: renderer,
   };
-}
-
-/** http(s), data:image and relative URLs; never javascript: or other schemes. */
-function isSafeImageUrl(url: string): boolean {
-  const trimmed = url.trim();
-  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(trimmed)?.[1]?.toLowerCase();
-  if (!scheme) return true;
-  return scheme === 'http' || scheme === 'https' || /^data:image\//i.test(trimmed);
 }
 
 export interface ImageColumnOptions<TData = Record<string, unknown>> {

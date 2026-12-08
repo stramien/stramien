@@ -1714,8 +1714,19 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * tab, and Enter on the link cell follows it (Ctrl/Cmd+Enter: new tab) unless the cell is
    * editable. In a single-page app, call `event.preventDefault()` in `onCellClicked` or
    * `onRowClicked` and navigate with your router.
+   *
+   * Only relative, `http(s)`, `mailto` and `tel` URLs, plus the schemes in
+   * `allowedUrlSchemes`, are used; any other URL (such as `javascript:`) gives the row no
+   * link, and the grid warns once in the console.
    */
   getRowHref?: (params: RowHrefParams<TData>) => string | null | undefined;
+  /**
+   * Extra URL schemes `getRowHref` may return besides relative, `http(s)`, `mailto` and
+   * `tel` URLs, e.g. `['myapp']` for a custom app protocol (case and a trailing `:` don't
+   * matter). Only list schemes you trust: never `javascript`, and `data` only for URLs you
+   * build yourself.
+   */
+  allowedUrlSchemes?: string[];
   /**
    * CSS class(es) for a body row, from its data, e.g. `({ data }) => data.overdue ? 'overdue'
    * : undefined`. Set on the row in every zone (pinned and center), and updated when the

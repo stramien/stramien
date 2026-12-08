@@ -85,6 +85,7 @@ import {
             [initialSortModel]="o.initialSortModel"
             [rowClassRules]="o.rowClassRules"
             [getRowHref]="o.getRowHref"
+            [allowedUrlSchemes]="o.allowedUrlSchemes"
             [contextMenu]="o.contextMenu"
             [cardLayout]="o.cardLayout"
             [rowSelection]="o.rowSelection"

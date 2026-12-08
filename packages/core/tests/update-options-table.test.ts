@@ -82,6 +82,10 @@ const tree: Partial<GridOptions<Row>> = { treeData: true, getDataPath: (d) => d.
 const RENDER_SAMPLES: Record<string, { value: unknown; context?: Partial<GridOptions<Row>> }> = {
   getRowHeight: { value: () => 50 },
   getRowHref: { value: (p: { data: Row }) => `/rows/${p.data.id}` },
+  allowedUrlSchemes: {
+    value: ['myapp'],
+    context: { getRowHref: (p: { data: Row }) => `myapp://rows/${p.data.id}` },
+  },
   globalSearch: { value: true },
   columnChooser: { value: true },
   csvExport: { value: true },
