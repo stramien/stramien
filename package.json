@@ -29,6 +29,8 @@
     "test:watch": "vitest",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "typecheck": "pnpm -r typecheck",
+    "check:packages": "node scripts/check-packages.mjs",
+    "size": "size-limit",
     "lint": "biome check . --error-on-warnings",
     "lint:fix": "biome check --write .",
     "dev:vanilla": "pnpm --filter demo-vanilla dev",
@@ -37,10 +39,14 @@
     "dev:angular": "pnpm --filter demo-angular start"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.0.0",
+    "@size-limit/preset-small-lib": "^14.3.0",
     "@vitest/browser": "3.2.7",
     "jsdom": "^26.1.0",
     "playwright": "^1.65.2",
+    "publint": "^0.3.25",
+    "size-limit": "^14.3.0",
     "tsup": "^8.5.0",
     "typescript": "~5.8.3",
     "vite": "^6.2.0",

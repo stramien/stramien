@@ -31,7 +31,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "files": [
@@ -39,14 +40,13 @@
     "LICENSE",
     "README.md"
   ],
-  "dependencies": {
-    "@stramien/core": "workspace:*"
-  },
   "peerDependencies": {
+    "@stramien/core": "workspace:^",
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0"
   },
   "devDependencies": {
+    "@stramien/core": "workspace:*",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "react": "^19.1.0",

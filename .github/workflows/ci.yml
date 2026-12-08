@@ -40,6 +40,14 @@ jobs:
       - name: Build libraries
         run: pnpm build
 
+      # Packs every package with pnpm and runs publint, attw (esm-only) and a require() check on the tarballs
+      - name: Check package shape
+        run: pnpm check:packages
+
+      # Baseline budgets only; see .size-limit.json
+      - name: Size limit
+        run: pnpm size
+
       - name: Test
         run: pnpm test
 
