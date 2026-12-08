@@ -625,7 +625,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private rangeDrag: { anchor: GridFocusPosition; moved: boolean; wholeRows?: boolean } | null =
     null;
   private suppressRowClick = false;
-  private rangeMouseUpHandler: (() => void) | null = null;
   /** Rendered center column range of the body rows. */
   private colWindow: ColumnWindow = { start: 0, end: 0, padLeft: 0, active: false };
   /** While > 0 every center column is rendered (e.g. to measure them all). */
@@ -689,6 +688,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** The column a header drag is moving, while it runs. */
   private columnDragColId: string | null = null;
   private destroyed = false;
+  /**
+   * Aborted by destroy(): every listener the grid adds to the window or the document passes
+   * its signal, so none outlives the grid (gesture listeners included).
+   */
+  private readonly lifetime = new AbortController();
+  /**
+   * Cancel hooks of the pointer gestures in progress (column resize, column drag, row drag).
+   * destroy() runs them: they stop the gesture's frame loop and timers and fire no callback.
+   */
+  private readonly activeGestures = new Set<() => void>();
   /** Row counts used for aria-rowindex / aria-rowcount (header group rows, pinned rows). */
   private headerGroupRowCount = 0;
   private pinnedTopRowCount = 0;
@@ -698,7 +707,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private anchoredTrigger: HTMLElement | null = null;
   private readonly anchorName: string;
   private activePopoverTrigger: HTMLElement | null = null;
-  private outsideClickHandler: ((e: MouseEvent) => void) | null = null;
   /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */
   private contextMenuEl!: HTMLDivElement;
   /** `cellSelectionSummary` bar, created on first use. */
@@ -737,7 +745,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * it is not handled (nor emitted) again. `opened`: whether the grid's menu opened.
    */
   private contextMenuKeyHandled: { at: number; opened: boolean } | null = null;
-  private keydownEscapeHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(host: HTMLElement, callbacks: RendererCallbacks<TData>) {
     this.host = host;
@@ -973,22 +980,28 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.contextMenuEl.hidden = !supportsNativePopover();
     this.rootEl.appendChild(this.contextMenuEl);
 
-    this.outsideClickHandler = (e: MouseEvent) => {
-      if (supportsNativePopover()) return;
-      if (this.popoverEl.dataset.stPopoverOpen !== 'true') return;
-      const target = e.target as Node;
-      if (!this.popoverEl.contains(target) && !this.activePopoverTrigger?.contains(target)) {
-        this.closePopover();
-      }
-    };
-    document.addEventListener('mousedown', this.outsideClickHandler);
+    document.addEventListener(
+      'mousedown',
+      (e: MouseEvent) => {
+        if (supportsNativePopover()) return;
+        if (this.popoverEl.dataset.stPopoverOpen !== 'true') return;
+        const target = e.target as Node;
+        if (!this.popoverEl.contains(target) && !this.activePopoverTrigger?.contains(target)) {
+          this.closePopover();
+        }
+      },
+      { signal: this.lifetime.signal },
+    );
 
-    this.keydownEscapeHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && this.popoverEl.dataset.stPopoverOpen === 'true') {
-        this.closePopover();
-      }
-    };
-    document.addEventListener('keydown', this.keydownEscapeHandler);
+    document.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && this.popoverEl.dataset.stPopoverOpen === 'true') {
+          this.closePopover();
+        }
+      },
+      { signal: this.lifetime.signal },
+    );
 
     this.host.appendChild(this.rootEl);
 
@@ -1110,8 +1123,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.syncStickyInset();
         this.rewindowIfNeeded();
       };
-      window.addEventListener('scroll', this.pageScrollHandler, { capture: true, passive: true });
-      window.addEventListener('resize', this.pageResizeHandler, { passive: true });
+      const signal = this.lifetime.signal;
+      window.addEventListener('scroll', this.pageScrollHandler, {
+        capture: true,
+        passive: true,
+        signal,
+      });
+      window.addEventListener('resize', this.pageResizeHandler, { passive: true, signal });
     } else {
       this.removePageScrollListeners();
     }
@@ -1978,11 +1996,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // local state; anything else is unmounted and rendered again
     const updateInPlace = Boolean(prevHandle?.update) && cellEl.isConnected;
     if (prevHandle && !updateInPlace) {
-      try {
-        prevHandle.destroy();
-      } catch {
-        // ignore
-      }
+      this.safeDestroy(prevHandle, 'cell', handleKey);
       this.mountedHandleMap.delete(handleKey);
     }
 
@@ -2554,7 +2568,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
             this.callbacks.onResizeColumn(col.colId, startWidth + (lastX - startX), false);
           });
         };
-        const finish = (endEvent: PointerEvent) => {
+        /** Ends the gesture without a callback; destroy() calls it for a resize in progress. */
+        const cancelGesture = () => {
+          this.activeGestures.delete(cancelGesture);
           handle.classList.remove('st-resizing');
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', finish);
@@ -2564,14 +2580,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
             cancelAnimationFrame(frame);
             frame = null;
           }
+        };
+        const finish = (endEvent: PointerEvent) => {
+          cancelGesture();
+          if (this.destroyed) return;
           if (endEvent.type === 'pointerup') lastX = endEvent.clientX;
           this.callbacks.onResizeColumn(col.colId, startWidth + (lastX - startX), true);
         };
 
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', finish);
-        window.addEventListener('pointercancel', finish);
-        handle.addEventListener('lostpointercapture', finish);
+        const signal = this.lifetime.signal;
+        window.addEventListener('pointermove', onMove, { signal });
+        window.addEventListener('pointerup', finish, { signal });
+        window.addEventListener('pointercancel', finish, { signal });
+        handle.addEventListener('lostpointercapture', finish, { signal });
+        this.activeGestures.add(cancelGesture);
       });
       cell.appendChild(handle);
     }
@@ -2770,19 +2792,24 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (started && e.cancelable) e.preventDefault();
     };
     const finish = (commit: boolean) => {
+      this.activeGestures.delete(cancelGesture);
       if (holdTimer !== null) clearTimeout(holdTimer);
+      holdTimer = null;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('touchmove', onTouchMove);
       if (raf !== null) cancelAnimationFrame(raf);
+      raf = null;
       ghost?.remove();
       line?.remove();
       this.rootEl.classList.remove('st-column-dragging-active');
       if (!started) return;
+      started = false;
       markSource(false);
       this.columnDragColId = null;
+      if (this.destroyed) return;
       // The drag ends with a click on whatever is under the pointer: not a sort
       const swallow = (e: MouseEvent) => {
         window.removeEventListener('click', swallow, true);
@@ -2790,7 +2817,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         e.stopPropagation();
         e.preventDefault();
       };
-      window.addEventListener('click', swallow, true);
+      window.addEventListener('click', swallow, { capture: true, signal: this.lifetime.signal });
       setTimeout(() => window.removeEventListener('click', swallow, true), 0);
       if (commit && landing && !landing.noOp) {
         this.callbacks.onMoveColumn(colId, landing.index, landing.pinned);
@@ -2805,17 +2832,21 @@ export class DomRenderer<TData = Record<string, unknown>> {
       finish(true);
     };
     const onCancel = () => finish(false);
+    /** Ends the drag without moving the column; destroy() calls it for a drag in progress. */
+    const cancelGesture = () => finish(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !started) return;
       e.preventDefault();
       e.stopPropagation();
       finish(false);
     };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onCancel);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    const signal = this.lifetime.signal;
+    window.addEventListener('pointermove', onMove, { signal });
+    window.addEventListener('pointerup', onUp, { signal });
+    window.addEventListener('pointercancel', onCancel, { signal });
+    window.addEventListener('keydown', onKey, { capture: true, signal });
+    window.addEventListener('touchmove', onTouchMove, { passive: false, signal });
+    this.activeGestures.add(cancelGesture);
     if (touch) {
       holdTimer = setTimeout(() => {
         holdTimer = null;
@@ -3120,11 +3151,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (const key of entry.cellHandleKeys) {
       const handle = this.mountedHandleMap.get(key);
       if (handle) {
-        try {
-          handle.destroy();
-        } catch {
-          // Ignore cleanup errors from user components
-        }
+        this.safeDestroy(handle, 'cell', key);
         this.mountedHandleMap.delete(key);
       }
     }
@@ -3137,11 +3164,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   private teardownRowDetail(entry: PooledRowEntry<TData>, clearMeasuredHeight: boolean): void {
     if (entry.detailHandle) {
-      try {
-        entry.detailHandle.destroy();
-      } catch {
-        // Ignore cleanup errors from user detail components
-      }
+      this.safeDestroy(entry.detailHandle, 'detail', entry.rowId);
       this.mountedDetailHandles.delete(entry.detailHandle);
       entry.detailHandle = null;
     }
@@ -4115,16 +4138,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
       placeLine();
     };
     const finish = (commit: boolean) => {
+      this.activeGestures.delete(cancelGesture);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
       window.removeEventListener('keydown', onKey, true);
       if (autoScrollRaf !== null) cancelAnimationFrame(autoScrollRaf);
+      autoScrollRaf = null;
       ghost?.remove();
       line?.remove();
       this.rootEl.classList.remove('st-row-dragging-active');
       for (const el of sourceEls()) el.classList.remove('st-row-drag-source');
-      if (!commit || !started) return;
+      if (!commit || !started || this.destroyed) return;
       const toIndex = boundary > fromIndex ? boundary - 1 : boundary;
       if (toIndex !== fromIndex) this.callbacks.onRowDragEnd(rowId, fromIndex, toIndex);
       // The drag ends with a click on whatever is under the pointer: not a row click
@@ -4132,16 +4157,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
     };
     const onUp = () => finish(true);
     const onCancel = () => finish(false);
+    /** Ends the drag without moving the row; destroy() calls it for a drag in progress. */
+    const cancelGesture = () => finish(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
       finish(false);
     };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onCancel);
-    window.addEventListener('keydown', onKey, true);
+    const signal = this.lifetime.signal;
+    window.addEventListener('pointermove', onMove, { signal });
+    window.addEventListener('pointerup', onUp, { signal });
+    window.addEventListener('pointercancel', onCancel, { signal });
+    window.addEventListener('keydown', onKey, { capture: true, signal });
+    this.activeGestures.add(cancelGesture);
     handle.focus({ preventScroll: true });
   }
 
@@ -4566,9 +4595,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.closeContextMenu(false);
     };
     this.contextMenuDismissHandler = dismiss;
-    document.addEventListener('pointerdown', dismiss, true);
-    window.addEventListener('blur', dismiss);
-    window.addEventListener('resize', dismiss);
+    const signal = this.lifetime.signal;
+    document.addEventListener('pointerdown', dismiss, { capture: true, signal });
+    window.addEventListener('blur', dismiss, { signal });
+    window.addEventListener('resize', dismiss, { signal });
 
     (menuItems()[0] ?? list).focus();
   }
@@ -5681,11 +5711,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const handleKey = `${rowId}\u0001${colId}`;
     const prevHandle = this.mountedHandleMap.get(handleKey);
     if (prevHandle) {
-      try {
-        prevHandle.destroy();
-      } catch {
-        // ignore
-      }
+      this.safeDestroy(prevHandle, 'cell', handleKey);
       this.mountedHandleMap.delete(handleKey);
     }
 
@@ -5763,12 +5789,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
         const [h, i] = [handle, instance];
         handle = null;
         instance = null;
-        try {
-          h?.destroy();
-          i?.destroy?.();
-        } catch {
-          // ignore
-        }
+        const key = `${rowId}\u0001${colId}`;
+        if (h) this.safeDestroy(h, 'editor', key);
+        if (i?.destroy) this.safeDestroy({ destroy: () => i.destroy?.() }, 'editor', key);
       };
       const focusInside = (preventScroll: boolean) => {
         if (finished) return;
@@ -6210,15 +6233,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
       this.callbacks.onSetCellRange(drag.anchor, pos);
     });
-    this.rangeMouseUpHandler = () => {
-      const drag = this.rangeDrag;
-      if (!drag) return;
-      this.rangeDrag = null;
-      this.rootEl.classList.remove('st-range-dragging');
-      // The click that follows a drag across cells must not select or expand the row
-      if (drag.moved) this.suppressNextRowClick();
-    };
-    document.addEventListener('mouseup', this.rangeMouseUpHandler);
+    document.addEventListener(
+      'mouseup',
+      () => {
+        const drag = this.rangeDrag;
+        if (!drag) return;
+        this.rangeDrag = null;
+        this.rootEl.classList.remove('st-range-dragging');
+        // The click that follows a drag across cells must not select or expand the row
+        if (drag.moved) this.suppressNextRowClick();
+      },
+      { signal: this.lifetime.signal },
+    );
     this.bodyViewportEl.addEventListener(
       'click',
       (e) => {
@@ -6374,9 +6400,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.suppressNextRowClick();
       };
       const cancel = () => this.endFillDrag();
-      document.addEventListener('pointermove', move);
-      document.addEventListener('pointerup', up);
-      document.addEventListener('pointercancel', cancel);
+      const signal = this.lifetime.signal;
+      document.addEventListener('pointermove', move, { signal });
+      document.addEventListener('pointerup', up, { signal });
+      document.addEventListener('pointercancel', cancel, { signal });
       this.fillDrag = {
         source,
         target: source,
@@ -6573,11 +6600,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const key = `${entry.rowId}\u0001${col.colId}`;
       const handle = this.mountedHandleMap.get(key);
       if (handle) {
-        try {
-          handle.destroy();
-        } catch {
-          // Ignore cleanup errors from user components
-        }
+        this.safeDestroy(handle, 'cell', key);
         this.mountedHandleMap.delete(key);
       }
       const keyIdx = entry.cellHandleKeys.indexOf(key);
@@ -8464,23 +8487,35 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.openPopover(trigger, form);
   }
 
-  private destroyMountedComponents(): void {
-    for (const handle of this.mountedHandleMap.values()) {
-      try {
-        handle.destroy();
-      } catch {
-        // Ignore cleanup errors from user components
-      }
+  /**
+   * Destroys a mounted user or framework component (cell renderer, editor, detail). A
+   * destroy() that throws is logged with the row and column it belonged to, and teardown
+   * carries on: one broken component must not keep the others mounted.
+   *
+   * @param key A cell's handle key (`rowId` U+0001 `colId`), or the row id of a detail.
+   */
+  private safeDestroy(
+    handle: { destroy(): void },
+    kind: 'cell' | 'editor' | 'detail',
+    key?: string,
+  ): void {
+    try {
+      handle.destroy();
+    } catch (err) {
+      const [rowId, colId] = key?.split('\u0001') ?? [];
+      console.error(
+        `[stramien] A ${kind} component threw an error while being destroyed`,
+        colId === undefined ? { rowId } : { rowId, colId },
+        err,
+      );
     }
+  }
+
+  private destroyMountedComponents(): void {
+    for (const [key, handle] of this.mountedHandleMap) this.safeDestroy(handle, 'cell', key);
     this.mountedHandleMap.clear();
 
-    for (const handle of this.mountedDetailHandles) {
-      try {
-        handle.destroy();
-      } catch {
-        // Ignore cleanup errors from user detail components
-      }
-    }
+    for (const handle of this.mountedDetailHandles) this.safeDestroy(handle, 'detail');
     this.mountedDetailHandles.clear();
 
     this.detailResizeObserver?.disconnect();
@@ -8506,16 +8541,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
     for (const timer of this.floatingDebounceTimers.values()) clearTimeout(timer);
     this.floatingDebounceTimers.clear();
-    if (this.outsideClickHandler) {
-      document.removeEventListener('mousedown', this.outsideClickHandler);
-    }
-    if (this.keydownEscapeHandler) {
-      document.removeEventListener('keydown', this.keydownEscapeHandler);
-    }
-    if (this.rangeMouseUpHandler) {
-      document.removeEventListener('mouseup', this.rangeMouseUpHandler);
-    }
+    // Gestures in progress stop their frame loops and timers and fire no callback
+    for (const cancelGesture of [...this.activeGestures]) cancelGesture();
+    this.activeGestures.clear();
     this.closeContextMenu(false);
+    // Every window and document listener, those of gestures and the context menu included
+    this.lifetime.abort();
     this.filterPanel?.destroy();
     this.resizeObserver?.disconnect();
     this.removePageScrollListeners();
