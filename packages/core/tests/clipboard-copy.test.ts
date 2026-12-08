@@ -132,6 +132,28 @@ describe('clipboard copy neutralises formulas (C3)', () => {
     paste(2, 'a', "'abc");
     expect(data[2]!.a).toBe("'abc");
   });
+
+  it.each([
+    ["'=x", "''=x"],
+    ["'-5", "''-5"],
+    ["'@a", "''@a"],
+    ["''=x", "'''=x"],
+    ["'abc", "'abc"],
+  ])('text that already starts with an apostrophe (%s) pastes back unchanged', (value, copied) => {
+    const { api, copy, paste } = setup();
+    api.applyTransaction({ update: [{ ...api.getDisplayedRows()[1]!.data!, a: value }] });
+    const text = copy(1, 'a');
+    expect(text).toBe(copied);
+    paste(2, 'a', text!);
+    expect(api.getDisplayedRows()[2]!.data!.a).toBe(value);
+  });
+
+  it('buildTsvString guards text that already starts with an apostrophe the same way', () => {
+    const { api } = setup();
+    api.applyTransaction({ update: [{ ...api.getDisplayedRows()[1]!.data!, a: "'=x" }] });
+    const tsv = buildTsvString(api.getDisplayedRows(), api.getColumns(), api);
+    expect(parseClipboardTable(tsv)[1]![0]).toBe("''=x");
+  });
 });
 
 describe('clipboard copy quotes tabs and line breaks (C75)', () => {

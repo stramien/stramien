@@ -57,13 +57,26 @@ export function neutraliseFormula(value: string, raw?: unknown): string {
   return `'${value}`;
 }
 
+/** One or more `'` followed by a formula trigger (`'=x`, `''-5`). */
+const GUARDED_FORMULA = /^'+[=+\-@\t\r]/;
+
 /**
- * Undoes {@link neutraliseFormula} on pasted text: drops one leading `'` when the rest starts
- * with a formula trigger (`=`, `+`, `-`, `@`, tab or CR). Other text, such as `'abc`, is
- * left as it is.
+ * {@link neutraliseFormula} for the clipboard: text that already starts with one or more `'`
+ * followed by a formula trigger (`'=x`, `'-5`) gets one more `'` (`''=x`), so
+ * {@link stripFormulaGuard} on paste removes only the apostrophe copy added and the text
+ * pastes back unchanged.
+ */
+export function neutraliseClipboardText(value: string, raw?: unknown): string {
+  return GUARDED_FORMULA.test(value) ? `'${value}` : neutraliseFormula(value, raw);
+}
+
+/**
+ * Undoes {@link neutraliseClipboardText} on pasted text: drops one leading `'` when the text
+ * is one or more `'` followed by a formula trigger (`=`, `+`, `-`, `@`, tab or CR), so
+ * `'=x` becomes `=x` and `''=x` becomes `'=x`. Other text, such as `'abc`, is left as it is.
  */
 export function stripFormulaGuard(text: string): string {
-  return text[0] === "'" && FORMULA_TRIGGER.test(text.slice(1)) ? text.slice(1) : text;
+  return GUARDED_FORMULA.test(text) ? text.slice(1) : text;
 }
 
 /**
@@ -133,7 +146,8 @@ export function buildCsvString<TData>(
  * Rows as tab-separated text, the way the grid copies them: the visible data columns, one
  * line per row. A cell containing a tab or line break (or starting with `"`) is quoted, see
  * {@link toTsvField}. `sanitizeFormulas` (default `true`) prefixes formula-like text with `'`
- * by the same rule as `CsvExportParams.sanitizeFormulas`.
+ * by the same rule as `CsvExportParams.sanitizeFormulas`, and text that already starts with
+ * one or more `'` before one of those characters with one more `'`, as copying does.
  */
 export function buildTsvString<TData>(
   rows: RowNode<TData>[],
@@ -149,7 +163,7 @@ export function buildTsvString<TData>(
         .map((col) => {
           const raw = getRawCellValue(node, col, api);
           const text = getFormattedCellValue(node, col, raw, api, { implicitFormat: false });
-          return toTsvField(sanitize ? neutraliseFormula(text, raw) : text);
+          return toTsvField(sanitize ? neutraliseClipboardText(text, raw) : text);
         })
         .join('\t'),
     )

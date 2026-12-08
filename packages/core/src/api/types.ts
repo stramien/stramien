@@ -1943,10 +1943,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * Copying cells prefixes text a spreadsheet would run as a formula (starting with `=`, `+`,
    * `-`, `@`, tab or carriage return) with `'`, by the same rule as
    * `CsvExportParams.sanitizeFormulas`: numbers such as `-5` are left as they are. Applies to
-   * the text and the HTML table on the clipboard. Pasting into the grid drops that `'` again,
-   * so a copy within the grid round-trips; an apostrophe typed on purpose before one of those
-   * characters is dropped too (`'abc` keeps it). `false` copies and pastes text unchanged.
-   * Default: `true`.
+   * the text and the HTML table on the clipboard. Text that already starts with `'` before one
+   * of those characters gets one more (`'=x` copies as `''=x`). Pasting into the grid drops one
+   * leading `'` before those characters again, so a copy within the grid round-trips; pasted
+   * text from elsewhere loses such an apostrophe too (`'abc` keeps it). `false` copies and
+   * pastes text unchanged. Default: `true`.
    */
   clipboardSanitizeFormulas?: boolean;
   /**

@@ -68,7 +68,7 @@ import {
   buildHtmlTable,
   downloadBlob,
   downloadCsvFile,
-  neutraliseFormula,
+  neutraliseClipboardText,
   stripFormulaGuard,
   toTsvField,
 } from '../export/csv-exporter.js';
@@ -3263,7 +3263,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     // Formula-like text gets a `'` (as in CSV export) so a spreadsheet shows it as text
     const sanitize = this.options.clipboardSanitizeFormulas !== false;
-    const safe = (text: string, raw?: unknown) => (sanitize ? neutraliseFormula(text, raw) : text);
+    const safe = (text: string, raw?: unknown) =>
+      sanitize ? neutraliseClipboardText(text, raw) : text;
     let text: string;
     let html: string | null = null;
     // Per copied cell: a number written as `String(value)` (no valueFormatter)
