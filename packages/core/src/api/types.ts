@@ -990,7 +990,11 @@ export type ColumnTypeDef<TData = Record<string, unknown>> = Partial<ColDef<TDat
 
 /** Leaf column definition configuring rendering, editing, sizing, sorting, filtering, and aggregation. */
 export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
-  /** Unique column ID (defaults to `field`). */
+  /**
+   * Unique column ID (defaults to `field`). An explicit `colId` wins over IDs derived from
+   * `field` or generated: those get a suffix (`name_1`) around it. When two columns ask for
+   * the same `colId`, the first keeps it, the other gets a suffix and a warning is logged.
+   */
   colId?: string;
   /** Data property name (supports dot-paths such as `'address.city'`). */
   field?: Extract<keyof TData, string> | string;
@@ -1464,7 +1468,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * Precedence: `defaultColDef` -> `columnTypes` (left-to-right) -> `colDef`.
    */
   columnTypes?: Record<string, ColumnTypeDef<TData>>;
-  /** Stable unique row ID extractor. Required for `applyTransaction` and preserving selection/expansion across updates. */
+  /**
+   * Stable unique row ID extractor. Required for `applyTransaction` and preserving
+   * selection/expansion across updates. Duplicate IDs log a warning (once per grid): lookups
+   * by ID then reach only one of the rows.
+   */
   getRowId?: (params: { data: TData; index: number }) => string;
   /**
    * How long `applyTransactionAsync` collects transactions before applying them together, in

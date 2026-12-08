@@ -48,6 +48,8 @@ export class RowModel<TData = Record<string, unknown>> {
   /** Distinct values per column (set filters, select editors); reset whenever data changes. */
   private distinctCache = new Map<string, string[]>();
   private nextAutoId = 0;
+  /** Whether the duplicate `getRowId` warning was logged (once per grid). */
+  private duplicateIdWarned = false;
 
   setMode(mode: RowModelType): void {
     this.mode = mode;
@@ -102,12 +104,27 @@ export class RowModel<TData = Record<string, unknown>> {
         selected: selectedIds ? selectedIds.has(id) : false,
       };
       nextNodes.push(node);
+      if (getRowId) this.noteDuplicateId(nextMap, id, index);
       nextMap.set(id, node);
     });
 
     this.allNodes = nextNodes;
     this.nodeById = nextMap;
     this.distinctCache.clear();
+  }
+
+  /**
+   * Warns (once per grid) when `getRowId` gives a row the id of an earlier row. Lookups by
+   * id (getRowNode, transactions, selection) then reach only one of them.
+   */
+  private noteDuplicateId(seen: Map<string, RowNode<TData>>, id: string, index: number): void {
+    if (this.duplicateIdWarned) return;
+    const first = seen.get(id);
+    if (!first) return;
+    this.duplicateIdWarned = true;
+    console.warn(
+      `Stramien: getRowId returned the duplicate id "${id}" for rows ${first.sourceIndex} and ${index}. Row ids must be unique: getRowNode, transactions and selection reach only one of these rows.`,
+    );
   }
 
   /**
@@ -169,6 +186,7 @@ export class RowModel<TData = Record<string, unknown>> {
         selected: selectedIds ? selectedIds.has(id) : false,
       };
       nextNodes.push(node);
+      if (getRowId) this.noteDuplicateId(nextMap, id, globalIdx);
       nextMap.set(id, node);
     });
 

@@ -172,6 +172,17 @@ export class ColumnController<TData = Record<string, unknown>> {
   private pivotActive = false;
   /** The columns pivot mode generates (group column, totals, result columns), in order. */
   private pivotGenerated: ResolvedColDef<TData, unknown>[] = [];
+  /** Explicit colIds already warned about as used by more than one column (once per id). */
+  private duplicateColIdsWarned = new Set<string>();
+
+  /** Warns (once per id) that two column definitions ask for the same explicit colId. */
+  private warnDuplicateColId(colId: string): void {
+    if (this.duplicateColIdsWarned.has(colId)) return;
+    this.duplicateColIdsWarned.add(colId);
+    console.warn(
+      `Stramien: more than one column definition uses colId "${colId}". The first keeps it; the others get a suffix (${colId}_1, ...). Give each column a unique colId.`,
+    );
+  }
 
   /** Forget user column changes; the next setColumnDefs uses the definitions as written. */
   resetUserState(): void {
@@ -565,6 +576,7 @@ export class ColumnController<TData = Record<string, unknown>> {
       return acc;
     };
 
+    const leaves: { merged: ColDef<TData, any>; groupPath: HeaderGroupMeta[] }[] = [];
     const visit = (items: ColumnDefItem<TData>[], groupPath: HeaderGroupMeta[]) => {
       for (const item of items) {
         if (isColGroupDef(item)) {
@@ -578,52 +590,60 @@ export class ColumnController<TData = Record<string, unknown>> {
         }
 
         const typeDef = resolveTypeDefs(item.type ?? defaultColDef?.type);
-        const merged: ColDef<TData, any> = {
-          ...defaultColDef,
-          ...typeDef,
-          ...item,
-        };
-
-        const baseId = merged.colId ?? merged.field ?? `col_${leafIdx}`;
-        leafIdx++;
-        let colId = baseId;
-        let suffix = 1;
-        while (usedIds.has(colId)) {
-          colId = `${baseId}_${suffix++}`;
-        }
-        usedIds.add(colId);
-
-        const minWidth = Math.max(36, merged.minWidth ?? DEFAULT_MIN_WIDTH);
-        const maxWidth = Math.max(minWidth, merged.maxWidth ?? DEFAULT_MAX_WIDTH);
-        const rawWidth = merged.width ?? DEFAULT_COL_WIDTH;
-        const width = Math.min(maxWidth, Math.max(minWidth, rawWidth));
-
-        resolved.push({
-          ...merged,
-          colId,
-          headerName:
-            merged.headerName !== undefined
-              ? merged.headerName
-              : merged.field
-                ? humanizeField(merged.field)
-                : colId,
-          width,
-          minWidth,
-          maxWidth,
-          resizable: merged.resizable ?? true,
-          movable: merged.movable ?? true,
-          sortable: merged.sortable ?? true,
-          pinned: merged.pinned ?? null,
-          hide: merged.hide ?? false,
-          searchable: merged.searchable ?? true,
-          wrapText: merged.wrapText ?? false,
-          autoHeight: merged.autoHeight ?? false,
-          headerGroupPath: groupPath,
-        });
+        leaves.push({ merged: { ...defaultColDef, ...typeDef, ...item }, groupPath });
       }
     };
-
     visit(columnDefs, []);
+
+    // Explicit colIds are reserved first, so a column that asks for an id keeps it; ids
+    // derived from a field (or generated) take a suffix around them instead.
+    const explicitIds = new Set<string>();
+    for (const { merged } of leaves) {
+      if (merged.colId !== undefined && !usedIds.has(merged.colId)) explicitIds.add(merged.colId);
+    }
+
+    for (const { merged, groupPath } of leaves) {
+      const explicit = merged.colId;
+      const baseId = explicit ?? merged.field ?? `col_${leafIdx}`;
+      leafIdx++;
+      let colId = baseId;
+      if (explicit === undefined || usedIds.has(explicit)) {
+        if (explicit !== undefined && explicitIds.has(explicit)) this.warnDuplicateColId(explicit);
+        let suffix = 1;
+        while (usedIds.has(colId) || explicitIds.has(colId)) {
+          colId = `${baseId}_${suffix++}`;
+        }
+      }
+      usedIds.add(colId);
+
+      const minWidth = Math.max(36, merged.minWidth ?? DEFAULT_MIN_WIDTH);
+      const maxWidth = Math.max(minWidth, merged.maxWidth ?? DEFAULT_MAX_WIDTH);
+      const rawWidth = merged.width ?? DEFAULT_COL_WIDTH;
+      const width = Math.min(maxWidth, Math.max(minWidth, rawWidth));
+
+      resolved.push({
+        ...merged,
+        colId,
+        headerName:
+          merged.headerName !== undefined
+            ? merged.headerName
+            : merged.field
+              ? humanizeField(merged.field)
+              : colId,
+        width,
+        minWidth,
+        maxWidth,
+        resizable: merged.resizable ?? true,
+        movable: merged.movable ?? true,
+        sortable: merged.sortable ?? true,
+        pinned: merged.pinned ?? null,
+        hide: merged.hide ?? false,
+        searchable: merged.searchable ?? true,
+        wrapText: merged.wrapText ?? false,
+        autoHeight: merged.autoHeight ?? false,
+        headerGroupPath: groupPath,
+      });
+    }
 
     // Grouping declared by the definitions, in definition order: columns with a
     // `rowGroupIndex` first (by index), then the other `rowGroup: true` columns.

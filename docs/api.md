@@ -17,7 +17,7 @@ Passed as the second argument to `createGrid(container, options)`, as Signal inp
 | `rowData` | `TData[]` | `[]` | Row items rendered by the grid (client-side row model). |
 | `columnDefs` | `ColumnDefItem<TData>[]` | picked from the data | Leaf `ColDef` items and/or nested `ColGroupDef` column groups. Left out (not `[]`), the grid picks columns from the data: see [A grid without column definitions](./guides.md#28-a-grid-without-column-definitions). |
 | `defaultColDef` | `Partial<ColDef<TData>>` | `undefined` | Defaults merged into every leaf `ColDef`. |
-| `getRowId` | `({ data, index }) => string` | auto | Stable unique ID per row. Without it, IDs are assigned automatically (`"0"`, `"1"`, … on the first load): a row object keeps its ID while it stays in the data (so removals and reordering do not move selection), and a new object that replaces one that left the data at the same position inherits that ID (so replacing rows with updated copies keeps them). Provide `getRowId` for `applyTransaction` updates, for immutable data that also adds, removes or reorders rows, and for server-side selection across pages. |
+| `getRowId` | `({ data, index }) => string` | auto | Stable unique ID per row. Two rows with the same ID log a console warning (once per grid), as lookups by ID (`getRowNode`, transactions, selection) reach only one of them. Without it, IDs are assigned automatically (`"0"`, `"1"`, … on the first load): a row object keeps its ID while it stays in the data (so removals and reordering do not move selection), and a new object that replaces one that left the data at the same position inherits that ID (so replacing rows with updated copies keeps them). Provide `getRowId` for `applyTransaction` updates, for immutable data that also adds, removes or reorders rows, and for server-side selection across pages. |
 | `asyncTransactionWaitMillis` | `number` | `50` | How long `applyTransactionAsync` collects transactions before applying them together, in ms. |
 
 ### Row Model & Server-Side Data
@@ -187,7 +187,7 @@ interface ColGroupDef<TData> {
 
 | Property | Type | Description |
 | --- | --- | --- |
-| `colId` | `string` | Unique column identifier (defaults to `field`). |
+| `colId` | `string` | Unique column identifier (defaults to `field`). An explicit `colId` always wins: a column whose ID comes from its `field` (or is generated) gets a suffix (`name_1`) when that ID is taken by an explicit `colId` elsewhere. When two columns ask for the same `colId`, the first keeps it, the other gets a suffix and the console logs a warning. |
 | `field` | `keyof TData \| string` | Property key (supports dot-paths like `'address.city'`). |
 | `headerName` | `string` | Display title (auto-formatted from `field` if omitted). |
 | `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. |

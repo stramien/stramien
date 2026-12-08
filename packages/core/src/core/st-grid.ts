@@ -3612,7 +3612,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   /**
    * Merges queued transactions into one: per row id, the last change wins (an add then a
-   * remove cancel out). Null when they cannot merge: without `getRowId`, or with `addIndex`.
+   * remove cancel out; a remove or update then an add replaces an existing row and adds a
+   * missing one). Null when they cannot merge: without `getRowId`, or with `addIndex`.
    */
   private mergeTransactions(txs: RowDataTransaction<TData>[]): RowDataTransaction<TData> | null {
     const getRowId = this.options.getRowId;
@@ -3636,8 +3637,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       (tx.add ?? []).forEach((data, i) => {
         const id = idOf(data, i);
         const prev = ops.get(id)?.kind;
-        // Removed and added again: the row is replaced
-        ops.set(id, { kind: prev === 'remove' || prev === 'update' ? 'update' : 'add', data });
+        // Removed (or updated) and added again: an existing row is replaced in place. A row
+        // the grid does not have is added, as applying the transactions one by one would.
+        const replaces =
+          (prev === 'remove' || prev === 'update') && this.rowModel.getNodeById(id) !== undefined;
+        ops.set(id, { kind: replaces ? 'update' : 'add', data });
       });
     }
     const pick = (kind: Op['kind']) =>
