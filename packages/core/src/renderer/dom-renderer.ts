@@ -149,7 +149,6 @@ import {
   escapeAttr,
   SET_FILTER_LIST_CAP,
   SET_FILTER_SEARCH_DEBOUNCE_MS,
-  supportsAnchorPositioning,
   supportsNativePopover,
   toEditorInputValue,
 } from './dom-utils.js';
@@ -157,6 +156,7 @@ import { conditionInputValues, readFilterCondition } from './filter-conditions.j
 import { type FacetKind, FilterPanel } from './filter-panel.js';
 import { enabledMenuItems, isContextMenuEntry, wireMenuKeys } from './menu-keys.js';
 import { PaginationView } from './pagination-view.js';
+import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import {
   CHEVRON_ICON,
@@ -470,7 +470,7 @@ let popoverIdCounter = 0;
  * The controls in a header cell that keep focus across a rebuild; filter and menu also
  * anchor a popover. 'cell' is the header cell itself.
  */
-type HeaderControlRole = 'sort' | 'filter' | 'menu' | 'expandAll' | 'checkbox' | 'cell';
+export type HeaderControlRole = 'sort' | 'filter' | 'menu' | 'expandAll' | 'checkbox' | 'cell';
 
 const HEADER_CONTROL_SELECTORS: Record<Exclude<HeaderControlRole, 'cell'>, string> = {
   sort: '.st-header-sort-btn',
@@ -663,7 +663,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private hScrollInnerEl!: HTMLDivElement;
   private hScrollRightSpacerEl!: HTMLDivElement;
   private paginationEl!: HTMLDivElement;
-  private popoverEl!: HTMLDivElement;
+  /** The shared popover of the column menu, the filter, the column chooser and the agg menu. */
+  private popoverHost!: PopoverHost;
 
   private resizeObserver: ResizeObserver | null = null;
   /**
@@ -789,22 +790,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private pinnedBottomRowCount = 0;
   private ariaCellIdCounter = 0;
   private readonly appliedCellClasses = new WeakMap<HTMLElement, string[]>();
-  private anchoredTrigger: HTMLElement | null = null;
   private readonly anchorName: string;
-  private activePopoverTrigger: HTMLElement | null = null;
-  /** The button that carries aria-expanded="true" while its popover is open (markPopoverTrigger). */
-  private expandedTrigger: HTMLElement | null = null;
-  /**
-   * The header control the open popover was opened from (filter button, column menu
-   * button), so renderHeader can move the popover to the new button; null for other triggers.
-   * `returnTo` is where focus goes when it closes: the button itself, or the header cell
-   * when the popover was opened with keys on the cell.
-   */
-  private popoverHeaderOrigin: {
-    colId: string;
-    role: 'filter' | 'menu';
-    returnTo: HeaderControlRole;
-  } | null = null;
   /** The column whose header cell is the header row's tab stop (the body keeps its own). */
   private headerTabStopColId: string | null = null;
   /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */
@@ -1144,59 +1130,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.rootEl.appendChild(this.paginationEl);
 
     // Shared Popover for Column Menu / Filters
-    this.popoverEl = document.createElement('div');
-    this.popoverEl.className = 'st-popover';
-    this.popoverEl.id = `st-popover-${popoverIdCounter}`;
-    if (supportsNativePopover()) {
-      this.popoverEl.setAttribute('popover', 'auto');
-    } else {
-      this.popoverEl.dataset.stPopoverOpen = 'false';
-      this.popoverEl.style.position = 'fixed';
-    }
-    // Escape from inside the popover closes it and returns focus to its button. Handled here
-    // rather than left to the browser's light dismiss, which would focus a button that a
-    // header rebuild replaced, and which the non-native fallback does not have.
-    this.popoverEl.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !this.isPopoverOpen()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      this.closePopover(true);
-    });
-    // Native light dismiss hides the popover without closePopover: drop the button's open
-    // state then too. Checks the state rather than the event, which can be stale or coalesced.
-    this.popoverEl.addEventListener('toggle', () => {
-      if (!this.isPopoverOpen()) this.markPopoverTrigger(null);
-    });
-    this.rootEl.appendChild(this.popoverEl);
+    this.popoverHost = new PopoverHost(
+      { rootEl: this.rootEl, anchorName: this.anchorName, signal: this.lifetime.signal },
+      {
+        headerRootEl: () => this.headerRootEl,
+        headerControlOf: (el) => this.headerControlOf(el),
+        restoreHeaderFocus: (colId, role) => this.restoreHeaderFocus(colId, role),
+      },
+    );
 
     this.contextMenuEl = document.createElement('div');
     this.contextMenuEl.className = 'st-popover st-context-menu';
     if (supportsNativePopover()) this.contextMenuEl.setAttribute('popover', 'manual');
     this.contextMenuEl.hidden = !supportsNativePopover();
     this.rootEl.appendChild(this.contextMenuEl);
-
-    document.addEventListener(
-      'mousedown',
-      (e: MouseEvent) => {
-        if (supportsNativePopover()) return;
-        if (this.popoverEl.dataset.stPopoverOpen !== 'true') return;
-        const target = e.target as Node;
-        if (!this.popoverEl.contains(target) && !this.activePopoverTrigger?.contains(target)) {
-          this.closePopover();
-        }
-      },
-      { signal: this.lifetime.signal },
-    );
-
-    document.addEventListener(
-      'keydown',
-      (e: KeyboardEvent) => {
-        if (e.key === 'Escape' && this.popoverEl.dataset.stPopoverOpen === 'true') {
-          this.closePopover();
-        }
-      },
-      { signal: this.lifetime.signal },
-    );
 
     this.host.appendChild(this.rootEl);
 
@@ -2971,25 +2918,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * or closes when that column is gone.
    */
   private reanchorHeaderPopover(): void {
-    const origin = this.popoverHeaderOrigin;
-    const trigger = this.activePopoverTrigger;
-    if (!origin || !trigger || trigger.isConnected || !this.isPopoverOpen()) return;
+    const origin = this.popoverHost.headerOrigin;
+    const trigger = this.popoverHost.activeTrigger;
+    if (!origin || !trigger || trigger.isConnected || !this.popoverHost.isOpen()) return;
     const next = this.headerCellFor(origin.colId)?.querySelector<HTMLElement>(
       HEADER_CONTROL_SELECTORS[origin.role],
     );
     if (!next) {
-      this.closePopover();
+      this.popoverHost.close();
       return;
     }
-    this.activePopoverTrigger = next;
-    this.markPopoverTrigger(next);
-    if (supportsNativePopover() && supportsAnchorPositioning()) {
-      trigger.style.removeProperty('anchor-name');
-      next.style.setProperty('anchor-name', this.anchorName);
-      this.anchoredTrigger = next;
-    } else {
-      this.positionPopoverFallback(next);
-    }
+    this.popoverHost.moveTo(next);
   }
 
   private createHeaderCell(
@@ -3388,7 +3327,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const begin = () => {
       started = true;
       this.columnDragColId = colId;
-      this.closePopover();
+      this.popoverHost.close();
       this.rootEl.classList.add('st-column-dragging-active');
       markSource(true);
       window.getSelection?.()?.removeAllRanges();
@@ -5270,7 +5209,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     point: { x: number; y: number } | null,
   ): boolean {
     this.closeContextMenu(false);
-    this.closePopover();
+    this.popoverHost.close();
     const menu = this.contextMenuEl;
     menu.replaceChildren();
     const list = document.createElement('div');
@@ -8734,143 +8673,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     return false;
   }
 
-  /* ================= Popovers (Filter & Column Menu) ================= */
-
-  /** Whether the shared popover is showing (light dismiss closes it without closePopover). */
-  private isPopoverOpen(): boolean {
-    if (!supportsNativePopover()) return this.popoverEl.dataset.stPopoverOpen === 'true';
-    try {
-      return this.popoverEl.matches(':popover-open');
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * Gives the button of the open popover aria-expanded="true" (null: none). Its header buttons
-   * stay shown through it (`.st-header-actions:has([aria-expanded="true"])`) while focus and
-   * the pointer are in the popover, outside the header cell. Only buttons that declare
-   * aria-haspopup get it, not the floating filter's select.
-   */
-  private markPopoverTrigger(trigger: HTMLElement | null): void {
-    const next = trigger?.hasAttribute('aria-haspopup') ? trigger : null;
-    if (this.expandedTrigger && this.expandedTrigger !== next) {
-      this.expandedTrigger.removeAttribute('aria-expanded');
-    }
-    this.expandedTrigger = next;
-    next?.setAttribute('aria-expanded', 'true');
-  }
-
-  /**
-   * Shows `content` in the shared popover, next to `trigger`. With `a11y` the popover gets a
-   * role (`menu` for the column menu, `dialog` for the filter and the column chooser) and an
-   * accessible name; without it any earlier role is dropped. The caller moves focus into the
-   * popover; Escape closes it and returns focus to the trigger (see closePopover), or with
-   * `returnTo` to that control of the trigger's header cell ('cell': the cell itself, for a
-   * popover opened with keys on the cell).
-   */
-  private openPopover(
-    trigger: HTMLElement,
-    content: HTMLElement,
-    a11y?: { role: 'menu' | 'dialog'; label: string },
-    returnTo?: HeaderControlRole,
-  ): void {
-    this.popoverEl.replaceChildren();
-    this.popoverEl.appendChild(content);
-    if (a11y) {
-      this.popoverEl.setAttribute('role', a11y.role);
-      this.popoverEl.setAttribute('aria-label', a11y.label);
-    } else {
-      this.popoverEl.removeAttribute('role');
-      this.popoverEl.removeAttribute('aria-label');
-    }
-    this.activePopoverTrigger = trigger;
-    this.markPopoverTrigger(trigger);
-    const origin = this.headerRootEl.contains(trigger) ? this.headerControlOf(trigger) : null;
-    this.popoverHeaderOrigin =
-      origin && (origin.role === 'filter' || origin.role === 'menu')
-        ? { colId: origin.colId, role: origin.role, returnTo: returnTo ?? origin.role }
-        : null;
-
-    if (supportsNativePopover()) {
-      this.popoverEl.classList.remove('st-anchored');
-      if (supportsAnchorPositioning()) {
-        // Only the current trigger may carry the anchor name; with duplicates the browser
-        // anchors to the last one in tree order, i.e. possibly a previous trigger.
-        if (this.anchoredTrigger && this.anchoredTrigger !== trigger) {
-          this.anchoredTrigger.style.removeProperty('anchor-name');
-        }
-        trigger.style.setProperty('anchor-name', this.anchorName);
-        this.anchoredTrigger = trigger;
-        this.popoverEl.style.setProperty('position-anchor', this.anchorName);
-        this.popoverEl.classList.add('st-anchored');
-        this.popoverEl.style.removeProperty('top');
-        this.popoverEl.style.removeProperty('left');
-      }
-      try {
-        (this.popoverEl as unknown as { showPopover: () => void }).showPopover();
-      } catch {
-        // Already open or unsupported environment
-      }
-      if (!supportsAnchorPositioning()) {
-        this.positionPopoverFallback(trigger);
-      }
-    } else {
-      this.popoverEl.dataset.stPopoverOpen = 'true';
-      this.positionPopoverFallback(trigger);
-    }
-  }
-
-  private positionPopoverFallback(trigger: HTMLElement): void {
-    const rect = trigger.getBoundingClientRect();
-    const popRect = this.popoverEl.getBoundingClientRect();
-    const width = popRect.width || 240;
-    const height = popRect.height || 180;
-    const vw = window.innerWidth || 1024;
-    const vh = window.innerHeight || 768;
-
-    let top = rect.bottom + 4;
-    if (top + height > vh - 8 && rect.top - height - 4 > 8) {
-      top = rect.top - height - 4;
-    }
-
-    let left = rect.left;
-    if (left + width > vw - 8) {
-      left = Math.max(8, rect.right - width);
-    }
-
-    this.popoverEl.style.position = 'fixed';
-    this.popoverEl.style.margin = '0';
-    this.popoverEl.style.inset = 'auto';
-    this.popoverEl.style.top = `${Math.max(8, top)}px`;
-    this.popoverEl.style.left = `${Math.max(8, left)}px`;
-  }
-
-  /**
-   * Hides the shared popover. With `returnFocus` (Escape, Tab out of the column menu) focus
-   * goes back to the button that opened it: for a header button, the current button for the
-   * same column and role, since a header rebuild while the popover was open replaces it.
-   */
-  private closePopover(returnFocus = false): void {
-    const trigger = this.activePopoverTrigger;
-    const origin = this.popoverHeaderOrigin;
-    if (supportsNativePopover()) {
-      try {
-        (this.popoverEl as unknown as { hidePopover: () => void }).hidePopover();
-      } catch {
-        // Ignore if already closed
-      }
-    } else {
-      this.popoverEl.dataset.stPopoverOpen = 'false';
-    }
-    this.activePopoverTrigger = null;
-    this.markPopoverTrigger(null);
-    this.popoverHeaderOrigin = null;
-    if (!returnFocus) return;
-    if (origin && this.restoreHeaderFocus(origin.colId, origin.returnTo)) return;
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-  }
-
   // ---------------------------------------------------------------- Group bar
 
   /**
@@ -9099,13 +8901,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
           item.className = 'st-menu-item';
           item.textContent = col.headerName;
           item.addEventListener('click', () => {
-            this.closePopover();
+            this.popoverHost.close();
             zone.onAdd(col);
             this.focusGroupBar(`add:${zone.zone}`);
           });
           list.appendChild(item);
         }
-        this.openPopover(add, list);
+        this.popoverHost.open(add, list);
         list.querySelector<HTMLElement>('.st-menu-item')?.focus();
       });
       wrap.appendChild(add);
@@ -9132,14 +8934,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
       item.setAttribute('aria-checked', String(col.aggFunc === fn));
       item.tabIndex = -1;
       item.addEventListener('click', () => {
-        this.closePopover();
+        this.popoverHost.close();
         this.callbacks.onSetColumnAggFunc(col.colId, fn);
         this.focusGroupBar(`agg:${col.colId}`);
       });
       list.appendChild(item);
     }
-    wireMenuKeys(list, () => this.closePopover(true));
-    this.openPopover(trigger, list, {
+    wireMenuKeys(list, () => this.popoverHost.close(true));
+    this.popoverHost.open(trigger, list, {
       role: 'menu',
       label: trigger.getAttribute('aria-label') ?? col.headerName,
     });
@@ -9182,7 +8984,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     resetBtn.textContent = this.t('resetLayout');
     resetBtn.addEventListener('click', () => {
       this.callbacks.onResetState();
-      this.closePopover(true);
+      this.popoverHost.close(true);
     });
 
     const actions = document.createElement('div');
@@ -9199,8 +9001,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       note.tabIndex = -1;
       actions.append(resetBtn);
       wrap.append(note, actions);
-      this.openPopover(trigger, wrap, { role: 'dialog', label: this.t('columns') });
-      this.focusPopover(note);
+      this.popoverHost.open(trigger, wrap, { role: 'dialog', label: this.t('columns') });
+      this.popoverHost.focusInside(note);
       return;
     }
 
@@ -9258,8 +9060,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     actions.append(showAllBtn, resetBtn);
     wrap.append(searchInput, listEl, actions);
 
-    this.openPopover(trigger, wrap, { role: 'dialog', label: this.t('columns') });
-    this.focusPopover(searchInput);
+    this.popoverHost.open(trigger, wrap, { role: 'dialog', label: this.t('columns') });
+    this.popoverHost.focusInside(searchInput);
   }
 
   /**
@@ -9327,14 +9129,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
       btn.addEventListener('click', () => {
         if (opensPopover) {
-          this.closePopover();
+          this.popoverHost.close();
           onClick();
           return;
         }
         onClick();
         // Focus goes back to the menu button; most items render the header again, which
         // replaces it, so to the new one: a keyboard user carries on where they were
-        this.closePopover(true);
+        this.popoverHost.close(true);
       });
       wrap.appendChild(btn);
     };
@@ -9572,29 +9374,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
 
-    wireMenuKeys(wrap, () => this.closePopover(true));
-    this.openPopover(
+    wireMenuKeys(wrap, () => this.popoverHost.close(true));
+    this.popoverHost.open(
       trigger,
       wrap,
       { role: 'menu', label: this.t('columnActions', { column: columnAccessibleName(col) }) },
       returnTo,
     );
-    this.focusPopover(enabledMenuItems(wrap)[0]);
-  }
-
-  /** Moves focus into the open popover: to `target`, else its first control, else itself. */
-  private focusPopover(target: HTMLElement | null | undefined): void {
-    const el =
-      target ??
-      this.popoverEl.querySelector<HTMLElement>(
-        'input:not([hidden]):not(:disabled), select:not(:disabled), button:not(:disabled)',
-      );
-    if (el) {
-      el.focus({ preventScroll: true });
-    } else {
-      this.popoverEl.tabIndex = -1;
-      this.popoverEl.focus({ preventScroll: true });
-    }
+    this.popoverHost.focusInside(enabledMenuItems(wrap)[0]);
   }
 
   /** The column summary at the top of the column menu (`columnMenuInsights`). */
@@ -9940,7 +9727,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     };
     clearBtn.addEventListener('click', () => {
       this.callbacks.onColumnFilterChange(col.colId, null);
-      this.closePopover();
+      this.popoverHost.close();
       restoreFocus();
     });
 
@@ -9955,15 +9742,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       this.callbacks.onColumnFilterChange(col.colId, buildModel());
-      this.closePopover();
+      this.popoverHost.close();
       restoreFocus();
     });
 
-    this.openPopover(trigger, form, { role: 'dialog', label: title.textContent ?? '' }, returnTo);
+    this.popoverHost.open(
+      trigger,
+      form,
+      { role: 'dialog', label: title.textContent ?? '' },
+      returnTo,
+    );
     // The first condition's value box (a set filter's search), so typing filters at once;
     // its operator while the value box is hidden (blank, not blank)
     const firstBox = form.querySelector<HTMLElement>('.st-filter-condition') ?? form;
-    this.focusPopover(
+    this.popoverHost.focusInside(
       [...firstBox.querySelectorAll<HTMLInputElement>('input.st-popover-input')].find(
         (input) => !input.closest('[hidden]'),
       ) ?? firstBox.querySelector<HTMLSelectElement>('select'),
