@@ -1868,6 +1868,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         `.st-row[data-st-row-id="${escapeAttr(node.id)}"]`,
       );
       for (const rowEl of rowEls) {
+        // A grid nested in a detail panel can use the same row ids
+        if (!this.ownsCell(rowEl)) continue;
         this.applyRowHeight(rowEl, node);
         rowEl.classList.toggle('st-row-selected', node.selected);
         if (rowEl.getAttribute('role') === 'row') {
@@ -2037,6 +2039,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (const rowEl of this.bodyViewportEl.querySelectorAll<HTMLElement>(
       '.st-row[data-st-row-id]',
     )) {
+      // A grid nested in a detail panel keeps its own selection
+      if (!this.ownsCell(rowEl)) continue;
       const id = rowEl.dataset.stRowId!;
       const selected = byId.get(id) ?? false;
       rowEl.classList.toggle('st-row-selected', selected);
@@ -5432,8 +5436,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (box.hidden || e.altKey || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'f') {
         return;
       }
-      // Not from a grid nested in a detail panel
-      if (!(e.target instanceof Element) || !this.ownsCell(e.target)) return;
+      // Not from a grid nested in a detail panel (that grid has its own find box, or none)
+      if (!(e.target instanceof Element) || e.target.closest('.st-grid') !== this.rootEl) return;
       e.preventDefault();
       input.focus();
       input.select();

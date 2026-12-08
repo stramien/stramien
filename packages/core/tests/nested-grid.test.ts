@@ -161,4 +161,41 @@ describe('a grid nested in a detail panel', () => {
     outer.autoSizeColumn('name');
     expect(outer.getColumns().find((c) => c.colId === 'name')?.width).toBe(136);
   });
+
+  it('does not mark nested rows with the same ids as selected', () => {
+    const { outer, innerRoot } = setup({ rowSelection: 'multiple' });
+    outer.selectAll();
+    expect(innerRoot().querySelectorAll('.st-row-selected')).toHaveLength(0);
+    outer.setRowData([{ name: 'p0' }, { name: 'p1' }, { name: 'p2' }, { name: 'p3' }]);
+    expect(innerRoot().querySelectorAll('.st-row-selected')).toHaveLength(0);
+  });
+});
+
+describe('a plain detail panel', () => {
+  it('keeps the tab stop of its own content when the grid moves focus', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    let button: HTMLButtonElement | null = null;
+    const api = createGrid<Outer>(el, {
+      columnDefs: [{ field: 'name' }],
+      rowData: [{ name: 'o0' }, { name: 'o1' }],
+      masterDetail: true,
+      detailCellRenderer: () => {
+        button = document.createElement('button');
+        button.tabIndex = 0;
+        button.textContent = 'Open';
+        return button;
+      },
+    });
+    grids.push(api);
+    api.setRowExpanded('0', true);
+    const cell = el.querySelector<HTMLElement>(
+      '.st-row[data-st-row-id="1"] .st-cell[data-st-col-id="name"]',
+    )!;
+    cell.focus();
+    key(cell, 'ArrowUp');
+    expect(document.activeElement?.closest('.st-row')?.getAttribute('data-st-row-id')).toBe('0');
+    expect(button!.getAttribute('tabindex')).toBe('0');
+  });
 });
