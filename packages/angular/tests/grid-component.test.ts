@@ -6,7 +6,7 @@ import {
   Component,
   type ComponentRef,
   createComponent,
-  provideExperimentalZonelessChangeDetection,
+  provideZonelessChangeDetection,
   signal,
   type Type,
   type WritableSignal,
@@ -90,7 +90,7 @@ describe.runIf(built)('StramienGridComponent (built package)', () => {
   beforeAll(async () => {
     const mod = await import(/* @vite-ignore */ gridPath);
     StramienGridComponent = mod.StramienGridComponent;
-    app = await createApplication({ providers: [provideExperimentalZonelessChangeDetection()] });
+    app = await createApplication({ providers: [provideZonelessChangeDetection()] });
 
     // Decorator applied by hand: vitest's esbuild does not emit Angular-style decorators
     class HostComponent implements TemplateHost {

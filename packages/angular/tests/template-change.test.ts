@@ -4,7 +4,7 @@ import {
   createComponent,
   Directive,
   inject,
-  provideExperimentalZonelessChangeDetection,
+  provideZonelessChangeDetection,
   TemplateRef,
 } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
@@ -41,7 +41,7 @@ const params = (value: number) =>
 describe('AngularMountAdapter stCell template changes', () => {
   it('updates a template cell in place only while its template is current', async () => {
     const app = await createApplication({
-      providers: [provideExperimentalZonelessChangeDetection()],
+      providers: [provideZonelessChangeDetection()],
     });
     const adapter = new AngularMountAdapter(app, app.injector);
     const hostRef = createComponent(TemplatesHost, { environmentInjector: app.injector });
