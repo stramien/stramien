@@ -726,6 +726,8 @@ A term names a column by its id, field or header name, ignoring case and spaces 
 
 Numbers read in the grid's `locale` (default: the browser's language): `price>1,000` is a thousand in English and `price>1.000` in German, while `1,5` stays one and a half. A date without a time compares calendar days as the date filter does, so a row hired at 14:00 on 31 January matches `hired<=2024-01-31`; a date with a time (`hired>2024-01-31T12:00`) compares the moment.
 
+The grid keeps the text it searches for each row (plain words read every searchable cell, formatted, with its subtitle), so typing another query doesn't read and format every cell again. New row data, a transaction, a cell edit, other `columnDefs`, any `updateOptions` call (such as a new `locale`) and `api.refreshCells()` make it read rows again. If a `valueGetter`, `valueFormatter`, `cellSubtitle` or `getQuickFilterText` reads something outside the row and that changes, call `api.refreshCells()` so the next search sees it.
+
 ## 24. Moving Rows by Dragging
 
 Give a column `rowDrag: true` and its cells get a grip:

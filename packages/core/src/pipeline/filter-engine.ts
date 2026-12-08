@@ -102,6 +102,55 @@ export function buildQuickFilterHaystack<TData>(
   return normalizeForSearch(parts.join(' '));
 }
 
+/**
+ * Each row's normalized quick-filter text, kept between filter runs so a new search query
+ * does not read and format every cell again. A grid owns one (in its row model).
+ *
+ * Rows are keyed by node: new row data builds new nodes, so it is searched afresh. Entries
+ * also drop when the columns (by identity) or the locale differ from the previous run. The
+ * grid calls `invalidate` for rows it changes in place (cell edits) and `clear` when
+ * anything else the text depends on may have changed (options, `refreshCells`).
+ *
+ * @internal
+ */
+export class QuickFilterCache<TData = unknown> {
+  private haystacks = new WeakMap<RowNode<TData>, string>();
+  private columns: readonly ResolvedColDef<TData, unknown>[] = [];
+  private locale: string | undefined;
+
+  /** Forgets every row. */
+  clear(): void {
+    this.haystacks = new WeakMap();
+  }
+
+  /** Forgets the given rows (their data changed in place). */
+  invalidate(nodes: Iterable<RowNode<TData>>): void {
+    for (const node of nodes) this.haystacks.delete(node);
+  }
+
+  /** Starts a filter run: drops every row when the columns or the locale changed. */
+  prepare(columns: readonly ResolvedColDef<TData, unknown>[], locale: string | undefined): void {
+    const same =
+      locale === this.locale &&
+      columns.length === this.columns.length &&
+      columns.every((col, i) => col === this.columns[i]);
+    if (same) return;
+    this.clear();
+    this.columns = [...columns];
+    this.locale = locale;
+  }
+
+  /** The row's search text, built on first use. */
+  get(node: RowNode<TData>, columns: ResolvedColDef<TData, unknown>[], api: GridApi<TData>) {
+    let haystack = this.haystacks.get(node);
+    if (haystack === undefined) {
+      haystack = buildQuickFilterHaystack(node, columns, api);
+      this.haystacks.set(node, haystack);
+    }
+    return haystack;
+  }
+}
+
 export function parseQuickFilterTokens(query: string): string[] {
   const trimmed = query.trim();
   if (!trimmed) return [];
@@ -285,8 +334,28 @@ export function setFilterKey(value: unknown, formatted: string): string {
   return isBlankValue(value) ? BLANK_SET_KEY : String(value);
 }
 
+/**
+ * The set filter's ticked values as a `Set`, per model: built once instead of scanning the
+ * array for every row. An entry is rebuilt when the model holds another array or the array
+ * changed length; `filterRowNodes` rebuilds it once per call, so a value replaced in place
+ * is seen too.
+ */
+const setLookups = new WeakMap<
+  SetFilterModel,
+  { values: readonly unknown[]; length: number; set: ReadonlySet<unknown> }
+>();
+
+function setLookup(model: SetFilterModel, fresh = false): ReadonlySet<unknown> {
+  const values: readonly unknown[] = model.values;
+  const hit = setLookups.get(model);
+  if (!fresh && hit && hit.values === values && hit.length === values.length) return hit.set;
+  const set = new Set(values);
+  setLookups.set(model, { values, length: values.length, set });
+  return set;
+}
+
 function matchesSetFilter(value: unknown, formatted: string, model: SetFilterModel): boolean {
-  return model.values.includes(setFilterKey(value, formatted));
+  return setLookup(model).has(setFilterKey(value, formatted));
 }
 
 export function matchesColumnFilter<TData>(
@@ -338,6 +407,8 @@ export function filterRowNodes<TData>(
   externalFilter?: ((node: RowNode<TData>) => boolean) | null,
   /** The grid's `locale`: how numbers typed in the search read (`1,500` or `1.500`). */
   locale?: string,
+  /** The grid's cache of each row's quick-filter text (internal); without one it is rebuilt. */
+  quickFilterCache?: QuickFilterCache<TData> | null,
 ): RowNode<TData>[] {
   const { words: tokens, terms } = parseSearchQuery(quickFilterText, columns, searchSyntax, locale);
   const activeFilterEntries: Array<{
@@ -349,8 +420,11 @@ export function filterRowNodes<TData>(
     const colDef = columns.find((c) => c.colId === colId);
     if (colDef && model) {
       activeFilterEntries.push({ colDef, model });
+      // One lookup per run, rebuilt so values changed in place since the last run count
+      if (model.filterType === 'set' && Array.isArray(model.values)) setLookup(model, true);
     }
   }
+  if (tokens.length > 0) quickFilterCache?.prepare(columns, locale);
 
   if (
     tokens.length === 0 &&
@@ -376,7 +450,9 @@ export function filterRowNodes<TData>(
     }
 
     if (tokens.length > 0) {
-      const haystack = buildQuickFilterHaystack(node, columns, api);
+      const haystack = quickFilterCache
+        ? quickFilterCache.get(node, columns, api)
+        : buildQuickFilterHaystack(node, columns, api);
       for (const token of tokens) {
         if (!haystack.includes(token)) {
           return false;

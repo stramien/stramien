@@ -2218,7 +2218,8 @@ export interface GridApi<TData = Record<string, unknown>> {
   registerPlugin: (plugin: GridPlugin<TData>) => () => void;
   /**
    * Renders cells again in place from the current row data, for values that change without
-   * a data update (a relative time, data mutated in place). Does not filter or sort again.
+   * a data update (a relative time, data mutated in place). Does not filter or sort again,
+   * but the next global search reads every row's text afresh.
    */
   refreshCells: (params?: RefreshCellsParams) => void;
   on: <K extends keyof GridEventMap<TData>>(

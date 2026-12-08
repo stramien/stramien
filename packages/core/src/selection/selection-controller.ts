@@ -35,6 +35,11 @@ export class SelectionController<TData = Record<string, unknown>> {
    */
   private retainMissing = false;
   private readonly retainedNodes = new Map<string, RowNode<TData>>();
+  /**
+   * The nodes whose `selected` flag is set, by id, so a change rewrites only the rows it
+   * affects (filled by `syncNodes`, kept up to date by the targeted updates).
+   */
+  private readonly flaggedNodes = new Map<string, RowNode<TData>>();
 
   setConfig(config: RowSelectionConfig<TData> | null): void {
     this.config = config;
@@ -42,11 +47,13 @@ export class SelectionController<TData = Record<string, unknown>> {
       this.selectedIds.clear();
       this.retainedNodes.clear();
       this.lastAnchorId = null;
+      this.unflagDeselected();
     } else if (config.mode === 'single' && this.selectedIds.size > 1) {
       const first = this.selectedIds.values().next().value;
       this.selectedIds.clear();
       if (first !== undefined) this.selectedIds.add(first);
       this.pruneRetained();
+      this.unflagDeselected();
     }
   }
 
@@ -81,10 +88,14 @@ export class SelectionController<TData = Record<string, unknown>> {
    */
   syncNodes(allNodes: RowNode<TData>[]): boolean {
     const validIds = new Set<string>();
+    this.flaggedNodes.clear();
     for (const node of allNodes) {
       validIds.add(node.id);
       node.selected = this.selectedIds.has(node.id);
-      if (node.selected && this.retainMissing) this.retainedNodes.set(node.id, node);
+      if (node.selected) {
+        this.flaggedNodes.set(node.id, node);
+        if (this.retainMissing) this.retainedNodes.set(node.id, node);
+      }
     }
     if (this.retainMissing) {
       this.pruneRetained();
@@ -100,6 +111,34 @@ export class SelectionController<TData = Record<string, unknown>> {
     return pruned;
   }
 
+  /** Sets one node's flag (and remembers it), without touching the other rows. */
+  private flag(node: RowNode<TData>, selected: boolean): void {
+    node.selected = selected;
+    if (selected) {
+      this.flaggedNodes.set(node.id, node);
+      if (this.retainMissing) this.retainedNodes.set(node.id, node);
+    } else {
+      // Also the node flagged for this id, should the caller hold another copy of the row
+      const flagged = this.flaggedNodes.get(node.id);
+      if (flagged) flagged.selected = false;
+      this.flaggedNodes.delete(node.id);
+    }
+  }
+
+  /** Clears the flags of nodes whose ids are no longer selected. */
+  private unflagDeselected(): void {
+    for (const [id, node] of this.flaggedNodes) {
+      if (this.selectedIds.has(id)) continue;
+      node.selected = false;
+      this.flaggedNodes.delete(id);
+    }
+  }
+
+  /**
+   * Selects, deselects (`selected`) or toggles one row. Only that row's flag is rewritten
+   * (in single mode also the previous row's), not every node in `allNodes`; pass all nodes
+   * anyway, for rows the controller cannot resolve.
+   */
   selectRow(node: RowNode<TData>, allNodes: RowNode<TData>[], selected?: boolean): boolean {
     if (!this.config || !this.isSelectable(node)) return false;
 
@@ -107,7 +146,14 @@ export class SelectionController<TData = Record<string, unknown>> {
     const already = this.selectedIds.has(node.id);
     if (already === target) return false;
 
+    let fullSync = false;
     if (this.config.mode === 'single') {
+      for (const id of this.selectedIds) {
+        const prev = this.flaggedNodes.get(id);
+        if (prev) this.flag(prev, false);
+        // A selected row the controller has no node for: fall back to rewriting them all
+        else if (!this.retainMissing) fullSync = true;
+      }
       this.selectedIds.clear();
       if (target) {
         this.selectedIds.add(node.id);
@@ -122,7 +168,8 @@ export class SelectionController<TData = Record<string, unknown>> {
 
     this.lastAnchorId = node.id;
     this.pruneRetained();
-    this.syncNodes(allNodes);
+    this.flag(node, target);
+    if (fullSync) this.syncNodes(allNodes);
     return true;
   }
 
@@ -152,43 +199,38 @@ export class SelectionController<TData = Record<string, unknown>> {
       const node = displayedNodes[i]!;
       if (this.isSelectable(node) && !this.selectedIds.has(node.id)) {
         this.selectedIds.add(node.id);
+        this.flag(node, true);
         changed = true;
       }
-    }
-
-    if (changed) {
-      this.syncNodes(allNodes);
     }
     return changed;
   }
 
-  selectAll(targetNodes: RowNode<TData>[], allNodes: RowNode<TData>[]): boolean {
+  /** Adds the selectable `targetNodes` to the selection; only their flags are rewritten. */
+  selectAll(targetNodes: RowNode<TData>[], _allNodes: RowNode<TData>[]): boolean {
     if (this.config?.mode !== 'multiple') return false;
     let changed = false;
     for (const node of targetNodes) {
       if (this.isSelectable(node) && !this.selectedIds.has(node.id)) {
         this.selectedIds.add(node.id);
+        this.flag(node, true);
         changed = true;
       }
-    }
-    if (changed) {
-      this.syncNodes(allNodes);
     }
     return changed;
   }
 
-  deselectNodes(targetNodes: RowNode<TData>[], allNodes: RowNode<TData>[]): boolean {
+  /** Removes `targetNodes` from the selection; only their flags are rewritten. */
+  deselectNodes(targetNodes: RowNode<TData>[], _allNodes: RowNode<TData>[]): boolean {
     if (!this.config) return false;
     let changed = false;
     for (const node of targetNodes) {
       if (this.selectedIds.delete(node.id)) {
         changed = true;
+        this.flag(node, false);
       }
     }
-    if (changed) {
-      this.pruneRetained();
-      this.syncNodes(allNodes);
-    }
+    if (changed) this.pruneRetained();
     return changed;
   }
 

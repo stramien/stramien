@@ -12,6 +12,7 @@ import {
   filterRowNodes,
   getFormattedCellValue,
   getRawCellValue,
+  QuickFilterCache,
   setFilterKey,
 } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
@@ -41,6 +42,8 @@ export class RowModel<TData = Record<string, unknown>> {
   /** `locale`: how numbers typed in the global search read. */
   private locale: string | undefined = undefined;
   private externalFilter: ((node: RowNode<TData>) => boolean) | null = null;
+  /** Each row's quick-filter text, kept between filter runs (see `QuickFilterCache`). */
+  readonly quickFilterCache = new QuickFilterCache<TData>();
 
   /**
    * Default row ids (no getRowId) are tied to the row object, so they survive removals and
@@ -294,6 +297,7 @@ export class RowModel<TData = Record<string, unknown>> {
         this.searchSyntax,
         this.externalFilter,
         this.locale,
+        this.quickFilterCache,
       );
       this.filteredNodes = res.flattenedNodes;
       this.realFilteredNodes = res.realFilteredNodes;
@@ -319,6 +323,7 @@ export class RowModel<TData = Record<string, unknown>> {
         this.searchSyntax,
         this.externalFilter,
         this.locale,
+        this.quickFilterCache,
       );
       this.realFilteredNodes = this.filteredNodes;
       this.sortedNodes = sortRowNodes(this.filteredNodes, sortModel, columns, api);

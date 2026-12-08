@@ -324,7 +324,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `getLocaleText()` — The `localeText` option as passed.
 - `getLocale()` — The `locale` option (`undefined`: the runtime locale), as number columns use it. Custom formatters can pass it to `Intl.NumberFormat`.
 - `registerPlugin(plugin)` — Adds a plugin to a running grid and returns a function that removes it. See [Plugins](#plugins-1).
-- `refreshCells({ columns?, rowIds? }?)` — Renders the cells on screen again, in place, from the current row data (for values that change without new data, such as a relative time). Cell components with an `update` and an open editor are kept. Does not filter or sort again. See [Values that change without new data](./guides.md#values-that-change-without-new-data).
+- `refreshCells({ columns?, rowIds? }?)` — Renders the cells on screen again, in place, from the current row data (for values that change without new data, such as a relative time). Cell components with an `update` and an open editor are kept. Does not filter or sort again, but the next global search reads the rows afresh. See [Values that change without new data](./guides.md#values-that-change-without-new-data).
 - `on(event, listener)` — Subscribes to any event in `GridEventMap` and returns an `unsubscribe` function.
 - `destroy()` — Cleans up DOM nodes, observers, and framework mounts.
 

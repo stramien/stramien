@@ -1,7 +1,7 @@
 import type { FilterModel, GridApi, ResolvedColDef, RowNode, SortModelItem } from '../api/types.js';
 import { setFieldValue } from '../values/cell-value.js';
 import { aggregate } from './aggregate.js';
-import { filterRowNodes } from './filter-engine.js';
+import { filterRowNodes, type QuickFilterCache } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
 
 export interface TreeBuildConfig<TData> {
@@ -106,6 +106,8 @@ export function buildTreeResult<TData>(
   externalFilter: ((node: RowNode<TData>) => boolean) | null = null,
   /** The grid's `locale`, for numbers typed in the global search. */
   locale?: string,
+  /** The grid's cache of each row's quick-filter text. */
+  quickFilterCache?: QuickFilterCache<TData> | null,
 ): TreeBuildResult<TData> {
   const hasFilter =
     Object.keys(filterModel).length > 0 ||
@@ -121,6 +123,7 @@ export function buildTreeResult<TData>(
         searchSyntax,
         externalFilter,
         locale,
+        quickFilterCache,
       )
     : allNodes;
   const matchedIds = hasFilter ? new Set(realFilteredNodes.map((n) => n.id)) : null;
