@@ -215,7 +215,7 @@ Rows with the same category are aggregated, so a chart of 100,000 rows by region
 | `contextMenuLabel` | `string` | "Chart selection" | |
 | `columnPicker` | `boolean` | `true` | Show the Category, Values and Combine rows pickers. |
 | `clickAction` | `'none' \| 'filter' \| 'select'` | `'none'` | As for a chart. |
-| `chartOptions` | object | | For the chart in the panel: `category` and `values` (the columns it starts with), `stacked` (the starting state of the Stacked button), `aggFunc`, `maxSlices`, `gridlines`, `dataLabels` and `onDatumClick`. |
+| `chartOptions` | object | | For the chart in the panel: `category` and `values` (the columns it starts with), `stacked` (the starting state of the Stacked button), `aggFunc`, `maxSlices`, `title`, `subtitle`, `gridlines`, `dataLabels` and `onDatumClick`. |
 | `localeText` | `Partial<ChartLocaleText>` | | Replaces chart texts. |
 
 Options passed with `gridCharts()` are declarative: pass the plugin again with other options (as a framework does on every render) and the panel follows. An option you no longer pass goes back to its default. What the user did in the meantime, such as resizing the panel or closing it, stays.

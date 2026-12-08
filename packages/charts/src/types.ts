@@ -215,6 +215,7 @@ export interface GridChartsOptions<TData = Record<string, unknown>> {
   /**
    * Options for the docked chart. `category` and `values` are the columns it starts with,
    * until the user picks others in the panel; `stacked` is the starting state of that button.
+   * `title` and `subtitle` head the chart.
    */
   chartOptions?: Partial<
     Pick<
@@ -224,6 +225,8 @@ export interface GridChartsOptions<TData = Record<string, unknown>> {
       | 'aggFunc'
       | 'stacked'
       | 'maxSlices'
+      | 'title'
+      | 'subtitle'
       | 'gridlines'
       | 'dataLabels'
       | 'onDatumClick'

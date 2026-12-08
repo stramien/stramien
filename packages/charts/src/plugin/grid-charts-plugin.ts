@@ -1082,10 +1082,11 @@ interface GridChartsPluginInternal<TData> extends GridPlugin<TData> {
 /**
  * Declarative Stramien plugin (`plugins: [gridCharts()]`) that adds "Chart selection" to the
  * grid's context menu, optional toolbar button, and a live resizable docked chart panel.
+ * Given inline in `plugins`, it takes the grid's row type. Made beforehand, its row type is
+ * `any` unless given (`gridCharts<Row>()`), so it still fits a typed `createGrid<Row>`.
  */
-export function gridCharts<TData = Record<string, unknown>>(
-  options: GridChartsOptions<TData> = {},
-): GridPlugin<TData> {
+// biome-ignore lint/suspicious/noExplicitAny: as GridPlugin's own default, so it fits any grid
+export function gridCharts<TData = any>(options: GridChartsOptions<TData> = {}): GridPlugin<TData> {
   const plugin: GridChartsPluginInternal<TData> = {
     id: 'stramien-charts',
     options,
