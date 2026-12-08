@@ -34,7 +34,6 @@ import type {
   PartialGridState,
   PinnedDirection,
   PinnedSummaryConfig,
-  PivotChangedEvent,
   RefreshCellsParams,
   ResolvedColDef,
   RowDataTransaction,
@@ -49,6 +48,7 @@ import type {
 } from '../api/types.js';
 import { spanOwnerIndex } from '../columns/col-span.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
+import { PIVOT_GROUP_COL_ID } from '../columns/group-column.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
@@ -93,7 +93,7 @@ import {
   sameCellValue,
   setFieldValue,
 } from '../pipeline/filter-engine.js';
-import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
+import type { PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
 import type { TreeBuildConfig } from '../pipeline/tree-model.js';
 import {
@@ -114,6 +114,7 @@ import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { getNumberFormat, isPlainNumberText } from '../values/cell-value.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { FindController, type FindHost } from './find-controller.js';
+import { PivotController, type PivotHost } from './pivot-controller.js';
 import {
   optionValidationEnabled,
   validateColumnDefs,
@@ -596,15 +597,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private rowGroupKey = '';
   /** Reasons already warned about for ignored row grouping (once per grid). */
   private readonly rowGroupWarnings = new Set<'treeData' | 'serverSide'>();
-  /** The pivot columns of the last build, kept while their signature holds. */
-  private pivotBuild: PivotBuild<TData> | null = null;
-  /** Set when a recompute generated different pivot columns: the header must render again. */
-  private pivotColumnsChanged = false;
-  private pivotDropWarned = false;
   /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
   private unsafeRowHrefWarned = false;
-  /** The column objects the pivot build used: new definitions replace them. */
-  private pivotSources: ResolvedColDef<TData, unknown>[] = [];
   private pinnedTopRows: TData[] = [];
   private pinnedBottomRows: TData[] = [];
   private destroyed = false;
@@ -680,7 +674,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     // Development only: warns about misconfigurations TypeScript would catch
     validateGridOptions(options, options, KNOWN_OPTION_KEYS);
     this.options = { ...options };
-    this.pivotModeOption = options.pivotMode;
+    this.pivot.modeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
     // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
     const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
@@ -1206,91 +1200,29 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
   private isPivotActive(): boolean {
-    return (
-      Boolean(this.options.pivotMode) &&
-      !this.options.treeData &&
-      this.rowModel.getMode() === 'clientSide'
-    );
+    return this.pivot.isPivotActive();
   }
 
-  /**
-   * Generates the pivot columns from the filtered rows, during the tree build. The old columns
-   * stay when the new ones would be the same (only their row keys change), so widths, sort and
-   * the header survive data updates.
-   */
-  private resolvePivotColumns(rows: RowNode<TData>[]): ResolvedColDef<TData, unknown>[] {
-    const cc = this.columnController;
-    const byId = (ids: string[]) =>
-      ids
-        .map((id) => cc.getColumn(id))
-        .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-    const groupColumns = byId(cc.getActiveRowGroupColumnIds());
-    const pivotColumns = byId(cc.getPivotColumnIds());
-    const valueColumns = cc
-      .getAllColumns()
-      .filter(
-        (c) =>
-          Boolean(c.aggFunc) &&
-          c.pivotRole === undefined &&
-          !isUtilityColumn(c) &&
-          !pivotColumns.includes(c) &&
-          !groupColumns.includes(c),
-      );
-    const aggName = (col: ResolvedColDef<TData, unknown>) =>
-      typeof col.aggFunc === 'string'
-        ? this.t(
-            (
-              {
-                sum: 'pivotAggSum',
-                avg: 'pivotAggAvg',
-                min: 'pivotAggMin',
-                max: 'pivotAggMax',
-                count: 'pivotAggCount',
-              } as const
-            )[col.aggFunc],
-          )
-        : '';
-    const build = buildPivotColumns({
-      rows,
-      pivotColumns,
-      valueColumns,
-      groupColumns,
-      api: this.api,
-      rowTotals: this.options.pivotRowTotals,
-      maxColumns: this.options.pivotMaxColumns ?? 200,
-      text: {
-        blank: this.t('blankValue'),
-        keyLabel: (col, key) => groupKeyLabel(col, key, this.t, this.options.locale),
-        count: this.t('pivotAggCount'),
-        total: this.t('pivotTotal'),
-        valueHeader: (col) => {
-          const agg = aggName(col);
-          return agg ? this.t('pivotValueHeader', { agg, column: col.headerName }) : col.headerName;
-        },
-        totalHeader: (header, single) =>
-          single ? this.t('pivotTotal') : this.t('pivotTotalOf', { column: header }),
-      },
-    });
-    if (build.droppedColumns > 0 && !this.pivotDropWarned) {
-      this.pivotDropWarned = true;
-      console.warn(
-        `Stramien: pivot mode left out ${build.droppedColumns} columns past pivotMaxColumns (${this.options.pivotMaxColumns ?? 200}).`,
-      );
-    }
-    const prev = this.pivotBuild;
-    const sources = [...groupColumns, ...pivotColumns, ...valueColumns];
-    const sameSources =
-      sources.length === this.pivotSources.length &&
-      sources.every((c, i) => c === this.pivotSources[i]);
-    if (prev && sameSources && prev.signature === build.signature) {
-      prev.keys.keyOf = build.keys.keyOf;
-    } else {
-      this.pivotBuild = build;
-      this.pivotSources = sources;
-      cc.setPivotGeneratedColumns(build.columns);
-      this.pivotColumnsChanged = true;
-    }
-    return cc.getAllColumns();
+  // ---------------------------------------------------------------- Pivot
+
+  private readonly pivot = new PivotController<TData>(this.createPivotHost());
+
+  /** @internal The pivot columns of the last build (null after destroy). */
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
+  private get pivotBuild(): PivotBuild<TData> | null {
+    return this.pivot.build;
+  }
+
+  private createPivotHost(): PivotHost<TData> {
+    return {
+      options: () => this.options,
+      columns: () => this.columnController,
+      rows: () => this.rowModel,
+      getApi: () => this.api,
+      t: this.t,
+      emitPivotChanged: (payload) => this.emit('pivotChanged', payload),
+      warn: (message) => console.warn(message),
+    };
   }
 
   // ---------------------------------------------------------------- Find
@@ -1328,18 +1260,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     };
   }
 
-  /** The `pivotMode` option as last passed in; the mode in effect is `options.pivotMode`. */
-  private pivotModeOption: boolean | undefined;
-
-  private emitPivotChanged(): void {
-    const payload: PivotChangedEvent<TData> = {
-      api: this.api,
-      pivotMode: Boolean(this.options.pivotMode),
-      pivotColumns: this.columnController.getPivotColumnIds(),
-    };
-    this.emit('pivotChanged', payload);
-  }
-
   /** Tree data or row grouping: rows form a hierarchy built by the tree model. */
   private isHierarchyActive(): boolean {
     return this.isTreeDataActive() || this.isRowGroupingActive();
@@ -1359,7 +1279,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     const pivotChanged = this.columnController.setPivotActive(pivot);
     if (pivotChanged) {
       // A new pivot starts from fresh columns and expansion
-      this.pivotBuild = null;
+      this.pivot.resetBuild();
       this.treeExpandedOverrides.clear();
       this.treeExpandAllMode = null;
     }
@@ -1617,7 +1537,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       groupSort,
       treeColDef: pivotActive ? undefined : treeColDef,
       hideLeafRows: pivotActive,
-      resolveColumns: pivotActive ? (rows) => this.resolvePivotColumns(rows) : undefined,
+      resolveColumns: pivotActive ? (rows) => this.pivot.resolvePivotColumns(rows) : undefined,
       groupDefaultExpanded: this.options.groupDefaultExpanded ?? 0,
       expandAllMode: this.treeExpandAllMode,
       expandedOverrides: this.treeExpandedOverrides,
@@ -3746,7 +3666,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.syncRowGroupState();
     const aggBefore = cellChanges ? this.snapshotTreeAggregates() : null;
     // The first rows of a grouped grid size its automatic group column
-    this.pivotColumnsChanged = this.syncAutoGroupWidth();
+    this.pivot.columnsChanged = this.syncAutoGroupWidth();
     this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
@@ -3757,10 +3677,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.buildTreeConfig(),
     );
     const selectionPruned = this.syncSelectionAndExpansion();
-    if (this.pivotColumnsChanged) {
+    if (this.pivot.columnsChanged) {
       // New pivot keys (data or filter changed them), or a resized automatic group column:
       // the columns and header change
-      this.pivotColumnsChanged = false;
+      this.pivot.columnsChanged = false;
       if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
       this.renderer.renderAll();
       if (selectionPruned) this.emitSelectionChanged();
@@ -4344,9 +4264,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
         // switched in the grid; only a new value applies
         const keepPivotMode =
-          'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivotModeOption);
+          'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivot.modeOption);
         const currentPivotMode = this.options.pivotMode;
-        if ('pivotMode' in partial) this.pivotModeOption = partial.pivotMode;
+        if ('pivotMode' in partial) this.pivot.modeOption = partial.pivotMode;
         const prevSummaryStrip = this.isCellRangeSummaryEnabled();
         const prevCellSelectionOn = Boolean(prev.cellSelection);
         const prevCellRange = this.getCellRange();
@@ -5213,7 +5133,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           state.sortModel !== undefined,
           state.filterModel !== undefined,
         );
-        if (pivotChanged) this.emitPivotChanged();
+        if (pivotChanged) this.pivot.emitPivotChanged();
         this.withSource('state', () => {
           if (sortChanged) this.emitSortChanged();
           if (filterChanged) this.emitFilterChanged();
@@ -5416,7 +5336,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.options.pivotMode = pivotMode;
         this.syncRowGroupEnv();
         this.recomputeAndRender();
-        this.emitPivotChanged();
+        this.pivot.emitPivotChanged();
         this.emitStateChanged();
       },
 
@@ -5425,7 +5345,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setPivotColumns: (colIds: string[]) => {
         if (!this.columnController.setPivotColumns(colIds)) return;
         if (this.columnController.isPivotActive()) this.recomputeAndRender();
-        this.emitPivotChanged();
+        this.pivot.emitPivotChanged();
         this.emitStateChanged();
       },
 
@@ -5545,9 +5465,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.options.pinnedTopRowData = undefined;
         this.options.pinnedBottomRowData = undefined;
         this.find.destroy();
-        // The generated pivot columns keep reading the node keys through this holder
-        this.pivotBuild?.keys.keyOf.clear();
-        this.pivotBuild = null;
+        this.pivot.destroy();
         this.undoRedoStack.clear();
         this.apiClosed = true;
       },

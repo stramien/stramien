@@ -1,9 +1,9 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
+import { buildGroupColumn, PIVOT_GROUP_COL_ID } from '../columns/group-column.js';
 import { getRawCellValue } from '../values/cell-value.js';
 import { aggregate as aggregateColumn } from './aggregate.js';
 import { BLANK_SET_KEY, getCellSetKey } from './filter-engine.js';
 
-export const PIVOT_GROUP_COL_ID = '__st_pivot_group__';
 const RESULT_PREFIX = '__st_pivot__:';
 const TOTAL_PREFIX = '__st_pivot_total__:';
 const KEY_SEP = '\u0001';
@@ -91,43 +91,6 @@ const isPivotColId = (colId: string) =>
   colId === PIVOT_GROUP_COL_ID || colId.startsWith(RESULT_PREFIX) || colId.startsWith(TOTAL_PREFIX);
 
 export { isPivotColId };
-
-/**
- * A column the grid adds for the row keys: pivot mode's group column, or the automatic group
- * column of row grouping. Group rows show their key path (in copies and exports too) and sort
- * by their level's grouped column; data rows leave it blank.
- */
-export function buildGroupColumn<TData>(
-  colId: string,
-  headerName: string,
-  keyLabel: (key: string, level: number) => string,
-): ResolvedColDef<TData, unknown> {
-  return {
-    colId,
-    field: colId,
-    headerName,
-    width: 220,
-    minWidth: 80,
-    maxWidth: 1000,
-    resizable: true,
-    movable: false,
-    sortable: true,
-    pinned: 'left',
-    hide: false,
-    searchable: false,
-    wrapText: false,
-    autoHeight: false,
-    filter: false,
-    editable: false,
-    headerGroupPath: [],
-    pivotRole: 'group',
-    // The key of each level, with its ancestors' keys for copies and exports
-    valueFormatter: ({ node }) =>
-      node?.isGroupRow
-        ? (node.treePath ?? []).map((key, level) => keyLabel(key, level)).join(' › ')
-        : '',
-  };
-}
 
 /**
  * The columns of a pivot table: a group column for the row keys, the total columns, and one

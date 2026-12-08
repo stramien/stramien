@@ -12,7 +12,7 @@ import {
   type ResponsivePinningConfig,
   type RowSelectionConfig,
 } from '../api/types.js';
-import { buildGroupColumn } from '../pipeline/pivot.js';
+import { buildGroupColumn } from './group-column.js';
 import { isUtilityColumn } from './utility-columns.js';
 
 export const SELECTION_COL_ID = '__st_selection__';
