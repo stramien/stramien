@@ -1436,6 +1436,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.headerGroupsRootEl.innerHTML = '';
     const zones = this.callbacks.getColumnsByZone();
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
+    const flatIndexById = new Map<string, number>();
+    for (const col of [...zones.left, ...zones.center, ...zones.right]) {
+      flatIndexById.set(col.colId, flatIndexById.size);
+    }
 
     groupRows.forEach((rowZones, level) => {
       const rowEl = document.createElement('div');
@@ -1454,16 +1458,25 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const rightEl = document.createElement('div');
       rightEl.className = 'st-zone-right';
 
+      // Every span, spacers included, is a columnheader with the aria-colindex of its first
+      // column (counted left, centre, right like renderHeader), so assistive tech maps each
+      // group to the columns it covers
       const fillSpans = (spans: HeaderGroupRowZones['left'], container: HTMLElement) => {
         for (const span of spans) {
           const cell = document.createElement('div');
           cell.className = 'st-header-group-cell';
+          cell.setAttribute('role', 'columnheader');
+          const firstColId = span.colIds[0];
+          const flatIndex = firstColId === undefined ? undefined : flatIndexById.get(firstColId);
+          if (flatIndex !== undefined) cell.setAttribute('aria-colindex', String(flatIndex + 1));
+          cell.setAttribute('aria-colspan', String(span.colIds.length));
           if (!span.groupId) {
             cell.classList.add('st-header-group-empty');
           } else {
-            cell.setAttribute('role', 'columnheader');
-            cell.setAttribute('aria-colspan', String(span.colIds.length));
-            cell.textContent = span.headerName;
+            const label = document.createElement('span');
+            label.className = 'st-header-group-label';
+            label.textContent = span.headerName;
+            cell.appendChild(label);
           }
           if (span.headerClass) {
             const list = Array.isArray(span.headerClass)
@@ -4896,7 +4909,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (!auto && el.hasAttribute('title')) return;
     const owner = el.parentElement?.closest('[title]');
     if (owner && this.rootEl.contains(owner)) return;
-    const truncated = el.scrollWidth > el.clientWidth + 1;
+    // A group header's label may clip itself (an ellipsized .st-header-group-label) or
+    // overflow the cell: either counts
+    const label = el.classList.contains('st-header-group-cell')
+      ? el.querySelector<HTMLElement>('.st-header-group-label')
+      : null;
+    const truncated = [el, label].some((n) => n !== null && n.scrollWidth > n.clientWidth + 1);
     const text = el.textContent?.trim() ?? '';
     if (truncated && text) {
       el.title = text;
