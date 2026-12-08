@@ -57,6 +57,28 @@ export class RowModel<TData = Record<string, unknown>> {
     return this.mode;
   }
 
+  /**
+   * Lets go of every row node and the values cached from them, so a destroyed grid does not
+   * keep the data set alive. The mode and the pagination settings stay.
+   */
+  clear(): void {
+    this.allNodes = [];
+    this.nodeById = new Map();
+    this.treeNodeById = new Map();
+    this.filteredNodes = [];
+    this.realFilteredNodes = [];
+    this.sortedNodes = [];
+    this.displayedNodes = [];
+    this.treeExpandableIds = [];
+    this.treeExpandedIds = [];
+    this.treeOrderedNodes = [];
+    this.serverTotalRows = 0;
+    this.serverDistinctValues = {};
+    this.externalFilter = null;
+    this.autoIds = new WeakMap();
+    this.distinctCache = new Map();
+  }
+
   setRowData(
     rowData: TData[],
     getRowId?: (params: { data: TData; index: number }) => string,

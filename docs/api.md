@@ -305,8 +305,8 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `getLocaleText()` — The `localeText` option as passed.
 - `registerPlugin(plugin)` — Adds a plugin to a running grid and returns a function that removes it. See [Plugins](#plugins-1).
 - `refreshCells({ columns?, rowIds? }?)` — Renders the cells on screen again, in place, from the current row data (for values that change without new data, such as a relative time). Cell components with an `update` and an open editor are kept. Does not filter or sort again. See [Values that change without new data](./guides.md#values-that-change-without-new-data).
-- `on(event, listener)` — Subscribes to any event in `GridEventMap` and returns an `unsubscribe` function.
-- `destroy()` — Cleans up DOM nodes, observers, and framework mounts.
+- `on(event, listener)` — Subscribes to any event in `GridEventMap` and returns an `unsubscribe` function. `gridReady` fires once, inside `createGrid`; a `gridReady` listener added after that is called once on the next microtask (unless you unsubscribe or destroy the grid first).
+- `destroy()` — Cleans up DOM nodes, observers, and framework mounts, and lets go of the row data. After `destroy()` the API methods that change something do nothing: they don't call `on*` callbacks or listeners, they return their empty value (`applyTransaction` gives empty `add`/`update`/`remove` lists, `ensureRowVisible` and `undoCellEditing` give `false`, `on` and `registerPlugin` give a function that does nothing), and the first such call logs one console warning. Read methods (`get…`, `is…`, `has…`, `can…`) still answer, with no rows. A second `destroy()` does nothing.
 
 ---
 
@@ -341,6 +341,8 @@ Available as `on<EventName>` callbacks in `GridOptions` / React props, camelCase
 | `treeExpansionChanged` | `{ api, source: 'node' \| 'expandAll' \| 'collapseAll', node?, expanded, expandedIds }` — after any change to the expanded tree nodes: one node, `expandAllTreeNodes()` / `collapseAllTreeNodes()`, or the built-in expand/collapse-all controls. `expandedIds` is `getExpandedTreeNodeIds()` after the change, ready to persist. |
 | `pivotChanged` | `{ api, pivotMode, pivotColumns }` — after pivot mode or the pivot columns changed through the API, a column menu or `applyState`. |
 | `findChanged` | `{ api, findSearchValue, activeMatch, totalMatches }` — after the find text, the active match or the number of matches changed (also when sorting, filtering or new data change the matches). |
+
+While `createGrid` builds the grid, `gridReady` fires first. The events raised while building (such as the first `modelUpdated`, and `findChanged` for `findSearchValue`) fire right after it, still inside `createGrid`, so listeners you add in `onGridReady` hear them too. State you read in `onGridReady` (`findGetTotalMatches()`, `getState()`) is already complete.
 
 The `on<EventName>` option runs first, then the `api.on` listeners in the order they were added. An error thrown by one of them is logged with `console.error` and doesn't reach the code that caused the event. The other listeners still run, and the grid finishes its own work: an edit can still be undone, and server-side rows that loaded are not shown as a load error.
 

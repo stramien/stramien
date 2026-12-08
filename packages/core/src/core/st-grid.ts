@@ -413,6 +413,41 @@ const EVENT_OPTION = {
   [K in keyof GridEventMap]: `on${Capitalize<K>}` & keyof GridOptions;
 };
 
+/**
+ * API methods that only read: they keep answering after `destroy()` (from the released, empty
+ * data), without a warning. Every other method becomes a no-op. Keep in step with
+ * {@link isReadMethod}.
+ */
+type ReadMethodName =
+  | `get${string}`
+  | `is${string}`
+  | `has${string}`
+  | `can${string}`
+  | 'doesRowPassExternalFilter'
+  | 'findGetTotalMatches'
+  | 'findGetActiveMatch';
+
+function isReadMethod(name: string): boolean {
+  return (
+    /^(get|is|has|can)[A-Z]/.test(name) ||
+    name === 'doesRowPassExternalFilter' ||
+    name === 'findGetTotalMatches' ||
+    name === 'findGetActiveMatch'
+  );
+}
+
+/**
+ * What each API method that is not a read and returns something gives after `destroy()`.
+ * Typed so that a new method with a result does not compile without its empty value.
+ */
+type ClosedApiResults<TData> = {
+  [K in keyof GridApi<TData> as K extends ReadMethodName | 'destroy'
+    ? never
+    : ReturnType<GridApi<TData>[K]> extends void
+      ? never
+      : K]: () => ReturnType<GridApi<TData>[K]>;
+};
+
 /** A cell value about to be written. */
 interface PendingCellChange<TData> {
   node: RowNode<TData>;
@@ -482,6 +517,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private pinnedTopRows: TData[] = [];
   private pinnedBottomRows: TData[] = [];
   private destroyed = false;
+  /** Set when `destroy()` has finished: from then on API calls other than reads are no-ops. */
+  private apiClosed = false;
+  private apiClosedWarned = false;
+  /**
+   * True until the constructor has fired `gridReady`. Events raised while the grid is being
+   * built wait in `heldEvents` and fire right after `gridReady`, so that event comes first.
+   */
+  private constructing = true;
+  private heldEvents: (() => void)[] = [];
+  /** The `gridReady` payload once it is fired, for `api.on('gridReady')` added later. */
+  private readyPayload: GridEventMap<TData>['gridReady'] | null = null;
   /**
    * A restored page of client-side rows (`initialState` or `applyState`), applied after the
    * rows are next filtered and sorted. It waits while the grid has no rows, so a page restored
@@ -880,8 +926,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       void this.fetchServerSideRows();
     }
 
-    const readyPayload = { api: this.api };
-    this.emit('gridReady', readyPayload);
+    // gridReady comes first; then the events raised while building (such as modelUpdated and
+    // the findChanged of findSearchValue), so listeners added in onGridReady hear them too
+    this.readyPayload = { api: this.api };
+    this.emit('gridReady', this.readyPayload);
+    this.constructing = false;
+    const held = this.heldEvents;
+    this.heldEvents = [];
+    for (const fire of held) {
+      if (this.destroyed) break;
+      fire();
+    }
   }
 
   private applyAppearance(): void {
@@ -2527,12 +2582,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /**
    * Fires a grid event: first the `on*` handler from the options, then the `api.on`
    * listeners. A handler that throws is reported with `console.error` and the others still
-   * run, so an app bug cannot cut the grid's own work short.
+   * run, so an app bug cannot cut the grid's own work short. While the constructor runs, events
+   * other than `gridReady` are held and fire right after it.
    */
   private emit<K extends keyof GridEventMap<TData>>(
     event: K,
     payload: GridEventMap<TData>[K],
   ): void {
+    if (this.constructing && event !== 'gridReady') {
+      this.heldEvents.push(() => this.emit(event, payload));
+      return;
+    }
     const handler = this.options[EVENT_OPTION[event]] as
       | ((payload: GridEventMap<TData>[K]) => void)
       | undefined;
@@ -3676,7 +3736,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   private createApi(): GridApi<TData> {
-    return {
+    return this.guardApi({
       setRowData: (rowData: TData[]) => {
         // The new data replaces what queued transactions would change
         this.clearAsyncQueue();
@@ -4921,6 +4981,23 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       on: (event, listener) => {
+        // gridReady fires once, inside createGrid: a listener added after that gets it on
+        // the next microtask (unless it is removed or the grid destroyed before then)
+        const ready = this.readyPayload;
+        if (event === 'gridReady' && ready) {
+          let active = true;
+          queueMicrotask(() => {
+            if (!active || this.destroyed) return;
+            try {
+              (listener as (payload: GridEventMap<TData>['gridReady']) => void)(ready);
+            } catch (err) {
+              console.error('[stramien] gridReady listener failed.', err);
+            }
+          });
+          return () => {
+            active = false;
+          };
+        }
         const off = this.eventBus.on(event, listener);
         if (event === 'rowsNearEnd') this.renderer.scheduleVisibleEndCheck();
         return off;
@@ -4938,8 +5015,55 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.invalidateServerRequests();
         this.eventBus.clear();
         this.renderer.destroy();
+        // An api reference the app keeps must not hold the data set
+        this.options.rowData = [];
+        this.rowModel.clear();
+        this.pinnedTopRows = [];
+        this.pinnedBottomRows = [];
+        this.options.pinnedTopRowData = undefined;
+        this.options.pinnedBottomRowData = undefined;
+        this.apiClosed = true;
       },
+    });
+  }
+
+  /**
+   * Wraps every API method that is not a read so that, once `destroy()` has finished, it does
+   * nothing and returns its empty value (see {@link ClosedApiResults}). The first such call logs
+   * one warning per grid. Reads keep answering from the released state.
+   */
+  private guardApi(api: GridApi<TData>): GridApi<TData> {
+    const closedResults: ClosedApiResults<TData> = {
+      applyTransaction: () => ({ add: [], update: [], remove: [] }),
+      ensureRowVisible: () => false,
+      ensureIndexVisible: () => false,
+      undoCellEditing: () => false,
+      redoCellEditing: () => false,
+      registerPlugin: () => () => {},
+      on: () => () => {},
     };
+    const results = closedResults as Partial<Record<string, () => unknown>>;
+    const guarded: Record<string, unknown> = {};
+    for (const [name, method] of Object.entries(api) as [
+      string,
+      (...args: unknown[]) => unknown,
+    ][]) {
+      if (name === 'destroy' || isReadMethod(name)) {
+        guarded[name] = method;
+        continue;
+      }
+      guarded[name] = (...args: unknown[]) => {
+        if (!this.apiClosed) return method(...args);
+        if (!this.apiClosedWarned) {
+          this.apiClosedWarned = true;
+          console.warn(
+            `[stramien] api.${name}() was called after the grid was destroyed. API calls on a destroyed grid do nothing.`,
+          );
+        }
+        return results[name]?.();
+      };
+    }
+    return guarded as unknown as GridApi<TData>;
   }
 }
 
