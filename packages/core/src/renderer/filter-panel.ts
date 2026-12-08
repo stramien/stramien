@@ -9,6 +9,12 @@ import type {
 } from '../api/types.js';
 import type { LocaleTextKey, LocaleTextParams } from '../i18n/locale-text.js';
 import { BLANK_SET_KEY } from '../pipeline/filter-engine.js';
+import {
+  dateInputValue,
+  dateRangeCondition,
+  numberRangeCondition,
+  parseNumberInput,
+} from './filter-conditions.js';
 
 /** What the filter panel needs from the grid. */
 export interface FilterPanelDeps<TData> {
@@ -33,8 +39,6 @@ export type FacetKind = 'set' | 'number' | 'date' | 'text';
 
 /** Values shown before "Show N more". */
 const VISIBLE_VALUES = 8;
-/** Lower bound used for a date range with only an end date. */
-const EARLIEST_DAY = '0001-01-01';
 
 /**
  * `filterPanel`: filters as a sidebar, one section per column: checkboxes with counts
@@ -45,6 +49,7 @@ const EARLIEST_DAY = '0001-01-01';
 export class FilterPanel<TData> {
   readonly el: HTMLElement;
   private readonly bodyEl: HTMLDivElement;
+  private readonly titleEl: HTMLHeadingElement;
   private readonly clearBtn: HTMLButtonElement;
   private readonly closeBtn: HTMLButtonElement;
   private sectionSig = '';
@@ -55,24 +60,21 @@ export class FilterPanel<TData> {
   constructor(private readonly deps: FilterPanelDeps<TData>) {
     this.el = document.createElement('aside');
     this.el.className = 'st-filter-panel';
-    this.el.setAttribute('aria-label', deps.t('filterPanelTitle'));
     const head = document.createElement('div');
     head.className = 'st-filter-panel-head';
-    const title = document.createElement('h2');
-    title.className = 'st-filter-panel-title';
-    title.textContent = deps.t('filterPanelTitle');
+    this.titleEl = document.createElement('h2');
+    this.titleEl.className = 'st-filter-panel-title';
     this.clearBtn = document.createElement('button');
     this.clearBtn.type = 'button';
     this.clearBtn.className = 'st-filter-panel-clear';
-    this.clearBtn.textContent = deps.t('filterPanelClear');
     this.clearBtn.addEventListener('click', () => deps.clearAll());
     this.closeBtn = document.createElement('button');
     this.closeBtn.type = 'button';
     this.closeBtn.className = 'st-filter-panel-close';
-    this.closeBtn.setAttribute('aria-label', deps.t('filterPanelClose'));
     this.closeBtn.textContent = '×';
     this.closeBtn.addEventListener('click', () => deps.onClose());
-    head.append(title, this.clearBtn, this.closeBtn);
+    head.append(this.titleEl, this.clearBtn, this.closeBtn);
+    this.relabel();
     this.bodyEl = document.createElement('div');
     this.bodyEl.className = 'st-filter-panel-body';
     this.el.append(head, this.bodyEl);
@@ -84,10 +86,23 @@ export class FilterPanel<TData> {
     });
   }
 
+  /**
+   * Sets the panel's own labels again and rebuilds its sections on the next `render`, e.g.
+   * after the `localeText` changed.
+   */
+  relabel(): void {
+    this.el.setAttribute('aria-label', this.deps.t('filterPanelTitle'));
+    this.titleEl.textContent = this.deps.t('filterPanelTitle');
+    this.clearBtn.textContent = this.deps.t('filterPanelClear');
+    this.closeBtn.setAttribute('aria-label', this.deps.t('filterPanelClose'));
+    this.sectionSig = '';
+  }
+
   /** Brings every section in line with the filter model and the current counts. */
   render(): void {
     const columns = this.deps.getColumns();
-    const sig = columns.map(({ col, kind }) => `${col.colId}:${kind}`).join('|');
+    // Everything a section shows from the column, so a renamed column gets a new legend
+    const sig = JSON.stringify(columns.map(({ col, kind }) => [col.colId, kind, col.headerName]));
     if (sig !== this.sectionSig) {
       this.sectionSig = sig;
       this.sections.clear();
@@ -317,7 +332,7 @@ export class FilterPanel<TData> {
     const fits = !m || (m.filterType === 'date' && m.operator === 'inRange' && !m.condition2);
     this.toggleCustom(custom, controls, colId, fits);
     if (!fits) return;
-    setValue(min, m && m.value !== EARLIEST_DAY ? (m.value ?? '') : '');
+    setValue(min, dateInputValue(m?.value));
     setValue(max, m?.valueTo ?? '');
   }
 
@@ -376,33 +391,15 @@ export class FilterPanel<TData> {
     const minRaw = row.querySelector<HTMLInputElement>('.st-filter-min')!.value.trim();
     const maxRaw = row.querySelector<HTMLInputElement>('.st-filter-max')!.value.trim();
     if (kind === 'date') {
-      if (!minRaw && !maxRaw) {
-        this.deps.setColumnFilter(colId, null);
-        return;
-      }
-      this.deps.setColumnFilter(colId, {
-        filterType: 'date',
-        operator: 'inRange',
-        value: minRaw || EARLIEST_DAY,
-        valueTo: maxRaw || null,
-      });
+      const range = dateRangeCondition(minRaw, maxRaw);
+      this.deps.setColumnFilter(colId, range && { ...range, filterType: 'date' });
       return;
     }
-    const min = minRaw === '' ? null : Number(minRaw);
-    const max = maxRaw === '' ? null : Number(maxRaw);
-    const valid = (n: number | null) => n === null || Number.isFinite(n);
-    if (!valid(min) || !valid(max)) return;
-    if (min === null && max === null) {
-      this.deps.setColumnFilter(colId, null);
-      return;
-    }
-    const model: NumberFilterModel =
-      min !== null && max !== null
-        ? { filterType: 'number', operator: 'inRange', value: min, valueTo: max }
-        : min !== null
-          ? { filterType: 'number', operator: 'greaterThanOrEqual', value: min }
-          : { filterType: 'number', operator: 'lessThanOrEqual', value: max };
-    this.deps.setColumnFilter(colId, model);
+    const min = parseNumberInput(minRaw);
+    const max = parseNumberInput(maxRaw);
+    if (min === undefined || max === undefined) return;
+    const range = numberRangeCondition(min, max);
+    this.deps.setColumnFilter(colId, range && { ...range, filterType: 'number' });
   }
 
   private debounce(colId: string, fn: () => void): void {

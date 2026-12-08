@@ -137,6 +137,7 @@ import {
   parseNumberFilterText,
 } from '../pipeline/filter-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
+import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
 import { VirtualHeightIndex } from './virtual-height-index.js';
 
@@ -1267,8 +1268,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   /**
-   * Rebuilds the parts built once (toolbar, pagination) on the next render, e.g. after the
-   * `localeText` changed.
+   * Rebuilds the parts built once (toolbar, pagination, the filter panel's labels and
+   * sections) on the next render, e.g. after the `localeText` changed.
    */
   resetStaticChrome(): void {
     this.toolbarBuilt = false;
@@ -1276,6 +1277,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.paginationSizesKey = '';
     this.pluginToolbarEl = null;
     this.pluginToolbarButtons.clear();
+    this.filterPanel?.relabel();
   }
 
   getRootElement(): HTMLElement {
@@ -7410,8 +7412,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
         : [];
     const sizesKey = sizes.join(',');
 
-    // Build pagination bar once and update text/disabled states in-place so focus is never stolen
-    if (!this.paginationBuilt) {
+    // Build pagination bar once and update text/disabled states in-place so focus is never
+    // stolen; build it again when the page-size selector comes or goes
+    // (`paginationPageSizeSelector` changed at runtime)
+    if (!this.paginationBuilt || sizes.length > 0 !== (this.paginationSelectEl !== null)) {
       this.paginationEl.innerHTML = '';
 
       const leftGroup = document.createElement('div');
@@ -9103,30 +9107,28 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     select.value = initial?.operator ?? operators[0]![0];
 
-    const makeInput = (placeholder: string, value: unknown) => {
+    const makeInput = (placeholder: string, value: string) => {
       const input = document.createElement('input');
       input.className = 'st-popover-input';
       input.type = filterType === 'text' ? 'text' : filterType;
       if (filterType === 'number') input.step = 'any';
       if (placeholder) input.placeholder = placeholder;
-      if (value != null) input.value = String(value);
+      if (value) input.value = value;
       return input;
     };
+    const [value1, value2] = conditionInputValues(filterType, initial);
     const input1 = makeInput(
       filterType === 'text'
         ? this.t('filterValuePlaceholder')
         : filterType === 'number'
           ? this.t('filterFromPlaceholder')
           : '',
-      initial?.value,
+      value1,
     );
     const input2 =
       filterType === 'text'
         ? null
-        : makeInput(
-            filterType === 'number' ? this.t('filterToPlaceholder') : '',
-            (initial as NumberFilterCondition | DateFilterCondition | undefined)?.valueTo,
-          );
+        : makeInput(filterType === 'number' ? this.t('filterToPlaceholder') : '', value2);
 
     const sync = () => {
       const blank = select.value === 'blank' || select.value === 'notBlank';
@@ -9137,34 +9139,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     sync();
     el.append(select, input1, ...(input2 ? [input2] : []));
 
-    const read = () => {
-      const op = select.value;
-      if (op === 'blank' || op === 'notBlank') {
-        return { operator: op } as TextFilterCondition;
-      }
-      if (filterType === 'text') {
-        return input1.value.trim()
-          ? ({ operator: op, value: input1.value } as TextFilterCondition)
-          : null;
-      }
-      if (filterType === 'number') {
-        if (input1.value.trim() === '') return null;
-        const value = Number(input1.value);
-        if (Number.isNaN(value)) return null;
-        const to = input2!.value.trim() === '' ? null : Number(input2!.value);
-        return {
-          operator: op,
-          value,
-          valueTo: to === null || Number.isNaN(to) ? null : to,
-        } as NumberFilterCondition;
-      }
-      if (!input1.value) return null;
-      return {
-        operator: op,
-        value: input1.value,
-        valueTo: input2!.value || null,
-      } as DateFilterCondition;
-    };
+    const read = () =>
+      readFilterCondition(filterType, select.value, input1.value, input2?.value ?? '');
     return { el, read };
   }
 
