@@ -11,6 +11,7 @@
 export { ColumnController, DETAIL_COL_ID, SELECTION_COL_ID } from './columns/column-controller.js';
 export { StramienGridCore } from './core/st-grid.js';
 export { UndoRedoStack } from './editing/undo-redo-stack.js';
+export type { QuickFilterCache } from './pipeline/filter-engine.js';
 export { buildQuickFilterHaystack, parseQuickFilterTokens } from './pipeline/filter-engine.js';
 export { RowModel } from './pipeline/row-model.js';
 export { sortRowNodes } from './pipeline/sort-engine.js';
