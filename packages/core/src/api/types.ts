@@ -1627,8 +1627,9 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * itself one of the grouped columns, so the keys never show under an unrelated column's
    * header. Its header joins the grouped columns' headers (`Region › Product`). Its width is
    * estimated from the longest key (at most 400px) when the grouping changes or the first rows
-   * arrive; a width the user drags stays. Leaf rows leave it blank, and it is left out of the
-   * column state and of CSV and Excel exports (the grouped columns carry the keys there). `false` puts the keys in `treeColumnId` or
+   * arrive; a width the user drags stays, and only that width is part of the column state.
+   * Leaf rows leave it blank, and it is left out of CSV and Excel exports (the grouped
+   * columns carry the keys there). `false` puts the keys in `treeColumnId` or
    * the first displayed column that is not grouped, as before. An object keeps the column and
    * sets its `headerName`, `width` and `minWidth`. Not used in pivot mode, which has its own
    * group column, nor with tree data. Defaults to `true`.
