@@ -249,6 +249,11 @@ describe('themed checkboxes (U13)', () => {
       host.querySelector<HTMLButtonElement>('.st-column-chooser-btn')!.click();
       expectThemed();
       expect([...sources].sort()).toEqual(['body', 'header', 'panel', 'popover']);
+      // The set filter popover of `cat`: select-all plus one box per value
+      host.querySelector<HTMLButtonElement>('.st-filter-btn[aria-label*="Cat"]')!.click();
+      const setBoxes = host.querySelectorAll('.st-popover .st-set-list input[type="checkbox"]');
+      expect(setBoxes.length).toBe(2);
+      expectThemed();
       expect(host.querySelectorAll('.st-cell-checkbox').length).toBeGreaterThan(0);
     });
   });
