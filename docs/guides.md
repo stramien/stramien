@@ -768,7 +768,7 @@ rowDragManaged: true,
 onRowDragEnd: ({ data, fromIndex, toIndex }) => saveOrder(data.id, toIndex),
 ```
 
-A grip-only column like this one (no `field` or `valueGetter`) keeps its 44px, also with `fitColumns`, and has no column menu. Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
+A grip-only column like this one (no `field` or `valueGetter`) keeps its 44px with `fitColumns` and with `sizeColumnsToFit()` (or "Fit all columns"), has no column menu, and isn't sortable unless the column itself sets `sortable: true` (a `sortable: true` in `defaultColDef` or a column type doesn't reach it). Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
 
 - **`rowDragManaged: true`**: the grid moves the row itself. Dragging is then off (the grip says why) while the rows are sorted, filtered (by a column filter or the external filter), searched, grouped, paged or server-side, as the order on screen isn't the rows' own order then.
 - **Without it**: the grid only reports the drop in `onRowDragEnd` (`rowDragEnd` in Vue and Angular); you reorder `rowData` and the grid shows it.
