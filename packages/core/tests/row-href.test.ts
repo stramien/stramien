@@ -119,7 +119,7 @@ describe('getRowHref URL safety', () => {
   it('warns once per grid about rejected URLs', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { api } = setup(['javascript:alert(1)', 'vbscript:x']);
-    api.refreshCells({ force: true });
+    api.refreshCells();
     const calls = warn.mock.calls.filter((c) => String(c[0]).includes('getRowHref'));
     expect(calls).toHaveLength(1);
     expect(String(calls[0]![0])).toContain('allowedUrlSchemes');

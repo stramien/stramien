@@ -129,7 +129,8 @@ describe('applyTransaction matches setRowData', () => {
   it('with a sort and a filter, and find active', () => {
     compareWithSetRowData({ findSearchValue: 'name 1' }, STEPS, (api) => {
       api.setSortModel([{ colId: 'score', sort: 'desc' }]);
-      api.setFilterModel({ city: { filterType: 'text', type: 'notEqual', filter: 'Berlin' } });
+      api.setFilterModel({ city: { filterType: 'text', operator: 'notEqual', value: 'Berlin' } });
+      expect(api.getDisplayedRows().some((n) => n.data.city === 'Berlin')).toBe(false);
     });
   });
 

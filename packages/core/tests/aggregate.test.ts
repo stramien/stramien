@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { type ColDef, createGrid, type GridOptions } from '../src/index.js';
+import { type ColDef, createGrid, type GridOptions, type ResolvedColDef } from '../src/index.js';
 import {
   aggregate,
   isNumericCell,
@@ -143,7 +143,7 @@ describe('one aggregation rule for groups, the pinned summary, the range summary
 });
 
 describe('aggregate helpers', () => {
-  const col = { colId: 'x', field: 'x' } as ColDef<Row> as Parameters<typeof isNumericCell>[1];
+  const col = { colId: 'x', field: 'x' } as ColDef<Row> as ResolvedColDef<Row>;
 
   it('isNumericCell accepts finite numbers and numeric text only', () => {
     const yes = [0, -1.5, 30, '12', ' 3.5 ', '-1e3'];
@@ -160,8 +160,7 @@ describe('aggregate helpers', () => {
   it('aggregate runs the built-in functions and custom ones', () => {
     const api = setup().api;
     const nodes = api.getDisplayedRows();
-    const asCol = (aggFunc: ColDef<Row>['aggFunc']) =>
-      ({ ...col, aggFunc }) as Parameters<typeof aggregate>[0];
+    const asCol = (aggFunc: ColDef<Row>['aggFunc']) => ({ ...col, aggFunc }) as ResolvedColDef<Row>;
     expect(aggregate(asCol('sum'), [], api)).toBe(0);
     expect(aggregate(asCol('avg'), [], api)).toBe(0);
     expect(aggregate(asCol('min'), [], api)).toBeNull();

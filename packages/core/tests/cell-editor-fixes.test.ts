@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type CellValueChangedEvent, createGrid, type GridOptions } from '../src/index.js';
+import {
+  type CellEditorComponentParams,
+  type CellValueChangedEvent,
+  createGrid,
+  type GridOptions,
+} from '../src/index.js';
 
 interface Row {
   id: string;
@@ -59,7 +64,7 @@ describe('custom editor calling stopEditing while it mounts', () => {
           field: 'name',
           editable: true,
           cellEditor: {
-            component: (p) => {
+            component: (p: CellEditorComponentParams<Row>) => {
               result = p.stopEditing(true);
               return document.createElement('input');
             },
@@ -85,7 +90,7 @@ describe('custom editor calling stopEditing while it mounts', () => {
           field: 'name',
           editable: true,
           cellEditor: {
-            component: (p) => {
+            component: (p: CellEditorComponentParams<Row>) => {
               p.setValue('from mount');
               p.stopEditing();
               return document.createElement('input');

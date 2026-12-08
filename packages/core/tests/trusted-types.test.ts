@@ -124,7 +124,7 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
       globalSearch: true,
       csvExport: true,
       columnChooser: true,
-      floatingFilter: true,
+      defaultColDef: { floatingFilter: true },
       rowGroupPanelShow: 'always',
       pagination: true,
       paginationPageSize: 2,
@@ -134,6 +134,7 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
     expect(el.querySelector('.st-search-box svg')).toBeTruthy();
     expect(el.querySelector('.st-filter-btn svg')).toBeTruthy();
     expect(el.querySelector('.st-menu-btn svg')).toBeTruthy();
+    expect(el.querySelector('.st-floating-input')).toBeTruthy();
 
     // Header popovers: filter and column menu
     const popover = () => document.querySelector('.st-popover:not(.st-context-menu)');
@@ -150,7 +151,7 @@ describe('Trusted Types: the grid never writes to an HTML sink', () => {
 
     // Re-render paths: sort, filter, search, grouping, paging
     api.setSortModel([{ colId: 'amount', sort: 'desc' }]);
-    api.setFilterModel({ country: { filterType: 'text', type: 'contains', filter: 'N' } });
+    api.setFilterModel({ country: { filterType: 'text', operator: 'contains', value: 'N' } });
     api.clearAllFilters();
     api.setQuickFilter('Asia');
     api.setQuickFilter('');

@@ -56,7 +56,7 @@ describe('API calls after destroy()', () => {
     api.destroy();
 
     api.setSortModel([{ colId: 'name', sort: 'desc' }]);
-    api.setFilterModel({ id: { type: 'equals', filter: 1 } });
+    api.setFilterModel({ id: { filterType: 'number', operator: 'equals', value: 1 } });
     api.setQuickFilter('pear');
     api.setRowData([{ id: 9, name: 'zucchini' }]);
     api.setColumnVisible('name', false);
@@ -126,7 +126,7 @@ describe('API calls after destroy()', () => {
   it('release what find, selection, cell selection and undo held', () => {
     const { el, api } = setup({
       findSearchValue: 'apple',
-      rowSelection: { mode: 'multiRow' },
+      rowSelection: { mode: 'multiple' },
       cellSelection: true,
     });
     api.selectRow('1');

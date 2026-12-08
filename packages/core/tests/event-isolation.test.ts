@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridOptions, type ServerSideDatasource } from '../src/index.js';
+import {
+  createGrid,
+  type GridApi,
+  type GridOptions,
+  type ServerSideDatasource,
+} from '../src/index.js';
 import { EventBus } from '../src/state/event-bus.js';
 
 // Errors thrown by app event handlers (on* options and api.on listeners) are reported with
@@ -95,7 +100,7 @@ describe('grid events with a throwing handler', () => {
 
   it('does not create the grid half-way when onGridReady throws', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    let api: ReturnType<typeof createGrid> | undefined;
+    let api: GridApi<{ a: number }> | undefined;
     expect(() => {
       api = createGrid(host(), {
         rowData: [{ a: 1 }],

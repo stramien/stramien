@@ -190,7 +190,7 @@ describe('focus stays on the header control', () => {
 
   it('after clearing a column filter', () => {
     const { el, api } = setup();
-    api.setFilterModel({ name: { filterType: 'text', type: 'contains', filter: 'Name 1' } });
+    api.setFilterModel({ name: { filterType: 'text', operator: 'contains', value: 'Name 1' } });
     filterBtn(el, 'name').click();
     const clear = [...popover(el).querySelectorAll<HTMLButtonElement>('button')].find(
       (b) => b.type === 'button' && b.textContent === 'Clear',

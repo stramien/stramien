@@ -128,7 +128,8 @@ describe('column menu: filter items', () => {
 
   it('Clear Filter shows while a filter is active and clears it', () => {
     const { el, api } = setup();
-    api.setColumnFilter('name', { filterType: 'text', type: 'contains', filter: '1' });
+    api.setColumnFilter('name', { filterType: 'text', operator: 'contains', value: '1' });
+    expect(api.getFilteredRowCount()).toBeLessThan(api.getTotalRowCount());
     openMenu(el, 'name');
     item(el, 'Clear Filter')!.click();
     expect(api.getFilterModel().name).toBeUndefined();

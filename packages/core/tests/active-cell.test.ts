@@ -151,7 +151,7 @@ describe('active cell indicator', () => {
   it('keeps the mark on the focused cell across a re-render', () => {
     const { api, cell, active } = setup();
     clickCell(cell(1, 'name')!);
-    api.refreshCells({ force: true });
+    api.refreshCells();
     expect(active()).toHaveLength(1);
     expect(active()[0]).toBe(cell(1, 'name'));
     expect(active()[0]!.contains(document.activeElement)).toBe(true);

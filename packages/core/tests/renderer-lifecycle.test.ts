@@ -201,10 +201,13 @@ describe('renderer lifecycle: gestures end with destroy()', () => {
 });
 
 describe('renderer lifecycle: component destroy errors are logged', () => {
+  // A framework component as the adapter sees it: an object only the adapter knows
+  const FRAMEWORK = { framework: true };
+
   function adapterWithThrowingRow(throwFor: string) {
     const destroyed: string[] = [];
     const adapter: ComponentMountAdapter = {
-      canMount: (renderer) => renderer === 'framework',
+      canMount: (renderer) => renderer === FRAMEWORK,
       mount: (_container, _renderer, params): MountedComponentHandle => {
         const rowId = params.node.id;
         return {
@@ -223,7 +226,7 @@ describe('renderer lifecycle: component destroy errors are logged', () => {
     const { adapter, destroyed } = adapterWithThrowingRow('2');
     const { api } = setup({
       componentMountAdapter: adapter,
-      columnDefs: [{ field: 'id' }, { field: 'name', cellRenderer: 'framework' }],
+      columnDefs: [{ field: 'id' }, { field: 'name', cellRenderer: FRAMEWORK }],
     });
 
     expect(() => api.destroy()).not.toThrow();
@@ -242,7 +245,7 @@ describe('renderer lifecycle: component destroy errors are logged', () => {
     const { adapter, destroyed } = adapterWithThrowingRow('2');
     const { api } = setup({
       componentMountAdapter: adapter,
-      columnDefs: [{ field: 'id' }, { field: 'name', cellRenderer: 'framework' }],
+      columnDefs: [{ field: 'id' }, { field: 'name', cellRenderer: FRAMEWORK }],
     });
 
     api.setRowData([{ id: 1, name: 'Ada', qty: 3 }]);
