@@ -1082,7 +1082,12 @@ export interface ColDef<TData = Record<string, unknown>, TValue = any> {
   validator?: (params: CellValidatorParams<TData, TValue>) => string | null | undefined;
 
   // Sizing & layout
+  /** Width in px (default 160). With `fitColumns` the column never gets narrower than this. */
   width?: number;
+  /**
+   * Narrowest width in px, for resizing and fitting (at least 36). Defaults to 64, or to
+   * `width` when that is smaller, so `width: 44` stays 44.
+   */
   minWidth?: number;
   maxWidth?: number;
   /**
@@ -1172,8 +1177,9 @@ export interface ColDef<TData = Record<string, unknown>, TValue = any> {
   /**
    * Shows a grip in this column's cells that drags the row to another place (or moves it
    * with Alt+Arrow Up/Down when the grip has focus). Often a narrow column of its own:
-   * `{ colId: 'drag', rowDrag: true, width: 44, headerName: '' }`. See `rowDragManaged`
-   * and `onRowDragEnd`.
+   * `{ colId: 'drag', rowDrag: true, width: 44, headerName: '' }`. Such a grip-only column
+   * (no `field` or `valueGetter`) has no column menu and keeps its width with `fitColumns`.
+   * See `rowDragManaged` and `onRowDragEnd`.
    */
   rowDrag?: boolean;
   /** Leaves this column out of the cards of `cardLayout`. */
@@ -1292,6 +1298,11 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
   isDetailColumn?: boolean;
   /** The row number column of `rowNumbers`. */
   isRowNumberColumn?: boolean;
+  /**
+   * Set by the grid on a row-drag grip column (`rowDrag` with no `field` and no
+   * `valueGetter`): its header has no column menu button and `fitColumns` keeps its width.
+   */
+  noHeaderMenu?: boolean;
   /**
    * Set on the columns pivot mode generates: `'group'` (the row keys), `'result'` (one value
    * column under one pivot key) or `'total'` (a value column over all pivot keys).
@@ -1726,8 +1737,9 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * The columns always fill the grid's width exactly, in proportion to their `width`: on
    * first display, when the grid resizes, and when columns are shown, hidden or pinned. A
    * column the user resizes keeps that width (also in `getState`), and the others fit around
-   * it; `resetState()` lets it fit again. Columns never go below their `minWidth`: when they
-   * do not fit, the grid scrolls sideways.
+   * it; `resetState()` lets it fit again. Columns only grow to fill the width: none gets
+   * narrower than its `width` (or its `minWidth` when it has no `width`), so when they do not
+   * fit the grid scrolls sideways. Row-drag grip columns keep their width.
    */
   fitColumns?: boolean;
   /**

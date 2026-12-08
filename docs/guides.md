@@ -598,7 +598,7 @@ onCellClicked: ({ event, data, colDef }) => {
 
 Columns are as wide as their `width` (default 160px), and the grid scrolls sideways when they don't fit. Three ways to make them fill the grid instead:
 
-- **`fitColumns: true`** keeps every column filling the width exactly, in proportion to its `width`: on first display, when the grid resizes, and when columns are shown, hidden or pinned. A column the user resizes keeps that width, and the others fit around it. `getState()` saves only the widths the user chose, and `resetState()` makes all columns fit again. Columns never shrink below their `minWidth`; when they can't all fit, the grid scrolls sideways as usual.
+- **`fitColumns: true`** grows the columns to fill the width, in proportion to their `width`: on first display, when the grid resizes, and when columns are shown, hidden or pinned. It only adds space: no column gets narrower than its `width` (a column without a `width` can shrink to its `minWidth`), so on a phone the grid scrolls sideways instead of cutting every value short. A row-drag grip column keeps its width. A column the user resizes keeps that width, and the others fit around it. `getState()` saves only the widths the user chose, and `resetState()` makes all columns fit again.
 - **`flex`** on some columns: those take the width the others leave (`flex: 2` gets twice the share of `flex: 1`) and follow the grid's width, while the other columns keep theirs.
 - **`api.sizeColumnsToFit()`**, or "Fit all columns" in a column menu, fits the columns once, at the current width.
 
@@ -740,7 +740,7 @@ rowDragManaged: true,
 onRowDragEnd: ({ data, fromIndex, toIndex }) => saveOrder(data.id, toIndex),
 ```
 
-Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
+A grip-only column like this one (no `field` or `valueGetter`) keeps its 44px, also with `fitColumns`, and has no column menu. Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
 
 - **`rowDragManaged: true`**: the grid moves the row itself. Dragging is then off (the grip says why) while the rows are sorted, filtered, searched, grouped, paged or server-side, as the order on screen isn't the rows' own order then.
 - **Without it**: the grid only reports the drop in `onRowDragEnd` (`rowDragEnd` in Vue and Angular); you reorder `rowData` and the grid shows it.

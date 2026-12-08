@@ -138,7 +138,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `rowHeight` | `number` | `40` | Default row height in pixels. |
-| `fitColumns` | `boolean` | `false` | The columns always fill the grid's width exactly, in proportion to their `width`, also when the grid resizes. A column the user resizes keeps that width and the others fit around it. See [Column widths](./guides.md#15-column-widths). |
+| `fitColumns` | `boolean` | `false` | The columns grow to fill the grid's width, in proportion to their `width`, also when the grid resizes. None gets narrower than its `width`: when they don't fit, the grid scrolls sideways. A column the user resizes keeps that width and the others fit around it. See [Column widths](./guides.md#15-column-widths). |
 | `getRowHref` | `({ data, node, api }) => string \| undefined` | `undefined` | Makes rows links: the first column's text becomes a real link, and middle-click or Ctrl/Cmd-click on the row opens it in a new tab. See [Row links](./guides.md#14-row-links). |
 | `getRowClass` | `({ data, node, rowIndex, api }) => string \| string[] \| undefined` | `undefined` | CSS class(es) for a body row, from its data, in every zone. Updated when the row's data changes. See [Row styles](./guides.md#16-row-styles-from-data). |
 | `rowClassRules` | `Record<string, (params) => boolean>` | `undefined` | Classes that body rows get while their rule returns true. Combined with `getRowClass`. |
@@ -219,7 +219,7 @@ const columnDefs = [
 | `valueParser` | `(params) => TValue` | Converts text from the built-in `text`, `largeText`, `number`, `date` and string-valued `select` editors into the stored value. Not called for checkbox toggles, typed `select` options or custom editors. |
 | `valueSetter` | `(params) => boolean` | Custom mutation logic when committing an edit. |
 | `validator` | `(params) => string \| null \| undefined` | Return an error message string to reject invalid edits and show an inline validation banner. |
-| `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`). |
+| `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`, or to `width` when that is smaller). |
 | `flex` | `number` | Takes this share of the width the other columns leave, following the grid's width. Ignored with `fitColumns`. |
 | `resizable` / `movable` | `boolean` | Enables header drag resize (`true`) and moving the column by dragging its header or with Move Left / Move Right in the column menu (`true`). See the [guide](./guides.md#33-moving-columns). |
 | `pinned` | `'left' \| 'right' \| null` | Pins the column to the left or right sticky zone. |

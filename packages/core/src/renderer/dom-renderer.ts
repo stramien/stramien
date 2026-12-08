@@ -2502,16 +2502,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
       actions.appendChild(filterBtn);
     }
 
-    const menuBtn = document.createElement('button');
-    menuBtn.type = 'button';
-    menuBtn.className = 'st-header-icon-btn st-menu-btn';
-    menuBtn.setAttribute('aria-label', this.t('columnActions', { column: col.headerName }));
-    menuBtn.innerHTML = MENU_ICON_SVG;
-    menuBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.openColumnMenuPopover(col, menuBtn);
-    });
-    actions.appendChild(menuBtn);
+    // A row-drag grip column has nothing to sort, filter or name in a menu
+    if (!col.noHeaderMenu) {
+      const menuBtn = document.createElement('button');
+      menuBtn.type = 'button';
+      menuBtn.className = 'st-header-icon-btn st-menu-btn';
+      menuBtn.setAttribute('aria-label', this.t('columnActions', { column: col.headerName }));
+      menuBtn.innerHTML = MENU_ICON_SVG;
+      menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.openColumnMenuPopover(col, menuBtn);
+      });
+      actions.appendChild(menuBtn);
+    }
 
     cell.appendChild(actions);
 
