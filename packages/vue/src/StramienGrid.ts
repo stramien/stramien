@@ -62,7 +62,7 @@ import {
 import {
   type Component,
   type ComponentOptionsMixin,
-  type CreateComponentPublicInstanceWithMixins,
+  type CreateComponentPublicInstance,
   camelize,
   defineComponent,
   type EmitsToProps,
@@ -1027,22 +1027,21 @@ export type StramienGridSlots<TData = Record<string, unknown>> = {
  * `$props`, `$emit` and `$slots`, plus `getApi()`. For a ref, name the row type with an
  * instantiation expression: `ref<InstanceType<typeof StramienGrid<Row>>>()`.
  */
-export type StramienGridInstance<TData = Record<string, unknown>> =
-  CreateComponentPublicInstanceWithMixins<
-    StramienGridProps<TData> & EmitsToProps<StramienGridEmits<TData>>,
-    StramienGridExpose<TData>,
-    EmptyObject,
-    EmptyObject,
-    EmptyObject,
-    ComponentOptionsMixin,
-    ComponentOptionsMixin,
-    StramienGridEmits<TData>,
-    PublicProps,
-    EmptyObject,
-    false,
-    EmptyObject,
-    SlotsType<StramienGridSlots<TData>>
-  >;
+export type StramienGridInstance<TData = Record<string, unknown>> = CreateComponentPublicInstance<
+  StramienGridProps<TData> & EmitsToProps<StramienGridEmits<TData>>,
+  StramienGridExpose<TData>,
+  EmptyObject,
+  EmptyObject,
+  EmptyObject,
+  ComponentOptionsMixin,
+  ComponentOptionsMixin,
+  StramienGridEmits<TData>,
+  PublicProps,
+  EmptyObject,
+  false,
+  EmptyObject,
+  SlotsType<StramienGridSlots<TData>>
+>;
 
 // biome-ignore lint/complexity/noBannedTypes: the "nothing" value Vue's instance type expects
 type EmptyObject = {};
