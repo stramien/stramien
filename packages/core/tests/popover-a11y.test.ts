@@ -198,6 +198,26 @@ describe('column menu popover', () => {
     expect(isOpen(el)).toBe(false);
     expect(active()).toBe(trigger);
   });
+
+  it('with the native Popover API: Filter… hands the popover over to the filter', () => {
+    stubNativePopover();
+    const { el } = setup();
+    open(menuBtn(el, 'name'));
+    const filterItem = [...popover(el).querySelectorAll<HTMLButtonElement>('.st-menu-item')].find(
+      (b) => b.textContent === 'Filter…',
+    )!;
+    filterItem.focus();
+    filterItem.click();
+    expect(isOpen(el)).toBe(true);
+    expect(popover(el).getAttribute('role')).toBe('dialog');
+    expect(popover(el).contains(active())).toBe(true);
+    // Anchored to the column's funnel, which also gets focus back on Escape
+    expect(filterBtn(el, 'name').style.getPropertyValue('anchor-name')).not.toBe('');
+    expect(menuBtn(el, 'name').style.getPropertyValue('anchor-name')).toBe('');
+    key('Escape');
+    expect(isOpen(el)).toBe(false);
+    expect(active()).toBe(filterBtn(el, 'name'));
+  });
 });
 
 describe('filter popover', () => {

@@ -8276,10 +8276,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const note = document.createElement('p');
       note.className = 'st-popover-note';
       note.textContent = this.t('columnChooserPivotNote');
+      // Focus on the note: screen readers read it, and a second Enter on the toolbar button
+      // does not land on Reset layout
+      note.tabIndex = -1;
       actions.append(resetBtn);
       wrap.append(note, actions);
       this.openPopover(trigger, wrap, { role: 'dialog', label: this.t('columns') });
-      this.focusPopover(resetBtn);
+      this.focusPopover(note);
       return;
     }
 

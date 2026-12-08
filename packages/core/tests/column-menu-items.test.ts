@@ -171,6 +171,8 @@ describe('column chooser and column menu in pivot mode', () => {
     expect(isOpen(el)).toBe(true);
     expect(popover(el).querySelectorAll('.st-set-option')).toHaveLength(0);
     expect(popover(el).textContent).toContain('Not available in pivot mode');
+    // Focus on the note, not on Reset layout
+    expect(document.activeElement?.classList.contains('st-popover-note')).toBe(true);
     const buttons = [...popover(el).querySelectorAll('button')].map((b) => b.textContent);
     expect(buttons).not.toContain('Show all');
   });

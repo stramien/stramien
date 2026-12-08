@@ -66,9 +66,9 @@ export const es: CompleteLocaleText = {
   // Column menu
   menuSortAscending: 'Orden ascendente',
   menuSortDescending: 'Orden descendente',
-  menuClearSort: 'Quitar orden',
+  menuClearSort: 'Borrar orden',
   menuFilter: 'Filtrar…',
-  menuClearFilter: 'Quitar filtro',
+  menuClearFilter: 'Borrar filtro',
   pinTooNarrow: 'La tabla es demasiado estrecha para fijar columnas',
   pinLeft: 'Fijar a la izquierda',
   pinRight: 'Fijar a la derecha',

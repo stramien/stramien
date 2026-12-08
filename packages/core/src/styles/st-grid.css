@@ -1861,6 +1861,11 @@
     max-width: 240px;
   }
 
+  /* Focused only so screen readers read it; it does nothing on a key */
+  .st-popover-note:focus {
+    outline: none;
+  }
+
   .st-popover-stack {
     display: flex;
     flex-direction: column;
