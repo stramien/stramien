@@ -1992,8 +1992,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
 
   /**
    * How framework components are mounted as cells, editors and detail panels. The Angular,
-   * React and Vue components set it themselves; with `createGrid`, an adapter of your own can
-   * mount another framework's components.
+   * React and Vue components set it themselves: leave it unset.
    */
   componentMountAdapter?: ComponentMountAdapter;
   /** External plugins (such as `@stramien/charts`'s `gridCharts()`). */

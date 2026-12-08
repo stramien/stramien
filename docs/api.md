@@ -175,7 +175,7 @@ Pivot mode shows the grouped rows as a pivot table: one row per group of the row
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `plugins` | `GridPlugin[]` | `[]` | Extensions of the grid, such as `gridCharts()` from `@stramien/charts`. Can be changed at runtime: a plugin whose `id` is already running is updated, one that is no longer passed is removed. See [Plugins](#plugins-1). |
-| `componentMountAdapter` | `ComponentMountAdapter` | set by the adapter | How framework components are mounted as cells, editors and detail panels. The Angular, React and Vue components set it themselves, so leave it unset there. With `createGrid`, an adapter of your own can mount the components of another framework. |
+| `componentMountAdapter` | `ComponentMountAdapter` | set by the adapter | How framework components are mounted as cells, editors and detail panels. The Angular, React and Vue components set it themselves: leave it unset. |
 
 ---
 
@@ -294,7 +294,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 ### Columns, Selection & Pagination
 - `getColumns()` / `setColumnWidth(colId, width, finished?)` / `setColumnPinned(colId, pinned)` / `moveColumn(colId, toIndex, targetPinned?)` / `setColumnVisible(colId, visible)`
 - `sizeColumnsToFit()` / `autoSizeColumn(colId)` / `autoSizeAllColumns()`
-- `selectRow(rowId, selected?)` / `selectAll(scope?)` / `deselectAll()` / `setSelectedRows(rowIds)` / `getSelectedNodes()` / `getSelectedRows()` — `setSelectedRows` replaces the selection in one step and fires `selectionChanged` once (the first row only in single selection mode). In the server-side row model, selection is kept across page, sort and filter changes, and these return selected rows from other pages too (as last loaded). `selectionChanged` also fires when selected rows disappear from client-side data. With client-side rows, `getSelectedNodes()`, `getSelectedRows()` and the `selectionChanged` payload list the selected rows in the order of the row data, not as sorted on screen, and include selected rows that a filter or the search hides; with server-side rows they come in the order they were selected. (Copying selected rows, by contrast, follows the order on screen and leaves hidden rows out.)
+- `selectRow(rowId, selected?)` / `selectAll(scope?)` / `deselectAll()` / `setSelectedRows(rowIds)` / `getSelectedNodes()` / `getSelectedRows()` — `setSelectedRows` replaces the selection in one step and fires `selectionChanged` once (the first row only in single selection mode). In the server-side row model, selection is kept across page, sort and filter changes, and these return selected rows from other pages too (as last loaded). `selectionChanged` also fires when selected rows disappear from client-side data. With client-side rows, `getSelectedNodes()`, `getSelectedRows()` and the `selectionChanged` payload list the selected rows in the order of the row data, not as sorted on screen, and include selected rows that a filter or the search hides; with server-side rows they come in the order they were selected.
 - `goToPage(index)` / `goToNextPage()` / `goToPreviousPage()` / `goToFirstPage()` / `goToLastPage()` / `setPageSize(size)` / `getPaginationState()`
 
 ### Inline Editing & Undo/Redo
