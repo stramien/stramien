@@ -325,7 +325,8 @@ describe('modelUpdated, themeChanged and localeTextChanged options', () => {
     api.setTheme('dark');
     api.updateOptions({ theme: 'light' });
     api.updateOptions({ localeText: { columns: 'Kolommen' } });
-    expect(calls).toEqual(['model 4', 'theme dark', 'theme light', 'locale Kolommen']);
+    // New texts run the rows again (cells may show them), then report the new texts
+    expect(calls).toEqual(['model 4', 'theme dark', 'theme light', 'model 4', 'locale Kolommen']);
     api.destroy();
   });
 });

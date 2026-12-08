@@ -185,7 +185,8 @@ describe('@stramien/vue adapter', () => {
     columns.value = 'Kolommen';
     await flushPortals();
     api!.applyTransaction({ add: [{ id: 2, name: 'Bram', v: 20 }] });
-    expect(calls).toEqual(['theme dark', 'locale Kolommen', 'model']);
+    // New texts run the rows again (cells may show them)
+    expect(calls).toEqual(['model', 'theme dark', 'locale Kolommen', 'model']);
   });
 
   it('sends only changed props so unrelated updates do not clobber API state', async () => {

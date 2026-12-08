@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { OPTION_EFFECT } from '../src/core/st-grid.js';
 import {
+  booleanColumn,
   createGrid,
   DEFAULT_LOCALE_TEXT,
   formatLocaleText,
@@ -193,5 +195,73 @@ describe('localeText', () => {
     expect(el.querySelector<HTMLInputElement>('.st-search-input')!.placeholder).toBe('Eigen tekst');
     expect(el.querySelector('[aria-label="Mijn grid"]')).toBeTruthy();
     expect(el.textContent).toContain('Geen rijen');
+  });
+});
+
+describe('a runtime localeText switch re-reads the cell text', () => {
+  interface Flag {
+    id: string;
+    n: string;
+    ok: boolean;
+    team: string | null;
+  }
+  const FLAGS: Flag[] = [
+    { id: '1', n: 'a', ok: true, team: 'Red' },
+    { id: '2', n: 'b', ok: false, team: null },
+    { id: '3', n: 'c', ok: true, team: 'Red' },
+  ];
+  const JA_NEE: LocaleText = { booleanTrue: 'Ja', booleanFalse: 'Nee', blankValue: '(Leeg)' };
+
+  function flags(options: Partial<GridOptions<Flag>>) {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    return createGrid<Flag>(el, {
+      rowData: FLAGS,
+      getRowId: ({ data }) => data.id,
+      columnDefs: [{ field: 'n' }, { field: 'ok', ...booleanColumn<Flag>({ style: 'text' }) }],
+      ...options,
+    });
+  }
+
+  it('filters the quick filter again on the translated boolean labels', () => {
+    const api = flags({ quickFilterText: 'ja' });
+    expect(api.getDisplayedRows()).toHaveLength(0);
+    api.updateOptions({ localeText: JA_NEE });
+    expect(api.getDisplayedRows().map((r) => r.id)).toEqual(['1', '3']);
+    api.updateOptions({ localeText: undefined });
+    expect(api.getDisplayedRows()).toHaveLength(0);
+  });
+
+  it('filters again for the default icon style, whose text is the label', () => {
+    const api = flags({
+      columnDefs: [{ field: 'n' }, { field: 'ok', ...booleanColumn<Flag>() }],
+      quickFilterText: 'nee',
+    });
+    expect(api.getDisplayedRows()).toHaveLength(0);
+    api.updateOptions({ localeText: JA_NEE });
+    expect(api.getDisplayedRows().map((r) => r.id)).toEqual(['2']);
+  });
+
+  it('counts the find matches again', () => {
+    const api = flags({ find: true, findSearchValue: 'ja' });
+    expect(api.findGetTotalMatches()).toBe(0);
+    api.updateOptions({ localeText: JA_NEE });
+    expect(api.findGetTotalMatches()).toBe(2);
+  });
+
+  it('counts find matches on the blank group key in the new language', () => {
+    const api = flags({
+      columnDefs: [{ field: 'n' }, { field: 'team', rowGroup: true }],
+      find: true,
+      findSearchValue: 'leeg',
+    });
+    expect(api.findGetTotalMatches()).toBe(0);
+    api.updateOptions({ localeText: JA_NEE });
+    expect(api.findGetTotalMatches()).toBe(1);
+  });
+
+  it('classifies localeText as an option that runs the row pipeline again', () => {
+    expect(OPTION_EFFECT.localeText).toBe('recompute');
   });
 });

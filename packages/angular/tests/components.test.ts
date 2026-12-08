@@ -91,7 +91,8 @@ describe.runIf(built)('Angular components (built package)', () => {
     ref.setInput('localeText', { columns: 'Kolommen' });
     await settle();
     api.applyTransaction({ add: [{ id: 4, region: 'Nordics', revenue: 100 }] });
-    expect(calls).toEqual(['theme dark', 'locale Kolommen', 'model']);
+    // New texts run the rows again (cells may show them)
+    expect(calls).toEqual(['model', 'theme dark', 'locale Kolommen', 'model']);
   });
 
   it('draws a chart of a grid and follows its inputs', async () => {

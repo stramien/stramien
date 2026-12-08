@@ -213,6 +213,9 @@ export const OPTION_EFFECT = {
   searchSyntax: 'recompute',
   // Numbers typed in the search read in the locale; cells show numbers in it
   locale: 'recompute',
+  // The built-in texts are also cell text (booleanColumn labels, the blank group key), which
+  // the quick filter, find and grouping read
+  localeText: 'recompute',
   findSearchValue: 'recompute',
   pagination: 'recompute',
   paginationPageSize: 'recompute',
@@ -241,7 +244,6 @@ export const OPTION_EFFECT = {
   treeIndentPx: 'render',
   treeExpandAllControl: 'render',
   treeToggleLabel: 'render',
-  localeText: 'render',
   find: 'render',
   rowGroupPanelShow: 'render',
   pivotPanelShow: 'render',
@@ -4745,6 +4747,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         // filter panel, its toolbar button and the layout buttons follow their options on
         // every render, so filterPanel and layoutToggle need only the re-render.
         if (localeChanged) this.renderer.resetStaticChrome();
+        // Cells show built-in texts too (booleanColumn labels, the blank group key): filter,
+        // group and count the find matches again on the new ones
+        if (localeChanged) structuralChange = true;
 
         const rowSizingChanged = this.density !== prevDensity || changed('rowHeight');
         const layoutChanged =

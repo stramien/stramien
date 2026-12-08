@@ -376,7 +376,9 @@ describe('applyTransaction matches setRowData', () => {
     });
     expect(api.findGetTotalMatches()).toBe(0);
     prefix = 'b';
-    api.updateOptions({ localeText: { blankValue: '(empty)' } });
+    // An option that recomputes nothing (localeText recomputes, so it would count already)
+    api.updateOptions({ animateRows: true });
+    expect(api.findGetTotalMatches()).toBe(0);
     api.applyTransaction({ update: [{ id: 0, name: 'x', city: 'x', score: 0 }] });
     expect(api.findGetTotalMatches()).toBe(4);
   });
