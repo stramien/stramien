@@ -14,7 +14,7 @@ Passed as the second argument to `createGrid(container, options)`, as Signal inp
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `rowData` | `TData[]` | `[]` | Row items rendered by the grid (client-side row model). |
+| `rowData` | `TData[]` | `[]` | Row items rendered by the grid (client-side row model). Optional: leave it out for the server-side row model. |
 | `columnDefs` | `ColumnDefItem<TData>[]` | picked from the data | Leaf `ColDef` items and/or nested `ColGroupDef` column groups. Left out (not `[]`), the grid picks columns from the data: see [A grid without column definitions](./guides.md#28-a-grid-without-column-definitions). |
 | `defaultColDef` | `Partial<ColDef<TData>>` | `undefined` | Defaults merged into every leaf `ColDef`. |
 | `getRowId` | `({ data, index }) => string` | auto | Stable unique ID per row. Without it, IDs are assigned automatically (`"0"`, `"1"`, … on the first load): a row object keeps its ID while it stays in the data (so removals and reordering do not move selection), and a new object that replaces one that left the data at the same position inherits that ID (so replacing rows with updated copies keeps them). Provide `getRowId` for `applyTransaction` updates, for immutable data that also adds, removes or reorders rows, and for server-side selection across pages. |
@@ -187,15 +187,31 @@ interface ColGroupDef<TData> {
 
 ### Leaf Column (`ColDef`)
 
+`TValue` (the value type callbacks such as `valueFormatter` receive) defaults to `any`, so one `ColDef<Row>[]` holds columns of different value types and the `currencyColumn()`-style presets. For typed callback params, write `ColDef<Row, number>`, or build columns with `colDef<Row>()`, which takes the value type from the field:
+
+```ts
+import { colDef, currencyColumn } from '@stramien/core';
+
+const col = colDef<Sale>();
+const columnDefs = [
+  col('region', { valueFormatter: (p) => p.value.toUpperCase() }), // p.value: string
+  col('revenue', { valueFormatter: (p) => p.value.toFixed(2) }), // p.value: number
+  col('revenue', { ...currencyColumn<Sale>({ currency: 'EUR' }) }),
+  // col('revnue') is a type error: not a field of Sale
+];
+```
+
+`colDef` takes top-level keys of `TData`. For a dot-path, write a plain `ColDef`.
+
 | Property | Type | Description |
 | --- | --- | --- |
 | `colId` | `string` | Unique column identifier (defaults to `field`). |
-| `field` | `keyof TData \| string` | Property key (supports dot-paths like `'address.city'`). A path with a `__proto__`, `constructor` or `prototype` segment is never read or written. |
+| `field` | `keyof TData \| (string & {})` | Property key (supports dot-paths like `'address.city'`). Editors suggest the keys of `TData`. A path with a `__proto__`, `constructor` or `prototype` segment is never read or written. |
 | `headerName` | `string` | Display title (auto-formatted from `field` if omitted). |
 | `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. Called for data rows only: on the group rows of row grouping and tree data, the column shows its `aggFunc` aggregate (`node.aggData[colId]`), or nothing without one. |
 | `cellSubtitle` | `string \| (params) => string \| null` | Muted secondary text next to (or with `cellSubtitlePosition: 'below'`, under) the value, e.g. an ID. Searched by the quick filter and matched by the column's text filter; shown in the cell tooltip. Sorting, set filters and CSV use the value only. Drawn by the default renderer; custom renderers get it as `params.subtitle` (Angular `stCell` templates: `let-sub="subtitle"`). |
 | `valueFormatter` | `(params) => string` | Formats the raw value for display, CSV export, copy and search. Without one, a `dataType: 'number'` column shows numbers in the grid's `locale` format (see `locale`) but exports and copies the raw number. |
-| `cellRenderer` | `CellRenderer` | Custom renderer (DOM function, React component, Angular component, or matched by `<ng-template stCell="colId">`). |
+| `cellRenderer` | `CellRenderer` | Custom renderer (DOM function, React component, Vue component, Angular component, or matched by `<ng-template stCell="colId">`). Renderer names (strings) are not accepted. |
 | `singleClickEdit` | `boolean` | Per-column override of the grid's `singleClickEdit`. |
 | `editable` | `boolean \| ((params) => boolean)` | Enables inline editing on double-click, `Enter`, or `F2`. |
 | `cellEditor` | `CellEditorSpec \| ((params) => CellEditorSpec \| null \| undefined)` | `'text' \| 'largeText' \| 'number' \| 'select' \| 'date' \| 'checkbox'`, the name of a custom editor (`cellEditors` option, Angular `stEditor` template, Vue `#editor-<name>` slot), or `{ component }`. The function form picks one per row (`params`: `value`, `data`, `node`, `colDef`, `api`). Inferred from `dataType` if omitted. Editable `'checkbox'` cells show a checkbox that a click, `Space`, `Enter` or `F2` toggles without an edit state. `'largeText'` opens a multi-line text box over the cell: `Enter` saves, `Shift+Enter` adds a line, `Escape` cancels. |

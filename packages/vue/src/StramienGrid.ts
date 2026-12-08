@@ -513,7 +513,7 @@ export const StramienGrid = defineComponent({
     },
     detailRowHeight: { type: Number, default: undefined },
     detailCellRenderer: {
-      type: [Function, Object, String] as PropType<DetailCellRenderer<any>>,
+      type: [Function, Object] as PropType<DetailCellRenderer<any>>,
       default: undefined,
     },
     expandOnRowClick: { type: Boolean as PropType<boolean | undefined>, default: undefined },

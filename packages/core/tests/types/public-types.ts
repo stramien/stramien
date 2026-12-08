@@ -1,0 +1,104 @@
+/**
+ * Type-level tests for the public API. Nothing here runs: the file passes when it
+ * typechecks, so an `@ts-expect-error` line that stops erroring fails too. Check with
+ * `pnpm exec tsc --noEmit -p packages/core/tests/types/tsconfig.json`.
+ */
+import {
+  type CellRenderer,
+  type ColDef,
+  type ColumnDefItem,
+  colDef,
+  createGrid,
+  currencyColumn,
+  type DetailCellRenderer,
+  type GridOptions,
+  inferColumnDefs,
+  percentColumn,
+  type ServerSideDatasource,
+} from '../../src/index.js';
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Expect<T extends true> = T;
+
+interface Sale {
+  id: number;
+  region: string;
+  revenue: number;
+  share: number;
+  address: { city: string };
+}
+
+declare const el: HTMLElement;
+declare const ds: ServerSideDatasource<Sale>;
+declare const rows: Sale[];
+
+// C97: the server-side row model needs no rowData.
+createGrid<Sale>(el, {
+  rowModelType: 'serverSide',
+  serverSideDatasource: ds,
+  columnDefs: [{ field: 'id' }],
+});
+export const serverOptions: GridOptions<Sale> = {
+  rowModelType: 'serverSide',
+  serverSideDatasource: ds,
+};
+
+// C128: a ColDef<Row>[] annotation (as in the React and Angular READMEs) takes the presets.
+export const readmeColumns: ColDef<Sale>[] = [
+  { field: 'id' },
+  { field: 'revenue', ...currencyColumn<Sale>({ currency: 'EUR' }) },
+  { field: 'revenue', ...currencyColumn({ currency: 'EUR' }) },
+  { field: 'share', ...percentColumn<Sale>() },
+];
+
+// C134: `field` keeps the keys of TData (for autocompletion) and still takes dot-paths.
+type LiteralMembers<T> = T extends string ? (string extends T ? never : T) : never;
+export type FieldKeepsKeys = Expect<
+  Equal<
+    LiteralMembers<Exclude<ColDef<Sale>['field'], undefined>>,
+    Exclude<keyof Sale, symbol | number>
+  >
+>;
+export const dotPath: ColDef<Sale> = { field: 'address.city' };
+
+// C134: colDef<TData>() infers the value type from the field.
+const col = colDef<Sale>();
+export const revenue = col('revenue', { valueFormatter: (p) => p.value.toFixed(2) });
+export type RevenueValue = Expect<Equal<typeof revenue, ColDef<Sale, number>>>;
+export const region = col('region', {
+  valueFormatter: (p) => p.value.toUpperCase(),
+  valueGetter: (p) => p.data.region,
+});
+export const bare = col('id');
+export const withPreset = col('revenue', { ...currencyColumn<Sale>({ currency: 'EUR' }) });
+// @ts-expect-error region is a string, so its formatter gets a string
+col('region', { valueFormatter: (p) => p.value.toFixed(2) });
+// @ts-expect-error 'naem' is not a field of Sale
+col('naem');
+// @ts-expect-error the field is the first argument, not part of the definition
+col('id', { field: 'region' });
+export const helperColumns: ColDef<Sale>[] = [revenue, region, bare, withPreset];
+export const helperOptions: GridOptions<Sale> = {
+  rowData: rows,
+  columnDefs: [revenue, region, { headerName: 'Group', children: [bare] }],
+};
+
+// inferColumnDefs returns columns the grid takes for the same row type.
+export const inferred: ColumnDefItem<Sale>[] = inferColumnDefs(rows);
+export const inferredOptions: GridOptions<Sale> = {
+  rowData: rows,
+  columnDefs: inferColumnDefs(rows),
+};
+
+// C135: no shipped code reads a renderer name, so strings are not renderers.
+// @ts-expect-error strings are not cell renderers
+export const namedRenderer: CellRenderer<Sale> = 'myRenderer';
+// @ts-expect-error strings are not detail renderers
+export const namedDetail: DetailCellRenderer<Sale> = 'myDetail';
+export const stringColumn: ColDef<Sale> = {
+  field: 'id',
+  // @ts-expect-error strings are not cell renderers
+  cellRenderer: 'agGroupCellRenderer',
+};
+export const fnRenderer: ColDef<Sale> = { field: 'id', cellRenderer: (p) => String(p.value) };

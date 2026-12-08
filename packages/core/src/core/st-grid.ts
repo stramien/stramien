@@ -383,7 +383,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
     if (this.rowModel.getMode() === 'clientSide') {
       this.rowModel.setRowData(
-        options.rowData,
+        options.rowData ?? [],
         options.getRowId,
         this.selectionController.getSelectedIds(),
       );

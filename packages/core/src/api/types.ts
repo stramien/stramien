@@ -415,20 +415,24 @@ export interface MountedComponentHandle {
 
 /**
  * Vanilla DOM cell renderer function returning an HTMLElement, text string, or nothing
- * (if rendering directly into params.eGridCell), OR a framework component/descriptor
- * handled by a registered ComponentMountAdapter.
+ * (if rendering directly into params.eGridCell).
  */
 export type VanillaCellRendererFn<TData = Record<string, unknown>, TValue = unknown> = (
   params: CellRendererParams<TData, TValue>,
 ) => HTMLElement | string | null | undefined;
 
+/**
+ * A cell renderer: a {@link VanillaCellRendererFn}, or a framework component (React
+ * component, Vue component, Angular component class) that a registered
+ * `ComponentMountAdapter` mounts. A renderer name (string) is not a renderer: nothing in
+ * the grid looks names up.
+ */
 export type CellRenderer<TData = Record<string, unknown>, TValue = unknown> =
   | VanillaCellRendererFn<TData, TValue>
   | (object & { readonly __stFrameworkComponent?: unknown })
   | (abstract new (
       ...args: any[]
-    ) => any)
-  | string;
+    ) => any);
 
 export interface DetailCellRendererParams<TData = Record<string, unknown>> {
   data: TData;
@@ -441,13 +445,16 @@ export type VanillaDetailCellRendererFn<TData = Record<string, unknown>> = (
   params: DetailCellRendererParams<TData>,
 ) => HTMLElement | string | null | undefined;
 
+/**
+ * A detail panel renderer: a {@link VanillaDetailCellRendererFn}, or a framework component
+ * that a registered `ComponentMountAdapter` mounts. Strings are not accepted.
+ */
 export type DetailCellRenderer<TData = Record<string, unknown>> =
   | VanillaDetailCellRendererFn<TData>
   | (object & { readonly __stFrameworkComponent?: unknown })
   | (abstract new (
       ...args: any[]
-    ) => any)
-  | string;
+    ) => any);
 
 export interface RowDetailToggledEvent<TData = Record<string, unknown>> {
   api: GridApi<TData>;
@@ -996,16 +1003,25 @@ export interface CursorDatasource<TData = Record<string, unknown>> {
 /** Reusable column preset merged between `defaultColDef` and an individual `ColDef`. */
 export type ColumnTypeDef<TData = Record<string, unknown>> = Partial<ColDef<TData, any>>;
 
-/** Leaf column definition configuring rendering, editing, sizing, sorting, filtering, and aggregation. */
-export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
+/**
+ * Leaf column definition configuring rendering, editing, sizing, sorting, filtering, and aggregation.
+ *
+ * `TValue` is the type of the cell value that callbacks such as `valueFormatter` receive. It
+ * defaults to `any`, so a `ColDef<Row>[]` can hold columns of different value types (and the
+ * `currencyColumn()`-style presets). For typed callback params, give it explicitly
+ * (`ColDef<Row, number>`) or build the column with {@link colDef}, which infers it from the field.
+ */
+export interface ColDef<TData = Record<string, unknown>, TValue = any> {
   /** Unique column ID (defaults to `field`). */
   colId?: string;
   /**
    * Data property name (supports dot-paths such as `'address.city'`). A path with a
    * `__proto__`, `constructor` or `prototype` segment is never read or written: it reads as
    * empty and edits to it are dropped, so untrusted data cannot reach `Object.prototype`.
+   * Editors suggest the keys of `TData`; any other string (a dot-path) is accepted too.
    */
-  field?: Extract<keyof TData, string> | string;
+  // `string & {}` keeps the keys of TData as suggestions (a plain `| string` swallows them)
+  field?: Extract<keyof TData, string> | (string & {});
   /** Header title (auto-formatted from `field` if omitted). */
   headerName?: string;
   /**
@@ -1457,7 +1473,11 @@ export interface GridEventMap<TData = Record<string, unknown>> {
 
 /** Top-level configuration options for `createGrid()`, `<stramien-grid>`, and `<StramienGrid>`. */
 export interface GridOptions<TData = Record<string, unknown>> {
-  rowData: TData[];
+  /**
+   * The rows, for the client-side row model. Defaults to `[]`. The server-side row model
+   * loads rows from `serverSideDatasource` and ignores it.
+   */
+  rowData?: TData[];
   /**
    * The columns. Leave it out (`undefined`, not `[]`) to have the grid pick columns from the
    * data: one per field, typed from the values (see `inferColumnDefs`), updated when new

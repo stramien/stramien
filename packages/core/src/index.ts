@@ -135,6 +135,7 @@ export type {
   VirtualizationConfig,
 } from './api/types.js';
 export { isColGroupDef } from './api/types.js';
+export { colDef } from './columns/col-def.js';
 export { ColumnController, DETAIL_COL_ID, SELECTION_COL_ID } from './columns/column-controller.js';
 export {
   type ActionButtonDef,
