@@ -101,6 +101,8 @@ import { StramienChart } from '@stramien/charts/vue';
 </template>
 ```
 
+The Vue and React components pass the chart only the props that changed. An array with the same items, such as the inline `:values` above, or a new `@datum-click` listener is no change, so a parent that renders again for something else does not make the chart read its data and draw again.
+
 ### Angular (`@stramien/angular/charts`)
 
 ```ts
@@ -217,6 +219,8 @@ Rows with the same category are aggregated, so a chart of 100,000 rows by region
 | `localeText` | `Partial<ChartLocaleText>` | | Replaces chart texts. |
 
 Options passed with `gridCharts()` are declarative: pass the plugin again with other options (as a framework does on every render) and the panel follows. An option you no longer pass goes back to its default. What the user did in the meantime, such as resizing the panel or closing it, stays.
+
+A new function alone, such as an inline `onOpenChange`, `chartOptions.onDatumClick` or a `valueFormatter` in `chartOptions.values`, is no change either: the panel calls the latest one, without drawing the chart again. Labels already drawn with an earlier `valueFormatter` stay until the chart draws again, when the data or another option changes.
 
 `attachGridCharts(api, options)` returns a handle:
 

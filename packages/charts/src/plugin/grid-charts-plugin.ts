@@ -12,6 +12,7 @@ import { listChartableColumns } from '../data/extract.js';
 import { resolveChartLocale } from '../i18n.js';
 import type {
   ChartAggFunc,
+  ChartDatumClickEvent,
   ChartLocaleText,
   ChartOptions,
   ChartScope,
@@ -77,6 +78,18 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
   private pngBtn: HTMLButtonElement | null = null;
   private closeBtn: HTMLButtonElement | null = null;
   private chart: StramienChartCore<TData> | null = null;
+  /**
+   * The chart options last built, with the developer's own callbacks in them. The chart gets
+   * stable forwarders to those callbacks instead (`chartOptionsToSend()`), so that a new
+   * inline callback is used at once without counting as a change that draws the chart anew.
+   */
+  private builtOptions: ChartOptions<TData> | null = null;
+  /** The options the chart was last given. */
+  private sentOptions: ChartOptions<TData> | null = null;
+  private readonly forwardDatumClick = (e: ChartDatumClickEvent<TData>): void => {
+    this.builtOptions?.onDatumClick?.(e);
+  };
+  private seriesForwarders = new Map<string, (arg: never) => unknown>();
   /** Where focus was when the user opened the panel, to give it back on close. */
   private opener: HTMLElement | null = null;
 
@@ -200,7 +213,14 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
   updateOptions(next: Partial<GridChartsOptions<TData>>, explicit = true): void {
     // The same declared options again, as a framework passes on every render: nothing to do,
     // and above all no new drawing of the chart
-    if (!explicit && sameOptions(next, this.declared)) return;
+    if (!explicit && sameOptions(next, this.declared, true)) {
+      // Only callbacks can differ (a framework passes new inline ones on every render): they
+      // apply from now on, through forwarders that read the latest options
+      this.declared = { ...next };
+      this.options = { ...this.declared, ...this.overrides };
+      this.syncChartOptions();
+      return;
+    }
     // What the declared options had before: a declared value is compared with that
     const prev = explicit ? this.options : this.declared;
     const prevFallback = this.options.fallbackScope ?? 'filtered';
@@ -243,7 +263,9 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
       else this.close();
     }
     this.syncPanelChrome();
-    this.syncChartOptions();
+    // A call the user made draws the chart anew, as it always did; declared options only
+    // when the chart's options changed
+    this.syncChartOptions(explicit);
     this.host.refreshToolbar();
   }
 
@@ -367,6 +389,8 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     this.resizeObserver = null;
     this.chart?.destroy();
     this.chart = null;
+    this.sentOptions = null;
+    this.builtOptions = null;
     this.panelEl?.remove();
     this.panelEl = null;
     if (hadFocus && this.host.rootEl.isConnected) this.returnFocus(false);
@@ -454,7 +478,8 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     this.closeBtn = closeBtn;
     this.syncPanelChrome();
 
-    this.chart = new StramienChartCore<TData>(chartBody, this.buildChartOptions());
+    this.sentOptions = this.chartOptionsToSend();
+    this.chart = new StramienChartCore<TData>(chartBody, this.sentOptions);
     getChartInternals(this.chart)?.setOnRendered(() => this.syncColumnPickers());
     this.syncColumnPickers();
 
@@ -874,9 +899,62 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
     };
   }
 
-  private syncChartOptions(): void {
+  /**
+   * `buildChartOptions()`, with the callbacks in it replaced by forwarders that stay the same
+   * function from one build to the next and call the callback of the latest build.
+   */
+  private chartOptionsToSend(): ChartOptions<TData> {
+    const built = this.buildChartOptions();
+    this.builtOptions = built;
+    const options: ChartOptions<TData> = { ...built };
+    if (built.onDatumClick) options.onDatumClick = this.forwardDatumClick;
+    if (built.values)
+      options.values = built.values.map((def, i) => {
+        if (typeof def === 'string') return def;
+        const forwarded: ChartSeriesDef<TData> = { ...def };
+        if (def.valueFormatter) {
+          forwarded.valueFormatter = this.seriesForwarder(i, 'valueFormatter') as (
+            value: number,
+          ) => string;
+        }
+        if (def.valueGetter) {
+          forwarded.valueGetter = this.seriesForwarder(i, 'valueGetter') as (row: TData) => unknown;
+        }
+        return forwarded;
+      });
+    return options;
+  }
+
+  /** A forwarder to the `key` callback of the value at `index`, in the latest build. */
+  private seriesForwarder(
+    index: number,
+    key: 'valueFormatter' | 'valueGetter',
+  ): (arg: never) => unknown {
+    const id = `${index}:${key}`;
+    let fn = this.seriesForwarders.get(id);
+    if (!fn) {
+      fn = (arg: never) => {
+        const def = this.builtOptions?.values?.[index];
+        const callback = typeof def === 'object' ? def[key] : undefined;
+        return (callback as ((arg: never) => unknown) | undefined)?.(arg);
+      };
+      this.seriesForwarders.set(id, fn);
+    }
+    return fn;
+  }
+
+  /**
+   * Gives the chart its options again, when they changed. A new callback alone is no change
+   * (the chart calls it through a forwarder): each `update()` reads the data again and draws
+   * the whole chart anew, and drops hover, tooltip and focus on a point. `force` updates the
+   * chart also when nothing changed.
+   */
+  private syncChartOptions(force = false): void {
     if (!this.chart) return;
-    this.chart.update(this.buildChartOptions());
+    const next = this.chartOptionsToSend();
+    if (!force && this.sentOptions && sameOptions(next, this.sentOptions)) return;
+    this.sentOptions = next;
+    this.chart.update(next);
   }
 
   /** The panel size within the limits of its dock position, so state and screen agree. */
@@ -1057,16 +1135,18 @@ export function attachGridCharts<TData = Record<string, unknown>>(
 /**
  * Whether two option objects are the same, value for value: plain objects and arrays by
  * their contents (to a few levels, as `gridCharts({ chartOptions: { values: [...] } })`
- * nests them), anything else, functions included, by identity.
+ * nests them), anything else by identity. With `anyFunction`, two functions count as the
+ * same: an inline callback is a new function on every render of a framework.
  */
-function sameOptions(a: unknown, b: unknown, depth = 0): boolean {
+function sameOptions(a: unknown, b: unknown, anyFunction = false, depth = 0): boolean {
   if (Object.is(a, b)) return true;
+  if (anyFunction && typeof a === 'function' && typeof b === 'function') return true;
   if (depth > 4 || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
   if (Array.isArray(a)) {
     return (
       Array.isArray(b) &&
       a.length === b.length &&
-      a.every((item, i) => sameOptions(item, b[i], depth + 1))
+      a.every((item, i) => sameOptions(item, b[i], anyFunction, depth + 1))
     );
   }
   const plain = (o: object) => {
@@ -1084,6 +1164,7 @@ function sameOptions(a: unknown, b: unknown, depth = 0): boolean {
         sameOptions(
           (a as Record<string, unknown>)[k],
           (b as Record<string, unknown>)[k],
+          anyFunction,
           depth + 1,
         ),
     )
