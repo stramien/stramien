@@ -27,6 +27,7 @@
     "build:demos": "pnpm --filter demo-vanilla build && pnpm --filter demo-react build && pnpm --filter demo-vue build && pnpm --filter demo-angular build",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "typecheck": "pnpm -r typecheck",
     "lint": "biome check . --error-on-warnings",
     "lint:fix": "biome check --write .",
@@ -37,7 +38,9 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.0.0",
+    "@vitest/browser": "3.2.7",
     "jsdom": "^26.1.0",
+    "playwright": "^1.65.2",
     "tsup": "^8.5.0",
     "typescript": "~5.8.3",
     "vite": "^6.2.0",

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   resolve: {
@@ -29,6 +29,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['packages/*/tests/**/*.test.{ts,tsx}', 'packages/*/src/**/*.test.{ts,tsx}'],
+    // Real-browser tests run with `pnpm test:browser` (vitest.browser.config.ts), not in jsdom
+    exclude: [...configDefaults.exclude, 'packages/*/tests/browser/**'],
     setupFiles: ['./vitest.setup.ts'],
     globals: false,
   },

@@ -23,6 +23,7 @@ pnpm test
 | `pnpm build` | Build `@stramien/core`, `@stramien/angular`, `@stramien/react`, and `@stramien/vue` |
 | `pnpm build:demos` | Production-build all four playground apps |
 | `pnpm test` | Run Vitest unit & integration test suites |
+| `pnpm test:browser` | Run the real-browser tests in headless Chromium (see [Browser tests](#browser-tests)) |
 | `pnpm typecheck` | Run TypeScript checks across all packages and demos |
 | `pnpm lint` | Run Biome linter and formatter checks |
 | `pnpm lint:fix` | Auto-fix safe Biome lint and formatting issues |
@@ -39,7 +40,7 @@ pnpm test
 
 ## Writing Tests
 
-Tests run in Vitest with jsdom and import from `src`, not from `dist`.
+Tests run in Vitest with jsdom and import from `src`, not from `dist`. Tests that need real layout run in a browser instead (see [Browser tests](#browser-tests)).
 
 - **Mount grids with `mountGrid`.** In core tests, import it from `packages/core/tests/helpers.ts` instead of writing a local `setup()` that creates a host and calls `createGrid`. It attaches a host to `document.body`, mounts the grid, and after the test calls `api.destroy()` and removes the host, so document listeners, observers and timers do not leak into later tests. Call it inside a test or a `beforeEach`, not in `beforeAll`.
 
@@ -55,9 +56,22 @@ Tests run in Vitest with jsdom and import from `src`, not from `dist`.
 - **`document.body` is cleared after every test** by `vitest.setup.ts`. Do not rely on elements left over from an earlier test. Clearing the body does not destroy grids, so still use `mountGrid` (or call `api.destroy()` yourself).
 - **Name new test files after the feature** they cover (`csv-export.test.ts`, `selection.test.ts`), not after a review round or a source of feedback.
 
+### Browser tests
+
+jsdom does no layout: every `getBoundingClientRect`, `clientHeight` and `offsetWidth` is 0 unless a test stubs it. Behaviour that depends on real layout (virtualized scrolling, pinned and sticky CSS, column resize and reorder drags, popover placement, themes) belongs in a browser test, which runs in headless Chromium through [Vitest browser mode](https://vitest.dev/guide/browser/) and Playwright.
+
+- **Setup:** after `pnpm install`, download the browser once with `pnpm exec playwright install chromium`. On Linux add `--with-deps` to install the system libraries too.
+- **Run:** `pnpm test:browser` (config: `vitest.browser.config.ts`). `pnpm test` does not run these files, and `pnpm test:browser` runs nothing else.
+- **Where:** name the file `*.browser.test.ts` and put it in `packages/<package>/tests/browser/`. See `packages/core/tests/browser/smoke.browser.test.ts` for an example.
+- **Styles and size:** import `../../src/styles/st-grid.css` and give the host an explicit width and height (`mountGrid(options, host)` accepts a host). Without a height the grid lays out no rows.
+- **Interactions:** use `userEvent` from `@vitest/browser/context` (`click`, `hover`, `dragAndDrop`, `keyboard`). It drives the page through Playwright, so the browser sends real pointer and keyboard events. Rendering is asynchronous, so wait with `expect.poll(...)` or `expect.element(...)` instead of reading the DOM right after an action.
+- **Assert geometry,** not only classes: compare `getBoundingClientRect()` values, `scrollHeight` and computed styles.
+- **Screenshots:** `page.screenshot()` saves to `.vitest-browser/screenshots/` (gitignored), as do the screenshots taken when a test fails. CI uploads them as an artifact when the job fails. Pixels differ between macOS and the Linux CI runner, so do not compare against committed baselines.
+- **CI:** the `browser-tests` job in `.github/workflows/ci.yml` installs Chromium (cached per Playwright version) and runs `pnpm test:browser`.
+
 ## Pull Requests
 
 1. Fork the repository and create a feature branch from `main`.
 2. Add or update unit tests in `packages/core/tests/` for new behavior or bug fixes (see [Writing Tests](#writing-tests)).
-3. Ensure `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm typecheck`, and `pnpm build:demos` all pass.
+3. Ensure `pnpm lint`, `pnpm build`, `pnpm test`, `pnpm test:browser`, `pnpm typecheck`, and `pnpm build:demos` all pass.
 4. Open a pull request describing the change and why it helps.
