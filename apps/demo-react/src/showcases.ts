@@ -449,7 +449,7 @@ const salesShowcase: Showcase = {
       { field: 'units', width: 100, dataType: 'number', align: 'right', aggFunc: 'sum' },
       { field: 'price', width: 110, ...currencyColumn<Sale>({ currency: 'EUR' }) },
       {
-        // A field (not a valueGetter), so group rows get its total too
+        // aggFunc gives the group rows and the Total row a revenue sum
         field: 'revenue',
         width: 140,
         ...currencyColumn<Sale>({ currency: 'EUR' }),
@@ -1046,7 +1046,7 @@ const pivotShowcase: Showcase = {
   tagline: 'Sales by region and country, with a column per quarter: a pivot table with totals.',
   tryThis: [
     'The bar above the table builds the pivot: + adds Product to Columns or Rows, × removes Quarter, and clicking Sum of Revenue switches it to Average, Min or Max.',
-    'Turn the Pivot switch off to see the sales rows, grouped by region and country.',
+    'Turn the Pivot switch off to see the sales rows, grouped by region and country in the first column, Region › Country.',
     'Click a Sum of Revenue header to sort the regions by that quarter.',
     'Export Excel: the quarters become merged header cells above the values, with a frozen header.',
   ],
