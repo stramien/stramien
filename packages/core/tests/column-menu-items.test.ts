@@ -143,6 +143,36 @@ describe('column menu: filter items', () => {
     expect(labels).not.toContain('Filter…');
     expect(labels).not.toContain('Clear Filter');
   });
+
+  it('marks header cells narrower than 120px, where touch screens fold the funnel away', () => {
+    const { el, api } = setup();
+    api.setColumnWidth('name', 82);
+    expect(headerCell(el, 'name').classList.contains('st-header-narrow')).toBe(true);
+    api.setColumnWidth('name', 120);
+    expect(headerCell(el, 'name').classList.contains('st-header-narrow')).toBe(false);
+    // A header built at a narrow width is marked from the start
+    const narrow = setup({ columnDefs: [{ field: 'name', filter: 'text', width: 90 }] });
+    expect(headerCell(narrow.el, 'name').classList.contains('st-header-narrow')).toBe(true);
+  });
+
+  it('Filter… opens from the menu button while the funnel is folded away', () => {
+    const { el } = setup();
+    const funnel = headerCell(el, 'name').querySelector<HTMLElement>('.st-filter-btn')!;
+    // As st-grid.css does for a narrow header on a touch screen
+    funnel.style.display = 'none';
+    openMenu(el, 'name');
+    item(el, 'Filter…')!.click();
+    expect(isOpen(el)).toBe(true);
+    expect(popover(el).getAttribute('role')).toBe('dialog');
+    expect(menuBtn(el, 'name').getAttribute('aria-expanded')).toBe('true');
+    expect(funnel.hasAttribute('aria-expanded')).toBe(false);
+    // Escape returns focus to the menu button, which is shown
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(isOpen(el)).toBe(false);
+    expect(document.activeElement).toBe(menuBtn(el, 'name'));
+  });
 });
 
 type PivotRow = { region: string; quarter: string; product: string; revenue: number; note: string };

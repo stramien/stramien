@@ -3486,6 +3486,28 @@
       opacity: 1;
       pointer-events: auto;
     }
+
+    /* The buttons have their own room around the glyph: the label runs closer to them */
+    .st-header-cell:has(> .st-header-actions > .st-header-icon-btn) .st-header-sort-btn {
+      padding-inline-end: 4px;
+    }
+
+    /* A narrow column (.st-header-narrow, set by the renderer) cannot fit the label and two
+       buttons: the filter button folds into the column menu, which has Filter… and Clear
+       filter. It stays while its popover is open, so the popover keeps its anchor */
+    .st-header-narrow
+      > .st-header-actions:has(> .st-menu-btn)
+      > .st-filter-btn:not([aria-expanded="true"]) {
+      display: none;
+    }
+
+    /* An active filter then shows on the menu button */
+    .st-header-narrow
+      > .st-header-actions:has(> .st-filter-btn.st-active:not([aria-expanded="true"]))
+      > .st-menu-btn {
+      color: var(--st-accent);
+      background-color: var(--st-accent-subtle);
+    }
   }
 
   /* Narrow grids (600px or less). The renderer sets .st-narrow from the grid's measured width;

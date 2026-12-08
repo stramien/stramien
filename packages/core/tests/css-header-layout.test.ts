@@ -240,6 +240,14 @@ describe('header: filter and menu buttons take their own room when shown (C139, 
     expect(actions.get('margin-inline-end')).toMatch(/^[1-9]\d*px$/);
   });
 
+  it('a narrow header on a touch screen folds the filter button into the column menu', () => {
+    const fold =
+      '.st-header-narrow > .st-header-actions:has(> .st-menu-btn) > .st-filter-btn:not([aria-expanded="true"])';
+    expect(computed('touch', '.st-header-icon-btn', fold).get('display')).toBe('none');
+    // Not with a mouse, where the buttons only show on hover
+    expect(computed('mouse', '.st-header-icon-btn', fold).get('display')).toBe('inline-flex');
+  });
+
   it('the label side yields its width to them', () => {
     const content = computed('mouse', '.st-header-content');
     expect(content.get('flex')).toBe('1 1 auto');

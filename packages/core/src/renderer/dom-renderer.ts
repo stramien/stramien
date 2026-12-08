@@ -613,6 +613,18 @@ const KEYBOARD_RESIZE_LARGE_STEP_PX = 50;
  * hidden state's inset and the shown state's end margin.
  */
 const HEADER_ACTIONS_INSET_PX = 4;
+/**
+ * Header cells narrower than this get `.st-header-narrow`: on touch screens, where the filter
+ * and menu buttons always show at 28px each, the filter button folds into the column menu
+ * (its Filter… item) there, so the label keeps room (st-grid.css).
+ */
+const HEADER_NARROW_PX = 120;
+
+/** Sets a header cell's width, and whether it counts as narrow (HEADER_NARROW_PX). */
+function setHeaderCellWidth(cell: HTMLElement, width: number): void {
+  cell.style.width = `${width}px`;
+  cell.classList.toggle('st-header-narrow', width < HEADER_NARROW_PX);
+}
 
 /**
  * True when a column's rendered cell can change although its own value did not: it has no
@@ -3006,9 +3018,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private restoreHeaderFocus(colId: string, role: HeaderControlRole): boolean {
     const cell = this.headerCellFor(colId);
     if (!cell) return false;
-    const target =
-      (role === 'cell' ? cell : cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS[role])) ??
-      cell;
+    const control =
+      role === 'cell' ? null : cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS[role]);
+    // A control the CSS hides (the funnel of a narrow header on a touch screen) cannot take focus
+    const target = control && getComputedStyle(control).display !== 'none' ? control : cell;
     this.keyboardNav.setPosition({ rowIndex: -1, colIndex: Number(cell.dataset.stColIndex) });
     this.setOwnTabStop(cell);
     target.focus({ preventScroll: true });
@@ -3056,7 +3069,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     cell.dataset.stRowIndex = '-1';
     cell.dataset.stColIndex = String(flatIndex);
     cell.tabIndex = -1;
-    cell.style.width = `${col.width}px`;
+    setHeaderCellWidth(cell, col.width);
 
     if (col.align === 'right') cell.classList.add('st-header-align-right');
     if (col.align === 'center') cell.classList.add('st-header-align-center');
@@ -8249,9 +8262,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     for (const cell of this.ownedCells()) {
       const w = widthByColId.get(cell.dataset.stColId!);
-      if (w !== undefined) {
-        cell.style.width = `${w}px`;
-      }
+      if (w === undefined) continue;
+      if (cell.classList.contains('st-header-cell')) setHeaderCellWidth(cell, w);
+      else cell.style.width = `${w}px`;
     }
     // A spanning cell is as wide as the columns it covers
     for (const entry of this.rowPool.values()) this.applyRowSpans(entry);
@@ -8305,7 +8318,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * float over the label; shown (hover, focus, an active filter, touch), they join the header's
    * flex row. The measure takes them out of flow in every state and adds their width without the
    * fade padding only the hidden state has, plus the inset, so the result does not depend on
-   * where the pointer is or whether a filter is active.
+   * where the pointer is or whether a filter is active. A narrow header measures with its
+   * filter button shown, as at any width it may get: on a touch screen the button folds away
+   * below HEADER_NARROW_PX, and a width that only fits without it would bring it back.
    */
   measureColumnContentWidth(colId: string): number {
     if (this.colWindow.active && !this.isColumnRendered(colId)) {
@@ -8340,6 +8355,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       })),
       // Header buttons are taken out of flow for the measure, whatever state the CSS gives them
       actions: cell.querySelector<HTMLElement>(':scope > .st-header-actions'),
+      narrow: cell.classList.contains('st-header-narrow'),
     }));
     const savedActions = saved.flatMap(({ actions }) =>
       actions
@@ -8354,9 +8370,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     );
     let max = 0;
     try {
-      for (const { cell, actions } of saved) {
+      for (const { cell, actions, narrow } of saved) {
         for (const prop of props) cell.style.setProperty(prop, sizing[prop], 'important');
         actions?.style.setProperty('position', 'absolute', 'important');
+        if (narrow) cell.classList.remove('st-header-narrow');
       }
       for (const { cell, actions } of saved) {
         let width = cell.getBoundingClientRect().width;
@@ -8372,7 +8389,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
         if (needed > max) max = needed;
       }
     } finally {
-      for (const { cell, inline } of saved) {
+      for (const { cell, inline, narrow } of saved) {
+        if (narrow) cell.classList.add('st-header-narrow');
         for (const { prop, value, priority } of inline) {
           if (value) cell.style.setProperty(prop, value, priority);
           else cell.style.removeProperty(prop);
@@ -9570,7 +9588,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
         const funnel = this.headerCellFor(col.colId)?.querySelector<HTMLElement>(
           HEADER_CONTROL_SELECTORS.filter,
         );
-        this.openFilterPopover(col, funnel ?? trigger, returnTo);
+        // A narrow header on a touch screen folds the funnel away: the menu button stands in
+        const shown = funnel && getComputedStyle(funnel).display !== 'none';
+        this.openFilterPopover(col, shown ? funnel : trigger, returnTo);
       };
       addItem(this.t('menuFilter'), openFilter, undefined, undefined, true);
       if (this.callbacks.getFilterModel()[col.colId]) {
