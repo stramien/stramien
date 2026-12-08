@@ -125,6 +125,27 @@ describe('header and body horizontal scroll stay in sync', () => {
     header.dispatchEvent(new Event('scroll'));
     expect(body.scrollLeft).toBe(180);
   });
+
+  it('the echo of a programmatic sync leaves the body where it is', () => {
+    const { api, body, header } = setup();
+    // No user scroll in progress: only the remembered offset tells the echo apart
+    api.setScrollPosition({ left: 120 });
+    expect(header.scrollLeft).toBe(120);
+    body.scrollLeft = 180;
+    header.dispatchEvent(new Event('scroll'));
+    expect(body.scrollLeft).toBe(180);
+  });
+
+  it('a header zone that cannot scroll as far as the body does not drag the body back', () => {
+    const { api, body, header } = setup();
+    Object.defineProperty(header, 'clientWidth', { configurable: true, value: 400 });
+    Object.defineProperty(header, 'scrollWidth', { configurable: true, value: 450 });
+    api.setScrollPosition({ left: 300 });
+    // The browser clamps the header at its own maximum of 50px
+    header.scrollLeft = 50;
+    header.dispatchEvent(new Event('scroll'));
+    expect(body.scrollLeft).toBe(300);
+  });
 });
 
 describe('a focused column scrolls fully into view', () => {
