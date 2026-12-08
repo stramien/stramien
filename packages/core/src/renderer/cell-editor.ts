@@ -25,7 +25,7 @@ export interface SuspendedEdit {
   focused: boolean;
 }
 
-/** The body cells the cell editor works on; DomRenderer owns them. */
+/** The body cells the cell editor works on; DomRenderer and BodyCells own them. */
 export interface BodyCellPort<TData> {
   /** The rendered body cell of `rowId` and `colId`, or null when it is not rendered. */
   findBodyCell(rowId: string, colId: string): HTMLDivElement | null;
