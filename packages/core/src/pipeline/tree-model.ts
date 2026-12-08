@@ -10,12 +10,15 @@ export interface TreeBuildConfig<TData> {
   treeColDef?: ResolvedColDef<TData, unknown>;
   /**
    * Fills extra fields of a synthesized group row's data (row grouping: the grouped columns'
-   * values). Runs before the tree column's key and the aggregates are written.
+   * values). `groupData` is the row's {@link RowNode.groupData}: the same values by column id,
+   * so a grouped column without a `field` (a `valueGetter` column) has a value too. Runs
+   * before the tree column's key and the aggregates are written.
    */
   fillGroupData?: (
     data: Record<string, unknown>,
     level: number,
     realDescendants: RowNode<TData>[],
+    groupData: Record<string, unknown>,
   ) => void;
   groupDefaultExpanded: number;
   /**
@@ -204,7 +207,8 @@ export function buildTreeResult<TData>(
   }
 
   // Prune branches that do not match the active filter and collect real descendants for rollups
-  const aggColumns = columns.filter((c) => Boolean(c.aggFunc) && Boolean(c.field));
+  // Every aggFunc column, with or without a field: a valueGetter column aggregates too
+  const aggColumns = columns.filter((c) => Boolean(c.aggFunc));
   const nodeById = new Map<string, RowNode<TData>>();
 
   const finalizeEntry = (
@@ -240,17 +244,22 @@ export function buildTreeResult<TData>(
 
     if (entry.node === null) {
       // Synthesize a filler group row for intermediate path segments without a backing row
+      // Its values live by column id (read by getRawCellValue, which never calls a
+      // valueGetter for a group row) and, for columns with a field, in its data as well, for
+      // formatters and renderers that read `data`
       const synthData: Record<string, unknown> = {};
-      config.fillGroupData?.(synthData, entry.level, realDescendants);
-      if (config.treeColDef?.field) {
-        setFieldValue(synthData, config.treeColDef.field, entry.key);
+      const groupData: Record<string, unknown> = Object.create(null);
+      const aggData: Record<string, unknown> = Object.create(null);
+      config.fillGroupData?.(synthData, entry.level, realDescendants, groupData);
+      if (config.treeColDef) {
+        groupData[config.treeColDef.colId] = entry.key;
+        if (config.treeColDef.field) setFieldValue(synthData, config.treeColDef.field, entry.key);
       }
       for (const col of aggColumns) {
-        if (!col.field) continue;
         const aggVal = aggregate(col, realDescendants, api);
-        if (aggVal !== undefined) {
-          setFieldValue(synthData, col.field, aggVal);
-        }
+        if (aggVal === undefined) continue;
+        aggData[col.colId] = aggVal;
+        if (col.field) setFieldValue(synthData, col.field, aggVal);
       }
       entry.node = {
         id: `__st_tree_group__:${entry.pathKey}`,
@@ -259,6 +268,8 @@ export function buildTreeResult<TData>(
         rowIndex: -1,
         selected: false,
         isGroupRow: true,
+        groupData,
+        aggData,
       };
     } else {
       entry.node.isGroupRow = false;

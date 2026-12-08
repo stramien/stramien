@@ -1162,12 +1162,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       };
       // Group rows carry their (and their ancestors') grouped values, so sorting by a grouped
       // column orders the groups and a visible grouped column shows its value
-      fillGroupData = (data, level, descendants) => {
+      fillGroupData = (data, level, descendants, groupData) => {
         const first = descendants[0];
         if (!first) return;
         for (let i = 0; i <= level && i < groupCols.length; i++) {
           const col = groupCols[i]!;
-          if (col.field) setFieldValue(data, col.field, getRawCellValue(first, col, this.api));
+          const raw = getRawCellValue(first, col, this.api);
+          groupData[col.colId] = raw;
+          if (col.field) setFieldValue(data, col.field, raw);
         }
         if (pivot) {
           // The pivot group column's value: this level's key, which it sorts by

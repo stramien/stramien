@@ -143,6 +143,18 @@ export interface RowNode<TData = Record<string, unknown>> {
    */
   isGroupRow?: boolean;
   /**
+   * Group rows only: the aggregate of every column with an `aggFunc`, by column id, whether
+   * the column reads a `field` or a `valueGetter`. This is the value the group row shows,
+   * sorts by and exports for that column. A column's `valueGetter` is never called for a
+   * group row, so a computed column without an `aggFunc` is empty there.
+   */
+  aggData?: Record<string, unknown>;
+  /**
+   * Group rows only: by column id, the values of the grouped columns down to this row's
+   * level (row grouping) and this row's key in the tree column.
+   */
+  groupData?: Record<string, unknown>;
+  /**
    * Segment label for this tree node (the last entry in `treePath`). For a row grouping group
    * row, the group key: the grouped column's displayed text, or `'(Blank)'` for empty values.
    */

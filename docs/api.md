@@ -191,7 +191,7 @@ interface ColGroupDef<TData> {
 | `colId` | `string` | Unique column identifier (defaults to `field`). |
 | `field` | `keyof TData \| string` | Property key (supports dot-paths like `'address.city'`). A path with a `__proto__`, `constructor` or `prototype` segment is never read or written. |
 | `headerName` | `string` | Display title (auto-formatted from `field` if omitted). |
-| `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. |
+| `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. Called for data rows only: on the group rows of row grouping and tree data, the column shows its `aggFunc` aggregate (`node.aggData[colId]`), or nothing without one. |
 | `cellSubtitle` | `string \| (params) => string \| null` | Muted secondary text next to (or with `cellSubtitlePosition: 'below'`, under) the value, e.g. an ID. Searched by the quick filter and matched by the column's text filter; shown in the cell tooltip. Sorting, set filters and CSV use the value only. Drawn by the default renderer; custom renderers get it as `params.subtitle` (Angular `stCell` templates: `let-sub="subtitle"`). |
 | `valueFormatter` | `(params) => string` | Formats the raw value for display, CSV export, and search. |
 | `cellRenderer` | `CellRenderer` | Custom renderer (DOM function, React component, Angular component, or matched by `<ng-template stCell="colId">`). |
@@ -253,7 +253,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `applyTransaction({ add?, addIndex?, update?, remove? })` — Incrementally mutates rows with surgical in-place cell patching and change flashing; returns `{ add, update, remove }` affected `RowNode`s.
 - `applyTransactionAsync(tx, callback?)` / `flushAsyncTransactions()` — Queues transactions and applies them together after `asyncTransactionWaitMillis` (default 50 ms), merged per row id with `getRowId`. The queue is held while the page is hidden. See [Live Data Updates](./guides.md#2-live-data-updates).
 - `setColumnDefs(columnDefs)` / `updateOptions(partial)` — Dynamically updates columns or options. Column changes the user (or the API) made — width, order, pinning, visibility — are kept for columns that still exist; `resetState()` clears them.
-- `getRowNode(id)` / `getDisplayedRows()` / `getFilteredRowCount()` / `getTotalRowCount()`
+- `getRowNode(id)` / `getDisplayedRows()` / `getFilteredRowCount()` / `getTotalRowCount()`. A group row (`node.isGroupRow`) carries `aggData` (the aggregate of each `aggFunc` column, by column id) and `groupData` (the grouped columns' values and its key in the hierarchy column, by column id).
 - `getFilteredRows()` / `getAllRows()` — The row nodes that match the filters and the search, over all pages, and all row nodes the grid holds. `getDisplayedRows()` is the current page, with group rows. In the server-side row model the grid holds only the rows it loaded, so both return those, while `getFilteredRowCount()` is the total the server reported.
 - `hasMoreRows()` — Whether the server has matching rows the grid has not loaded: rows on other pages of a server-side datasource, or a next page of a cursor datasource, whose total the grid does not know. Always `false` in the client-side row model.
 
