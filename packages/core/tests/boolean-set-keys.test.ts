@@ -222,3 +222,46 @@ describe('booleanColumn keys elsewhere', () => {
     expect(after.map(([, h]) => h)).toEqual(['Ja', 'Nee', '(Leeg)']);
   });
 });
+
+describe('booleanColumn labels after a live language switch', () => {
+  it('relabels the filter panel, whose keys stay the same', () => {
+    const { el, api } = grid({ filterPanel: true });
+    const labels = () =>
+      [
+        ...el.querySelectorAll(
+          '.st-filter-section[data-st-col-id="ok"] .st-filter-value .st-filter-value-label',
+        ),
+      ].map((l) => l.textContent);
+    expect(labels()).toEqual(['No', 'Yes', '(Blank)']);
+    api.updateOptions({ localeText: NL });
+    expect(labels()).toEqual(['Ja', 'Nee', '(Leeg)']);
+  });
+
+  it('relabels the group rows right after the switch', () => {
+    const { el, api } = grid({
+      columnDefs: [{ field: 'n' }, { field: 'ok', ...booleanColumn<Flag>(), rowGroup: true }],
+    });
+    api.updateOptions({ localeText: NL });
+    const cells = [
+      ...el.querySelectorAll(
+        '.st-row-tree-group [data-st-col-id="__st_auto_group__"] .st-tree-content',
+      ),
+    ].map((c) => c.textContent?.trim());
+    expect(cells).toEqual(expect.arrayContaining(['Ja', 'Nee', '(Leeg)']));
+    expect(cells).not.toContain('Yes');
+  });
+
+  it('relabels the floating summary of a column without a floating control', () => {
+    const { el, api } = grid({
+      columnDefs: [
+        { field: 'n', filter: 'text', floatingFilter: true },
+        { field: 'ok', ...booleanColumn<Flag>(), floatingFilter: false },
+      ],
+    });
+    api.setColumnFilter('ok', { filterType: 'set', values: ['Yes'] });
+    const chip = () => el.querySelector('.st-floating-summary-text')?.textContent;
+    expect(chip()).toBe('Yes');
+    api.updateOptions({ localeText: NL });
+    expect(chip()).toBe('Ja');
+  });
+});
