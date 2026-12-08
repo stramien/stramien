@@ -119,6 +119,8 @@ describe('print styles (C121)', () => {
     '.st-header-actions',
     '.st-resize-handle',
     '.st-loading-bar',
+    '.st-status-strip',
+    '.st-filter-scrim',
   ])('hides %s, with more weight than the screen rules that show it', (cls) => {
     expect(printValue(`.st-grid ${cls}`, 'display')).toBe('none');
     // The screen rules that set display on these use at most two classes
@@ -238,7 +240,6 @@ describe('logical properties (C122)', () => {
     ['.st-search-clear', 'inset-inline-end'],
     ['.st-header-actions', 'inset-inline-end'],
     ['.st-cell-editor-error', 'inset-inline-start'],
-    ['.st-range-summary', 'inset-inline-end'],
   ])('%s is placed with %s', (selector, prop) => {
     const r = rules.find((x) => x.selectors.includes(selector) && declarations(x.body).has(prop));
     expect(r).toBeDefined();

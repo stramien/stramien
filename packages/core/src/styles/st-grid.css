@@ -1630,15 +1630,38 @@
     font-weight: 600;
   }
 
-  .st-cell:focus-visible {
+  /*
+   * The active cell: where typing, paste and Delete act, also after a mouse click. An outline
+   * rather than a box-shadow, so forced colors paints it and the find ring keeps its own.
+   */
+  .st-cell.st-cell-active {
+    outline: var(--st-active-cell-ring, 1px solid var(--st-accent));
+    outline-offset: -1px;
+  }
+
+  /* Keyboard focus keeps the thicker ring, also on the active cell (same specificity above) */
+  .st-cell:focus-visible,
+  .st-cell.st-cell-active:focus-visible {
     outline: var(--st-focus-ring);
     outline-offset: -2px;
+  }
+
+  /* The cell a context menu was opened on, while the menu has focus */
+  .st-cell.st-cell-context-target {
+    outline: var(--st-focus-ring);
+    outline-offset: -2px;
+    background-color: var(--st-accent-subtle);
   }
 
   /* Selected block of cells (cellSelection) */
   .st-cell.st-cell-range {
     position: relative;
     background-color: var(--st-range-bg, var(--st-accent-subtle));
+  }
+
+  /* The range's anchor (the active cell) on the plain background, as in a spreadsheet */
+  .st-cell.st-cell-range.st-cell-active {
+    background-color: var(--st-bg);
   }
 
   .st-cell.st-cell-range::after {
@@ -1787,6 +1810,32 @@
     line-height: 1.45;
     resize: vertical;
     outline: none;
+  }
+
+  /* Under the text box: which key saves, and the character count when maxLength is set */
+  .st-large-editor-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding-block: 5px 1px;
+    padding-inline: 4px;
+    color: var(--st-text-secondary);
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
+    line-height: 1.35;
+    cursor: default;
+    user-select: none;
+  }
+
+  .st-large-editor-hint {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .st-large-editor-counter {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   /* Custom editors fill the cell; the editor itself decides its look */
@@ -2191,13 +2240,15 @@
     background-color: color-mix(in srgb, var(--st-text-primary) 8%, var(--st-control-bg));
   }
 
-  .st-btn-primary {
+  .st-btn-primary,
+  .st-filter-panel-show {
     background-color: var(--st-accent);
     border-color: var(--st-accent);
     color: var(--st-on-accent);
   }
 
-  .st-btn-primary:hover {
+  .st-btn-primary:hover,
+  .st-filter-panel-show:hover {
     filter: brightness(0.95);
     background-color: var(--st-accent);
   }
@@ -2206,6 +2257,13 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+
+  /* The context menu focuses its list (tabIndex -1) when no item can take focus */
+  .st-menu-list:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 0;
+    border-radius: 6px;
   }
 
   .st-menu-item {
@@ -2238,6 +2296,55 @@
   .st-menu-item[aria-checked="true"] {
     color: var(--st-accent);
     font-weight: 600;
+  }
+
+  /*
+   * The current choice gets a check at the end of its first line. Text, so forced colors keeps
+   * it; the empty alt text after the slash keeps it out of the accessible name (aria-checked
+   * already says it), and browsers without that syntax use the first declaration.
+   */
+  .st-menu-item:is([role="menuitemradio"], [role="menuitemcheckbox"])[aria-checked="true"]::after {
+    content: "\2713";
+    /* biome-ignore lint/suspicious/noDuplicateProperties: fallback for browsers without alt text */
+    content: "\2713" / "";
+    order: 1;
+    margin-inline-start: auto;
+    padding-inline-start: 12px;
+    font-weight: 700;
+  }
+
+  .st-menu-item-label {
+    min-inline-size: 0;
+  }
+
+  /* An item with a note wraps, so the note takes a line of its own under the label */
+  /* biome-ignore lint/style/noDescendingSpecificity: sets only flex-wrap; specificity, not order, decides */
+  .st-menu-item:has(> .st-menu-item-note) {
+    flex-wrap: wrap;
+  }
+
+  /* Why an item is disabled, as a second line (a tooltip never shows on touch) */
+  .st-menu-item-note {
+    order: 2;
+    flex-basis: 100%;
+    margin-block-start: 2px;
+    color: var(--st-text-secondary);
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
+    font-weight: 400;
+    line-height: 1.35;
+  }
+
+  /*
+   * The disabled item's 0.6 opacity would leave the note faint, so it goes on the label and the
+   * check instead and the note keeps --st-text-secondary at full strength.
+   */
+  .st-menu-item:disabled:has(> .st-menu-item-note) {
+    opacity: 1;
+  }
+
+  .st-menu-item:disabled:has(> .st-menu-item-note) > .st-menu-item-label,
+  .st-menu-item:disabled:has(> .st-menu-item-note)::after {
+    opacity: 0.6;
   }
 
   /* Context menu (contextMenu): opens at the pointer, so narrower and tighter */
@@ -2487,6 +2594,41 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  /*
+   * Behind the open drawer: dims the rest of the grid and takes the tap that closes it. A direct
+   * child of .st-grid, above the sticky header (7) and below the drawer (20).
+   */
+  .st-filter-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 19;
+    background-color: var(--st-scrim-color, rgba(15, 23, 42, 0.4));
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Drawer only (hidden in the sidebar): Clear all and Show rows, at the bottom of the drawer */
+  .st-filter-panel-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    position: sticky;
+    inset-block-end: 0;
+    flex: 0 0 auto;
+    margin-block-start: auto;
+    padding: 10px 12px;
+    border-block-start: 1px solid var(--st-border-color);
+    background-color: var(--st-surface);
+  }
+
+  .st-filter-panel-footer[hidden] {
+    display: none;
+  }
+
+  .st-filter-panel-footer > .st-filter-panel-show {
+    flex: 1 1 auto;
   }
 
   /* layoutToggle: Table / Gallery buttons */
@@ -2907,28 +3049,49 @@
     }
   }
 
-  /* cellSelectionSummary: totals of the selected cells, bottom right of the body */
-  .st-range-summary {
-    position: absolute;
-    inset-inline-end: 14px;
-    z-index: 6;
+  /*
+   * Status strip below the rows (and pinned rows and scrollbar), above the pager. Shown while
+   * cellSelection and cellSelectionSummary are on; it keeps one line of height when no block is
+   * selected, so the body does not change height as the summary comes and goes.
+   */
+  .st-status-strip {
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    max-width: calc(100% - 28px);
-    padding: 6px 12px;
-    border: 1px solid var(--st-border-strong);
-    border-radius: 999px;
-    background-color: var(--st-surface-elevated);
-    box-shadow: 0 4px 14px var(--st-shadow-color);
+    align-items: center;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    /* One summary line plus the padding and border (box-sizing: border-box); 30px without lh */
+    min-block-size: 30px;
+    /* biome-ignore lint/suspicious/noDuplicateProperties: fallback for browsers without lh */
+    min-block-size: calc(1lh + 13px);
+    padding-block: 6px;
+    padding-inline: 12px;
+    border-block-start: 1px solid var(--st-border-color);
+    background-color: var(--st-surface);
     color: var(--st-text-primary);
     font-size: calc(var(--st-ui-font-size) - 1px);
+  }
+
+  .st-status-strip[hidden] {
+    display: none;
+  }
+
+  /* cellSelectionSummary: Sum, Avg, Min, Max and Count of the selected cells, in the strip */
+  .st-range-summary {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 14px;
+    min-inline-size: 0;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
-    pointer-events: none;
   }
 
   .st-range-summary[hidden] {
     display: none;
+  }
+
+  .st-range-summary-item {
+    white-space: nowrap;
   }
 
   .st-range-summary-label {
@@ -4007,8 +4170,16 @@
     .st-grid .st-hscroll,
     .st-grid .st-header-actions,
     .st-grid .st-resize-handle,
-    .st-grid .st-loading-bar {
+    .st-grid .st-loading-bar,
+    .st-grid .st-status-strip,
+    .st-grid .st-filter-scrim {
       display: none;
+    }
+
+    /* Where the user was working is no part of the printout */
+    .st-grid .st-cell.st-cell-active,
+    .st-grid .st-cell.st-cell-context-target {
+      outline: none;
     }
 
     .st-grid,

@@ -174,6 +174,8 @@ Checkboxes (the selection column, editable checkbox cells, the filter panel and 
 | `--st-find-active` / `--st-find-active-text` | unset (`#ea580c` / `#0f172a`) | The active find match |
 | `--st-find-match` / `--st-find-match-text` | unset (`#fde68a` / `#0f172a`) | Other find matches |
 | `--st-range-bg` / `--st-range-border` | unset (`--st-accent-subtle` / `--st-accent`) | Selected cell range fill and outline, and the fill handle |
+| `--st-active-cell-ring` | unset (`1px solid var(--st-accent)`) | Outline of the active cell (`.st-cell-active`) when it does not have keyboard focus. Keyboard focus draws `--st-focus-ring` instead. |
+| `--st-scrim-color` | unset (`rgba(15, 23, 42, 0.4)`) | Tint over the rest of the grid while the narrow filter drawer is open (`.st-filter-scrim`). One value for both themes. |
 
 ### Typography & Sizing Tokens
 
@@ -211,6 +213,25 @@ To color rows by their data (overdue, archived, mine), give them a class with `g
 
 The semantic tokens (`--st-danger`, `--st-warning`, `--st-success`, `--st-info`) follow the light or dark theme, so the tint works in both.
 
+### Cell, menu, editor and status classes
+
+These classes come from the grid and are styled from the tokens above, so a theme that sets the tokens restyles them too. Target them in your own CSS for anything more.
+
+| Class or attribute | What it is | Default look |
+| --- | --- | --- |
+| `.st-cell-active` | The body cell where typing, paste and Delete act, after a click as well as after keyboard moves | A `--st-active-cell-ring` outline inside the cell. With keyboard focus it gets the thicker `--st-focus-ring`. Inside a selected range it is the range's anchor and has the `--st-bg` background. |
+| `.st-cell-context-target` | The cell a context menu was opened on, while the menu is open | `--st-focus-ring` outline and an `--st-accent-subtle` tint |
+| `[role="menuitemradio"][aria-checked="true"]`, `[role="menuitemcheckbox"][aria-checked="true"]` | The current choice in a menu (pin side, aggregation) | Accent text and a ✓ at the end of the line. The check is text, so forced colors keeps it, and screen readers skip it because `aria-checked` already gives the state. |
+| `.st-menu-item-label`, `.st-menu-item-note` | A column menu item's label, and the reason a disabled item can't be used | The note is a second line in `--st-text-secondary`. In a disabled item only the label and check are dimmed, so the note stays readable. |
+| `.st-menu-list` | A menu's list of items. The context menu focuses it when no item can take focus | `--st-focus-ring` on keyboard focus |
+| `.st-large-editor-footer`, `.st-large-editor-hint`, `.st-large-editor-counter` | The line under the `largeText` editor: which key saves, and the character count when `maxLength` is set | `--st-text-secondary` text, the counter at the end of the line |
+| `.st-filter-scrim` | The layer behind the narrow filter drawer. A tap on it closes the drawer | `--st-scrim-color`, between the sticky header and the drawer |
+| `.st-filter-panel-footer`, `.st-filter-panel-footer-clear`, `.st-filter-panel-show` | The drawer's footer with Clear all and Show rows. Hidden in sidebar mode | `--st-surface`, at the bottom of the drawer. Show rows is a primary button (`--st-accent` / `--st-on-accent`). |
+| `.st-status-strip` | The strip between the rows and the pager that holds the selection summary (`cellSelectionSummary`) | `--st-surface`, one line tall even when no cells are selected, so the rows don't move as the summary comes and goes |
+| `.st-range-summary`, `.st-range-summary-item`, `-label`, `-value` | Sum, Avg, Min, Max and Count of the selected cells, in the strip | Labels in `--st-text-secondary`, values in semibold with tabular figures |
+
+A part the grid hides carries the `hidden` attribute, and the grid's `.st-grid [hidden] { display: none !important }` rule keeps it hidden whatever `display` your CSS gives the class.
+
 ## Custom Brand Example
 
 Because `@stramien/core/styles.css` lives inside `@layer stramien.base, stramien.theme`, unlayered CSS rules in your app override any `--st-*` token or structural selector cleanly without `!important`. When forcing a light or dark scheme on a custom theme wrapper, pair `color-scheme` with explicit `background-color`, `color`, and `accent-color` declarations on `.st-grid` so inherited color properties re-resolve cleanly:
@@ -240,7 +261,7 @@ See the four live playgrounds (`Nordic Teal`, `Blueprint`, `Trading Desk`, and `
 
 Printing a page with a grid prints the rows the grid has rendered: the rows in view plus a few above and below, not every row of a long or paginated grid. Use CSV or Excel export (`exportDataAsCsv`, `exportDataAsExcel`, or the toolbar's export buttons) for the full data. In print:
 
-- the toolbar, pagination, horizontal scrollbar, header filter and menu buttons, resize handles and loading bar are left out;
+- the toolbar, pagination, horizontal scrollbar, header filter and menu buttons, resize handles, loading bar, status strip (selection summary) and filter drawer scrim are left out, and so are the active-cell and context-menu outlines;
 - the grid and its body grow to their rows instead of clipping them to the scroll box, starting at the first rendered row. This also lifts the `maxHeight` cap of `heightMode: 'content'`;
 - the light palette is used, also with `theme: 'dark'` or a dark app theme, because browsers leave out background colours when printing. The values come from the `-light` tokens (`--st-text-primary-light` and so on), so set those to style the printout.
 
