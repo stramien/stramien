@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type CellValueChangedEvent,
+  type CursorDatasource,
   createGrid,
   type GridApi,
   type GridOptions,
@@ -60,7 +61,7 @@ function grid(options: Partial<GridOptions<Fruit>>): {
 }
 
 describe('undo history and data replacement', () => {
-  it('setRowData clears the history (with getRowId), so the newer value is never overwritten', () => {
+  it('setRowData drops a step whose cell got a newer value (with getRowId)', () => {
     const { api, el, events } = grid({
       rowData: [{ id: 'r1', name: 'Apple' }],
       getRowId: ({ data }) => data.id!,
@@ -77,7 +78,7 @@ describe('undo history and data replacement', () => {
     api.destroy();
   });
 
-  it('setRowData clears the history without getRowId, so another dataset is not touched', () => {
+  it('setRowData without getRowId drops steps that do not match another dataset', () => {
     const { api, el } = grid({ rowData: [{ name: 'Apple' }, { name: 'Banana' }] });
     editCell(el, 0, 'name', 'Avocado');
     const next = [{ name: 'Xylophone' }, { name: 'Yak' }];
@@ -88,7 +89,7 @@ describe('undo history and data replacement', () => {
     api.destroy();
   });
 
-  it('clears the redo history too', () => {
+  it('drops stale redo steps too', () => {
     const { api, el } = grid({ rowData: [{ name: 'Apple' }] });
     editCell(el, 0, 'name', 'Avocado');
     expect(api.undoCellEditing()).toBe(true);
@@ -101,7 +102,7 @@ describe('undo history and data replacement', () => {
     api.destroy();
   });
 
-  it('a new rowData option clears the history', () => {
+  it('a new rowData option drops steps whose cells changed', () => {
     const { api, el } = grid({ rowData: [{ name: 'Apple' }] });
     editCell(el, 0, 'name', 'Avocado');
     const next = [{ name: 'Xylophone' }];
@@ -223,6 +224,337 @@ describe('undo and redo skip cells that changed after the edit', () => {
       'redo:APPLE->avocado',
       'undo:AVOCADO->APPLE',
     ]);
+    api.destroy();
+  });
+});
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe('undo history and controlled (immutable) data', () => {
+  /**
+   * The React/Vue/Angular pattern: onCellValueChanged puts a copy of the rows into state, which
+   * the adapter sends back as a new rowData.
+   */
+  function controlled(withRowId: boolean) {
+    let rows: Fruit[] = withRowId
+      ? [
+          { id: 'r1', name: 'Apple' },
+          { id: 'r2', name: 'Banana' },
+        ]
+      : [{ name: 'Apple' }, { name: 'Banana' }];
+    const events: string[] = [];
+    const el = host();
+    const api: GridApi<Fruit> = createGrid<Fruit>(el, {
+      columnDefs: [{ field: 'name', editable: true }],
+      rowData: rows,
+      ...(withRowId ? { getRowId: ({ data }: { data: Fruit }) => data.id! } : {}),
+      onCellValueChanged: (e) => {
+        events.push(`${e.source}:${String(e.oldValue)}->${String(e.newValue)}`);
+        rows = rows.map((r) => ({ ...r }));
+        api.updateOptions({ rowData: rows });
+      },
+    });
+    return { api, el, events, rows: () => rows };
+  }
+
+  for (const withRowId of [true, false]) {
+    it(`keeps undo and redo working when each change sends copied rows (getRowId: ${withRowId})`, () => {
+      const { api, el, events, rows } = controlled(withRowId);
+      editCell(el, 0, 'name', 'Avocado');
+      expect(api.canUndo()).toBe(true);
+      expect(api.undoCellEditing()).toBe(true);
+      expect(rows()[0]!.name).toBe('Apple');
+      expect(api.canRedo()).toBe(true);
+      expect(api.redoCellEditing()).toBe(true);
+      expect(rows()[0]!.name).toBe('Avocado');
+      expect(api.undoCellEditing()).toBe(true);
+      expect(rows()[0]!.name).toBe('Apple');
+      expect(events).toEqual([
+        'edit:Apple->Avocado',
+        'undo:Avocado->Apple',
+        'redo:Apple->Avocado',
+        'undo:Avocado->Apple',
+      ]);
+      api.destroy();
+    });
+  }
+
+  it('setRowData with copied rows keeps the history and undo writes into the copy', () => {
+    const rows = [{ id: 'r1', name: 'Apple' }];
+    const { api, el } = grid({ rowData: rows, getRowId: ({ data }) => data.id! });
+    editCell(el, 0, 'name', 'Avocado');
+    const copies = rows.map((r) => ({ ...r }));
+    api.setRowData(copies);
+    expect(api.canUndo()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(copies[0]!.name).toBe('Apple');
+    api.destroy();
+  });
+
+  it('setRowData keeps the steps whose cells still hold their value and drops the rest', () => {
+    const rows = [
+      { id: 'r1', name: 'Apple' },
+      { id: 'r2', name: 'Banana' },
+    ];
+    const { api, el, events } = grid({ rowData: rows, getRowId: ({ data }) => data.id! });
+    editCell(el, 0, 'name', 'Avocado');
+    editCell(el, 1, 'name', 'Blueberry');
+    const next = [
+      { id: 'r1', name: 'Avocado' },
+      { id: 'r2', name: 'Server-updated' },
+    ];
+    api.setRowData(next);
+    // The r2 step is gone, so one undo reaches the r1 step
+    expect(api.undoCellEditing()).toBe(true);
+    expect(next.map((r) => r.name)).toEqual(['Apple', 'Server-updated']);
+    expect(api.canUndo()).toBe(false);
+    expect(events).toEqual([
+      'edit:Apple->Avocado',
+      'edit:Banana->Blueberry',
+      'undo:Avocado->Apple',
+    ]);
+    api.destroy();
+  });
+
+  it('setRowData drops steps for rows that left the data', () => {
+    const { api, el } = grid({
+      rowData: [{ id: 'r1', name: 'Apple' }],
+      getRowId: ({ data }) => data.id!,
+    });
+    editCell(el, 0, 'name', 'Avocado');
+    api.setRowData([{ id: 'r2', name: 'Avocado' }]);
+    expect(api.canUndo()).toBe(false);
+    api.destroy();
+  });
+
+  it('a getRowId with a new identity but the same ids keeps the history', () => {
+    const { api, el } = grid({
+      rowData: [{ id: 'r1', name: 'Apple' }],
+      getRowId: ({ data }) => data.id!,
+    });
+    editCell(el, 0, 'name', 'Avocado');
+    api.updateOptions({ getRowId: ({ data }) => data.id! });
+    expect(api.canUndo()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(api.getRowNode('r1')?.data.name).toBe('Apple');
+    api.destroy();
+  });
+
+  it('a getRowId that gives other ids drops the history', () => {
+    const { api, el } = grid({
+      rowData: [{ id: 'r1', name: 'Apple' }],
+      getRowId: ({ data }) => data.id!,
+    });
+    editCell(el, 0, 'name', 'Avocado');
+    api.updateOptions({ getRowId: ({ data }) => `k-${data.id}` });
+    expect(api.canUndo()).toBe(false);
+    api.destroy();
+  });
+});
+
+describe('undo compares array and object values by content', () => {
+  interface Place {
+    id: string;
+    lat: number;
+    lng: number;
+  }
+
+  it('undoes and redoes a column whose valueGetter builds a new array on each call', () => {
+    const el = host();
+    const rows: Place[] = [{ id: 'p1', lat: 1, lng: 2 }];
+    const api = createGrid<Place>(el, {
+      rowData: rows,
+      getRowId: ({ data }) => data.id,
+      columnDefs: [
+        {
+          colId: 'pos',
+          headerName: 'Position',
+          editable: true,
+          valueGetter: ({ data }) => [data.lat, data.lng],
+          valueSetter: ({ data, newValue }) => {
+            const [lat, lng] = String(newValue).split(',').map(Number);
+            data.lat = lat!;
+            data.lng = lng!;
+            return true;
+          },
+        },
+      ],
+    });
+    editCell(el, 0, 'pos', '3,4');
+    expect(rows[0]).toMatchObject({ lat: 3, lng: 4 });
+    expect(api.undoCellEditing()).toBe(true);
+    expect(rows[0]).toMatchObject({ lat: 1, lng: 2 });
+    expect(api.redoCellEditing()).toBe(true);
+    expect(rows[0]).toMatchObject({ lat: 3, lng: 4 });
+    // Deep copies of the rows keep the step as well
+    api.setRowData(rows.map((r) => ({ ...r })));
+    expect(api.canUndo()).toBe(true);
+    api.destroy();
+  });
+
+  it('a cell holding an object keeps its step when the rows are deep-copied', () => {
+    interface Item {
+      id: string;
+      meta: { tags: string[] };
+    }
+    const el = host();
+    let rows: Item[] = [{ id: 'i1', meta: { tags: ['a'] } }];
+    const api = createGrid<Item>(el, {
+      rowData: rows,
+      getRowId: ({ data }) => data.id,
+      columnDefs: [
+        {
+          field: 'meta',
+          editable: true,
+          valueSetter: ({ data, newValue }) => {
+            data.meta =
+              typeof newValue === 'string' ? { tags: [newValue] } : (newValue as Item['meta']);
+            return true;
+          },
+        },
+      ],
+    });
+    editCell(el, 0, 'meta', 'b');
+    expect(rows[0]!.meta).toEqual({ tags: ['b'] });
+    rows = structuredClone(rows);
+    api.setRowData(rows);
+    expect(api.canUndo()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(rows[0]!.meta).toEqual({ tags: ['a'] });
+    api.destroy();
+  });
+});
+
+describe('undo history and server-side loads', () => {
+  it('a bad server response keeps the history of the rows still shown', async () => {
+    let bad = false;
+    const { api, el } = grid({
+      rowModelType: 'serverSide',
+      getRowId: ({ data }) => data.id!,
+      serverSideDatasource: {
+        getRows: async () =>
+          bad
+            ? { rows: null as unknown as Fruit[], totalRows: 1 }
+            : { rows: [{ id: 'r1', name: 'Apple' }], totalRows: 1 },
+      },
+    });
+    await flush();
+    editCell(el, 0, 'name', 'Avocado');
+    bad = true;
+    api.refreshServerSide();
+    await flush();
+    expect(api.canUndo()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(api.getRowNode('r1')?.data.name).toBe('Apple');
+    api.destroy();
+  });
+
+  it('switching back to client-side rows clears the history', async () => {
+    const { api, el } = grid({
+      rowModelType: 'serverSide',
+      getRowId: ({ data }) => data.id!,
+      serverSideDatasource: {
+        getRows: async () => ({ rows: [{ id: 'r1', name: 'Apple' }], totalRows: 1 }),
+      },
+    });
+    await flush();
+    editCell(el, 0, 'name', 'Avocado');
+    expect(api.canUndo()).toBe(true);
+    api.updateOptions({ rowModelType: 'clientSide', rowData: [{ id: 'r1', name: 'Avocado' }] });
+    expect(api.canUndo()).toBe(false);
+    api.destroy();
+  });
+});
+
+describe('undo history and a cursor datasource', () => {
+  let frames: FrameRequestCallback[] = [];
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) {
+      await flush();
+      for (let j = 0; j < 5 && frames.length; j++) {
+        const run = frames;
+        frames = [];
+        for (const cb of run) cb(0);
+      }
+    }
+  };
+
+  beforeEach(() => {
+    frames = [];
+    let id = 0;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return ++id;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function cursorGrid(opts: { badReset?: () => boolean } = {}) {
+    const all: Fruit[] = Array.from({ length: 60 }, (_, i) => ({ id: `r${i}`, name: `F${i}` }));
+    const ds: CursorDatasource<Fruit> = {
+      getRowsAfter: async (req) => {
+        if (!req.cursor && opts.badReset?.()) {
+          return { rows: null as unknown as Fruit[], nextCursor: null };
+        }
+        const start = req.cursor ? Number(req.cursor) : 0;
+        const page = all.slice(start, start + req.pageSize);
+        const end = start + page.length;
+        return { rows: page, nextCursor: end < all.length ? String(end) : null };
+      },
+    };
+    const { api, el } = grid({
+      rowData: [],
+      rowModelType: 'serverSide',
+      serverSideDatasource: ds,
+      getRowId: ({ data }) => data.id!,
+      rowHeight: 40,
+      paginationPageSize: 25,
+      virtualization: { enabled: true, overscan: 4, threshold: 10 },
+    });
+    const viewport = el.querySelector('.st-body-viewport') as HTMLDivElement;
+    Object.defineProperty(viewport, 'clientHeight', { value: 400, configurable: true });
+    const scrollToEnd = async () => {
+      viewport.scrollTop = api.getDisplayedRows().length * 40;
+      viewport.dispatchEvent(new Event('scroll'));
+      await settle();
+    };
+    return { api, el, scrollToEnd };
+  }
+
+  it('loading more rows keeps the history', async () => {
+    const { api, el, scrollToEnd } = cursorGrid();
+    await settle();
+    editCell(el, 0, 'name', 'Avocado');
+    expect(api.canUndo()).toBe(true);
+    await scrollToEnd();
+    expect(api.getDisplayedRows().length).toBe(50);
+    expect(api.canUndo()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(api.getRowNode('r0')?.data.name).toBe('F0');
+    api.destroy();
+  });
+
+  it('a reset (new sort, filter or search) clears the history', async () => {
+    const { api, el } = cursorGrid();
+    await settle();
+    editCell(el, 0, 'name', 'Avocado');
+    expect(api.canUndo()).toBe(true);
+    api.refreshServerSide();
+    await settle();
+    expect(api.canUndo()).toBe(false);
+    api.destroy();
+  });
+
+  it('a bad response to a reset keeps the history', async () => {
+    let bad = false;
+    const { api, el } = cursorGrid({ badReset: () => bad });
+    await settle();
+    editCell(el, 0, 'name', 'Avocado');
+    bad = true;
+    api.refreshServerSide();
+    await settle();
+    expect(api.canUndo()).toBe(true);
     api.destroy();
   });
 });

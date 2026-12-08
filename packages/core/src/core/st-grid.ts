@@ -53,7 +53,7 @@ import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-colu
 import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
 import { parseClipboardTable, parsePastedNumber } from '../editing/clipboard.js';
 import { fillSeries } from '../editing/fill-series.js';
-import { type CellEditRecord, UndoRedoStack } from '../editing/undo-redo-stack.js';
+import { type CellEditRecord, sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import {
   buildCsvString,
   buildHtmlTable,
@@ -1689,22 +1689,44 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private applyEditStep(step: CellEditRecord[], source: 'undo' | 'redo'): boolean {
     const list: PendingCellChange<TData>[] = [];
     for (const rec of step) {
-      const node = this.rowModel.getNodeById(rec.rowId);
-      const colDef = this.columnController.getColumn(rec.colId);
-      if (!node || !colDef) continue;
-      const current = getRawCellValue(node, colDef, this.api);
-      const expected =
-        'written' in rec ? rec.written : source === 'undo' ? rec.newValue : rec.oldValue;
-      if (!sameCellValue(current, expected)) continue;
+      const cell = this.liveEditCell(rec, source);
+      if (!cell) continue;
       list.push({
-        node,
-        colDef,
-        oldValue: current,
+        ...cell,
+        oldValue: cell.current,
         newValue: source === 'undo' ? rec.oldValue : rec.newValue,
         record: rec,
       });
     }
     return this.applyCellValueChanges(list, source).length > 0;
+  }
+
+  /**
+   * The cell of an undo record when its row and column still exist and it still holds the
+   * value the grid last wrote to it (`stack`: whether the record waits on the undo or the redo
+   * stack); otherwise null.
+   */
+  private liveEditCell(
+    rec: CellEditRecord,
+    stack: 'undo' | 'redo',
+  ): { node: RowNode<TData>; colDef: ResolvedColDef<TData, unknown>; current: unknown } | null {
+    const node = this.rowModel.getNodeById(rec.rowId);
+    const colDef = this.columnController.getColumn(rec.colId);
+    if (!node || !colDef) return null;
+    const current = getRawCellValue(node, colDef, this.api);
+    const expected =
+      'written' in rec ? rec.written : stack === 'undo' ? rec.newValue : rec.oldValue;
+    return sameEditValue(current, expected) ? { node, colDef, current } : null;
+  }
+
+  /**
+   * After the rows were replaced: drops the undo records whose row left the data or whose cell
+   * no longer holds the value the grid wrote (the new data has a newer one). Records for rows
+   * that came back as copies with the same id and value stay, so apps that send copied rows
+   * after each change (immutable or controlled data) keep their history.
+   */
+  private pruneEditHistory(): void {
+    this.undoRedoStack.prune((rec, stack) => this.liveEditCell(rec, stack) !== null);
   }
 
   /** The selected block as inclusive display indices, or `null`. */
@@ -2790,7 +2812,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       });
       if (stale()) return;
       if (reset) {
-        this.undoRedoStack.clear();
         this.rowModel.setServerPageData(
           res.rows,
           res.rows.length,
@@ -2798,6 +2819,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.selectionController.getSelectedIds(),
           res.distinctValues,
         );
+        // A new first page: undo steps for the old rows would write stale values. Cleared only
+        // once the rows are taken in, so a bad response keeps the history of the rows shown.
+        this.undoRedoStack.clear();
       } else {
         this.rowModel.appendServerRows(
           res.rows,
@@ -2881,8 +2905,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         signal: controller.signal,
       });
       if (stale()) return;
-      // Fresh rows from the server: undo steps for the old ones would write stale values
-      this.undoRedoStack.clear();
       this.rowModel.setServerPageData(
         res.rows,
         res.totalRows,
@@ -2890,6 +2912,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.selectionController.getSelectedIds(),
         res.distinctValues,
       );
+      // Fresh rows from the server: undo steps for the old ones would write stale values.
+      // Cleared only once the rows are taken in, so a bad response keeps the history.
+      this.undoRedoStack.clear();
     } catch (err) {
       if (stale()) return;
       this.loading = false;
@@ -3450,13 +3475,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.renderer.scheduleVisibleEndCheck();
         const prevSnapshot = this.snapshotCellValues();
         this.options.rowData = rowData;
-        // Undo steps belong to the old rows: replaying them would write onto the new data
-        this.undoRedoStack.clear();
         this.rowModel.setRowData(
           rowData,
           this.options.getRowId,
           this.selectionController.getSelectedIds(),
         );
+        // Undo steps for rows that left or got newer values would write stale values
+        this.pruneEditHistory();
         const changes = this.computeCellChanges(prevSnapshot);
         this.recomputeDataOnly(changes);
       },
@@ -3809,12 +3834,15 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             this.rowsNearEndFiredCount = -1;
             this.renderer.scheduleVisibleEndCheck();
           }
-          this.undoRedoStack.clear();
+          // The history of server rows does not carry over to client-side rows
+          if (prevRowModelType !== 'clientSide') this.undoRedoStack.clear();
           this.rowModel.setRowData(
             this.options.rowData ?? [],
             this.options.getRowId,
             this.selectionController.getSelectedIds(),
           );
+          // New rows (or new ids): keep only the steps whose cells still hold their value
+          this.pruneEditHistory();
         }
 
         const renderOnlyChanged = RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual));

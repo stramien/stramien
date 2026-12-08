@@ -1869,7 +1869,10 @@ export interface RowDataTransactionResult<TData = Record<string, unknown>> {
 /** Imperative API returned by `createGrid()` and emitted via the `gridReady` event. */
 export interface GridApi<TData = Record<string, unknown>> {
   // Data
-  /** Replaces all rows. Clears the undo/redo history, which belongs to the old rows. */
+  /**
+   * Replaces all rows. Undo/redo steps for rows that left the data or now hold another value
+   * are dropped; steps for rows that came back with the same id and value (copies) stay.
+   */
   setRowData: (rowData: TData[]) => void;
   /** Incrementally adds, updates, or removes rows by `getRowId` with surgical in-place DOM patching. */
   applyTransaction: (transaction: RowDataTransaction<TData>) => RowDataTransactionResult<TData>;
@@ -1987,7 +1990,9 @@ export interface GridApi<TData = Record<string, unknown>> {
   /**
    * Undoes the last edit step (one edit, paste or fill). A cell whose value changed since the
    * step (by a transaction or the app) keeps its newer value. Returns whether a cell changed.
-   * New `rowData`, `setRowData` and each server-side load of fresh rows clear the history.
+   * Arrays and plain objects compare by content. New `rowData` and `setRowData` keep the steps
+   * whose rows came back with the same id and value; each server-side load of fresh rows clears
+   * the history.
    */
   undoCellEditing: () => boolean;
   /** Redoes the last undone step, skipping cells that changed since the undo. */

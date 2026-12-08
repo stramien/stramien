@@ -1,3 +1,5 @@
+import { sameCellValue } from '../pipeline/filter-engine.js';
+
 export interface CellEditRecord {
   rowId: string;
   colId: string;
@@ -10,6 +12,29 @@ export interface CellEditRecord {
    * after the edit, `oldValue` after an undo.
    */
   written?: unknown;
+}
+
+/**
+ * Whether a cell still holds the value an undo record expects. Like `sameCellValue`, but arrays
+ * and plain objects compare by content: a `valueGetter` that builds `[lat, lng]` on every call,
+ * or rows replaced by deep copies, still match the value the grid wrote.
+ */
+export function sameEditValue(a: unknown, b: unknown, depth = 0): boolean {
+  if (sameCellValue(a, b)) return true;
+  if (depth > 8 || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((v, i) => sameEditValue(v, b[i], depth + 1));
+  }
+  if (!isPlainObject(a) || !isPlainObject(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((k) => Object.hasOwn(b, k) && sameEditValue(a[k], b[k], depth + 1));
+}
+
+function isPlainObject(value: object): value is Record<string, unknown> {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
 
 /** One undo step: the cells changed together (one edit, or a whole paste). */
@@ -63,6 +88,17 @@ export class UndoRedoStack {
 
   canRedo(): boolean {
     return this.redoStack.length > 0;
+  }
+
+  /**
+   * Keeps only the records `keep` accepts (told whether the record is on the undo or the redo
+   * stack) and drops steps left empty.
+   */
+  prune(keep: (record: CellEditRecord, stack: 'undo' | 'redo') => boolean): void {
+    const filter = (steps: CellEditStep[], stack: 'undo' | 'redo') =>
+      steps.map((step) => step.filter((rec) => keep(rec, stack))).filter((step) => step.length);
+    this.undoStack = filter(this.undoStack, 'undo');
+    this.redoStack = filter(this.redoStack, 'redo');
   }
 
   clear(): void {
