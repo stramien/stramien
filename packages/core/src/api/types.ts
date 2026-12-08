@@ -1614,6 +1614,11 @@ export interface GridOptions<TData = Record<string, unknown>> {
   cellSelectionSummary?: boolean;
 
   // Initial state
+  /**
+   * State to restore when the grid is created (from `getState()`, often saved in storage).
+   * Invalid fields and entries are dropped with one console warning; the rest is applied.
+   * With client-side rows the saved page waits for the first rows when there are none yet.
+   */
   initialState?: Partial<GridState>;
   initialSortModel?: SortModelItem[];
   initialFilterModel?: FilterModel;
@@ -2014,6 +2019,11 @@ export interface GridApi<TData = Record<string, unknown>> {
 
   // State Persistence
   getState: () => GridState;
+  /**
+   * Restores the given parts of the state. Invalid fields and entries are dropped with one
+   * console warning; the rest is applied. With client-side rows the page is applied after the
+   * restored filters and sort, and waits for the first rows when the grid has none.
+   */
   applyState: (state: Partial<GridState>) => void;
   resetState: () => void;
 

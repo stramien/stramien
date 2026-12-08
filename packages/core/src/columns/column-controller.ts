@@ -1117,7 +1117,8 @@ export class ColumnController<TData = Record<string, unknown>> {
     this.columns = ordered;
     this.recordUserOrder();
     this.refreshRowGroups(false);
-    this.updatePinningCollapse();
+    // Shown, hidden or pinned columns change the room flex and fitted columns share
+    this.relayout();
     return true;
   }
 }

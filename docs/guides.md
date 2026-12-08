@@ -420,6 +420,10 @@ Reset back to defaults at any time with `api.resetState()`, or trigger programma
 
 `initialState` is applied while the grid is created, before `gridReady`, and does not fire `stateChanged`. Neither do new `columnDefs` or `rowData`, nor columns resizing with the grid. `stateChanged` fires when the user changes the state (sorting, filtering, searching, resizing or moving a column, changing page) and when you call an API method that changes it, `applyState` and `resetState` included. Saving the state in `onStateChanged` from the start is therefore safe: it never writes back the state the grid was restored from.
 
+The grid checks restored state (`initialState` and `applyState`) field by field, because it usually comes from storage or a URL that someone may have edited. Anything with the wrong type is dropped and the rest is still applied: a sort entry without `'asc'` or `'desc'`, a filter that is not an object, a `layout` that does not exist, a pin side other than `'left'` or `'right'`, a page size below 1. The grid logs one console warning that lists what it dropped. Column ids the grid does not know are ignored. Nothing in restored state makes the grid throw, but `JSON.parse` itself still throws on text that is not JSON, so wrap it in a `try` if the storage may be corrupt.
+
+With client-side rows, the saved page is applied after the restored filters, search and sort, so it counts the pages of the restored rows. When the grid has no rows yet (rows that load after the grid is created), the page waits for the first rows. Changing the page, page size or filters before they arrive drops it.
+
 ---
 
 ## 8. Content-Height Layout & Sticky Header

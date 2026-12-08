@@ -362,6 +362,7 @@ import {
   SelectionController,
 } from '../selection/selection-controller.js';
 import { EventBus } from '../state/event-bus.js';
+import { normalizeStateWithWarning } from '../state/normalize-state.js';
 
 function normalizeGlobalSearch(
   input: boolean | GlobalSearchConfig | undefined,
@@ -474,8 +475,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private pinnedTopRows: TData[] = [];
   private pinnedBottomRows: TData[] = [];
   private destroyed = false;
-  /** `initialState.pagination.currentPage` of client-side rows, applied in the first render. */
-  private pendingInitialPage: number | undefined;
+  /**
+   * A restored page of client-side rows (`initialState` or `applyState`), applied after the
+   * rows are next filtered and sorted. It waits while the grid has no rows, so a page restored
+   * before the data loads is not lost; changing the page or the filters drops it.
+   */
+  private pendingPage: number | undefined;
   /** `ColDef.refreshInterval` timers: interval → column ids, and their timer handles. */
   private refreshColumns = new Map<number, Set<string>>();
   private refreshTimers: ReturnType<typeof setInterval>[] = [];
@@ -515,18 +520,20 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.options = { ...options };
     this.pivotModeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
-    this.sortModel = options.initialState?.sortModel
-      ? [...options.initialState.sortModel]
+    // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
+    const initialState = normalizeStateWithWarning(options.initialState);
+    this.sortModel = initialState.sortModel
+      ? [...initialState.sortModel]
       : options.initialSortModel
         ? [...options.initialSortModel]
         : [];
-    this.filterModel = options.initialState?.filterModel
-      ? normalizeFilters(options.initialState.filterModel)
+    this.filterModel = initialState.filterModel
+      ? normalizeFilters(initialState.filterModel)
       : options.initialFilterModel
         ? normalizeFilters(options.initialFilterModel)
         : {};
-    this.quickFilterText = options.initialState?.quickFilterText ?? options.quickFilterText ?? '';
-    this.layout = options.initialState?.layout ?? options.layout ?? 'table';
+    this.quickFilterText = initialState.quickFilterText ?? options.quickFilterText ?? '';
+    this.layout = initialState.layout ?? options.layout ?? 'table';
     this.theme = options.theme ?? 'auto';
     this.density = options.density ?? 'default';
     this.loading = options.loading ?? false;
@@ -547,16 +554,16 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       Boolean(options.masterDetail),
       options.columnTypes,
     );
-    if (options.initialState?.columns) {
-      this.columnController.applyColumnState(options.initialState.columns);
+    if (initialState.columns) {
+      this.columnController.applyColumnState(initialState.columns);
     }
 
-    if (options.initialState?.rowGroupColumns) {
-      this.columnController.setRowGroupColumns(options.initialState.rowGroupColumns);
+    if (initialState.rowGroupColumns) {
+      this.columnController.setRowGroupColumns(initialState.rowGroupColumns);
     }
-    if (options.initialState?.pivot) {
-      this.options.pivotMode = Boolean(options.initialState.pivot.mode);
-      this.columnController.setPivotColumns(options.initialState.pivot.columns ?? []);
+    if (initialState.pivot) {
+      this.options.pivotMode = Boolean(initialState.pivot.mode);
+      this.columnController.setPivotColumns(initialState.pivot.columns ?? []);
     }
 
     this.rowModel.setMode(options.rowModelType ?? 'clientSide');
@@ -565,12 +572,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
       Boolean(options.pagination) && !this.isCursorSource(),
-      options.initialState?.pagination?.pageSize ?? options.paginationPageSize ?? 25,
+      initialState.pagination?.pageSize ?? options.paginationPageSize ?? 25,
     );
-    const initialPage = options.initialState?.pagination?.currentPage;
+    const initialPage = initialState.pagination?.currentPage;
     if (initialPage) {
-      // Client-side rows are paged once they are filtered and sorted, in the first render
-      if (this.rowModel.getMode() === 'clientSide') this.pendingInitialPage = initialPage;
+      // Client-side rows are paged once they are filtered and sorted (see pendingPage)
+      if (this.rowModel.getMode() === 'clientSide') this.pendingPage = initialPage;
       else this.rowModel.setCurrentPage(initialPage);
     }
     if (this.rowModel.getMode() === 'clientSide') {
@@ -2986,6 +2993,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return true;
   }
 
+  /** A restored page waits (see pendingPage) until the grid has rows. */
+  private hasPendingPageToApply(): boolean {
+    return this.pendingPage !== undefined && this.rowModel.getTotalCount() > 0;
+  }
+
+  /** Back to the first page, dropping a restored page that is still waiting for rows. */
+  private resetPage(): void {
+    this.pendingPage = undefined;
+    this.rowModel.resetPage();
+  }
+
   private recomputeAndRender(): void {
     if (this.destroyed) return;
     this.syncInferredColumns();
@@ -2999,9 +3017,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.api,
       this.buildTreeConfig(),
     );
-    if (this.pendingInitialPage !== undefined) {
-      this.rowModel.setCurrentPage(this.pendingInitialPage);
-      this.pendingInitialPage = undefined;
+    if (this.hasPendingPageToApply()) {
+      this.rowModel.setCurrentPage(this.pendingPage!);
+      this.pendingPage = undefined;
     }
     this.syncRefreshTimers();
     const selectionPruned = this.syncSelectionAndExpansion();
@@ -3157,7 +3175,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     bodyMode?: RenderBodyMode,
   ): void {
     if (this.destroyed) return;
-    if (this.syncInferredColumns()) {
+    // New inferred columns, or the first rows for a restored page: everything re-renders
+    if (this.syncInferredColumns() || this.hasPendingPageToApply()) {
       this.recomputeAndRender();
       return;
     }
@@ -3682,7 +3701,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ) {
           this.rowModel.setMode(nextRowModelType);
           this.selectionController.setRetainMissing(nextRowModelType === 'serverSide');
-          this.rowModel.resetPage();
+          this.resetPage();
           this.errorMessage = null;
           structuralChange = true;
           if (nextRowModelType === 'serverSide') {
@@ -3699,7 +3718,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             Boolean(this.options.pagination) && !this.isCursorSource(),
             this.options.paginationPageSize ?? 25,
           );
-          this.rowModel.resetPage();
+          this.resetPage();
           this.errorMessage = null;
           if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
             needsServerFetch = true;
@@ -3784,7 +3803,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         ) {
           this.quickFilterText = partial.quickFilterText ?? '';
           this.treeFilterCollapsedIds.clear();
-          this.rowModel.resetPage();
+          this.resetPage();
           structuralChange = true;
           if (this.rowModel.getMode() === 'serverSide') {
             needsServerFetch = true;
@@ -3917,7 +3936,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (text === this.quickFilterText) return;
         this.quickFilterText = text;
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderToolbar();
           void this.fetchServerSideRows();
@@ -3939,7 +3958,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setFilterModel: (model: FilterModel) => {
         this.filterModel = normalizeFilters(model);
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           this.renderer.renderFloatingFilters();
@@ -3962,7 +3981,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         this.filterModel = next;
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
           this.renderer.renderFloatingFilters();
@@ -3980,7 +3999,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onFilterChanged: () => {
         if (this.rowModel.getMode() === 'serverSide') return;
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         this.recomputeAndRender();
         this.renderer.announce(
           this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
@@ -4013,7 +4032,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.filterModel = {};
         this.quickFilterText = '';
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
           void this.fetchServerSideRows();
@@ -4120,6 +4139,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       goToPage: (pageIndex: number) => {
+        this.pendingPage = undefined;
         if (!this.rowModel.setCurrentPage(pageIndex)) return;
         if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
         if (this.rowModel.getMode() === 'serverSide') {
@@ -4156,6 +4176,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       setPageSize: (pageSize: number) => {
+        this.pendingPage = undefined;
         if (!this.rowModel.setPageSize(pageSize)) return;
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderPagination();
@@ -4356,13 +4377,16 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           sortModel: [...this.sortModel],
           filterModel: { ...this.filterModel },
           quickFilterText: this.quickFilterText,
+          // A restored page still waiting for rows is the page the grid will show
           pagination: pag.enabled
-            ? { currentPage: pag.currentPage, pageSize: pag.pageSize }
+            ? { currentPage: this.pendingPage ?? pag.currentPage, pageSize: pag.pageSize }
             : undefined,
         };
       },
 
-      applyState: (state: Partial<GridState>) => {
+      applyState: (restored: Partial<GridState>) => {
+        // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
+        const state = normalizeStateWithWarning(restored);
         if (state.layout) this.layout = state.layout;
         if (state.columns) {
           this.columnController.applyColumnState(state.columns);
@@ -4394,11 +4418,17 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.quickFilterText = state.quickFilterText;
         }
         if (state.pagination) {
+          this.pendingPage = undefined;
           if (state.pagination.pageSize) {
             this.rowModel.setPageSize(state.pagination.pageSize);
           }
           if (state.pagination.currentPage !== undefined) {
-            this.rowModel.setCurrentPage(state.pagination.currentPage);
+            // Client-side rows: paged once the restored filters and sort are applied below
+            if (this.rowModel.getMode() === 'clientSide') {
+              this.pendingPage = state.pagination.currentPage;
+            } else {
+              this.rowModel.setCurrentPage(state.pagination.currentPage);
+            }
           }
         }
         if (this.rowModel.getMode() === 'serverSide') {
@@ -4428,7 +4458,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.filterModel = {};
         this.quickFilterText = '';
         this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
+        this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
           void this.fetchServerSideRows();
@@ -4477,7 +4507,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.serverDatasource = datasource;
         this.options.serverSideDatasource = datasource;
         this.errorMessage = null;
-        this.rowModel.resetPage();
+        this.resetPage();
         if (datasource) {
           this.rowModel.setMode('serverSide');
           this.rowModel.configurePagination(
