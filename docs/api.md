@@ -188,7 +188,7 @@ interface ColGroupDef<TData> {
 | Property | Type | Description |
 | --- | --- | --- |
 | `colId` | `string` | Unique column identifier (defaults to `field`). |
-| `field` | `keyof TData \| string` | Property key (supports dot-paths like `'address.city'`). |
+| `field` | `keyof TData \| string` | Property key (supports dot-paths like `'address.city'`). A path with a `__proto__`, `constructor` or `prototype` segment is never read or written. |
 | `headerName` | `string` | Display title (auto-formatted from `field` if omitted). |
 | `valueGetter` | `(params) => TValue` | Computes cell value dynamically from `params.data`. |
 | `cellSubtitle` | `string \| (params) => string \| null` | Muted secondary text next to (or with `cellSubtitlePosition: 'below'`, under) the value, e.g. an ID. Searched by the quick filter and matched by the column's text filter; shown in the cell tooltip. Sorting, set filters and CSV use the value only. Drawn by the default renderer; custom renderers get it as `params.subtitle` (Angular `stCell` templates: `let-sub="subtitle"`). |

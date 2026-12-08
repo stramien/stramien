@@ -1400,7 +1400,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         });
         if (!ok) continue;
       } else if (colDef.field) {
-        setFieldValue(node.data as Record<string, unknown>, colDef.field, newValue);
+        // A refused field path (one with a __proto__ segment, say) stores nothing
+        if (!setFieldValue(node.data as Record<string, unknown>, colDef.field, newValue)) continue;
       } else {
         continue;
       }

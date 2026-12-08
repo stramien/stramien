@@ -778,7 +778,7 @@ createGrid(el, { rowData: await fetch('/api/devices').then((r) => r.json()) });
 | a few distinct texts | set filter; other text: text filter |
 | nested objects | one column per field, `maker.name` |
 
-The columns follow the data: rows with new fields add columns, and the user's widths and order stay while the fields and types stay the same. `inferColumnDefs(rows)` returns the same column definitions, to start from and adjust.
+The columns follow the data: rows with new fields add columns, and the user's widths and order stay while the fields and types stay the same. `inferColumnDefs(rows)` returns the same column definitions, to start from and adjust. Keys named `__proto__`, `constructor` or `prototype` never become columns: the grid does not read or write field paths with those names, so untrusted JSON cannot use them to change `Object.prototype`.
 
 ## 29. Cursor Pagination (Infinite Scroll from a Server)
 

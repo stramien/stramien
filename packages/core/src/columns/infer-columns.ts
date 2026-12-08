@@ -21,6 +21,8 @@ type Kind = 'number' | 'boolean' | 'date' | 'dateTime' | 'url' | 'numberArray' |
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
 const URL_RE = /^https?:\/\/[^\s]+$/i;
+/** Keys that field paths refuse (see `setFieldValue`), so they never become columns. */
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -72,6 +74,9 @@ const linkRenderer = markVanillaRenderer(({ value }: CellRendererParams<unknown,
  * - `http(s)://` text: a link that opens in a new tab
  * - arrays of numbers: a sparkline; other arrays: the items joined with commas
  * - text: a set filter for a handful of distinct values, else a text filter
+ *
+ * Keys named `__proto__`, `constructor` or `prototype` (at either level) are skipped: field
+ * paths with those segments are never read or written.
  */
 export function inferColumnDefs<TData = Record<string, unknown>>(
   rows: readonly TData[],
@@ -98,9 +103,11 @@ export function inferColumnDefs<TData = Record<string, unknown>>(
   for (const row of sample) {
     if (!isPlainObject(row)) continue;
     for (const [key, value] of Object.entries(row)) {
+      // JSON.parse keeps "__proto__" as an own key; such fields are never read or written
+      if (UNSAFE_KEYS.has(key)) continue;
       if (isPlainObject(value)) {
         for (const [sub, subValue] of Object.entries(value)) {
-          if (!isPlainObject(subValue)) visit(`${key}.${sub}`, subValue);
+          if (!UNSAFE_KEYS.has(sub) && !isPlainObject(subValue)) visit(`${key}.${sub}`, subValue);
         }
       } else {
         visit(key, value);

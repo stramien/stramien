@@ -7,7 +7,21 @@ import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
  * keep working.
  */
 
-/** The raw value of a cell: the column's `valueGetter` result, or the (dotted) field's value. */
+/**
+ * Path segments that are never read or written: walking them reaches or replaces an object's
+ * prototype, so a field such as `'__proto__.isAdmin'` from untrusted data could write to
+ * `Object.prototype` (prototype pollution).
+ */
+function isUnsafeSegment(segment: string): boolean {
+  return segment === '__proto__' || segment === 'constructor' || segment === 'prototype';
+}
+
+const warnedFields = new Set<string>();
+
+/**
+ * The raw value of a cell: the column's `valueGetter` result, or the (dotted) field's value.
+ * A field with a `__proto__`, `constructor` or `prototype` segment reads as `undefined`.
+ */
 export function getRawCellValue<TData>(
   node: RowNode<TData>,
   colDef: ResolvedColDef<TData, unknown>,
@@ -19,39 +33,54 @@ export function getRawCellValue<TData>(
   if (!colDef.field) return undefined;
   const field = colDef.field;
   if (!field.includes('.')) {
+    if (isUnsafeSegment(field)) return undefined;
     return (node.data as Record<string, unknown>)?.[field];
   }
   let current: unknown = node.data;
   for (const part of field.split('.')) {
-    if (current == null || typeof current !== 'object') return undefined;
+    if (current == null || typeof current !== 'object' || isUnsafeSegment(part)) return undefined;
     current = (current as Record<string, unknown>)[part];
   }
   return current;
 }
 
 /**
- * Writes `value` at a (dotted) field of `target`, creating missing intermediate objects, so
- * `setFieldValue(row, 'address.city', 'Utrecht')` mirrors what {@link getRawCellValue} reads.
+ * Writes `value` at a (dotted) field of `target`, so `setFieldValue(row, 'address.city',
+ * 'Utrecht')` mirrors what {@link getRawCellValue} reads, creating missing intermediate levels
+ * as plain objects.
+ *
+ * A field with a `__proto__`, `constructor` or `prototype` segment is not written (a console
+ * warning names it once): such paths could otherwise write to `Object.prototype`.
+ *
+ * @returns `false` when the field was refused, `true` when the value was written.
  */
 export function setFieldValue(
   target: Record<string, unknown>,
   field: string,
   value: unknown,
-): void {
-  if (!field.includes('.')) {
-    target[field] = value;
-    return;
-  }
+): boolean {
   const parts = field.split('.');
+  if (parts.some(isUnsafeSegment)) {
+    if (!warnedFields.has(field)) {
+      warnedFields.add(field);
+      console.warn(
+        `[stramien] Field "${field}" was not written: __proto__, constructor and prototype are not allowed in field paths.`,
+      );
+    }
+    return false;
+  }
   let current: Record<string, unknown> = target;
   for (let i = 0; i < parts.length - 1; i++) {
     const key = parts[i]!;
+    // Every string-keyed member of Object.prototype other than the refused segments is a
+    // function, so this replaces it with an own object instead of walking into it
     if (typeof current[key] !== 'object' || current[key] === null) {
       current[key] = {};
     }
     current = current[key] as Record<string, unknown>;
   }
   current[parts[parts.length - 1]!] = value;
+  return true;
 }
 
 /**

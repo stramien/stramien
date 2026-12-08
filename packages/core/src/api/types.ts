@@ -988,7 +988,11 @@ export type ColumnTypeDef<TData = Record<string, unknown>> = Partial<ColDef<TDat
 export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   /** Unique column ID (defaults to `field`). */
   colId?: string;
-  /** Data property name (supports dot-paths such as `'address.city'`). */
+  /**
+   * Data property name (supports dot-paths such as `'address.city'`). A path with a
+   * `__proto__`, `constructor` or `prototype` segment is never read or written: it reads as
+   * empty and edits to it are dropped, so untrusted data cannot reach `Object.prototype`.
+   */
   field?: Extract<keyof TData, string> | string;
   /** Header title (auto-formatted from `field` if omitted). */
   headerName?: string;
