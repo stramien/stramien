@@ -156,6 +156,7 @@ import {
 import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
 import { type FacetKind, FilterPanel } from './filter-panel.js';
 import { enabledMenuItems, isContextMenuEntry, wireMenuKeys } from './menu-keys.js';
+import { PaginationView } from './pagination-view.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import {
   CHEVRON_ICON,
@@ -763,17 +764,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** Floating row cells of filterable columns without a floating control. */
   private floatingSummaryCells = new Map<string, HTMLElement>();
   private floatingControls = new Map<string, HTMLInputElement | HTMLSelectElement>();
-  private paginationBuilt = false;
-  private paginationRangeEl: HTMLSpanElement | null = null;
-  private paginationPageTextEl: HTMLSpanElement | null = null;
-  private paginationSelectEl: HTMLSelectElement | null = null;
-  private paginationSizesKey = '';
-  private paginationBtns: {
-    first: HTMLButtonElement;
-    prev: HTMLButtonElement;
-    next: HTMLButtonElement;
-    last: HTMLButtonElement;
-  } | null = null;
+  /** The pagination footer inside `paginationEl`; built right after the shell. */
+  private paginationView!: PaginationView;
   /** The column a header drag is moving, while it runs. */
   private columnDragColId: string | null = null;
   private destroyed = false;
@@ -888,6 +880,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
       isDestroyed: () => this.destroyed,
       anchorName: this.anchorName,
       setNavPosition: (pos) => this.keyboardNav.setPosition(pos),
+    });
+    this.paginationView = new PaginationView({
+      el: this.paginationEl,
+      t: this.ctx.t,
+      getPaginationState: () => this.callbacks.getPaginationState(),
+      getPageSizeSelector: () => this.callbacks.getPageSizeSelector(),
+      onGoToPage: (page) => this.callbacks.onGoToPage(page),
+      onSetPageSize: (size) => this.callbacks.onSetPageSize(size),
     });
     this.attachCellRangeListeners();
   }
@@ -1372,8 +1372,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   resetStaticChrome(): void {
     this.toolbarBuilt = false;
-    this.paginationBuilt = false;
-    this.paginationSizesKey = '';
+    this.paginationView.reset();
     this.pluginToolbarEl = null;
     this.pluginToolbarButtons.clear();
     this.filterPanel?.relabel();
@@ -8050,130 +8049,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   renderPagination(): void {
-    const state = this.callbacks.getPaginationState();
-    if (!state.enabled) {
-      this.paginationEl.hidden = true;
-      return;
-    }
-
-    this.paginationEl.hidden = false;
-    const pageSizes = this.callbacks.getPageSizeSelector();
-    const sizes =
-      pageSizes && pageSizes.length > 0
-        ? pageSizes.includes(state.pageSize)
-          ? pageSizes
-          : [...pageSizes, state.pageSize].sort((a, b) => a - b)
-        : [];
-    const sizesKey = sizes.join(',');
-
-    // Build pagination bar once and update text/disabled states in-place so focus is never
-    // stolen; build it again when the page-size selector comes or goes
-    // (`paginationPageSizeSelector` changed at runtime)
-    if (!this.paginationBuilt || sizes.length > 0 !== (this.paginationSelectEl !== null)) {
-      this.paginationEl.replaceChildren();
-
-      const leftGroup = document.createElement('div');
-      leftGroup.className = 'st-pagination-group';
-
-      const rangeSpan = document.createElement('span');
-      leftGroup.appendChild(rangeSpan);
-
-      let selectEl: HTMLSelectElement | null = null;
-      if (sizes.length > 0) {
-        const label = document.createElement('label');
-        label.style.display = 'inline-flex';
-        label.style.alignItems = 'center';
-        label.style.gap = '6px';
-        label.textContent = this.t('pageSize');
-
-        selectEl = document.createElement('select');
-        selectEl.className = 'st-page-size-select';
-        selectEl.setAttribute('aria-label', this.t('rowsPerPage'));
-        selectEl.addEventListener('change', () => {
-          this.callbacks.onSetPageSize(Number(selectEl!.value));
-        });
-        label.appendChild(selectEl);
-        leftGroup.appendChild(label);
-      }
-
-      const rightGroup = document.createElement('div');
-      rightGroup.className = 'st-pagination-group';
-
-      const makeBtn = (text: string, ariaLabel: string, onClick: () => void) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'st-page-btn';
-        btn.textContent = text;
-        btn.setAttribute('aria-label', ariaLabel);
-        btn.addEventListener('click', onClick);
-        return btn;
-      };
-
-      const first = makeBtn('«', this.t('firstPage'), () => this.callbacks.onGoToPage(0));
-      const prev = makeBtn('‹', this.t('previousPage'), () =>
-        this.callbacks.onGoToPage(this.callbacks.getPaginationState().currentPage - 1),
-      );
-      const pageText = document.createElement('span');
-      const next = makeBtn('›', this.t('nextPage'), () =>
-        this.callbacks.onGoToPage(this.callbacks.getPaginationState().currentPage + 1),
-      );
-      const last = makeBtn('»', this.t('lastPage'), () => {
-        const st = this.callbacks.getPaginationState();
-        this.callbacks.onGoToPage(Math.max(0, st.totalPages - 1));
-      });
-
-      rightGroup.append(first, prev, pageText, next, last);
-      this.paginationEl.append(leftGroup, rightGroup);
-
-      this.paginationRangeEl = rangeSpan;
-      this.paginationPageTextEl = pageText;
-      this.paginationSelectEl = selectEl;
-      this.paginationBtns = { first, prev, next, last };
-      this.paginationBuilt = true;
-      this.paginationSizesKey = '';
-    }
-
-    if (this.paginationRangeEl) {
-      this.paginationRangeEl.textContent =
-        state.totalRows === 0
-          ? this.t('rowCount', { count: 0 })
-          : this.t('pageRange', {
-              start: state.startRow.toLocaleString(),
-              end: state.endRow.toLocaleString(),
-              total: state.totalRows.toLocaleString(),
-            });
-    }
-
-    if (this.paginationSelectEl && sizesKey !== this.paginationSizesKey) {
-      this.paginationSizesKey = sizesKey;
-      this.paginationSelectEl.replaceChildren();
-      for (const size of sizes) {
-        const opt = document.createElement('option');
-        opt.value = String(size);
-        opt.textContent = String(size);
-        this.paginationSelectEl.appendChild(opt);
-      }
-    }
-    if (this.paginationSelectEl && document.activeElement !== this.paginationSelectEl) {
-      this.paginationSelectEl.value = String(state.pageSize);
-    }
-
-    const isFirst = state.currentPage <= 0;
-    const isLast = state.totalPages === 0 || state.currentPage >= state.totalPages - 1;
-
-    if (this.paginationPageTextEl) {
-      this.paginationPageTextEl.textContent =
-        state.totalPages === 0
-          ? this.t('pageOf', { page: 0, total: 0 })
-          : this.t('pageOf', { page: state.currentPage + 1, total: state.totalPages });
-    }
-
-    if (this.paginationBtns) {
-      this.paginationBtns.first.disabled = isFirst;
-      this.paginationBtns.prev.disabled = isFirst;
-      this.paginationBtns.next.disabled = isLast;
-      this.paginationBtns.last.disabled = isLast;
-    }
+    this.paginationView.render();
   }
 
   /**
@@ -10149,6 +10025,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.lifetime.abort();
     this.syncFilterDrawerModal(false);
     this.filterPanel?.destroy();
+    this.paginationView.destroy();
     this.resizeObserver?.disconnect();
     this.removePageScrollListeners();
     this.destroyMountedComponents();
