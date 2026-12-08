@@ -3071,7 +3071,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       const res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
         startRow,
         endRow,
-        page: pagination.currentPage,
+        // Without pagination this is block 0; currentPage may be left over from paging
+        page: pagination.enabled ? pagination.currentPage : 0,
         pageSize,
         sortModel: [...this.sortModel],
         filterModel: { ...this.filterModel },

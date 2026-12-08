@@ -263,6 +263,18 @@ describe('offset server-side datasource without pagination', () => {
     expect(requests.map((r) => r.startRow)).toEqual([0]);
   });
 
+  it('asks the first block as page 0 after pagination is turned off on a later page', async () => {
+    const { ds, requests } = server(400);
+    const { api } = setup(ds, { pagination: true, paginationPageSize: 50 });
+    await settle();
+    api.goToPage(3);
+    await settle();
+    expect(requests.at(-1)).toMatchObject({ startRow: 150, page: 3 });
+    api.updateOptions({ pagination: false });
+    await settle();
+    expect(requests.at(-1)).toMatchObject({ startRow: 0, endRow: 50, page: 0 });
+  });
+
   it('keeps the scroll position on a refresh of a list that fits in one block', async () => {
     const { ds } = server(40);
     const { el, api } = setup(ds);
