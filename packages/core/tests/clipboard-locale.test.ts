@@ -3,7 +3,7 @@ import { parsePastedNumber } from '../src/editing/clipboard.js';
 import { createGrid, type GridOptions, numberColumn } from '../src/index.js';
 import { parseLocaleNumber } from '../src/values/value-semantics.js';
 
-type Row = { id: number; n: number; m: number; f: number; g: number };
+type Row = { id: number; n: number; m: number; f: number; g: number; s?: string };
 
 const rows = (): Row[] => [
   { id: 1, n: 1.234, m: 0, f: 1234, g: 4321 },
@@ -181,6 +181,38 @@ describe("paste round trip of the grid's own numbers in a comma-decimal locale",
     // The header was written as text, not as `String(value)`: 1234 in de-DE
     expect(api.getRowNode('3')!.data!.n).toBe(1234);
     expect(api.getRowNode('4')!.data!.n).toBe(1.234);
+  });
+
+  it('reads a copied text cell that looks like a number in the locale', () => {
+    const { api, copy, paste } = setup({
+      rowData: rows().map((r) => ({ ...r, s: '1.234' })),
+      columnDefs: [
+        { field: 'n', dataType: 'number' },
+        { field: 'm', dataType: 'number' },
+        // A text column: its string `1.234` means 1234 to a German reader
+        { field: 's' },
+      ],
+    });
+    const text = copy(0, 's');
+    expect(text).toBe('1.234');
+    paste(0, 'm', text!);
+    expect(api.getRowNode('1')!.data!.m).toBe(1234);
+  });
+
+  it('decides per cell in a copied block: numbers as written, number-like text in the locale', () => {
+    const { api, copyBlock, paste } = setup({
+      rowData: rows().map((r) => ({ ...r, s: '1.234' })),
+      columnDefs: [
+        { field: 's' },
+        { field: 'n', dataType: 'number' },
+        { field: 'm', dataType: 'number' },
+      ],
+    });
+    const text = copyBlock([0, 's'], [0, 'n']);
+    expect(text).toBe('1.234\t1.234');
+    // The text cell lands in n, the number cell in m
+    paste(1, 'n', text!);
+    expect(api.getRowNode('2')!.data).toMatchObject({ n: 1234, m: 1.234 });
   });
 
   it('fills a selected block with a copied single value read JS-style', () => {
