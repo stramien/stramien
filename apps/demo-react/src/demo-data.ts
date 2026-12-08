@@ -69,6 +69,7 @@ export interface Employee {
 
 export type DatasetMode =
   | 'standard'
+  | 'grouped'
   | 'orgTree'
   | 'virtual10k'
   | 'virtual50k'

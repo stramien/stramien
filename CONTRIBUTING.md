@@ -20,7 +20,7 @@ pnpm test
 
 | Command | Description |
 | --- | --- |
-| `pnpm build` | Build `@stramien/core`, `@stramien/angular`, `@stramien/react`, and `@stramien/vue` |
+| `pnpm build` | Build `@stramien/core`, `@stramien/charts`, `@stramien/angular`, `@stramien/react`, and `@stramien/vue` |
 | `pnpm build:demos` | Production-build all four playground apps |
 | `pnpm test` | Run Vitest unit & integration test suites |
 | `pnpm typecheck` | Run TypeScript checks across all packages and demos |
@@ -34,8 +34,9 @@ pnpm test
 ## Architecture Guidelines
 
 - **`@stramien/core` stays zero-dependency.** Keep all grid logic, data pipelines, DOM rendering, and theme tokens inside `packages/core`.
-- **Framework adapters stay thin.** `@stramien/angular` and `@stramien/react` should delegate grid behavior to `@stramien/core` and focus on idiomatic reactivity and custom component/template mounting.
-- **Playground parity.** All three demo apps (`demo-angular`, `demo-react`, `demo-vanilla`) showcase the exact same dataset and feature set. When adding a demo feature, update all three.
+- **Framework adapters stay thin.** `@stramien/angular`, `@stramien/react`, and `@stramien/vue` should delegate grid behavior to `@stramien/core` and focus on idiomatic reactivity and custom component/template mounting.
+- **Playground parity.** All four demo apps (`demo-angular`, `demo-react`, `demo-vue`, `demo-vanilla`) showcase the exact same dataset and feature set. When adding a demo feature, update all four.
+- **Shared demo files stay byte-identical.** Each demo has its own copy of `showcases.ts` and `demo-data.ts` (`apps/demo-*/src/`, and `apps/demo-angular/src/app/`). Edit the copy in `apps/demo-vanilla/src/`, copy it over the other three, and run `node scripts/check-demo-copies.mjs` to confirm they match.
 
 ## Pull Requests
 
