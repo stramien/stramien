@@ -104,8 +104,8 @@ Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your bra
 | `--st-border-light` / `--st-border-dark` | `#e2e8f0` | `#2a3444` | Cell and row borders |
 | `--st-border-strong-light` / `--st-border-strong-dark` | `#cbd5e1` | `#3b475c` | Pinned zone dividers and inputs |
 | `--st-text-primary-light` / `--st-text-primary-dark` | `#0f172a` | `#f1f5f9` | Primary cell & header text |
-| `--st-text-secondary-light` / `--st-text-secondary-dark` | `#475569` | `#94a3b8` | Muted labels, group headers, icons |
-| `--st-accent-light` / `--st-accent-dark` | `#2563eb` | `#60a5fa` | Focus rings, active sort/filter, checkboxes |
+| `--st-text-secondary-light` / `--st-text-secondary-dark` | `#475569` | `#94a3b8` | Muted labels, group headers, icons, unchecked checkbox edges |
+| `--st-accent-light` / `--st-accent-dark` | `#2563eb` | `#60a5fa` | Focus rings, active sort/filter, checked checkboxes |
 | `--st-accent-subtle-light` / `--st-accent-subtle-dark` | `rgba(37, 99, 235, 0.12)` | `rgba(96, 165, 250, 0.18)` | Active pill/badge tint |
 | `--st-on-accent-light` / `--st-on-accent-dark` | `#ffffff` | `#0b1220` | Text on a solid accent fill (primary buttons, solid primary action buttons) |
 | `--st-on-danger-light` / `--st-on-danger-dark` | `#ffffff` | `#0b1220` | Text on a solid danger fill (solid danger action buttons, the editor's error tooltip) |
@@ -117,6 +117,8 @@ Override any `--st-*` token on `.st-grid` (or a wrapper class) to match your bra
 | `--st-rating-color-light` / `--st-rating-color-dark` | `#b45309` | `#f59e0b` | Filled rating stars |
 
 Each pair resolves to the token without the suffix (`--st-accent`, `--st-on-accent`, `--st-danger` and so on). With the defaults, badge text reaches at least 4.5:1 on every row state, including a selected row under the mouse, and so does text on solid fills in both themes. In dark mode the accent and danger fills are light, so the text on them is dark. If you change `--st-accent` or `--st-danger`, check the text on it and set `--st-on-accent` or `--st-on-danger` to match.
+
+Checkboxes (the selection column, editable checkbox cells, the filter panel and the set lists in popovers) are drawn by the theme rather than the browser: an unchecked box is a transparent square with a `--st-text-secondary` edge, a checked or indeterminate box is filled with `--st-accent` and its check or dash is drawn in `--st-on-accent`.
 
 | Token | Default | Usage |
 | --- | --- | --- |
@@ -194,6 +196,8 @@ See the four live playgrounds (`Nordic Teal`, `Blueprint`, `Trading Desk`, and `
 ## Keyboard Shortcuts & Accessibility
 
 Stramien implements the WAI-ARIA `grid` pattern (`role="grid"`, `row`, `columnheader`, `gridcell`, `aria-rowcount`, `aria-colcount`, `aria-sort`, `aria-selected`, `aria-expanded`, and roving `tabindex`).
+
+Every focusable part of the grid (cells, headers, buttons, menu items, inputs, selects and checkboxes) shows the `--st-focus-ring` outline on keyboard focus. In forced colors mode (Windows high contrast) the focus outlines take the system colors, selected rows get a `Highlight` outline because their background is painted away, and checkboxes fall back to the native control.
 
 | Shortcut | Action |
 | --- | --- |

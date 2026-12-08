@@ -535,7 +535,8 @@
   }
 
   .st-search-input:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 3px var(--st-accent-subtle);
   }
@@ -600,7 +601,8 @@
   }
 
   .st-find-input:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 3px var(--st-accent-subtle);
   }
@@ -1139,7 +1141,8 @@
   }
 
   .st-floating-input:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 2px var(--st-accent-subtle);
   }
@@ -1810,16 +1813,104 @@
     line-height: 1.25;
   }
 
-  .st-checkbox {
+  /* Checkboxes are drawn by the theme, so they follow the palette in dark mode instead of the
+     browser's grey squares: the selection column, editable checkbox cells, the filter panel
+     and the set lists of popovers (column chooser, set filter). Forced colors falls back to
+     the native control, see the forced-colors block. */
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    box-sizing: border-box;
     width: 15px;
     height: 15px;
-    cursor: pointer;
     margin: 0;
+    /* text-secondary keeps the edge at 3:1 or more on every surface (WCAG 1.4.11) */
+    border: 1.5px solid var(--st-text-secondary);
+    border-radius: 4px;
+    background-color: transparent;
+    vertical-align: middle;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
   }
 
-  /* Always-visible checkbox of an editable checkbox cell; the cell keeps the focus ring */
-  .st-cell-checkbox {
-    accent-color: var(--st-accent);
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  )::before {
+    content: "";
+    width: 12px;
+    height: 12px;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):hover:not(:disabled) {
+    border-color: var(--st-accent);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):is(:checked, :indeterminate) {
+    border-color: var(--st-accent);
+    background-color: var(--st-accent);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):checked::before {
+    background-color: var(--st-on-accent);
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+
+  /* After :checked, so a box that is both shows the dash */
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):indeterminate::before {
+    background-color: var(--st-on-accent);
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 2px;
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   /* ================= Overlays ================= */
@@ -2030,8 +2121,10 @@
     display: none;
   }
 
+  /* Keyboard focus: the hover tint alone is too faint (1.0:1 in dark), so add the ring */
   .st-menu-item:focus-visible:not(:disabled) {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -2px;
     background-color: var(--st-row-hover);
   }
 
@@ -2891,7 +2984,8 @@
   .st-floating-select:focus-visible,
   .st-popover-select:focus-visible,
   .st-page-size-select:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 2px var(--st-accent-subtle);
   }
@@ -3353,6 +3447,29 @@
     .st-action-btn:disabled {
       border-color: GrayText;
       color: GrayText;
+    }
+
+    /* The selection background is painted away, so outline selected rows instead */
+    .st-row.st-row-selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    /* The themed check and dash are backgrounds; the native control draws its state itself */
+    :is(
+        .st-checkbox,
+        .st-filter-value input[type="checkbox"],
+        .st-set-option input[type="checkbox"]
+      ) {
+      appearance: auto;
+    }
+
+    :is(
+        .st-checkbox,
+        .st-filter-value input[type="checkbox"],
+        .st-set-option input[type="checkbox"]
+      )::before {
+      content: none;
     }
   }
 
