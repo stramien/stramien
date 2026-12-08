@@ -878,6 +878,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private anchoredTrigger: HTMLElement | null = null;
   private readonly anchorName: string;
   private activePopoverTrigger: HTMLElement | null = null;
+  /** The button that carries aria-expanded="true" while its popover is open (markPopoverTrigger). */
+  private expandedTrigger: HTMLElement | null = null;
   /**
    * The header control the open popover was opened from (filter button, column menu
    * button), so renderHeader can move the popover to the new button; null for other triggers.
@@ -1211,6 +1213,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       e.preventDefault();
       e.stopPropagation();
       this.closePopover(true);
+    });
+    // Native light dismiss hides the popover without closePopover: drop the button's open
+    // state then too. Checks the state rather than the event, which can be stale or coalesced.
+    this.popoverEl.addEventListener('toggle', () => {
+      if (!this.isPopoverOpen()) this.markPopoverTrigger(null);
     });
     this.rootEl.appendChild(this.popoverEl);
 
@@ -3025,6 +3032,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return;
     }
     this.activePopoverTrigger = next;
+    this.markPopoverTrigger(next);
     if (supportsNativePopover() && supportsAnchorPositioning()) {
       trigger.style.removeProperty('anchor-name');
       next.style.setProperty('anchor-name', this.anchorName);
@@ -8917,6 +8925,21 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   /**
+   * Gives the button of the open popover aria-expanded="true" (null: none). Its header buttons
+   * stay shown through it (`.st-header-actions:has([aria-expanded="true"])`) while focus and
+   * the pointer are in the popover, outside the header cell. Only buttons that declare
+   * aria-haspopup get it, not the floating filter's select.
+   */
+  private markPopoverTrigger(trigger: HTMLElement | null): void {
+    const next = trigger?.hasAttribute('aria-haspopup') ? trigger : null;
+    if (this.expandedTrigger && this.expandedTrigger !== next) {
+      this.expandedTrigger.removeAttribute('aria-expanded');
+    }
+    this.expandedTrigger = next;
+    next?.setAttribute('aria-expanded', 'true');
+  }
+
+  /**
    * Shows `content` in the shared popover, next to `trigger`. With `a11y` the popover gets a
    * role (`menu` for the column menu, `dialog` for the filter and the column chooser) and an
    * accessible name; without it any earlier role is dropped. The caller moves focus into the
@@ -8940,6 +8963,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.popoverEl.removeAttribute('aria-label');
     }
     this.activePopoverTrigger = trigger;
+    this.markPopoverTrigger(trigger);
     const origin = this.headerRootEl.contains(trigger) ? this.headerControlOf(trigger) : null;
     this.popoverHeaderOrigin =
       origin && (origin.role === 'filter' || origin.role === 'menu')
@@ -9018,6 +9042,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.popoverEl.dataset.stPopoverOpen = 'false';
     }
     this.activePopoverTrigger = null;
+    this.markPopoverTrigger(null);
     this.popoverHeaderOrigin = null;
     if (!returnFocus) return;
     if (origin && this.restoreHeaderFocus(origin.colId, origin.returnTo)) return;

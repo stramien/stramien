@@ -308,3 +308,65 @@ describe('group bar menus', () => {
     expect(popover(el).hasAttribute('aria-label')).toBe(false);
   });
 });
+
+describe('popover trigger open state', () => {
+  const expanded = (btn: HTMLElement) => btn.getAttribute('aria-expanded');
+
+  it('marks the open popover’s button expanded until the popover closes', () => {
+    const { el } = setup();
+    const trigger = menuBtn(el, 'n');
+    expect(expanded(trigger)).toBeNull();
+    open(trigger);
+    expect(expanded(trigger)).toBe('true');
+    // Focus is in the menu, outside the header cell: the button keeps the open state
+    expect(headerCell(el, 'n').contains(active())).toBe(false);
+    key('Escape');
+    expect(expanded(trigger)).not.toBe('true');
+  });
+
+  it('moves the open state to the new button when the header is built again', () => {
+    const { el, api } = setup();
+    const trigger = menuBtn(el, 'n');
+    open(trigger);
+    api.setSortModel([{ colId: 'name', sort: 'asc' }]);
+    expect(trigger.isConnected).toBe(false);
+    expect(expanded(menuBtn(el, 'n'))).toBe('true');
+    popover(el).querySelector<HTMLButtonElement>('.st-menu-item:not(:disabled)')!.focus();
+    key('Escape');
+    expect(expanded(menuBtn(el, 'n'))).not.toBe('true');
+  });
+
+  it('hands the open state from the menu button to the funnel with Filter…', () => {
+    stubNativePopover();
+    const { el } = setup();
+    open(menuBtn(el, 'name'));
+    const filterItem = [...popover(el).querySelectorAll<HTMLButtonElement>('.st-menu-item')].find(
+      (b) => b.textContent === 'Filter…',
+    )!;
+    filterItem.focus();
+    filterItem.click();
+    expect(expanded(filterBtn(el, 'name'))).toBe('true');
+    expect(expanded(menuBtn(el, 'name'))).not.toBe('true');
+  });
+
+  it('clears the open state when the browser light-dismisses the popover', () => {
+    stubNativePopover();
+    const { el } = setup();
+    const trigger = filterBtn(el, 'n');
+    open(trigger);
+    expect(expanded(trigger)).toBe('true');
+    // Light dismiss hides the popover without closePopover, then fires 'toggle'
+    delete popover(el).dataset.testOpen;
+    popover(el).dispatchEvent(new Event('toggle'));
+    expect(expanded(trigger)).not.toBe('true');
+  });
+
+  it('marks the column chooser button expanded while its popover is open', () => {
+    const { el } = setup({ columnChooser: true });
+    const trigger = el.querySelector<HTMLButtonElement>('.st-column-chooser-btn')!;
+    open(trigger);
+    expect(expanded(trigger)).toBe('true');
+    key('Escape');
+    expect(expanded(trigger)).not.toBe('true');
+  });
+});

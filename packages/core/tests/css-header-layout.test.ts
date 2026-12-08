@@ -225,6 +225,12 @@ describe('header: filter and menu buttons take their own room when shown (C139, 
     expectInFlow(computed('mouse', '.st-header-actions', '.st-header-actions:has(.st-active)'));
   });
 
+  it('while one of them has its popover open (focus and pointer in the popover)', () => {
+    expectInFlow(
+      computed('mouse', '.st-header-actions', '.st-header-actions:has([aria-expanded="true"])'),
+    );
+  });
+
   it('always on touch screens', () => {
     expectInFlow(computed('touch', '.st-header-actions'));
   });

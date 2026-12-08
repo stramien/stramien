@@ -1175,7 +1175,10 @@
   .st-header-cell:hover .st-header-actions,
   .st-header-cell:focus-within .st-header-actions,
   /* biome-ignore lint/style/noDescendingSpecificity: state rule; specificity, not order, decides */
-  .st-header-actions:has(.st-active) {
+  .st-header-actions:has(.st-active),
+  /* The button an open popover hangs from, while focus and the pointer are in the popover */
+  /* biome-ignore lint/style/noDescendingSpecificity: state rule; specificity, not order, decides */
+  .st-header-actions:has([aria-expanded="true"]) {
     position: static;
     transform: none;
     flex: none;
