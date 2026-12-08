@@ -1083,12 +1083,24 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
 
   // Sorting & Filtering
   sortable?: boolean;
+  /**
+   * What the column holds; picks the default sort, editor and filter. Without a `comparator`,
+   * sorting reads each value once by this type: `'number'` sorts finite numbers and text that
+   * is a number as written (`'12'`); `'date'` sorts `Date`s, timestamps and parseable text,
+   * with `YYYY-MM-DD` as local midnight; `'boolean'` sorts false before true, reading the text
+   * `'false'`, `'0'`, `'no'`, `'off'` as false as `booleanColumn` shows it. `NaN`, `Infinity`,
+   * placeholders such as `'N/A'` in a number column and unparseable dates sort as blanks.
+   */
   dataType?: 'text' | 'number' | 'date' | 'boolean';
+  /** Custom sort comparator. It receives the raw cell values. */
   comparator?: (a: TValue, b: TValue, nodeA: RowNode<TData>, nodeB: RowNode<TData>) => number;
   /**
    * Keeps blank values at the bottom in both ascending and descending sort even when a custom
-   * `comparator` is provided. Pass `true` to use the grid's default blank check (`null`, `undefined`,
-   * `''`) or a predicate `(value) => boolean` to define what counts as blank for this column.
+   * `comparator` is provided. Pass `true` to use the grid's default blank check (`null`,
+   * `undefined`, `''`, `NaN`, and without a `comparator` also values the `dataType` cannot
+   * read, such as `'N/A'` in a number column) or a predicate `(value) => boolean`, which gets
+   * the raw value, to define what counts as blank for this column. Without a `comparator` the
+   * default check applies unless this is `false`.
    */
   sortBlanksLast?: boolean | ((value: TValue) => boolean);
   filter?: boolean | FilterType | CustomFilterDef<TData>;

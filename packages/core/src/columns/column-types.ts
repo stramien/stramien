@@ -6,6 +6,7 @@ import type {
   ColumnTypeDef,
   VanillaCellRendererFn,
 } from '../api/types.js';
+import { toBooleanValue } from '../values/value-semantics.js';
 
 /**
  * Shared brand symbol recognized by framework adapters (`@stramien/react`, `@stramien/vue`, etc.)
@@ -448,17 +449,6 @@ export function badgeColumn<TData = Record<string, unknown>>(
     filter: 'set',
     cellRenderer: renderer,
   };
-}
-
-const FALSE_STRINGS = new Set(['', 'false', '0', 'no', 'off']);
-
-/**
- * Truthiness used by `booleanColumn`: strings `'false'`, `'0'`, `'no'`, `'off'` (trimmed,
- * case-insensitive) and `''` are false, other strings are true; non-strings use `Boolean()`.
- */
-function toBooleanValue(value: unknown): boolean {
-  if (typeof value === 'string') return !FALSE_STRINGS.has(value.trim().toLowerCase());
-  return Boolean(value);
 }
 
 export interface BooleanColumnOptions {

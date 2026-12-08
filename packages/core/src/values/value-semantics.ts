@@ -1,7 +1,8 @@
 /**
  * The meaning of cell and input values, shared by the column filters, the floating filters,
- * the global search and paste, so that every surface agrees on what is blank, which calendar
- * day a value falls on and what number a typed text is.
+ * the global search, paste, sorting and the column presets, so that every surface agrees on
+ * what is blank, which calendar day a value falls on, what number a typed text is and whether
+ * a value is true.
  */
 
 /**
@@ -12,6 +13,18 @@ export function isBlankValue(value: unknown): boolean {
   if (value === null || value === undefined) return true;
   if (typeof value === 'number') return Number.isNaN(value);
   return String(value).trim() === '';
+}
+
+const FALSE_STRINGS = new Set(['', 'false', '0', 'no', 'off']);
+
+/**
+ * Truthiness of a boolean cell, used by `booleanColumn` and by sorting `dataType: 'boolean'`
+ * columns: the strings `'false'`, `'0'`, `'no'`, `'off'` (trimmed, case-insensitive) and `''`
+ * are false, other strings are true; non-strings use `Boolean()`.
+ */
+export function toBooleanValue(value: unknown): boolean {
+  if (typeof value === 'string') return !FALSE_STRINGS.has(value.trim().toLowerCase());
+  return Boolean(value);
 }
 
 /** A local Date for a year, month (1-12) and day, or null when the day does not exist. */
