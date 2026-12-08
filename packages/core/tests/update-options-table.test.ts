@@ -97,6 +97,7 @@ const RENDER_SAMPLES: Record<string, { value: unknown; context?: Partial<GridOpt
   treeShowChildCount: { value: true, context: tree },
   treeIndentPx: { value: 40, context: tree },
   treeExpandAllControl: { value: 'toolbar', context: tree },
+  treeToggleLabel: { value: () => 'X', context: tree },
   localeText: { value: { searchPlaceholder: 'Zoek…' }, context: { globalSearch: true } },
   find: { value: true },
   rowGroupPanelShow: { value: 'always' },
@@ -124,6 +125,10 @@ describe('OPTION_EFFECT', () => {
   it('classifies filterPanel and layoutToggle as render options', () => {
     expect(OPTION_EFFECT?.filterPanel).toBe('render');
     expect(OPTION_EFFECT?.layoutToggle).toBe('render');
+  });
+
+  it('classifies treeToggleLabel as a render option (the toggle names are built while rendering)', () => {
+    expect(OPTION_EFFECT?.treeToggleLabel).toBe('render');
   });
 
   it('has a test sample for every render option', () => {
