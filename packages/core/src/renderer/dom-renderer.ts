@@ -105,14 +105,9 @@ import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-contr
 import { PaginationView } from './pagination-view.js';
 import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
-import {
-  CHEVRON_ICON,
-  DRAG_ICON,
-  FILTER_ICON,
-  MENU_ICON,
-  SEARCH_ICON,
-  svgIcon,
-} from './svg-icon.js';
+import { RowAnimator } from './row-animator.js';
+import { RowDragController } from './row-drag.js';
+import { CHEVRON_ICON, FILTER_ICON, MENU_ICON, SEARCH_ICON, svgIcon } from './svg-icon.js';
 import {
   computeScrollStretch,
   contentToScrollOffset,
@@ -545,6 +540,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private cellRange!: CellRangeView<TData>;
   /** The fill handle on the selected block (`cellSelection.handle`). */
   private fillHandle!: FillHandleView<TData>;
+  /** `ColDef.rowDrag`: the row grips, their pointer drag and Alt+Arrow moves. */
+  private rowDrag!: RowDragController<TData>;
   private searchBoxEl: HTMLDivElement | null = null;
   private searchInputEl: HTMLInputElement | null = null;
   private searchClearBtn: HTMLButtonElement | null = null;
@@ -745,8 +742,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private filterInertEls: HTMLElement[] = [];
   private filterOutsideListening = false;
   private filterPanelBtn: HTMLButtonElement | null = null;
-  /** `animateRows`: running row animations, cancelled by the next render. */
-  private rowAnimations: Animation[] = [];
+  /** `animateRows`: slides moved rows to their new place after a render. */
+  private rowAnimator!: RowAnimator;
   /** Placeholder rows shown while loading (`loadingSkeleton`). */
   private skeletonEls: HTMLElement[] = [];
   /**
@@ -935,6 +932,29 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyCellPosition: (target) => this.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
       syncFillHandle: (bounds) => this.fillHandle.sync(bounds),
+    });
+    this.rowDrag = new RowDragController<TData>(this.ctx, {
+      getRowDragBlockedReason: () => this.callbacks.getRowDragBlockedReason(),
+      onRowDragEnd: (rowId, fromIndex, toIndex) =>
+        this.callbacks.onRowDragEnd(rowId, fromIndex, toIndex),
+      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
+      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
+      getApi: () => this.callbacks.getApi(),
+      bodyViewportEl: this.bodyViewportEl,
+      rowPool: this.rowPool,
+      isPageScroll: () => this.pageScroll,
+      findBodyCell: (rowId, colId) => this.findBodyCell(rowId, colId),
+      setOwnTabStop: (target) => this.setOwnTabStop(target),
+      suppressNextRowClick: () => this.suppressNextRowClick(),
+    });
+    this.rowAnimator = new RowAnimator({
+      isAnimateRows: () => this.callbacks.isAnimateRows(),
+      hasExpandedRows: () => this.callbacks.hasExpandedRows(),
+      bodyViewportEl: this.bodyViewportEl,
+      overlayEl: this.overlayEl,
+      rowPool: this.rowPool,
+      renderedRowIds: () => this.renderedRowIds,
+      isEditing: () => this.cellEditor.current !== null,
     });
     this.cellRange.attachListeners();
     this.attachRowClickSuppression();
@@ -3641,7 +3661,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     mode: RenderBodyMode = 'full',
   ): SuspendedEdit | null {
     this.removeSkeletonRows();
-    const flipFrom = this.captureRowPositions(mode);
+    const flipFrom = this.rowAnimator.captureRowPositions(mode);
     // Capture scroll & focused body element before re-rendering so live updates stay seamless
     let prevScrollTop = this.pendingScrollTop ?? this.getBodyScrollTop();
     if (this.galleryAnchorRow !== null) {
@@ -3893,7 +3913,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           // Sorting and filtering block row dragging (and clearing them unblocks it)
           if (hasRowDrag) {
             const grip = rowEl.querySelector<HTMLButtonElement>('.st-row-drag-handle');
-            if (grip) this.syncRowDragHandle(grip, rowDragBlocked);
+            if (grip) this.rowDrag.syncRowDragHandle(grip, rowDragBlocked);
           }
           const toggleBtn = rowEl.querySelector<HTMLButtonElement>('.st-detail-toggle-btn');
           if (toggleBtn) {
@@ -4024,7 +4044,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Rows may have left, been rebuilt or reused: the mark goes where focus is now
     this.syncActiveCell(document.activeElement);
     if (this.findState) this.syncFindHighlights();
-    if (flipFrom) this.animateRowMoves(flipFrom);
+    if (flipFrom) this.rowAnimator.animateRowMoves(flipFrom);
 
     return suspended;
   }
@@ -4410,35 +4430,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   /**
-   * Marks a row drag grip disabled, with the reason as its tooltip, while sorting, filtering
-   * or grouping blocks managed row dragging.
-   */
-  private syncRowDragHandle(btn: HTMLButtonElement, blocked: string | null): void {
-    if (blocked) {
-      btn.setAttribute('aria-disabled', 'true');
-      btn.title = blocked;
-    } else {
-      btn.removeAttribute('aria-disabled');
-      btn.title = this.t('rowDragHandle');
-    }
-  }
-
-  /** The grip of a `rowDrag` cell. */
-  private createRowDragHandle(rowId: string): HTMLButtonElement {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'st-row-drag-handle';
-    btn.tabIndex = -1;
-    btn.replaceChildren(svgIcon(DRAG_ICON));
-    btn.setAttribute('aria-label', this.t('rowDragHandle'));
-    this.syncRowDragHandle(btn, this.callbacks.getRowDragBlockedReason());
-    btn.addEventListener('pointerdown', (e) => this.startRowDrag(rowId, e));
-    // A click on the grip is not a row click (selection, expand)
-    btn.addEventListener('click', (e) => e.stopPropagation());
-    return btn;
-  }
-
-  /**
    * Gallery: the arrow keys move between cards, Left/Right to the previous or next card and
    * Up/Down a line of cards, keeping the field. Returns true when handled.
    */
@@ -4496,265 +4487,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     event.preventDefault();
     next.focus();
     return true;
-  }
-
-  /**
-   * Alt+Arrow Up/Down on a cell with a `rowDrag` grip (or on the grip): moves the row one
-   * place and keeps focus on the moved row. Returns true when handled.
-   */
-  private handleRowDragKeys(event: KeyboardEvent): boolean {
-    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return false;
-    if (event.ctrlKey || event.metaKey || event.shiftKey) return false;
-    const target = event.target as HTMLElement | null;
-    // In an editor or form control, Alt/Option+arrows belong to it (caret, select list)
-    if (target?.closest('input, select, textarea, .st-cell-editing')) return false;
-    const cell = target?.closest<HTMLElement>('.st-cell[data-st-row-index]');
-    const rowId = cell?.closest<HTMLElement>('.st-row')?.dataset.stRowId;
-    const entry = rowId !== undefined ? this.rowPool.get(rowId) : undefined;
-    // Any cell of a row with a grip (often in a narrow column of its own)
-    const handle = entry?.linkedRows
-      .map((r) => r.querySelector<HTMLButtonElement>('.st-row-drag-handle'))
-      .find(Boolean);
-    if (!cell || !handle) return false;
-    event.preventDefault();
-    event.stopPropagation();
-    if (this.callbacks.getRowDragBlockedReason()) {
-      this.announce(this.callbacks.getRowDragBlockedReason()!);
-      return true;
-    }
-    const rows = this.callbacks.getDisplayedRows();
-    const from = Number(cell.dataset.stRowIndex);
-    const node = rows[from];
-    const to = from + (event.key === 'ArrowUp' ? -1 : 1);
-    if (!node || to < 0 || to >= rows.length) return true;
-    const colId = cell.dataset.stColId!;
-    const onHandle = target?.classList.contains('st-row-drag-handle') ?? false;
-    this.callbacks.onRowDragEnd(node.id, from, to);
-    const moved = this.findBodyCell(node.id, colId);
-    if (moved) {
-      const focusEl = onHandle
-        ? moved.querySelector<HTMLButtonElement>('.st-row-drag-handle')
-        : (moved as HTMLElement);
-      if (!onHandle) {
-        this.keyboardNav.setPosition({ rowIndex: to, colIndex: Number(moved.dataset.stColIndex) });
-        this.setOwnTabStop(moved as HTMLElement);
-      }
-      focusEl?.focus({ preventScroll: true });
-    }
-    return true;
-  }
-
-  /**
-   * Pointer drag of a row by its grip: a ghost follows the pointer, a line shows where the
-   * row goes, the body scrolls near its edges, Escape cancels. Rows are found by their
-   * position on screen, so recycled (virtual) rows don't matter.
-   */
-  private startRowDrag(rowId: string, down: PointerEvent): void {
-    if (down.button !== 0) return;
-    down.preventDefault();
-    down.stopPropagation();
-    if (this.callbacks.getRowDragBlockedReason()) return;
-    const rows = this.callbacks.getDisplayedRows();
-    const fromIndex = rows.findIndex((n) => n.id === rowId);
-    if (fromIndex < 0) return;
-    const handle = down.currentTarget as HTMLElement;
-    const startY = down.clientY;
-    let started = false;
-    let boundary = fromIndex;
-    let ghost: HTMLDivElement | null = null;
-    let line: HTMLDivElement | null = null;
-    let autoScrollRaf: number | null = null;
-    let lastY = startY;
-
-    const sourceEls = () => this.rowPool.get(rowId)?.linkedRows ?? [];
-    const boundaryAt = (clientY: number): number => {
-      const entries = [...this.rowPool.values()].sort((a, b) => a.rowIdx - b.rowIdx);
-      let best = -1;
-      for (const entry of entries) {
-        const el = entry.centerEl ?? entry.leftEl ?? entry.rightEl;
-        if (!el) continue;
-        const r = el.getBoundingClientRect();
-        if (clientY < r.top + r.height / 2) return entry.rowIdx;
-        best = entry.rowIdx + 1;
-      }
-      return best < 0 ? fromIndex : best;
-    };
-    const placeLine = () => {
-      if (!line) return;
-      const vp = this.bodyViewportEl.getBoundingClientRect();
-      const entry = [...this.rowPool.values()].find((e) => e.rowIdx === boundary);
-      const prev = [...this.rowPool.values()].find((e) => e.rowIdx === boundary - 1);
-      const ref = (entry ?? prev)?.centerEl ?? (entry ?? prev)?.leftEl;
-      if (!ref) return;
-      const r = ref.getBoundingClientRect();
-      const y = entry ? r.top : r.bottom;
-      line.style.top = `${Math.round(Math.min(Math.max(y, vp.top), vp.bottom)) - 1}px`;
-      line.style.left = `${Math.round(vp.left)}px`;
-      line.style.width = `${Math.round(vp.width)}px`;
-    };
-    const autoScroll = () => {
-      autoScrollRaf = null;
-      if (!started) return;
-      const vp = this.bodyViewportEl.getBoundingClientRect();
-      const top = Math.max(vp.top, 0);
-      const bottom = Math.min(vp.bottom, window.innerHeight);
-      const edge = 40;
-      let dy = 0;
-      if (lastY < top + edge) dy = -Math.ceil((top + edge - lastY) / 4);
-      else if (lastY > bottom - edge) dy = Math.ceil((lastY - (bottom - edge)) / 4);
-      if (dy !== 0) {
-        if (this.pageScroll) window.scrollBy(0, dy);
-        else this.bodyViewportEl.scrollTop += dy;
-        boundary = boundaryAt(lastY);
-        placeLine();
-      }
-      autoScrollRaf = requestAnimationFrame(autoScroll);
-    };
-    const onMove = (e: PointerEvent) => {
-      lastY = e.clientY;
-      if (!started) {
-        if (Math.abs(e.clientY - startY) < 4) return;
-        started = true;
-        this.rootEl.classList.add('st-row-dragging-active');
-        for (const el of sourceEls()) el.classList.add('st-row-drag-source');
-        ghost = document.createElement('div');
-        ghost.className = 'st-row-drag-ghost';
-        ghost.textContent = this.rowDragLabel(rows[fromIndex]!);
-        this.rootEl.appendChild(ghost);
-        line = document.createElement('div');
-        line.className = 'st-row-drop-line';
-        this.rootEl.appendChild(line);
-        autoScrollRaf = requestAnimationFrame(autoScroll);
-      }
-      if (ghost) {
-        ghost.style.left = `${e.clientX + 12}px`;
-        ghost.style.top = `${e.clientY - 14}px`;
-      }
-      boundary = boundaryAt(e.clientY);
-      placeLine();
-    };
-    const finish = (commit: boolean) => {
-      this.activeGestures.delete(cancelGesture);
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onCancel);
-      window.removeEventListener('keydown', onKey, true);
-      if (autoScrollRaf !== null) cancelAnimationFrame(autoScrollRaf);
-      autoScrollRaf = null;
-      ghost?.remove();
-      line?.remove();
-      this.rootEl.classList.remove('st-row-dragging-active');
-      for (const el of sourceEls()) el.classList.remove('st-row-drag-source');
-      if (!commit || !started || this.destroyed) return;
-      const toIndex = boundary > fromIndex ? boundary - 1 : boundary;
-      if (toIndex !== fromIndex) this.callbacks.onRowDragEnd(rowId, fromIndex, toIndex);
-      // The drag ends with a click on whatever is under the pointer: not a row click
-      this.suppressNextRowClick();
-    };
-    const onUp = () => finish(true);
-    const onCancel = () => finish(false);
-    /** Ends the drag without moving the row; destroy() calls it for a drag in progress. */
-    const cancelGesture = () => finish(false);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      finish(false);
-    };
-    const signal = this.lifetime.signal;
-    window.addEventListener('pointermove', onMove, { signal });
-    window.addEventListener('pointerup', onUp, { signal });
-    window.addEventListener('pointercancel', onCancel, { signal });
-    window.addEventListener('keydown', onKey, { capture: true, signal });
-    this.activeGestures.add(cancelGesture);
-    handle.focus({ preventScroll: true });
-  }
-
-  /** Text of the drag ghost: the row's first value that has text. */
-  private rowDragLabel(node: RowNode<TData>): string {
-    const api = this.callbacks.getApi();
-    for (const col of this.callbacks.getDisplayedColumnsFlat()) {
-      if (isUtilityColumn(col)) continue;
-      const text = getFormattedCellValue(node, col, getRawCellValue(node, col, api), api);
-      if (text) return text;
-    }
-    return this.t('rowDragHandle');
-  }
-
-  /**
-   * `animateRows`: where each rendered row is on screen before a render that can move rows
-   * (sort, filter, new data), keyed by row id. `null` when there is nothing to animate:
-   * scrolling, expanding, no rows, reduced motion, an open detail panel or an editor.
-   */
-  private captureRowPositions(
-    mode: RenderBodyMode,
-  ): Map<string, { top: number; left: number }> | null {
-    // A new render cancels the previous animations; rows were measured where they are now
-    for (const a of this.rowAnimations) a.cancel();
-    this.rowAnimations = [];
-    if (mode === 'scroll' || mode === 'expand' || this.rowPool.size === 0) return null;
-    if (!this.callbacks.isAnimateRows() || !this.overlayEl.hidden) return null;
-    if (this.callbacks.hasExpandedRows() || this.cellEditor.current) return null;
-    if (typeof Element === 'undefined' || typeof Element.prototype.animate !== 'function') {
-      return null;
-    }
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
-    const tops = new Map<string, { top: number; left: number }>();
-    for (const entry of this.rowPool.values()) {
-      const el = entry.centerEl ?? entry.leftEl ?? entry.rightEl;
-      if (!el?.isConnected) continue;
-      const r = el.getBoundingClientRect();
-      tops.set(entry.rowId, { top: r.top, left: r.left });
-    }
-    return tops.size > 0 ? tops : null;
-  }
-
-  /**
-   * Slides rows that moved from their old to their new place (all zones of a row together),
-   * and fades in rows that came into view, when some rows stayed (not a page change).
-   */
-  private animateRowMoves(from: Map<string, { top: number; left: number }>): void {
-    const maxShift = Math.max(this.bodyViewportEl.clientHeight, 400) * 1.5;
-    const moves: Array<[HTMLElement[], number, number]> = [];
-    const entering: HTMLElement[][] = [];
-    // In display order: reused rows keep their place in the pool from earlier renders
-    for (const rowId of this.renderedRowIds) {
-      const entry = this.rowPool.get(rowId);
-      if (!entry) continue;
-      const el = entry.centerEl ?? entry.leftEl ?? entry.rightEl;
-      if (!el) continue;
-      const before = from.get(entry.rowId);
-      if (before === undefined) {
-        entering.push(entry.linkedRows);
-        continue;
-      }
-      const now = el.getBoundingClientRect();
-      const delta = before.top - now.top;
-      // Gallery cards also move sideways
-      const dx = before.left - now.left;
-      if ((Math.abs(delta) >= 1 || Math.abs(dx) >= 1) && Math.abs(delta) <= maxShift) {
-        moves.push([entry.linkedRows, delta, dx]);
-      }
-    }
-    // Nothing stayed in view (a page change, a new data set): no animation
-    if (entering.length > 0 && entering.length === this.rowPool.size) return;
-    const timing: KeyframeAnimationOptions = {
-      duration: 260,
-      easing: 'cubic-bezier(0.2, 0, 0, 1)',
-    };
-    for (const [els, delta, dx] of moves) {
-      // Rows only move down or up (pinned zones line up); cards in a gallery move both ways
-      const from = dx ? `translate(${dx}px, ${delta}px)` : `translateY(${delta}px)`;
-      const to = dx ? 'translate(0, 0)' : 'translateY(0)';
-      for (const el of els) {
-        this.rowAnimations.push(el.animate([{ transform: from }, { transform: to }], timing));
-      }
-    }
-    for (const els of entering) {
-      for (const el of els) {
-        this.rowAnimations.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 }));
-      }
-    }
   }
 
   private createPooledRow(
@@ -6315,7 +6047,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     // ColDef.rowDrag: a grip that drags the row to another place (Alt+Arrow keys too)
     if (col.rowDrag && !node.isGroupRow && !cell.querySelector(':scope > .st-row-drag-handle')) {
-      cell.prepend(this.createRowDragHandle(node.id));
+      cell.prepend(this.rowDrag.createRowDragHandle(node.id));
     }
 
     const displayText =
@@ -6923,7 +6655,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
     if (this.handleHeaderCellKeys(event)) return;
     if (this.handleGalleryKeys(event)) return;
-    if (this.handleRowDragKeys(event)) return;
+    if (this.rowDrag.handleRowDragKeys(event)) return;
     if (this.handleRowLinkKeys(event)) return;
     if (this.handleActionCellKeys(event)) return;
     if (this.checkboxCells.handleKeys(event)) return;
