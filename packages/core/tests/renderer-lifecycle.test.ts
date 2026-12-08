@@ -92,9 +92,9 @@ describe('renderer lifecycle: gestures end with destroy()', () => {
     handle.dispatchEvent(pointer('pointerdown', 200));
     window.dispatchEvent(pointer('pointermove', 230));
     expect(frames.size).toBeGreaterThan(0);
+    onColumnResized.mockClear();
 
     api.destroy();
-    onColumnResized.mockClear();
 
     expect(frames.size).toBe(0);
     flushFrames();
@@ -124,7 +124,8 @@ describe('renderer lifecycle: gestures end with destroy()', () => {
   });
 
   it('a touch hold on a header that is still pending does not start a drag after destroy', () => {
-    vi.useFakeTimers();
+    // Timers only: the frames stay with the spies above
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const onColumnMoved = vi.fn();
     const { el, api } = setup({ onColumnMoved });
     header(el, 'id').dispatchEvent(pointer('pointerdown', 10, { pointerType: 'touch' }));
@@ -251,5 +252,59 @@ describe('renderer lifecycle: component destroy errors are logged', () => {
     expect(error.mock.calls.flat().some((a) => a instanceof Error && a.message === 'boom 2')).toBe(
       true,
     );
+  });
+  it('logs a throwing editor destroy with its row and column', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const adapter: ComponentMountAdapter = {
+      canMount: () => false,
+      mount: () => ({ destroy: () => {} }),
+      canMountEditor: (editor) => editor === 'framework-editor',
+      mountEditor: () => ({
+        destroy: () => {
+          throw new Error('editor boom');
+        },
+      }),
+    };
+    const { api } = setup({
+      componentMountAdapter: adapter,
+      columnDefs: [
+        { field: 'id' },
+        { field: 'name', editable: true, cellEditor: { component: 'framework-editor' } },
+      ],
+    });
+    api.startEditingCell({ rowId: '1', colId: 'name' });
+    api.stopEditing(true);
+
+    expect(error).toHaveBeenCalledTimes(1);
+    const [, context, err] = error.mock.calls[0]!;
+    expect(context).toEqual({ rowId: '1', colId: 'name' });
+    expect((err as Error).message).toBe('editor boom');
+    api.destroy();
+  });
+
+  it('logs a throwing detail component destroy with its row', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const adapter: ComponentMountAdapter = {
+      canMount: () => false,
+      mount: () => ({ destroy: () => {} }),
+      canMountDetail: (renderer) => renderer === 'framework-detail',
+      mountDetail: () => ({
+        destroy: () => {
+          throw new Error('detail boom');
+        },
+      }),
+    };
+    const { api } = setup({
+      componentMountAdapter: adapter,
+      masterDetail: true,
+      detailCellRenderer: 'framework-detail' as never,
+    });
+    api.setRowExpanded('2', true);
+
+    expect(() => api.destroy()).not.toThrow();
+    expect(error).toHaveBeenCalledTimes(1);
+    const [, context, err] = error.mock.calls[0]!;
+    expect(context).toEqual({ rowId: '2' });
+    expect((err as Error).message).toBe('detail boom');
   });
 });

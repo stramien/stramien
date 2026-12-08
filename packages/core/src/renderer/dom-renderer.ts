@@ -8515,6 +8515,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (const [key, handle] of this.mountedHandleMap) this.safeDestroy(handle, 'cell', key);
     this.mountedHandleMap.clear();
 
+    // Details through their rows first, so a failing destroy is logged with its row id
+    for (const entry of this.rowPool.values()) {
+      if (!entry.detailHandle) continue;
+      this.safeDestroy(entry.detailHandle, 'detail', entry.rowId);
+      this.mountedDetailHandles.delete(entry.detailHandle);
+      entry.detailHandle = null;
+    }
     for (const handle of this.mountedDetailHandles) this.safeDestroy(handle, 'detail');
     this.mountedDetailHandles.clear();
 
