@@ -3501,6 +3501,11 @@
       display: none;
     }
 
+    /* Nor the multi-sort badge next to the sort indicator: the label goes first */
+    .st-header-narrow .st-sort-order {
+      display: none;
+    }
+
     /* An active filter then shows on the menu button */
     .st-header-narrow
       > .st-header-actions:has(> .st-filter-btn.st-active:not([aria-expanded="true"]))

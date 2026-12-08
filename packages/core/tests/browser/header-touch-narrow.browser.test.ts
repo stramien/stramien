@@ -88,7 +88,7 @@ describe('narrow headers on a touch screen', () => {
     expect(matchMedia('(pointer: coarse)').matches).toBe(true);
   });
 
-  it('every label keeps at least two characters, sorted or not', async () => {
+  it('every label keeps at least two characters, sorted, multi-sorted or not', async () => {
     const { api, el, header } = setup();
     await headersReady(el);
     for (const col of columnDefs) {
@@ -101,6 +101,22 @@ describe('narrow headers on a touch screen', () => {
       api.setSortModel([{ colId: col.field!, sort: 'asc' }]);
       await expect.poll(() => header(col.field!).getAttribute('aria-sort')).toBe('ascending');
       expect(labelReadable(header(col.field!)), `${col.headerName} sorted`).toBe(true);
+    }
+    // A multi-sort: narrow headers leave out the order badge rather than the label
+    api.setSortModel(columnDefs.map((c) => ({ colId: c.field!, sort: 'desc' as const })));
+    await expect.poll(() => header('id').getAttribute('aria-sort')).toBe('descending');
+    for (const col of columnDefs) {
+      const h = header(col.field!);
+      expect(labelReadable(h), `${col.headerName} multi-sorted`).toBe(true);
+      // Nothing in the label side runs under the buttons
+      const content = q(h, '.st-header-sort-btn').getBoundingClientRect();
+      const actions = q(h, '.st-header-actions').getBoundingClientRect();
+      expect(content.right, col.headerName).toBeLessThanOrEqual(actions.left + 0.5);
+      for (const part of h.querySelectorAll('.st-sort-indicator, .st-sort-order')) {
+        const box = part.getBoundingClientRect();
+        if (box.width > 0)
+          expect(box.right, col.headerName).toBeLessThanOrEqual(actions.left + 0.5);
+      }
     }
   });
 
