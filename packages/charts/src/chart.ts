@@ -668,17 +668,23 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     const isPie = model.type === 'pie' || model.type === 'donut';
     const items = isPie
       ? model.categories.map((cat, i) => ({
-          id: cat,
+          // By position: a real category can have the same text as the "Other" slice
+          id: String(i),
           label: cat,
           color: seriesColorVar(i),
           toggleable: false,
-          active: model.hasFilterSelection && model.activeCategories.has(cat),
+          datum: model.series[0]?.datums[i] ?? undefined,
+          active:
+            model.hasFilterSelection &&
+            !model.series[0]?.datums[i]?.isOther &&
+            model.activeCategories.has(cat),
         }))
       : model.series.map((s) => ({
           id: s.id,
           label: s.label,
           color: seriesColorVar(s.colorIndex, s.colorOverride),
           toggleable: model.series.length > 1,
+          datum: undefined,
           active: false,
         }));
 
@@ -738,8 +744,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
           !isPie || !this.options.api || (this.options.clickAction ?? 'none') === 'none';
         if (!btn.disabled) {
           btn.addEventListener('click', (e) => {
-            const datum = model.series[0]?.datums.find((d) => d?.category === item.id);
-            if (datum) this.handleActivateDatum(datum, e);
+            if (item.datum) this.handleActivateDatum(item.datum, e);
           });
         }
       }
@@ -830,7 +835,8 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     if (action === 'filter') {
       const colId = this.lastModel?.categoryColId;
       if (!colId) return;
-      if (this.lastLocale && datum.category === this.lastLocale.chartOther) return;
+      // The rest of a pie: many categories, so no one category to filter to
+      if (datum.isOther) return;
       const current = api.getFilterModel()[colId];
       const alreadyActive =
         this.lastModel?.hasFilterSelection && this.lastModel.activeCategories.has(datum.category);

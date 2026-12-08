@@ -131,9 +131,9 @@ import { StramienChartComponent } from '@stramien/angular/charts';
 | `category` | `string` | first text column | Column id or field to plot by. |
 | `values` | `Array<string \| ChartSeriesDef>` | see below | The columns to plot. For `scatter` the first is X and the second Y. |
 | `xField` / `yField` / `sizeField` | `string` | | Columns of a `scatter` chart: X, Y and the size of the points. |
-| `stacked` | `boolean` | `false` | Stack the series of a `column`, `bar` or `area` chart. |
+| `stacked` | `boolean` | `false` | Stack the series of a `column`, `bar` or `area` chart. Positive values stack up from zero and negative values down from it. |
 | `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| 'none'` | the column's `aggFunc`, else `'sum'` | How rows with the same category become one value. |
-| `maxSlices` | `number` | `8` | Slices of a `pie` or `donut` before the rest becomes "Other". |
+| `maxSlices` | `number` | `8` | Slices of a `pie` or `donut` before the rest becomes "Other" (its datum has `isOther: true`). |
 | `title` / `subtitle` | `string` | | Shown above the chart, and in exported images. |
 | `legend` | `boolean` | on with several series, and for pie and donut | |
 | `gridlines` | `boolean` | `true` | |
@@ -141,7 +141,7 @@ import { StramienChartComponent } from '@stramien/angular/charts';
 | `height` | `number` | height of the container, else `240` | In pixels. |
 | `theme` | `'auto' \| 'light' \| 'dark' \| 'inherit'` | the grid's theme | For a chart outside a grid. |
 | `clickAction` | `'none' \| 'filter' \| 'select'` | `'none'` | What a click (or Enter) on a bar, slice or point does to the grid. See [Clicking a chart](#clicking-a-chart). |
-| `onDatumClick` | `(event) => void` | | Called with `{ datum, chart, event }` for a click or Enter on a bar, slice or point. `datum` has the category, value, the rows behind it (`rows`, `rowIds`) and more. |
+| `onDatumClick` | `(event) => void` | | Called with `{ datum, chart, event }` for a click or Enter on a bar, slice or point. `datum` has the category, value, the rows behind it (`rows`, `rowIds`) and more; `isOther` is `true` on the "Other" slice of a pie or donut. |
 | `ariaLabel` | `string` | the title | Name of the chart for screen readers. |
 | `emptyMessage` | `string` | "No numeric data to plot" | |
 | `localeText` | `Partial<ChartLocaleText>` | | Replaces chart texts. See [Translations](#translations). |
@@ -177,7 +177,7 @@ A category column with `dataType: 'date'` is plotted in time order, whatever the
 
 ### Clicking a chart
 
-With `clickAction: 'filter'`, a click on a bar, slice or point filters the grid to that category, using the column's own filter (set, text or date). The chart keeps showing the other categories with the chosen one highlighted. A second click on it clears the filter. A date category filters to its first and last day with an "in range" date filter: one day, or a whole month or year when the column's `valueFormatter` groups dates that way. Labels whose days interleave, such as weekdays or hours, filter by the label instead. The bar of empty cells (labelled —) filters to the blanks. The "Other" slice of a pie or donut does not filter.
+With `clickAction: 'filter'`, a click on a bar, slice or point filters the grid to that category, using the column's own filter (set, text or date). The chart keeps showing the other categories with the chosen one highlighted. A second click on it clears the filter. A date category filters to its first and last day with an "in range" date filter: one day, or a whole month or year when the column's `valueFormatter` groups dates that way. Labels whose days interleave, such as weekdays or hours, filter by the label instead. The bar of empty cells (labelled —) filters to the blanks. The "Other" slice of a pie or donut does not filter. A real category with the same text does.
 
 With `clickAction: 'select'`, a click selects the rows behind the bar, slice or point, and fires `selectionChanged` once. A second click clears the selection. The grid needs `rowSelection`.
 
@@ -187,7 +187,7 @@ A scatter chart draws a point for each row, at the values of `xField` and `yFiel
 
 ### Large data
 
-Rows with the same category are aggregated, so a chart of 100,000 rows by region is a handful of bars. A chart with more categories than fit draws a sample: at most 300 bars, or 1,200 points of a line, area or scatter chart. The sample keeps the lowest and highest values of each stretch, so the shape stays. The chart then says "Showing 300 of 12,000 points" below the plot, and in an exported image.
+Rows with the same category are aggregated, so a chart of 100,000 rows by region is a handful of bars. A chart with more categories than fit draws a sample: at most 300 bars, or 1,200 points of a line, area or scatter chart. The sample of a line or area chart keeps the lowest and highest values of each stretch, so the shape stays. The sample of a scatter chart spreads evenly over the rows and always keeps the points with the lowest and highest X and Y, so outliers stay. Rows without an X or a Y are not counted as points. The chart then says "Showing 300 of 12,000 points" below the plot, and in an exported image.
 
 ## The chart panel (`gridCharts`)
 

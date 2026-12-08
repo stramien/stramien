@@ -38,7 +38,7 @@ export function bindDatumInteraction<TData>(
   if (ctx.interactive) el.classList.add('st-chart-datum-clickable');
 
   if (ctx.model.hasFilterSelection) {
-    const active = ctx.model.activeCategories.has(datum.category);
+    const active = !datum.isOther && ctx.model.activeCategories.has(datum.category);
     el.classList.toggle('is-active', active);
     el.classList.toggle('is-dimmed', !active);
   }

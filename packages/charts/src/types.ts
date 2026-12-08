@@ -47,6 +47,12 @@ export interface ChartDatum<TData = Record<string, unknown>> {
   rows: TData[];
   /** Grid row ids represented by this datum (empty for plain `data` arrays). */
   rowIds: string[];
+  /**
+   * `true` on the slice of a pie or donut that adds up the categories beyond `maxSlices`
+   * (labelled with the locale's `chartOther`). Not set on a real category, even one whose
+   * text is the same. Clicking this slice does not filter the grid.
+   */
+  isOther?: boolean;
 }
 
 export interface ChartDatumClickEvent<TData = Record<string, unknown>> {

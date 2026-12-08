@@ -353,6 +353,40 @@ function downsampleIndices(length: number, maxPoints: number): number[] {
   return indices;
 }
 
+interface ScatterCandidate {
+  /** Index of the row in the nodes the chart reads. */
+  idx: number;
+  x: number;
+  y: number;
+}
+
+/**
+ * Samples the points of a scatter chart: an even spread over the rows, plus the points with
+ * the lowest and highest x and y, so that outliers and the range of both axes stay. Returns
+ * them in row order, at most `maxPoints`.
+ */
+function sampleScatterCandidates(
+  points: ScatterCandidate[],
+  maxPoints: number,
+): ScatterCandidate[] {
+  if (points.length <= maxPoints) return points;
+  let minX = 0;
+  let maxX = 0;
+  let minY = 0;
+  let maxY = 0;
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i]!;
+    if (p.x < points[minX]!.x) minX = i;
+    if (p.x > points[maxX]!.x) maxX = i;
+    if (p.y < points[minY]!.y) minY = i;
+    if (p.y > points[maxY]!.y) maxY = i;
+  }
+  const extremes = new Set([minX, maxX, minY, maxY]);
+  const keep = new Set(downsampleIndices(points.length, maxPoints - extremes.size));
+  for (const i of extremes) keep.add(i);
+  return [...keep].sort((a, b) => a - b).map((i) => points[i]!);
+}
+
 function downsampleMinMaxIndices(values: Array<number | null>, maxPoints: number): number[] {
   const n = values.length;
   if (n <= maxPoints) return Array.from({ length: n }, (_, i) => i);
@@ -697,17 +731,7 @@ function extractFromNodes<TData>(
     seriesDefs = resolved.seriesDefs;
   } else {
     categoryMeta = pickCategory(options, metas, nodes, api);
-    const tentativeSeries = resolveNormalizedSeries(
-      options,
-      metas,
-      nodes,
-      null,
-      categoryMeta?.colId,
-    );
-    seriesDefs =
-      tentativeSeries.length > 0
-        ? tentativeSeries
-        : resolveNormalizedSeries(options, metas, nodes, null, categoryMeta?.colId);
+    seriesDefs = resolveNormalizedSeries(options, metas, nodes, null, categoryMeta?.colId);
   }
 
   if (type === 'scatter') {
@@ -850,6 +874,7 @@ function extractFromNodes<TData>(
           value: Math.max(0, value),
           rows: b.rows,
           rowIds: b.rowIds,
+          isOther: false,
         };
       })
       .filter((s) => Number.isFinite(s.value) && s.value > 0)
@@ -871,6 +896,7 @@ function extractFromNodes<TData>(
           value: otherValue,
           rows: otherRows,
           rowIds: otherRowIds,
+          isOther: true,
         },
       ];
     }
@@ -905,6 +931,7 @@ function extractFromNodes<TData>(
       percentage: (s.value / totalValue) * 100,
       rows: s.rows,
       rowIds: s.rowIds,
+      ...(s.isOther ? { isOther: true } : {}),
     }));
 
     return {
@@ -1080,15 +1107,18 @@ function extractScatterModel<TData>(
   const rawPoints: ExtractedScatterPoint<TData>[] = [];
   const groupColorMap = new Map<string, number>();
 
-  const indices = downsampleIndices(nodes.length, MAX_UNAGGREGATED_POINTS);
-  for (const idx of indices) {
+  // Only rows with both an x and a y can be drawn; more of them than fit are sampled
+  const drawable: ScatterCandidate[] = [];
+  for (let idx = 0; idx < nodes.length; idx++) {
     const node = nodes[idx]!;
-    const xRaw = xMeta ? xMeta.nodeToRaw(node) : idx + 1;
-    const yRaw = yMeta ? yMeta.nodeToRaw(node) : undefined;
-    const x = toFiniteNumber(xRaw);
-    const y = toFiniteNumber(yRaw);
-    if (x === null || y === null) continue;
+    const x = toFiniteNumber(xMeta ? xMeta.nodeToRaw(node) : idx + 1);
+    const y = toFiniteNumber(yMeta ? yMeta.nodeToRaw(node) : undefined);
+    if (x !== null && y !== null) drawable.push({ idx, x, y });
+  }
+  const picked = sampleScatterCandidates(drawable, MAX_UNAGGREGATED_POINTS);
 
+  for (const { idx, x, y } of picked) {
+    const node = nodes[idx]!;
     const sizeRaw = sizeMeta ? sizeMeta.nodeToRaw(node) : undefined;
     const size = sizeRaw !== undefined ? (toFiniteNumber(sizeRaw) ?? undefined) : undefined;
     const cat = categoryMeta
@@ -1184,6 +1214,8 @@ function extractScatterModel<TData>(
     totalValue: rawPoints.length,
     isEmpty: rawPoints.length === 0,
     sampled:
-      indices.length < nodes.length ? { shown: indices.length, total: nodes.length } : undefined,
+      rawPoints.length < drawable.length
+        ? { shown: rawPoints.length, total: drawable.length }
+        : undefined,
   };
 }
