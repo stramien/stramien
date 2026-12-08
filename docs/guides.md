@@ -697,7 +697,7 @@ With `cellSelection`, selecting two or more cells shows a small bar at the botto
 
 ## 21. Column Summaries in the Column Menu
 
-The column menu (⋮ in a header) starts with what the column holds: how many values, how many distinct and how many empty, and for number and date columns the lowest, highest and (numbers) average value, formatted like the column. It counts the rows that pass the filters and the search, and says so when they limit it. `api.getColumnInsights(colId)` returns it as data; `columnMenuInsights: false` leaves it out. Server-side rows have no summary, as the grid only sees one page.
+The column menu (⋮ in a header) starts with what the column holds: how many values, how many distinct and how many empty, and for number and date columns the lowest, highest and (numbers) average value, formatted like the column. A column counts as numbers when at least 90% of its values are numbers or text that is a number (`'12'`), by the same rule as the built-in `aggFunc`s, whatever its `dataType`. It counts the rows that pass the filters and the search, and says so when they limit it. `api.getColumnInsights(colId)` returns it as data; `columnMenuInsights: false` leaves it out. Server-side rows have no summary, as the grid only sees one page.
 
 ## 22. Animated Rows
 
