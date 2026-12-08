@@ -1979,7 +1979,8 @@
     background-color: var(--st-row-hover);
   }
 
-  .st-menu-item[aria-pressed="true"] {
+  .st-menu-item[aria-pressed="true"],
+  .st-menu-item[aria-checked="true"] {
     color: var(--st-accent);
     font-weight: 600;
   }

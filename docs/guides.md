@@ -848,7 +848,7 @@ Drag a column's header to move it. The drag starts once the pointer has moved a 
 
 Dropping a column among pinned columns pins it on that side; dropping a pinned column among the others unpins it. When the grid is too narrow to show pinned zones, a drag only reorders and keeps the column's pin.
 
-Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column's menu button and tell screen readers the new position. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
+Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column's menu button and tell screen readers the new position. Enter on the menu button opens the menu with focus on its first item; arrow keys, Home and End move through it, and Escape or Tab closes it and returns focus to the button. The filter popover works the same way: it opens with focus in its first value box, and Escape returns focus to the filter button. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
 
 ## 34. Excel Export
 
