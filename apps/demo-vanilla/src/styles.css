@@ -210,7 +210,7 @@ body {
   border-color: var(--st-border-strong);
 }
 
-.st-theme-blueprint .st-header {
+.st-theme-blueprint .st-header-root {
   border-bottom: 2px solid var(--st-border-strong);
 }
 

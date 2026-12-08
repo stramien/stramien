@@ -723,7 +723,7 @@ export function App() {
     >
       <header className="demo-page-header">
         <h1>Stramien — React Playground</h1>
-        <p>One grid library, eight demos. Each tab shows a different side of it.</p>
+        <p>One grid library, nine demos. Each tab shows a different side of it.</p>
       </header>
       <div className="demo-tabbar">
         <DemoTabs current={tab} />

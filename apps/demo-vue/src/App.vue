@@ -668,7 +668,7 @@ onBeforeUnmount(() => {
   <main class="page">
     <header class="demo-page-header">
       <h1>Stramien — Vue Playground</h1>
-      <p>One grid library, eight demos. Each tab shows a different side of it.</p>
+      <p>One grid library, nine demos. Each tab shows a different side of it.</p>
     </header>
     <div class="demo-tabbar">
     <nav ref="tabList" class="demo-tabs" aria-label="Demos">
