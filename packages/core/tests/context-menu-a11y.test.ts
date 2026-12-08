@@ -175,7 +175,7 @@ describe('menus: checked choices and visible disabled reasons', () => {
       columnDefs: [
         { field: 'team', rowGroup: true, enableRowGroup: true },
         { field: 'name', enablePivot: true },
-        { field: 'amount', aggFunc: 'sum', enableValue: true, allowedAggFuncs: ['sum', 'max'] },
+        { field: 'amount', aggFunc: 'max', enableValue: true, allowedAggFuncs: ['sum', 'max'] },
       ],
       pivotMode: true,
       pivotPanelShow: 'always',
@@ -189,12 +189,13 @@ describe('menus: checked choices and visible disabled reasons', () => {
     expect(
       items.map((b) => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-checked')]),
     ).toEqual([
-      ['Sum', 'menuitemradio', 'true'],
-      ['Max', 'menuitemradio', 'false'],
+      ['Sum', 'menuitemradio', 'false'],
+      ['Max', 'menuitemradio', 'true'],
     ]);
     expect(items.some((b) => b.hasAttribute('aria-pressed'))).toBe(false);
-    expect(document.activeElement).toBe(items[0]);
-    press('ArrowDown');
+    // Focus starts on the current choice; the arrows wrap around
     expect(document.activeElement).toBe(items[1]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items[0]);
   });
 });

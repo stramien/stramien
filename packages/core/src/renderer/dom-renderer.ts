@@ -4593,7 +4593,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (isUtilityColumn(col)) return false;
     const items = this.callbacks.getContextMenuItems(node, col, rowIndex);
     // Nothing to show (e.g. only separators): the browser's menu, and no selection change
-    if (!items || !items.some(isContextMenuEntry)) return false;
+    if (!items?.some(isContextMenuEntry)) return false;
 
     // Like a spreadsheet: a right-click outside the selected block selects the cell
     const range = this.callbacks.getCellRangeBounds();
@@ -8224,7 +8224,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       role: 'menu',
       label: trigger.getAttribute('aria-label') ?? col.headerName,
     });
-    list.querySelector<HTMLElement>('[aria-checked="true"], .st-menu-item')?.focus();
+    // The current choice, else the first (a selector list would match in document order)
+    (
+      list.querySelector<HTMLElement>('[aria-checked="true"]') ??
+      list.querySelector<HTMLElement>('.st-menu-item')
+    )?.focus();
   }
 
   /**
