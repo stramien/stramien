@@ -83,7 +83,16 @@ jsdom does no layout: every `getBoundingClientRect`, `clientHeight` and `offsetW
 - **Thresholds are a ratchet.** `coverage.thresholds` in `vitest.config.ts` sets lines, statements, branches and functions for each package. The run fails when a package drops below its numbers, and the error names the package glob, for example `Coverage for lines (92.10%) does not meet "packages/core/src/**" threshold (93%)`.
 - **Raising the ratchet.** When your change raises coverage, run `pnpm test:coverage` and `pnpm coverage:summary`, then set each number you improved to the new value rounded down to a whole percent. Rounding down leaves room for the small run-to-run differences V8 reports (a few hundredths of a percent). Commit the new thresholds with the tests that earned them.
 - **Do not lower a threshold** to get a change through. If coverage drops, add tests for the code you added or changed. The one exception: deleting well-tested code can lower the percentage on its own. Then lower only that package's number and say why in the pull request.
-- **CI** runs `pnpm test:coverage` in the `verify` job, after the library build, and adds the per-package table to the job summary.
+- **CI** runs `pnpm test:coverage` in the Node 24 `verify` job, after the library build, and adds the per-package table to the job summary.
+
+### Lowest supported versions
+
+The lockfile pins the newest React, Vue, Angular and Node, so CI also tests the floors the support claims name:
+
+- **Node:** `verify` runs on Node 20 (the lowest the root `engines` field allows) and Node 24. Lint, `pnpm size` and coverage run on Node 24 only.
+- **React and Vue:** `min-versions-react-vue` pins react, react-dom and vue to the floor of the peer ranges (the latest React 18 and Vue 3.3) and runs the React, Vue and chart tests. Use only APIs those versions have, in the adapters and in their tests. To reproduce it locally, run `node scripts/version-matrix.mjs apply-floor`, `pnpm install --no-frozen-lockfile`, `node scripts/version-matrix.mjs check-floor` and `pnpm exec vitest run packages/react packages/vue packages/charts`, then undo it with `git checkout package.json pnpm-lock.yaml && pnpm install`.
+- **Angular:** `min-versions-angular` packs core, charts and the adapter and builds a scratch app with strict templates on the lowest Angular major of the `@angular/core` peer range: `pnpm build` and then `node scripts/version-matrix.mjs angular-floor`.
+- **Peer ranges are bounded** (`^18.0.0 || ^19.0.0`, not `>=18.0.0`), so a new framework major is claimed only once CI tests it. `scripts/tests/version-matrix.test.ts` enforces this for the React and Vue peers.
 
 ## Pull Requests
 

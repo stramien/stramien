@@ -43,7 +43,7 @@
   ],
   "peerDependencies": {
     "@stramien/core": "workspace:^",
-    "vue": ">=3.3.0"
+    "vue": "^3.3.0"
   },
   "devDependencies": {
     "@stramien/core": "workspace:*",

@@ -4,7 +4,7 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-2563eb.svg)](https://stramien.github.io/stramien/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A modern, framework-agnostic TypeScript data grid built with a **zero-dependency core engine** and built-in virtualized DOM renderer, with first-class **Angular (v18+, Signals, zoneless)**, **React (18/19)**, and **Vue 3** adapters.
+A modern, framework-agnostic TypeScript data grid built with a **zero-dependency core engine** and built-in virtualized DOM renderer, with first-class **Angular (v18+, Signals, zoneless)**, **React (18/19)**, and **Vue (3.3+)** adapters.
 
 ### Live Playgrounds
 
@@ -25,7 +25,9 @@ Try all four identical interactive playgrounds directly on GitHub Pages. Each ha
 | [`@stramien/charts`](./packages/charts) | Zero-dependency SVG charts (`column`, `bar`, `line`, `area`, `pie`, `donut`, `scatter`), interactive `gridCharts()` range panel, and React/Vue wrappers |
 | [`@stramien/angular`](./packages/angular) | Modern Angular standalone `<stramien-grid>` and `<stramien-chart>` (`@stramien/angular/charts`) components, Signal inputs/outputs, zoneless-ready |
 | [`@stramien/react`](./packages/react) | React 18/19 `<StramienGrid>` component with Portal-based custom React cell and Master–Detail renderers |
-| [`@stramien/vue`](./packages/vue) | Vue 3 `<StramienGrid>` component with `<Teleport>`-based scoped slots (`#cell-<colId>`, `#detail`) and Vue component renderers |
+| [`@stramien/vue`](./packages/vue) | Vue 3.3+ `<StramienGrid>` component with `<Teleport>`-based scoped slots (`#cell-<colId>`, `#detail`) and Vue component renderers |
+
+The React peer range is `^18.0.0 || ^19.0.0` (also for `@stramien/charts/react`) and the Vue peer range is `^3.3.0` (also for `@stramien/charts/vue`). Besides the locked React 19 and Vue 3.5, CI runs the adapter and chart tests on the latest React 18 and Vue 3.3, and builds an app on the lowest Angular major of the `@stramien/angular` peer range.
 
 ## Features
 
@@ -57,7 +59,7 @@ Try all four identical interactive playgrounds directly on GitHub Pages. Each ha
 
 ## Quick Start (Monorepo)
 
-Requires **Node.js >= 20** and **pnpm 10+**.
+Requires **Node.js >= 20** and **pnpm 10+**. CI builds and tests on Node 20 and 24; `pnpm size` and the changesets commands need Node 22 or later.
 
 ```bash
 pnpm install
@@ -181,7 +183,7 @@ export function EmployeesTable({ rows }: { rows: Employee[] }) {
 }
 ```
 
-### Vue 3 (Composition API + Scoped Slots)
+### Vue 3.3+ (Composition API + Scoped Slots)
 
 ```vue
 <script setup lang="ts">

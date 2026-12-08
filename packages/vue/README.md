@@ -1,6 +1,6 @@
 # @stramien/vue
 
-Vue 3 adapter for [Stramien](https://github.com/stramien/stramien) with `<Teleport>`-based scoped slots (`#cell-<colId>`, `#detail`) and Vue component cell/detail renderers.
+Vue 3.3+ adapter for [Stramien](https://github.com/stramien/stramien) with `<Teleport>`-based scoped slots (`#cell-<colId>`, `#detail`) and Vue component cell/detail renderers.
 
 ## Install
 
