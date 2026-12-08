@@ -180,3 +180,74 @@ describe('gridCharts(): redraws only on a real option change', () => {
     expect(el.querySelector('.st-chart-panel')!.textContent).toContain('New');
   });
 });
+
+describe('gridCharts(): pickers follow a removed column when the chart options stay the same', () => {
+  interface WideRow {
+    id: number;
+    region: string;
+    country: string;
+    revenue: number;
+    profit: number;
+  }
+  const rows: WideRow[] = [
+    { id: 1, region: 'EMEA', country: 'NL', revenue: 400, profit: 40 },
+    { id: 2, region: 'APAC', country: 'JP', revenue: 200, profit: 20 },
+  ];
+  const allColumns = [
+    { field: 'region' },
+    { field: 'country' },
+    { field: 'revenue', dataType: 'number' as const },
+    { field: 'profit', dataType: 'number' as const },
+  ];
+
+  function setup() {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const api: GridApi<WideRow> = createGrid<WideRow>(el, {
+      rowData: rows,
+      getRowId: ({ data }) => String(data.id),
+      columnDefs: allColumns,
+      plugins: [
+        gridCharts<WideRow>({
+          open: true,
+          chartOptions: { category: 'region', values: ['revenue'] },
+        }),
+      ],
+    });
+    cleanups.push(() => {
+      api.destroy();
+      el.remove();
+    });
+    const select = () => el.querySelector<HTMLSelectElement>('.st-chart-panel-select')!;
+    const valueIds = () =>
+      [...el.querySelectorAll<HTMLInputElement>('.st-chart-values-list input')].map((b) => b.value);
+    return { el, api, select, valueIds };
+  }
+
+  // The chart follows the grid one drawing a frame
+  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+  it('drops a removed category the user picked, when it equals the declared category', async () => {
+    const { api, select } = setup();
+    select().value = 'region';
+    select().dispatchEvent(new Event('change'));
+
+    api.updateOptions({ columnDefs: allColumns.filter((c) => c.field !== 'region') });
+    await nextFrame();
+    expect([...select().options].map((o) => o.value)).toEqual(['country', 'revenue', 'profit']);
+  });
+
+  it('drops a removed value the user picked, when it equals the declared values', async () => {
+    const { el, api, valueIds } = setup();
+    const box = (id: string) =>
+      el.querySelector<HTMLInputElement>(`.st-chart-values-list input[value="${id}"]`)!;
+    // Add profit and take it away again: the pick is ['revenue'], as declared
+    box('profit').click();
+    box('profit').click();
+    expect(valueIds()).toContain('revenue');
+
+    api.updateOptions({ columnDefs: allColumns.filter((c) => c.field !== 'revenue') });
+    await nextFrame();
+    expect(valueIds()).not.toContain('revenue');
+  });
+});

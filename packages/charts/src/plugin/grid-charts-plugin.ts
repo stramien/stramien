@@ -655,11 +655,10 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
       this.pickedValues = rest.length > 0 ? rest : null;
       stale = true;
     }
-    if (stale) {
-      // Draws again, which comes back here with the picks in order
-      this.syncChartOptions();
-      return;
-    }
+    // Draws again when the chart's options changed, which comes back here with the picks in
+    // order. Without the pick the chart may plot the same (the pick was what the developer
+    // declared): then nothing is drawn and the pickers are brought in step right here
+    if (stale && this.syncChartOptions()) return;
 
     const plotted = this.plotted();
     // The cell range the chart plots is the pick: the pickers show it and stand by
@@ -947,14 +946,15 @@ class GridChartsController<TData> implements GridPluginInstance<TData> {
    * Gives the chart its options again, when they changed. A new callback alone is no change
    * (the chart calls it through a forwarder): each `update()` reads the data again and draws
    * the whole chart anew, and drops hover, tooltip and focus on a point. `force` updates the
-   * chart also when nothing changed.
+   * chart also when nothing changed. Returns whether the chart was updated.
    */
-  private syncChartOptions(force = false): void {
-    if (!this.chart) return;
+  private syncChartOptions(force = false): boolean {
+    if (!this.chart) return false;
     const next = this.chartOptionsToSend();
-    if (!force && this.sentOptions && sameOptions(next, this.sentOptions)) return;
+    if (!force && this.sentOptions && sameOptions(next, this.sentOptions)) return false;
     this.sentOptions = next;
     this.chart.update(next);
+    return true;
   }
 
   /** The panel size within the limits of its dock position, so state and screen agree. */
