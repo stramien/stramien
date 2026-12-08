@@ -40,6 +40,7 @@ import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { BodyCells, dependsOnRowData } from './body-cells.js';
+import { BodyLoadingStates } from './body-loading.js';
 import { CardLayout } from './card-layout.js';
 import { ALL_ROWS_CHANGED } from './cell-changes.js';
 import { CellEditorController, type SuspendedEdit } from './cell-editor.js';
@@ -494,8 +495,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * body does not change height when a block is selected.
    */
   private statusStripEl!: HTMLDivElement;
-  /** Cursor datasource: the "could not load more" bar. */
-  private loadMoreErrorEl: HTMLDivElement | null = null;
   /** Tree rows: their classes and aria, the tree cell's toggle, and the header's expand-all. */
   private treeRows!: TreeRowDecorator<TData>;
   /** `cardLayout` / `layout`: cards, the gallery, the card sort bar and the layout toggle. */
@@ -510,8 +509,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private filterPanelHost!: FilterPanelHost<TData>;
   /** `animateRows`: slides moved rows to their new place after a render. */
   private rowAnimator!: RowAnimator;
-  /** Placeholder rows shown while loading (`loadingSkeleton`). */
-  private skeletonEls: HTMLElement[] = [];
+  /** The skeleton rows, the empty-body overlays and the cursor datasource's load-more bars. */
+  private bodyLoading!: BodyLoadingStates<TData>;
   /** The keydown chain, focus moves between cells, the tab stops and the active-cell mark. */
   private keyboard!: KeyboardController<TData>;
 
@@ -531,6 +530,26 @@ export class DomRenderer<TData = Record<string, unknown>> {
       isDestroyed: () => this.destroyed,
       anchorName: this.anchorName,
       setNavPosition: (pos) => this.keyboardNav.setPosition(pos),
+    });
+    this.bodyLoading = new BodyLoadingStates<TData>(this.ctx, {
+      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
+      getErrorMessage: () => this.callbacks.getErrorMessage(),
+      getNoRowsMessage: () => this.callbacks.getNoRowsMessage(),
+      getNoMatchingRowsMessage: () => this.callbacks.getNoMatchingRowsMessage(),
+      onRetryLoadMore: () => this.callbacks.onRetryLoadMore(),
+      onRetryServerSide: () => this.callbacks.onRetryServerSide(),
+      onClearAllFilters: () => this.callbacks.onClearAllFilters(),
+      surfaceEl: this.surfaceEl,
+      bodyViewportEl: this.bodyViewportEl,
+      overlayEl: this.overlayEl,
+      loadingBarEl: this.loadingBarEl,
+      bodyLeftEl: this.bodyLeftEl,
+      bodyCenterInnerEl: this.bodyCenterInnerEl,
+      bodyRightEl: this.bodyRightEl,
+      rowHeightPx: () => this.rowHeights.rowHeightPx,
+      isCardMode: () => this.card.active,
+      galleryCols: () => this.card.galleryCols,
+      renderBody: () => this.renderBody(),
     });
     this.treeRows = new TreeRowDecorator<TData>(this.ctx, {
       isTreeDataEnabled: () => this.callbacks.isTreeDataEnabled(),
@@ -1882,7 +1901,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     cellChanges?: Map<string, CellChangePatch>,
     mode: RenderBodyMode = 'full',
   ): SuspendedEdit | null {
-    this.removeSkeletonRows();
+    this.bodyLoading.removeSkeletonRows();
     const flipFrom = this.rowAnimator.captureRowPositions(mode);
     // Capture scroll & focused body element before re-rendering so live updates stay seamless
     let prevScrollTop = this.viewport.pendingScrollTop ?? this.viewport.getBodyScrollTop();
@@ -1946,57 +1965,27 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     if (errorMessage) {
       const suspended = clearToOverlay();
-      this.overlayEl.hidden = false;
-      this.overlayEl.replaceChildren();
-      const msg = document.createElement('span');
-      msg.textContent = errorMessage;
-      const retryBtn = document.createElement('button');
-      retryBtn.type = 'button';
-      retryBtn.className = 'st-btn st-btn-primary';
-      retryBtn.textContent = this.t('retry');
-      retryBtn.addEventListener('click', () => this.callbacks.onRetryServerSide());
-      this.overlayEl.append(msg, retryBtn);
+      this.bodyLoading.showError(errorMessage);
       return suspended;
     }
 
     const hasColumns = zones.left.length + zones.center.length + zones.right.length > 0;
     if (loading && rows.length === 0 && hasColumns && this.callbacks.isLoadingSkeleton()) {
       const suspended = clearToOverlay();
-      this.overlayEl.hidden = true;
-      this.renderSkeletonRows(zones);
+      this.bodyLoading.showSkeleton(zones);
       return suspended;
     }
 
     if (loading && rows.length === 0) {
       const suspended = clearToOverlay();
-      this.overlayEl.hidden = false;
-      this.overlayEl.replaceChildren();
-      const msg = document.createElement('span');
-      msg.textContent = this.t('loading');
-      this.overlayEl.appendChild(msg);
+      this.bodyLoading.showLoadingText();
       return suspended;
     }
 
     if (rows.length === 0) {
       const suspended = clearToOverlay();
       this.viewport.scheduleVisibleEndCheck();
-      this.overlayEl.hidden = false;
-      this.overlayEl.replaceChildren();
-      const msg = document.createElement('span');
-      msg.textContent =
-        totalRows > 0
-          ? this.callbacks.getNoMatchingRowsMessage()
-          : this.callbacks.getNoRowsMessage();
-      this.overlayEl.appendChild(msg);
-
-      if (totalRows > 0) {
-        const clearBtn = document.createElement('button');
-        clearBtn.type = 'button';
-        clearBtn.className = 'st-btn';
-        clearBtn.textContent = this.t('clearFilters');
-        clearBtn.addEventListener('click', () => this.callbacks.onClearAllFilters());
-        this.overlayEl.appendChild(clearBtn);
-      }
+      this.bodyLoading.showNoRows(totalRows);
       return suspended;
     }
 
@@ -2413,118 +2402,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyRightEl.style.paddingBottom = '';
   }
 
-  /**
-   * `loadingSkeleton`: grey placeholder rows in every zone, shaped like the columns, while the
-   * first rows load. Hidden from screen readers, which get the "Loading…" text instead.
-   * `append` adds a few at the end of the rows instead (the next page of a cursor datasource).
-   */
-  private renderSkeletonRows(zones: ColumnZones<TData>, append = false): void {
-    this.removeSkeletonRows();
-    const viewportH = this.bodyViewportEl.clientHeight || 0;
-    const count = append
-      ? 3
-      : this.card.active
-        ? this.card.galleryCols * 2
-        : Math.min(
-            14,
-            Math.max(5, Math.ceil(viewportH / Math.max(1, this.rowHeights.rowHeightPx))),
-          );
-    const zoneEls: Array<[ResolvedColDef<TData, unknown>[], HTMLElement]> = [
-      [zones.left, this.bodyLeftEl],
-      [zones.center, this.bodyCenterInnerEl],
-      [zones.right, this.bodyRightEl],
-    ];
-    for (let r = 0; r < count; r++) {
-      for (const [cols, container] of zoneEls) {
-        if (cols.length === 0) continue;
-        const row = document.createElement('div');
-        row.className = 'st-row st-skeleton-row';
-        row.setAttribute('aria-hidden', 'true');
-        // Cards take their height from the card CSS
-        if (!this.card.active) row.style.height = `${this.rowHeights.rowHeightPx}px`;
-        cols.forEach((col, i) => {
-          const cell = document.createElement('div');
-          cell.className = 'st-cell';
-          cell.style.width = `${col.width}px`;
-          if (!isUtilityColumn(col)) {
-            const bar = document.createElement('span');
-            bar.className = 'st-skeleton-bar';
-            // Varied widths look like text rather than a pattern
-            bar.style.width = `${40 + ((r * 7 + i * 13) % 45)}%`;
-            cell.appendChild(bar);
-          }
-          row.appendChild(cell);
-        });
-        container.appendChild(row);
-        this.skeletonEls.push(row);
-      }
-    }
-    if (!append) {
-      const sr = document.createElement('span');
-      sr.className = 'st-sr-only';
-      sr.textContent = this.t('loading');
-      this.bodyCenterInnerEl.appendChild(sr);
-      this.skeletonEls.push(sr);
-    }
-    this.surfaceEl.setAttribute('aria-busy', 'true');
-  }
-
-  private removeSkeletonRows(): void {
-    if (this.skeletonEls.length === 0) return;
-    for (const el of this.skeletonEls) el.remove();
-    this.skeletonEls = [];
-    this.surfaceEl.removeAttribute('aria-busy');
-  }
-
   /** Cursor datasource: the progress bar while the next page loads. */
   setLoadingMore(loading: boolean): void {
-    this.loadingBarEl.hidden = !loading;
+    this.bodyLoading.setLoadingMore(loading);
   }
 
-  /**
-   * Cursor datasource: a failed next page. The loaded rows stay; a bar at the bottom of the
-   * body says what went wrong and offers to try again. `null` removes it.
-   */
+  /** Cursor datasource: a failed next page (`null` removes the bar); see BodyLoadingStates. */
   setLoadMoreError(message: string | null): void {
-    if (!message) {
-      this.loadMoreErrorEl?.remove();
-      this.loadMoreErrorEl = null;
-      return;
-    }
-    if (!this.loadMoreErrorEl) {
-      this.loadMoreErrorEl = document.createElement('div');
-      this.loadMoreErrorEl.className = 'st-load-more-error';
-      this.loadMoreErrorEl.setAttribute('role', 'alert');
-      this.surfaceEl.appendChild(this.loadMoreErrorEl);
-    }
-    const el = this.loadMoreErrorEl;
-    el.replaceChildren();
-    const msg = document.createElement('span');
-    msg.textContent = message;
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'st-btn st-btn-primary';
-    retry.textContent = this.t('retry');
-    retry.addEventListener('click', () => {
-      this.setLoadMoreError(null);
-      this.callbacks.onRetryLoadMore();
-    });
-    el.append(msg, retry);
-    const offset = Math.max(
-      0,
-      this.surfaceEl.getBoundingClientRect().bottom -
-        this.bodyViewportEl.getBoundingClientRect().bottom,
-    );
-    el.style.bottom = `${Math.round(offset) + 10}px`;
+    this.bodyLoading.setLoadMoreError(message);
   }
 
   setLoadingState(loading: boolean): void {
-    const rows = this.callbacks.getDisplayedRows();
-    if (rows.length > 0 && !this.callbacks.getErrorMessage()) {
-      this.loadingBarEl.hidden = !loading;
-    } else {
-      this.renderBody();
-    }
+    this.bodyLoading.setLoadingState(loading);
   }
 
   /** New matches or a new active match (`null`: find is off). Re-highlights the cells. */
