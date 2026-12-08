@@ -3988,6 +3988,10 @@
     .st-grid[data-st-page-scroll] {
       height: auto;
       min-height: 0;
+      /* heightMode 'content' sets maxHeight inline on the grid. A printed 70vh cap would leave
+         the rows running past the grid's bottom border */
+      /* biome-ignore lint/complexity/noImportantStyles: beats the inline maxHeight */
+      max-height: none !important;
       overflow: visible;
     }
 

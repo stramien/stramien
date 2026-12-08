@@ -109,6 +109,11 @@ describe('overridable !important rules (C112)', () => {
       selector: '.st-body-left, .st-body-center-inner, .st-body-right',
       decl: 'padding-block: 0 !important',
     },
+    // Print lifts the inline maxHeight of heightMode 'content'
+    {
+      selector: '.st-grid, .st-grid[data-st-page-scroll]',
+      decl: 'max-height: none !important',
+    },
   ];
   const isStructural = (d: { selector: string; decl: string }) =>
     structural.some((s) => d.selector.startsWith(s.selector) && d.decl === s.decl);

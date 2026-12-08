@@ -241,7 +241,7 @@ See the four live playgrounds (`Nordic Teal`, `Blueprint`, `Trading Desk`, and `
 Printing a page with a grid prints the rows the grid has rendered: the rows in view plus a few above and below, not every row of a long or paginated grid. Use CSV or Excel export (`exportDataAsCsv`, `exportDataAsExcel`, or the toolbar's export buttons) for the full data. In print:
 
 - the toolbar, pagination, horizontal scrollbar, header filter and menu buttons, resize handles and loading bar are left out;
-- the grid and its body grow to their rows instead of clipping them to the scroll box, starting at the first rendered row;
+- the grid and its body grow to their rows instead of clipping them to the scroll box, starting at the first rendered row. This also lifts the `maxHeight` cap of `heightMode: 'content'`;
 - the light palette is used, also with `theme: 'dark'` or a dark app theme, because browsers leave out background colours when printing. The values come from the `-light` tokens (`--st-text-primary-light` and so on), so set those to style the printout.
 
 The grid's container is yours: if it has a fixed height, give it `height: auto` in your own `@media print` block. An expanded detail row (`masterDetail`) keeps the position it had on screen, so in a grid scrolled down from the top it can print out of place; scroll the grid to the top before printing.

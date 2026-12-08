@@ -149,6 +149,14 @@ describe('print styles (C121)', () => {
     expect(printValue('.st-grid .st-body-viewport', 'flex')).toBe('none');
   });
 
+  it('lifts the inline maxHeight cap of heightMode content (set inline, so !important)', () => {
+    // dom-renderer sets rootEl.style.maxHeight for heightMode: 'content' with maxHeight; left in
+    // place, the printed grid stays e.g. 70vh tall while its rows run past its bottom border.
+    for (const sel of ['.st-grid', '.st-grid[data-st-page-scroll]']) {
+      expect(printValue(sel, 'max-height'), sel).toBe('none !important');
+    }
+  });
+
   it('drops the virtual padding above and below the rendered rows (set inline, so !important)', () => {
     for (const sel of ['.st-body-left', '.st-body-center-inner', '.st-body-right']) {
       expect(printValue(sel, 'padding-block'), sel).toBe('0 !important');
