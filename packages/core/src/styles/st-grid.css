@@ -2929,6 +2929,90 @@
     }
   }
 
+  /* Touch screens (C114, U2, U6). Text entry uses 16px, below which iOS Safari zooms the page on
+     focus and leaves it zoomed. Controls are at least 40px tall and small icons get a 24px or
+     larger hit area (WCAG 2.5.8). Heights and widths are minimums, so they win over the
+     desktop sizes whatever their specificity (compact density included). */
+  @media (pointer: coarse) {
+    .st-search-input,
+    .st-find-input,
+    .st-floating-input,
+    .st-floating-select,
+    .st-popover-input,
+    .st-popover-select,
+    .st-page-size-select,
+    .st-grid[data-st-density="compact"] .st-page-size-select {
+      min-height: 40px;
+      font-size: 16px;
+    }
+
+    .st-cell-editor-input,
+    .st-cell-editor-select,
+    .st-cell-editor-textarea {
+      font-size: max(16px, var(--st-font-size));
+    }
+
+    /* Room for the 40px floating filter inputs */
+    .st-floating-root {
+      min-height: max(48px, var(--st-floating-filter-height));
+    }
+
+    .st-floating-cell {
+      min-height: 48px;
+    }
+
+    .st-find-btn,
+    .st-page-btn,
+    .st-filter-panel-close {
+      min-width: 40px;
+      min-height: 40px;
+    }
+
+    /* Borderless glyphs do not read as buttons without hover */
+    .st-find-btn {
+      border: 1px solid var(--st-border-strong);
+      background-color: var(--st-control-bg);
+    }
+
+    .st-btn {
+      min-height: 40px;
+    }
+
+    /* Filter and menu: 28px each, far enough apart that 24px circles do not overlap */
+    .st-header-actions {
+      gap: 4px;
+    }
+
+    .st-header-icon-btn {
+      min-width: 28px;
+      min-height: 28px;
+    }
+
+    /* The box keeps its look; an invisible square around it takes the tap */
+    .st-checkbox {
+      position: relative;
+    }
+
+    .st-checkbox::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+    }
+
+    .st-fill-handle::before {
+      inset: auto;
+      top: 50%;
+      left: 50%;
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+    }
+  }
+
   /* Narrow grids (600px or less). The renderer sets .st-narrow from the grid's measured width;
      a CSS container query would need inline-size containment on .st-grid, which makes the grid
      collapse to zero width inside shrink-to-fit parents (inline-block, unsized flex items). */
