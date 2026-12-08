@@ -138,6 +138,41 @@ describe('find inside collapsed groups', () => {
     expect(match.node.expanded).toBe(false);
   });
 
+  it('finds a pivot group row inside a collapsed parent', () => {
+    const { api } = setup({
+      pivotMode: true,
+      groupDefaultExpanded: 0,
+      columnDefs: [
+        { field: 'region', rowGroup: true },
+        { field: 'product', rowGroup: true },
+        { field: 'amount', dataType: 'number', aggFunc: 'sum' },
+      ],
+      findSearchValue: 'phone',
+    });
+    expect(api.findGetTotalMatches()).toBe(4);
+    api.findGoTo(4);
+    const match = api.findGetActiveMatch()!;
+    expect(match.node.treeGroupKey).toBe('Phone');
+    expect(api.getDisplayedRows()).toContain(match.node);
+    expect(groupOf(api, match.node)!.expanded).toBe(true);
+    expect(api.findGetTotalMatches()).toBe(4);
+  });
+
+  it('reopens a group collapsed while a filter is on', () => {
+    const { api } = setup({ quickFilterText: 'germany', findSearchValue: 'germ' });
+    // The filter opens the groups that hold its rows
+    expect(api.findGetTotalMatches()).toBe(4);
+    const first = api.findGetActiveMatch()!.node;
+    const product = groupOf(api, first)!;
+    expect(product.expanded).toBe(true);
+    api.setTreeNodeExpanded(product.id, false);
+    expect(api.getDisplayedRows()).not.toContain(first);
+    expect(api.findGetTotalMatches()).toBe(4);
+    api.findNext();
+    expect(api.findGetActiveMatch()?.matchNumber).toBe(1);
+    expect(api.getDisplayedRows()).toContain(first);
+  });
+
   it('opens collapsed tree data parents', () => {
     type Item = { path: string[]; name: string };
     const el = document.createElement('div');
