@@ -26,7 +26,7 @@ pnpm test
 | `pnpm typecheck` | Run TypeScript checks across all packages and demos |
 | `pnpm lint` | Run Biome linter and formatter checks |
 | `pnpm lint:fix` | Auto-fix safe Biome lint and formatting issues |
-| `pnpm dev:angular` | Start the Angular 19 playground (`http://localhost:4200`) |
+| `pnpm dev:angular` | Start the Angular 22 playground (`http://localhost:4200`) |
 | `pnpm dev:react` | Start the React 19 playground (`http://localhost:5173`) |
 | `pnpm dev:vue` | Start the Vue 3 playground (`http://localhost:5174`) |
 | `pnpm dev:vanilla` | Start the Vanilla TypeScript playground |

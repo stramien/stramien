@@ -4,13 +4,13 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-2563eb.svg)](https://stramien.github.io/stramien/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A modern, framework-agnostic TypeScript data grid built with a **zero-dependency core engine** and built-in virtualized DOM renderer, with first-class **Angular (v18+, Signals, zoneless)**, **React (18/19)**, and **Vue 3** adapters.
+A modern, framework-agnostic TypeScript data grid built with a **zero-dependency core engine** and built-in virtualized DOM renderer, with first-class **Angular (v18 to v22, Signals, zoneless)**, **React (18/19)**, and **Vue 3** adapters.
 
 ### Live Playgrounds
 
 Try all four identical interactive playgrounds directly on GitHub Pages. Each has eight tabs: Employees (the full feature tour), Devices, Products, Tasks, Sales, Charts, Audit log and Instant grid:
 
-- **[Angular 19 Playground (Signals + Zoneless)](https://stramien.github.io/stramien/angular/)**
+- **[Angular 22 Playground (Signals + Zoneless)](https://stramien.github.io/stramien/angular/)**
 - **[React 19 Playground (Portals)](https://stramien.github.io/stramien/react/)**
 - **[Vue 3 Playground (Teleport + Scoped Slots)](https://stramien.github.io/stramien/vue/)**
 - **[Vanilla TypeScript Playground](https://stramien.github.io/stramien/vanilla/)**
@@ -70,7 +70,7 @@ pnpm test
 All four playgrounds (`apps/demo-angular`, `apps/demo-react`, `apps/demo-vue`, `apps/demo-vanilla`) implement the exact same feature set for side-by-side parity:
 
 ```bash
-pnpm dev:angular   # Angular 19 (Signals + Zoneless) demo on http://localhost:4200
+pnpm dev:angular   # Angular 22 (Signals + Zoneless) demo on http://localhost:4200
 pnpm dev:react     # React 19 demo on http://localhost:5173
 pnpm dev:vue       # Vue 3 demo on http://localhost:5174
 pnpm dev:vanilla   # Vanilla TypeScript demo
@@ -78,7 +78,7 @@ pnpm dev:vanilla   # Vanilla TypeScript demo
 
 ## Usage
 
-### Angular (v18+, Signals & Zoneless)
+### Angular (v18 to v22, Signals & Zoneless)
 
 Add the stylesheet once in your global `styles.css`:
 

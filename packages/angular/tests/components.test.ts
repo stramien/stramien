@@ -9,7 +9,7 @@ import {
   type ApplicationRef,
   type ComponentRef,
   createComponent,
-  provideExperimentalZonelessChangeDetection,
+  provideZonelessChangeDetection,
   type Type,
 } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
@@ -74,7 +74,7 @@ describe.runIf(built)('Angular components (built package)', () => {
   beforeAll(async () => {
     ({ StramienGridComponent } = await import(/* @vite-ignore */ gridPath));
     ({ StramienChartComponent } = await import(/* @vite-ignore */ chartsPath));
-    app = await createApplication({ providers: [provideExperimentalZonelessChangeDetection()] });
+    app = await createApplication({ providers: [provideZonelessChangeDetection()] });
   });
 
   it('emits modelUpdated, themeChanged and localeTextChanged from the grid', async () => {
