@@ -306,8 +306,9 @@ const RendererHost = defineComponent({
 
 /**
  * Keeps an error thrown by one cell or detail renderer from breaking the other cells: the
- * failed cell renders empty. Props are compared by Vue, so unchanged cells skip re-rendering
- * when other portals change.
+ * failed cell renders empty until its params change (for example after a transaction fixes
+ * the value), then it tries to render again. Props are compared by Vue, so unchanged cells
+ * skip re-rendering when other portals change.
  */
 const CellErrorBoundary = defineComponent({
   name: 'StCellErrorBoundary',
@@ -319,6 +320,13 @@ const CellErrorBoundary = defineComponent({
       console.error('[stramien] A cell renderer threw an error', err, info);
       return false;
     });
+    // New params (the core's update-in-place keeps this instance) give the renderer another try
+    watch(
+      () => props.params,
+      () => {
+        failed.value = false;
+      },
+    );
     return () =>
       failed.value
         ? null

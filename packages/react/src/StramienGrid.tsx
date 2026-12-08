@@ -94,14 +94,26 @@ function FunctionRendererHost({
 
 interface CellBoundaryProps {
   children: ReactNode;
+  /** The cell's current params: a new object resets a failed boundary. */
+  params: AnyParams;
 }
 
-/** Keeps an error in one cell renderer from unmounting the whole React tree. */
+/**
+ * Keeps an error in one cell renderer from unmounting the whole React tree. The failed cell
+ * renders empty until its params change (for example after a transaction fixes the value),
+ * then it tries to render again.
+ */
 class CellErrorBoundary extends Component<CellBoundaryProps, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
+  }
+
+  override componentDidUpdate(prev: CellBoundaryProps): void {
+    if (this.state.failed && prev.params !== this.props.params) {
+      this.setState({ failed: false });
+    }
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -363,7 +375,9 @@ export function StramienGrid<TData = Record<string, unknown>>(props: StramienGri
       />
       {portals.map((entry) =>
         createPortal(
-          <CellErrorBoundary>{renderCellContent(entry.renderer, entry.params)}</CellErrorBoundary>,
+          <CellErrorBoundary params={entry.params}>
+            {renderCellContent(entry.renderer, entry.params)}
+          </CellErrorBoundary>,
           entry.container,
           entry.id,
         ),
