@@ -9,7 +9,6 @@ import type {
   ComponentMountAdapter,
   ContextMenuItemDef,
   DetailCellRenderer,
-  DetailCellRendererParams,
   FilterModel,
   GlobalSearchConfig,
   GridApi,
@@ -30,6 +29,7 @@ import type {
 } from '../api/types.js';
 import { computeZoneSpans, spanOwnerIndex } from '../columns/col-span.js';
 
+export { ALL_ROWS_CHANGED } from './cell-changes.js';
 export { fillTarget } from './fill-handle-view.js';
 
 export type { FindRenderState } from './find-view.js';
@@ -47,6 +47,7 @@ import {
 } from '../pipeline/filter-engine.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { CardLayout } from './card-layout.js';
+import { ALL_ROWS_CHANGED } from './cell-changes.js';
 import { CellEditorController, type SuspendedEdit } from './cell-editor.js';
 import { CellRangeView } from './cell-range-view.js';
 import { CheckboxCells } from './checkbox-cells.js';
@@ -63,12 +64,14 @@ import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
 import { GroupBarView } from './group-bar-view.js';
 import { HeaderView, setHeaderCellWidth } from './header-view.js';
+import { MasterDetailView } from './master-detail-view.js';
 import { PaginationView } from './pagination-view.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
 import { PopoverHost } from './popover-host.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import { RowAnimator } from './row-animator.js';
 import { RowDragController } from './row-drag.js';
+import { RowHeights } from './row-heights.js';
 import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
 import { ToolbarView } from './toolbar-view.js';
 import { TreeRowDecorator } from './tree-rows.js';
@@ -78,7 +81,6 @@ import {
   type ScrollStretch,
   scrollToContentOffset,
   stretchWindow,
-  VirtualHeightIndex,
 } from './virtual-height-index.js';
 
 export type RenderBodyMode = 'full' | 'scroll' | 'expand' | 'data';
@@ -88,13 +90,6 @@ export type CellFlashDirection = 'up' | 'down' | 'change';
 export interface CellChangePatch {
   flash?: CellFlashDirection;
 }
-
-/**
- * Key of a change map entry meaning "too many changes to list": every rendered row is treated
- * as changed and all its cells are rendered again (without flashing). Cell keys are
- * `<rowId>\u0001<colId>` and row keys `<rowId>\u0001`, so this key never collides with one.
- */
-export const ALL_ROWS_CHANGED = '\u0002all';
 
 /** Whether a change map marks the data of this row as changed. */
 function isRowChanged(cellChanges: Map<string, CellChangePatch>, rowId: string): boolean {
@@ -508,11 +503,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   private resizeObserver: ResizeObserver | null = null;
   /**
-   * Observes the open detail panels (`mountRowDetail` / `teardownRowDetail`); created once,
-   * on the first panel.
-   */
-  private detailResizeObserver: ResizeObserver | null = null;
-  /**
    * Layout reads of page-scroll mode that only change with a resize or a layout option: the
    * scroll parent (null: the window), its top padding and the sticky header's `top` (null:
    * not read yet). Null when not read since the last `invalidatePageLayout`.
@@ -523,8 +513,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     headerTop: number | null;
   } | null = null;
   private mountedHandleMap = new Map<string, MountedComponentHandle>();
-  private mountedDetailHandles = new Set<MountedComponentHandle>();
-  private renderedDetailEls: HTMLDivElement[] = [];
   private linkedBodyRows: HTMLElement[][] = [];
   private renderedRowIds: string[] = [];
   private renderedZoneColSig = '';
@@ -534,12 +522,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private colWindow: ColumnWindow = { start: 0, end: 0, padLeft: 0, active: false };
   /** While > 0 every center column is rendered (e.g. to measure them all). */
   private columnWindowSuspended = 0;
-  private readonly heightIndex = new VirtualHeightIndex();
-  private readonly measuredRowHeights = new Map<string, number>();
-  private readonly measuredDetailHeights = new Map<string, number>();
-  /** Column widths `measuredRowHeights` were measured at (see `columnWidthKey`). */
-  private measuredColumnWidthKey = '';
-  private lastMeasuredRowHeightPx = 40;
+  /** The row height, `getRowHeight`, measured auto heights and the height index. */
+  private rowHeights!: RowHeights<TData>;
+  /** `masterDetail`: the detail panels under expanded master rows. */
+  private masterDetail!: MasterDetailView<TData>;
   private renderedVirtualRange: { start: number; end: number; virtualized: boolean } = {
     start: 0,
     end: 0,
@@ -564,7 +550,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private cachedMaxScrollLeft = 0;
   private scrolledLeftState = false;
   private scrolledRightState = false;
-  private rowHeightPx = 40;
   private pendingScrollTop: number | null = null;
   /** Content height without `maxHeight`: the page (or a scrolling ancestor) scrolls the rows. */
   private pageScroll = false;
@@ -572,7 +557,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private nearEndRafId: number | null = null;
   private pageResizeHandler: (() => void) | null = null;
   private headerStackEl!: HTMLDivElement;
-  private rowHeightProbeEl: HTMLDivElement | null = null;
   private lastViewportHeight = 0;
   /** The pagination footer inside `paginationEl`; built right after the shell. */
   private paginationView!: PaginationView;
@@ -661,6 +645,46 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getApi: () => this.callbacks.getApi(),
       headerRootEl: this.headerRootEl,
     });
+    this.masterDetail = new MasterDetailView<TData>(this.ctx, {
+      getDetailRowHeight: () => this.callbacks.getDetailRowHeight(),
+      getDetailCellRenderer: () => this.callbacks.getDetailCellRenderer(),
+      isRowMaster: (node) => this.callbacks.isRowMaster(node),
+      isRowExpanded: (rowId) => this.callbacks.isRowExpanded(rowId),
+      onToggleRowExpanded: (rowId) => this.callbacks.onToggleRowExpanded(rowId),
+      getMountAdapter: () => this.callbacks.getMountAdapter(),
+      getAllColumns: () => this.callbacks.getAllColumns(),
+      getApi: () => this.callbacks.getApi(),
+      bodyViewportEl: this.bodyViewportEl,
+      rowPool: this.rowPool,
+      heights: {
+        syncMeasuredHeightsToIndex: () => this.rowHeights.syncMeasuredHeightsToIndex(),
+      },
+    });
+    this.rowHeights = new RowHeights<TData>(this.ctx, {
+      getRowHeight: (node) => this.callbacks.getRowHeight(node),
+      getRowHeightPx: () => this.callbacks.getRowHeightPx(),
+      hasAutoHeightColumns: () => this.callbacks.hasAutoHeightColumns(),
+      getColumnsByZone: () => this.callbacks.getColumnsByZone(),
+      isCardMode: () => this.card.active,
+      cardRowHeightPx: () => this.card.rowHeightPx(),
+      rowPool: this.rowPool,
+      renderedRowIds: () => this.renderedRowIds,
+      renderedVirtualRange: () => this.renderedVirtualRange,
+      viewport: {
+        getBodyScrollTop: () => this.getBodyScrollTop(),
+        getBodyViewportHeight: () => this.getBodyViewportHeight(),
+        setBodyScrollTop: (contentTop, scrollTop) => this.setBodyScrollTop(contentTop, scrollTop),
+        currentStretch: (virtualized) => this.currentStretch(virtualized),
+        isStretched: () => this.bodyStretch !== null,
+        setStretch: (stretch) => {
+          this.bodyStretch = stretch;
+        },
+        setZoneVirtualPadding: (padTop, padBottom) => this.setZoneVirtualPadding(padTop, padBottom),
+        isPageScroll: () => this.pageScroll,
+        hasPendingScrollTop: () => this.pendingScrollTop !== null,
+      },
+      detail: () => this.masterDetail,
+    });
     this.card = new CardLayout<TData>(this.ctx, {
       getViewLayout: () => this.callbacks.getViewLayout(),
       onCardLayoutChange: (on) => this.callbacks.onCardLayoutChange(on),
@@ -672,10 +696,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onSetLayout: (layout) => this.callbacks.onSetLayout(layout),
       surfaceEl: this.surfaceEl,
       bodyViewportEl: this.bodyViewportEl,
-      heightIndex: this.heightIndex,
+      heightIndex: this.rowHeights.index,
       getBodyScrollTop: () => this.getBodyScrollTop(),
       onLayoutSwitched: () => {
-        this.rowHeightPx = this.resolveRowHeightPx();
+        this.rowHeights.refreshRowHeightPx();
         this.renderedZoneColSig = '';
       },
       focusGridCell: (pos) => this.focusGridCell(pos),
@@ -1535,11 +1559,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.renderPinnedRows();
 
     if (cellChanges && cellChanges.size > 0) {
-      this.invalidateMeasuredHeightsForChanges(cellChanges);
+      this.rowHeights.invalidateMeasuredHeightsForChanges(cellChanges);
     }
 
     if (cellChanges && this.tryPatchBodyInPlace(cellChanges)) {
-      this.syncAutoRowHeightsAndDetails();
+      this.rowHeights.syncAutoRowHeightsAndDetails();
       this.renderPagination();
       this.syncHorizontalScroll();
       return;
@@ -1548,18 +1572,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.renderBody(cellChanges, bodyMode ?? (cellChanges ? 'data' : 'full'));
     this.renderPagination();
     this.syncHorizontalScroll();
-  }
-
-  private invalidateMeasuredHeightsForChanges(cellChanges: Map<string, CellChangePatch>): void {
-    // Every changed row has a row-level entry (`<rowId>\u0001`); walk the smaller collection
-    if (this.measuredRowHeights.size === 0) return;
-    if (cellChanges.has(ALL_ROWS_CHANGED)) {
-      this.measuredRowHeights.clear();
-      return;
-    }
-    for (const rowId of [...this.measuredRowHeights.keys()]) {
-      if (cellChanges.has(`${rowId}\u0001`)) this.measuredRowHeights.delete(rowId);
-    }
   }
 
   /**
@@ -1682,86 +1694,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   }
 
   /**
-   * Row height used for virtualization. Reads the effective `--st-row-height` so a theme
-   * that overrides the token in CSS keeps the scroll math in step with the rendered rows;
-   * falls back to the option/density value when the token cannot be read.
-   */
-  private resolveRowHeightPx(): number {
-    if (this.card.active) return this.card.rowHeightPx();
-    // Let layout resolve the token (rem, em, calc(), ...) to pixels
-    if (!this.rowHeightProbeEl) {
-      this.rowHeightProbeEl = document.createElement('div');
-      this.rowHeightProbeEl.className = 'st-row-height-probe';
-      this.rowHeightProbeEl.setAttribute('aria-hidden', 'true');
-      this.rootEl.appendChild(this.rowHeightProbeEl);
-    }
-    const measured = this.rowHeightProbeEl.getBoundingClientRect().height;
-    if (measured > 0) return measured;
-    // No layout (e.g. not attached yet): accept a plain px token, else the configured value
-    if (typeof getComputedStyle === 'function') {
-      const token = getComputedStyle(this.rootEl).getPropertyValue('--st-row-height').trim();
-      const px = /^(\d+(?:\.\d+)?)px$/.exec(token);
-      if (px && Number(px[1]) > 0) return Number(px[1]);
-    }
-    return Math.max(1, this.callbacks.getRowHeightPx());
-  }
-
-  private getEstimatedDetailHeight(): number {
-    const configured = this.callbacks.getDetailRowHeight();
-    return configured && configured > 0 ? configured : 110;
-  }
-
-  /** Height of a body row without auto height: `getRowHeight`, else `rowHeight`. */
-  private baseRowHeight(node: RowNode<TData>): number {
-    if (this.card.active) return this.rowHeightPx;
-    return this.callbacks.getRowHeight(node) ?? this.rowHeightPx;
-  }
-
-  /**
-   * Gives the row's elements its `getRowHeight` (the CSS row height follows the variable).
-   * Returns whether that changed the element's height.
-   */
-  private applyRowHeight(rowEl: HTMLElement, node: RowNode<TData>): boolean {
-    const h = this.card.active ? undefined : this.callbacks.getRowHeight(node);
-    const next = h !== undefined ? `${h}px` : '';
-    if (rowEl.style.getPropertyValue('--st-row-height') === next) return false;
-    if (next) rowEl.style.setProperty('--st-row-height', next);
-    else rowEl.style.removeProperty('--st-row-height');
-    return true;
-  }
-
-  private getEstimatedRowSlotHeight(node: RowNode<TData>, hasAutoHeight: boolean): number {
-    const rowId = node.id;
-    const base = this.baseRowHeight(node);
-    const rowH = hasAutoHeight ? Math.max(base, this.measuredRowHeights.get(rowId) ?? base) : base;
-    const detailH = this.callbacks.isRowExpanded(rowId)
-      ? (this.measuredDetailHeights.get(rowId) ?? this.getEstimatedDetailHeight())
-      : 0;
-    return rowH + detailH;
-  }
-
-  private rebuildHeightIndex(rows: RowNode<TData>[]): void {
-    // Forget measurements of rows that left the data (streaming data with new ids, replaced
-    // data sets), so the caches stay bounded by the number of rows
-    if (
-      this.measuredRowHeights.size > rows.length ||
-      this.measuredDetailHeights.size > rows.length
-    ) {
-      const ids = new Set(rows.map((r) => r.id));
-      for (const id of this.measuredRowHeights.keys()) {
-        if (!ids.has(id)) this.measuredRowHeights.delete(id);
-      }
-      for (const id of this.measuredDetailHeights.keys()) {
-        if (!ids.has(id)) this.measuredDetailHeights.delete(id);
-      }
-    }
-    const hasAutoHeight = this.callbacks.hasAutoHeightColumns() && !this.card.active;
-    this.heightIndex.build(rows.length, (i) =>
-      this.getEstimatedRowSlotHeight(rows[i]!, hasAutoHeight),
-    );
-  }
-
-  /**
    * Offset of the body's visible top from its first row, in row px (also when the body is
    * stretched). With page scrolling (content height without `maxHeight`) that is how far the
    * page has scrolled past the body's top.
@@ -1879,12 +1811,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
   scrollRowIntoView(rowIndex: number, align: ScrollAlign): boolean {
     if (rowIndex < 0 || rowIndex >= this.callbacks.getDisplayedRows().length) return false;
     // The index may predate a page change or new data: measure against the current rows
-    if (this.heightIndex.getCount() !== this.callbacks.getDisplayedRows().length) {
-      this.rebuildHeightIndex(this.callbacks.getDisplayedRows());
+    if (this.rowHeights.index.getCount() !== this.callbacks.getDisplayedRows().length) {
+      this.rowHeights.rebuildHeightIndex(this.callbacks.getDisplayedRows());
     }
     const viewHeight = this.getBodyViewportHeight();
-    const rowTop = this.heightIndex.getRowOffset(rowIndex);
-    const rowHeight = this.heightIndex.getRowHeight(rowIndex) || this.rowHeightPx;
+    const rowTop = this.rowHeights.index.getRowOffset(rowIndex);
+    const rowHeight = this.rowHeights.index.getRowHeight(rowIndex) || this.rowHeights.rowHeightPx;
     // In page-scroll mode the body's top may still be below the visible area (negative)
     const current = this.pageScroll ? this.getPageScrollPastBody() : this.getBodyScrollTop();
     let next: number;
@@ -1904,14 +1836,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private revealRowLine(rowIndex: number): void {
     const rows = this.callbacks.getDisplayedRows();
-    if (this.heightIndex.getCount() !== rows.length) this.rebuildHeightIndex(rows);
+    if (this.rowHeights.index.getCount() !== rows.length) this.rowHeights.rebuildHeightIndex(rows);
     const viewHeight = this.getBodyViewportHeight();
     const current = this.getBodyScrollTop();
-    const top = this.heightIndex.getRowOffset(rowIndex);
-    let height = this.heightIndex.getRowHeight(rowIndex) || this.rowHeightPx;
+    const top = this.rowHeights.index.getRowOffset(rowIndex);
+    let height = this.rowHeights.index.getRowHeight(rowIndex) || this.rowHeights.rowHeightPx;
     const id = rows[rowIndex]?.id;
     if (id !== undefined && this.rowPool.get(id)?.expanded) {
-      const detail = this.measuredDetailHeights.get(id) ?? this.getEstimatedDetailHeight();
+      const detail = this.rowHeights.detailHeight(id);
       height = Math.max(1, height - detail);
     }
     const bottom = top + height;
@@ -1938,7 +1870,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.renderBodyAt(Math.max(0, this.getBodyScrollTop()), 'scroll');
       return;
     }
-    const max = Math.max(0, this.heightIndex.getTotalHeight() - this.getBodyViewportHeight());
+    const max = Math.max(0, this.rowHeights.index.getTotalHeight() - this.getBodyViewportHeight());
     const next = Math.min(max, Math.max(0, Math.round(top)));
     this.setBodyScrollTop(next);
     this.renderBodyAt(next, 'scroll');
@@ -1952,7 +1884,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private currentStretch(virtualized: boolean): ScrollStretch | null {
     if (this.pageScroll || !virtualized) return null;
     const stretch = computeScrollStretch(
-      this.heightIndex.getTotalHeight(),
+      this.rowHeights.index.getTotalHeight(),
       this.getBodyViewportHeight(),
     );
     return stretch.stretched ? stretch : null;
@@ -2012,10 +1944,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     stretch: ScrollStretch | null;
   } {
     const cfg = this.callbacks.getVirtualizationConfig();
-    const rowHeight = this.rowHeightPx;
+    const rowHeight = this.rowHeights.rowHeightPx;
     const totalRows = rows.length;
     if (!cfg.enabled || totalRows <= cfg.threshold) {
-      if (!reuseHeightIndex) this.rebuildHeightIndex(rows);
+      if (!reuseHeightIndex) this.rowHeights.rebuildHeightIndex(rows);
       return {
         start: 0,
         end: totalRows,
@@ -2028,10 +1960,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
         stretch: null,
       };
     }
-    if (!reuseHeightIndex || this.heightIndex.getCount() !== totalRows) {
-      this.rebuildHeightIndex(rows);
+    if (!reuseHeightIndex || this.rowHeights.index.getCount() !== totalRows) {
+      this.rowHeights.rebuildHeightIndex(rows);
     }
-    const range = this.heightIndex.computeRange(
+    const range = this.rowHeights.index.computeRange(
       scrollTop,
       this.getBodyViewportHeight(),
       cfg.overscan,
@@ -2048,14 +1980,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const missing = end < totalRows ? (n - (totalRows % n)) % n : 0;
       // Lines stay whole: no trimming of a stretched window
       const win = stretchWindow(
-        this.heightIndex,
+        this.rowHeights.index,
         {
           start,
           end,
-          padTop: this.heightIndex.getRowOffset(start),
+          padTop: this.rowHeights.index.getRowOffset(start),
           padBottom:
-            this.heightIndex.getTotalHeight() -
-            this.heightIndex.getRowOffset(end) +
+            this.rowHeights.index.getTotalHeight() -
+            this.rowHeights.index.getRowOffset(end) +
             missing * rowHeight,
           clampedScrollTop: range.clampedScrollTop,
         },
@@ -2070,7 +2002,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         stretch,
       };
     }
-    const win = stretchWindow(this.heightIndex, range, stretch);
+    const win = stretchWindow(this.rowHeights.index, range, stretch);
     return {
       ...win,
       virtualized: true,
@@ -2102,12 +2034,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.callbacks.onVisibleRowsEnd(-1, 0);
       return;
     }
-    if (this.heightIndex.getCount() !== rowCount) return;
+    if (this.rowHeights.index.getCount() !== rowCount) return;
     const top = this.pageScroll ? this.getPageScrollPastBody() : this.getBodyScrollTop();
     const bottom = top + this.getBodyViewportHeight();
     // In page-scroll mode the body can still be below the fold
     if (bottom <= 0) return;
-    const last = this.heightIndex.findRowAtOffset(Math.max(0, bottom - 1));
+    const last = this.rowHeights.index.findRowAtOffset(Math.max(0, bottom - 1));
     this.callbacks.onVisibleRowsEnd(last, rowCount);
   }
 
@@ -2131,7 +2063,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.setZoneVirtualPadding(next.padTop, next.padBottom);
         // A resized viewport maps the same rows to another scroll position
         this.setBodyScrollTop(next.clampedScrollTop, next.scrollTop);
-        this.syncDetailPanelOffsets();
+        this.masterDetail.syncOffsets();
       }
     });
   }
@@ -2149,10 +2081,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.callbacks.hasRowHeightCallback()) {
       // New data can mean new `getRowHeight`s: rows outside the window that changed height
       // change the padding around it, which only renderBody sets
-      const firstOffset = () => this.heightIndex.getRowOffset(this.renderedVirtualRange.start);
-      const before = [this.heightIndex.getTotalHeight(), firstOffset()];
-      this.rebuildHeightIndex(rows);
-      if (this.heightIndex.getTotalHeight() !== before[0] || firstOffset() !== before[1]) {
+      const firstOffset = () => this.rowHeights.index.getRowOffset(this.renderedVirtualRange.start);
+      const before = [this.rowHeights.index.getTotalHeight(), firstOffset()];
+      this.rowHeights.rebuildHeightIndex(rows);
+      if (this.rowHeights.index.getTotalHeight() !== before[0] || firstOffset() !== before[1]) {
         return false;
       }
     }
@@ -2184,7 +2116,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       // New data can mean new row classes, also from fields that have no column
       this.syncUserRowClasses(entry);
       for (const rowEl of entry.linkedRows) {
-        if (this.applyRowHeight(rowEl, node)) entry.heightDirty = true;
+        if (this.rowHeights.applyRowHeight(rowEl, node)) entry.heightDirty = true;
         rowEl.classList.toggle('st-row-selected', node.selected);
         if (rowEl.getAttribute('role') === 'row') {
           this.syncRowAriaSelected(rowEl, node.selected);
@@ -2225,7 +2157,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   refreshCells(rowIds?: ReadonlySet<string>, colIds?: ReadonlySet<string>): void {
     // A theme may have changed the row height token since the last render: lay the rows out
     // again first (keeping their elements)
-    if (!rowIds && !colIds && this.resolveRowHeightPx() !== this.rowHeightPx) {
+    if (
+      !rowIds &&
+      !colIds &&
+      this.rowHeights.resolveRowHeightPx() !== this.rowHeights.rowHeightPx
+    ) {
       this.renderBody(undefined, 'data');
     }
     const colById = new Map<string, ResolvedColDef<TData, unknown>>();
@@ -2242,7 +2178,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
     if (!rowIds && !colIds) this.renderPinnedRows();
-    if (patched) this.syncAutoRowHeightsAndDetails();
+    if (patched) this.rowHeights.syncAutoRowHeightsAndDetails();
   }
 
   private patchSingleCellElement(
@@ -2368,84 +2304,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.mountedHandleMap.delete(key);
       }
     }
-    this.teardownRowDetail(entry, false);
+    this.masterDetail.teardown(entry, false);
     entry.leftEl?.remove();
     entry.centerEl?.remove();
     entry.rightEl?.remove();
     this.rowPool.delete(entry.rowId);
-  }
-
-  private teardownRowDetail(entry: PooledRowEntry<TData>, clearMeasuredHeight: boolean): void {
-    if (entry.detailHandle) {
-      this.safeDestroy(entry.detailHandle, 'detail', entry.rowId);
-      this.mountedDetailHandles.delete(entry.detailHandle);
-      entry.detailHandle = null;
-    }
-    if (entry.detailEl) {
-      this.detailResizeObserver?.unobserve(entry.detailEl);
-      entry.detailEl.remove();
-    }
-    entry.detailEl = null;
-    entry.leftSpacerEl?.remove();
-    entry.leftSpacerEl = null;
-    entry.centerSpacerEl?.remove();
-    entry.centerSpacerEl = null;
-    entry.rightSpacerEl?.remove();
-    entry.rightSpacerEl = null;
-    entry.expanded = false;
-    if (clearMeasuredHeight) {
-      this.measuredDetailHeights.delete(entry.rowId);
-    }
-  }
-
-  private mountRowDetail(entry: PooledRowEntry<TData>, zones: ColumnZones<TData>): HTMLDivElement {
-    const makeSpacer = (cols: ResolvedColDef<TData, unknown>[]) => {
-      if (cols.length === 0) return null;
-      const sp = document.createElement('div');
-      sp.className = 'st-detail-spacer';
-      sp.dataset.stDetailFor = entry.rowId;
-      return sp;
-    };
-    entry.leftSpacerEl = makeSpacer(zones.left);
-    entry.centerSpacerEl = makeSpacer(zones.center);
-    entry.rightSpacerEl = makeSpacer(zones.right);
-    const { detailEl, handle } = this.createDetailPanel(entry.node);
-    entry.detailEl = detailEl;
-    entry.detailHandle = handle;
-    entry.expanded = true;
-    this.getDetailResizeObserver()?.observe(detailEl);
-    return detailEl;
-  }
-
-  /**
-   * The observer that positions the detail panels again when one changes size (content that
-   * loads later), created on first use. Sizes that match the last measurement, such as the
-   * first notification after `observe`, do nothing.
-   */
-  private getDetailResizeObserver(): ResizeObserver | null {
-    if (this.detailResizeObserver || typeof ResizeObserver === 'undefined') {
-      return this.detailResizeObserver;
-    }
-    this.detailResizeObserver = new ResizeObserver((entries) => {
-      // A fixed detailRowHeight does not follow the content
-      if (this.destroyed || this.callbacks.getDetailRowHeight()) return;
-      const changed = entries.some(({ target }) => {
-        const rowId = target instanceof HTMLElement ? target.dataset.stDetailFor : undefined;
-        if (!rowId || !target.isConnected) return false;
-        return (
-          this.measureDetailPanel(target as HTMLElement) !== this.measuredDetailHeights.get(rowId)
-        );
-      });
-      if (!changed) return;
-      this.positionDetailPanels();
-      this.syncMeasuredHeightsToIndex(this.getBodyScrollTop());
-    });
-    return this.detailResizeObserver;
-  }
-
-  /** Height a detail panel takes, as `positionDetailPanels` stores it. */
-  private measureDetailPanel(detailEl: HTMLElement): number {
-    return Math.max(64, Math.ceil(detailEl.offsetHeight || detailEl.scrollHeight || 110));
   }
 
   private reconcileZoneChildren(container: HTMLElement, desired: HTMLElement[]): void {
@@ -2492,7 +2355,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Capture scroll & focused body element before re-rendering so live updates stay seamless
     let prevScrollTop = this.pendingScrollTop ?? this.getBodyScrollTop();
     // Gallery cards per line changed: the line of the card that was first in view
-    const galleryAnchorTop = this.card.takeAnchorScrollTop(this.rowHeightPx);
+    const galleryAnchorTop = this.card.takeAnchorScrollTop(this.rowHeights.rowHeightPx);
     if (galleryAnchorTop !== null) prevScrollTop = galleryAnchorTop;
     const prevScrollLeft = this.bodyCenterEl.scrollLeft;
     let focusedCellKey: { rowId: string; colId: string; isCheckbox: boolean } | null = null;
@@ -2547,7 +2410,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.renderedVirtualRange = { start: 0, end: 0, virtualized: false };
       this.bodyStretch = null;
       this.stretchAnchor = null;
-      this.heightIndex.build(0, () => this.rowHeightPx);
+      this.rowHeights.clearIndex();
       return suspended;
     };
 
@@ -2607,15 +2470,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return suspended;
     }
 
-    // Resolve row height and invalidate cached row measurements if density/token/columns changed
-    this.rowHeightPx = this.resolveRowHeightPx();
-    if (this.rowHeightPx !== this.lastMeasuredRowHeightPx) {
-      this.measuredRowHeights.clear();
-      this.lastMeasuredRowHeightPx = this.rowHeightPx;
-    }
-    if (nextColSig !== this.renderedZoneColSig) {
-      this.measuredRowHeights.clear();
-    }
+    this.rowHeights.resolveForRender(nextColSig !== this.renderedZoneColSig);
 
     // Preserve scroll anchor when expanding/collapsing rows strictly above the current viewport
     let effectiveScrollTop = prevScrollTop;
@@ -2624,22 +2479,22 @@ export class DomRenderer<TData = Record<string, unknown>> {
       mode === 'expand' &&
       prevScrollTop > 0 &&
       this.pendingScrollTop === null &&
-      this.heightIndex.getCount() === rows.length
+      this.rowHeights.index.getCount() === rows.length
     ) {
-      const anchorIndex = this.heightIndex.findRowAtOffset(prevScrollTop);
+      const anchorIndex = this.rowHeights.index.findRowAtOffset(prevScrollTop);
       expandAnchor = {
         index: anchorIndex,
-        subOffset: prevScrollTop - this.heightIndex.getRowOffset(anchorIndex),
+        subOffset: prevScrollTop - this.rowHeights.index.getRowOffset(anchorIndex),
       };
     }
 
-    const reuseHeightIndex = mode === 'scroll' && this.heightIndex.getCount() === rows.length;
+    const reuseHeightIndex = mode === 'scroll' && this.rowHeights.index.getCount() === rows.length;
     if (!reuseHeightIndex) {
-      this.rebuildHeightIndex(rows);
+      this.rowHeights.rebuildHeightIndex(rows);
       if (expandAnchor) {
         effectiveScrollTop = Math.max(
           0,
-          this.heightIndex.getRowOffset(expandAnchor.index) + expandAnchor.subOffset,
+          this.rowHeights.index.getRowOffset(expandAnchor.index) + expandAnchor.subOffset,
         );
       }
     }
@@ -2705,12 +2560,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const newDetailEls: HTMLDivElement[] = [];
 
     this.linkedBodyRows = [];
-    this.renderedDetailEls = [];
+    this.masterDetail.beginRender();
 
     visibleRows.forEach((node, localRowIdx) => {
       const rowIdx = win.start + localRowIdx;
-      const shouldBeExpanded =
-        this.callbacks.isRowExpanded(node.id) && this.callbacks.isRowMaster(node);
+      const shouldBeExpanded = this.masterDetail.shouldBeExpanded(node);
 
       let entry = canReusePool ? this.rowPool.get(node.id) : undefined;
       if (entry) {
@@ -2725,7 +2579,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           rowEl.classList.toggle('st-row-even', rowIdx % 2 === 1);
           rowEl.classList.toggle('st-row-selected', node.selected);
           rowEl.dataset.stRowIndex = String(rowIdx);
-          if (this.applyRowHeight(rowEl, node)) entry.heightDirty = true;
+          if (this.rowHeights.applyRowHeight(rowEl, node)) entry.heightDirty = true;
           if (rowEl.getAttribute('role') === 'row') {
             rowEl.setAttribute('aria-rowindex', String(firstBodyAriaRow + rowIdx));
             this.syncRowAriaSelected(rowEl, node.selected);
@@ -2766,25 +2620,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
         // Reconcile Master-Detail expansion state on reused row. An open panel of a row
         // whose data changed gets the new data (in place when its component supports it).
-        if (shouldBeExpanded && entry.expanded && rowPatched) {
-          if (entry.detailHandle?.update) {
-            const detailParams: DetailCellRendererParams<TData> = {
-              data: node.data,
-              node,
-              api: this.callbacks.getApi(),
-              eDetailPanel: entry.detailEl!,
-            };
-            // Adapters receive the same params object they were mounted with
-            entry.detailHandle.update(detailParams as unknown as CellRendererParams<TData>);
-          } else {
-            this.teardownRowDetail(entry, false);
-            newDetailEls.push(this.mountRowDetail(entry, zones));
-          }
-        } else if (shouldBeExpanded && !entry.expanded) {
-          newDetailEls.push(this.mountRowDetail(entry, zones));
-        } else if (!shouldBeExpanded && entry.expanded) {
-          this.teardownRowDetail(entry, true);
-        }
+        const mounted = this.masterDetail.syncReusedRow(entry, zones, shouldBeExpanded, rowPatched);
+        if (mounted) newDetailEls.push(mounted);
       } else {
         // Create new pooled row for entering row
         entry = this.createPooledRow(
@@ -2800,7 +2637,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         );
         this.rowPool.set(node.id, entry);
         if (shouldBeExpanded) {
-          newDetailEls.push(this.mountRowDetail(entry, zones));
+          newDetailEls.push(this.masterDetail.mount(entry, zones));
         }
       }
 
@@ -2811,7 +2648,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (entry.centerSpacerEl) desiredCenter.push(entry.centerSpacerEl);
       if (entry.rightEl) desiredRight.push(entry.rightEl);
       if (entry.rightSpacerEl) desiredRight.push(entry.rightSpacerEl);
-      if (entry.detailEl) this.renderedDetailEls.push(entry.detailEl);
+      this.masterDetail.trackRendered(entry);
     });
 
     if (canReusePool) {
@@ -2841,7 +2678,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.setBodyScrollTop(appliedScrollTop, win.virtualized ? win.scrollTop : appliedScrollTop);
     this.bodyCenterEl.scrollLeft = prevScrollLeft;
 
-    this.syncAutoRowHeightsAndDetails(appliedScrollTop);
+    this.rowHeights.syncAutoRowHeightsAndDetails(appliedScrollTop);
 
     // Restore previously focused body cell/checkbox when a full rebuild replaced its DOM node
     const stillFocusedInBody =
@@ -2932,7 +2769,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       rowEl.dataset.stRowId = node.id;
       // The same displayed-row index as the row's cells carry
       rowEl.dataset.stRowIndex = String(rowIdx);
-      this.applyRowHeight(rowEl, node);
+      this.rowHeights.applyRowHeight(rowEl, node);
 
       rowEl.addEventListener('mouseenter', () => {
         for (const el of entry.linkedRows) el.classList.add('st-row-hovered');
@@ -3071,283 +2908,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyRightEl.style.paddingBottom = '';
   }
 
-  private createDetailPanel(node: RowNode<TData>): {
-    detailEl: HTMLDivElement;
-    handle: MountedComponentHandle | null;
-  } {
-    const detailEl = document.createElement('div');
-    detailEl.className = 'st-detail-row';
-    detailEl.dataset.stDetailFor = node.id;
-    detailEl.setAttribute('role', 'region');
-    detailEl.setAttribute('aria-label', this.t('rowDetails', { id: node.id }));
-
-    const fixedHeight = this.callbacks.getDetailRowHeight();
-    if (fixedHeight && fixedHeight > 0) {
-      detailEl.style.height = `${fixedHeight}px`;
-      detailEl.style.overflowY = 'auto';
-    }
-
-    const api = this.callbacks.getApi();
-    const params: DetailCellRendererParams<TData> = {
-      data: node.data,
-      node,
-      api,
-      eDetailPanel: detailEl,
-    };
-
-    const renderer = this.callbacks.getDetailCellRenderer();
-    const mountAdapter = this.callbacks.getMountAdapter();
-
-    if (
-      mountAdapter?.canMountDetail &&
-      mountAdapter.mountDetail &&
-      mountAdapter.canMountDetail(renderer)
-    ) {
-      const handle = mountAdapter.mountDetail(detailEl, renderer, params);
-      this.mountedDetailHandles.add(handle);
-      return { detailEl, handle };
-    }
-
-    if (typeof renderer === 'function') {
-      const result = (renderer as (p: DetailCellRendererParams<TData>) => unknown)(params);
-      if (result instanceof HTMLElement) {
-        detailEl.appendChild(result);
-      } else if (typeof result === 'string') {
-        detailEl.textContent = result;
-      }
-      return { detailEl, handle: null };
-    }
-
-    // Clean default detail summary grid when no custom detailCellRenderer is provided
-    const grid = document.createElement('div');
-    grid.className = 'st-detail-default-grid';
-    for (const col of this.callbacks.getAllColumns()) {
-      if (isUtilityColumn(col)) continue;
-      const item = document.createElement('div');
-      item.className = 'st-detail-default-item';
-      const lbl = document.createElement('span');
-      lbl.className = 'st-detail-default-label';
-      lbl.textContent = col.headerName;
-      const val = document.createElement('span');
-      val.className = 'st-detail-default-value';
-      const raw = getRawCellValue(node, col, api);
-      val.textContent = getFormattedCellValue(node, col, raw, api) || '—';
-      item.append(lbl, val);
-      grid.appendChild(item);
-    }
-    detailEl.appendChild(grid);
-    return { detailEl, handle: null };
-  }
-
-  private syncAutoRowHeightsAndDetails(anchorScrollTop = this.getBodyScrollTop()): void {
-    // Cards have a fixed height
-    const hasAutoHeight = this.callbacks.hasAutoHeightColumns() && !this.card.active;
-    const minHeight = this.rowHeightPx;
-
-    if (hasAutoHeight) {
-      // Wrapped text is as tall as its column is narrow: other widths, other heights
-      const widthKey = this.columnWidthKey();
-      if (widthKey !== this.measuredColumnWidthKey) {
-        this.measuredRowHeights.clear();
-        this.measuredColumnWidthKey = widthKey;
-      }
-    }
-
-    if (hasAutoHeight && this.renderedRowIds.length > 0) {
-      // Batched clear -> read -> write across the rows to measure (avoids per-row layout
-      // thrash). A pooled row whose content and height inputs did not change since it was
-      // measured keeps its measurement and its written height.
-      const activeEntries: PooledRowEntry<TData>[] = [];
-      for (const rowId of this.renderedRowIds) {
-        const entry = this.rowPool.get(rowId);
-        if (!entry || entry.linkedRows.length === 0) continue;
-        if (!entry.heightDirty && this.measuredRowHeights.has(rowId)) continue;
-        entry.heightDirty = false;
-        activeEntries.push(entry);
-        for (const rowEl of entry.linkedRows) {
-          rowEl.style.height = '';
-        }
-      }
-      // null: the row is not laid out (a hidden grid, e.g. in an inactive tab or a closed
-      // dialog), so there is nothing to measure yet
-      const measuredHeights: Array<number | null> = [];
-      for (const entry of activeEntries) {
-        let maxH = this.callbacks.getRowHeight(entry.node) ?? minHeight;
-        let laidOut = false;
-        for (const rowEl of entry.linkedRows) {
-          const h = Math.ceil(Math.max(rowEl.offsetHeight, rowEl.scrollHeight));
-          if (h > 0) laidOut = true;
-          if (h > maxH) maxH = h;
-        }
-        measuredHeights.push(laidOut ? maxH : null);
-      }
-      for (let i = 0; i < activeEntries.length; i++) {
-        const entry = activeEntries[i]!;
-        const maxH = measuredHeights[i];
-        if (maxH === null || maxH === undefined) {
-          // Measure it on a render after the grid is shown, not at the row height minimum
-          entry.heightDirty = true;
-          continue;
-        }
-        this.measuredRowHeights.set(entry.rowId, maxH);
-        if (entry.linkedRows.length > 1) {
-          for (const rowEl of entry.linkedRows) {
-            rowEl.style.height = `${maxH}px`;
-          }
-        }
-      }
-    }
-
-    // The panels are observed from mountRowDetail to teardownRowDetail
-    if (this.renderedDetailEls.length > 0) this.positionDetailPanels();
-
-    this.syncMeasuredHeightsToIndex(anchorScrollTop);
-  }
-
-  /** The displayed columns' widths, one key. */
-  private columnWidthKey(): string {
-    const zones = this.callbacks.getColumnsByZone();
-    let key = '';
-    for (const col of [...zones.left, ...zones.center, ...zones.right]) {
-      key += `${col.colId}:${col.width},`;
-    }
-    return key;
-  }
-
-  private positionDetailPanels(): void {
-    if (this.renderedDetailEls.length === 0) return;
-    const configuredHeight = this.callbacks.getDetailRowHeight();
-    for (const detailEl of this.renderedDetailEls) {
-      const rowId = detailEl.dataset.stDetailFor;
-      if (!rowId) continue;
-      const measured =
-        configuredHeight && configuredHeight > 0
-          ? configuredHeight
-          : this.measureDetailPanel(detailEl);
-      this.measuredDetailHeights.set(rowId, measured);
-      const entry = this.rowPool.get(rowId);
-      const spacers = entry
-        ? [entry.leftSpacerEl, entry.centerSpacerEl, entry.rightSpacerEl].filter(
-            (sp): sp is HTMLDivElement => sp !== null,
-          )
-        : Array.from(
-            this.bodyViewportEl.querySelectorAll<HTMLElement>(
-              `.st-detail-spacer[data-st-detail-for="${escapeAttr(rowId)}"]`,
-            ),
-          );
-      for (const sp of spacers) {
-        if (sp.style.height !== `${measured}px`) {
-          sp.style.height = `${measured}px`;
-        }
-      }
-    }
-    this.syncDetailPanelOffsets();
-  }
-
-  private syncDetailPanelOffsets(): void {
-    if (this.renderedDetailEls.length === 0) return;
-    for (const detailEl of this.renderedDetailEls) {
-      const rowId = detailEl.dataset.stDetailFor;
-      if (!rowId) continue;
-      const entry = this.rowPool.get(rowId);
-      const refSpacer =
-        entry?.leftSpacerEl ??
-        entry?.centerSpacerEl ??
-        entry?.rightSpacerEl ??
-        this.bodyViewportEl.querySelector<HTMLElement>(
-          `.st-detail-spacer[data-st-detail-for="${escapeAttr(rowId)}"]`,
-        );
-      if (refSpacer) {
-        const nextTop = `${refSpacer.offsetTop}px`;
-        if (detailEl.style.top !== nextTop) {
-          detailEl.style.top = nextTop;
-        }
-      }
-    }
-  }
-
-  /**
-   * Feeds freshly measured row and detail heights back into the Fenwick tree, updates
-   * virtual padding, and compensates `scrollTop` if rows strictly above the viewport top
-   * changed size (preventing visible rows from jumping).
-   */
-  private syncMeasuredHeightsToIndex(anchorScrollTop: number): void {
-    if (!this.renderedVirtualRange.virtualized) return;
-    const hasAutoHeight = this.callbacks.hasAutoHeightColumns();
-    let scrollAnchorDelta = 0;
-    let anyChanged = false;
-    // A viewport scrolled to the end should stay at the end when the measured rows turn out
-    // taller or shorter than estimated (e.g. after jumping to the bottom with wrapped text)
-    const viewportHeight = this.getBodyViewportHeight();
-    const wasAtBottom =
-      anchorScrollTop > 0 &&
-      this.renderedVirtualRange.end >= this.heightIndex.getCount() &&
-      anchorScrollTop >= this.heightIndex.getTotalHeight() - viewportHeight - 1;
-
-    for (const rowId of this.renderedRowIds) {
-      const entry = this.rowPool.get(rowId);
-      if (!entry) continue;
-      const base = this.baseRowHeight(entry.node);
-      const measuredRowH = hasAutoHeight
-        ? Math.max(base, this.measuredRowHeights.get(rowId) ?? base)
-        : base;
-      const measuredDetailH = entry.expanded
-        ? (this.measuredDetailHeights.get(rowId) ?? this.getEstimatedDetailHeight())
-        : 0;
-      const slotH = measuredRowH + measuredDetailH;
-      const rowOffset = this.heightIndex.getRowOffset(entry.rowIdx);
-      const delta = this.heightIndex.updateHeight(entry.rowIdx, slotH);
-      if (delta !== 0) {
-        anyChanged = true;
-        if (rowOffset < anchorScrollTop + scrollAnchorDelta) {
-          scrollAnchorDelta += delta;
-        }
-      }
-    }
-
-    if (!anyChanged) return;
-
-    let nextTop: number | null = null;
-    if (this.pageScroll) {
-      // The page scrolls: the browser's own scroll anchoring keeps the visible rows in place
-    } else if (wasAtBottom && this.pendingScrollTop === null) {
-      nextTop = Math.max(0, this.heightIndex.getTotalHeight() - viewportHeight);
-    } else if (scrollAnchorDelta !== 0 && anchorScrollTop > 0 && this.pendingScrollTop === null) {
-      nextTop = Math.max(0, anchorScrollTop + scrollAnchorDelta);
-    }
-
-    const { start, end } = this.renderedVirtualRange;
-    // A stretched body maps differently now that it is taller or shorter: lay the same rows
-    // out again for the same row offset
-    const wasStretched = this.bodyStretch !== null;
-    const stretch = this.currentStretch(true);
-    const total = this.heightIndex.getTotalHeight();
-    const contentTop = Math.min(
-      Math.max(0, nextTop ?? anchorScrollTop),
-      Math.max(0, total - viewportHeight),
-    );
-    const win = stretchWindow(
-      this.heightIndex,
-      {
-        start,
-        end,
-        padTop: this.heightIndex.getRowOffset(start),
-        padBottom: Math.max(0, total - this.heightIndex.getRowOffset(end)),
-        clampedScrollTop: contentTop,
-      },
-      stretch,
-      false,
-    );
-    this.bodyStretch = stretch;
-    this.setZoneVirtualPadding(win.padTop, win.padBottom);
-    // The padding is laid out for `win.scrollTop`: a stretched body goes there either way
-    if (stretch || wasStretched) this.setBodyScrollTop(contentTop, win.scrollTop);
-    else if (nextTop !== null) this.setBodyScrollTop(nextTop);
-
-    // Reposition detail panels after padTop changes so their `top` matches spacer.offsetTop
-    this.syncDetailPanelOffsets();
-  }
-
   /**
    * `loadingSkeleton`: grey placeholder rows in every zone, shaped like the columns, while the
    * first rows load. Hidden from screen readers, which get the "Loading…" text instead.
@@ -3360,7 +2920,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       ? 3
       : this.card.active
         ? this.card.galleryCols * 2
-        : Math.min(14, Math.max(5, Math.ceil(viewportH / Math.max(1, this.rowHeightPx))));
+        : Math.min(
+            14,
+            Math.max(5, Math.ceil(viewportH / Math.max(1, this.rowHeights.rowHeightPx))),
+          );
     const zoneEls: Array<[ResolvedColDef<TData, unknown>[], HTMLElement]> = [
       [zones.left, this.bodyLeftEl],
       [zones.center, this.bodyCenterInnerEl],
@@ -3373,7 +2936,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         row.className = 'st-row st-skeleton-row';
         row.setAttribute('aria-hidden', 'true');
         // Cards take their height from the card CSS
-        if (!this.card.active) row.style.height = `${this.rowHeightPx}px`;
+        if (!this.card.active) row.style.height = `${this.rowHeights.rowHeightPx}px`;
         cols.forEach((col, i) => {
           const cell = document.createElement('div');
           cell.className = 'st-cell';
@@ -3929,8 +3492,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const range = this.renderedVirtualRange;
     if (!range.virtualized || (rowIndex >= range.start && rowIndex < range.end)) return;
     const viewportHeight = this.getBodyViewportHeight();
-    const rowTop = this.heightIndex.getRowOffset(rowIndex);
-    const rowSlotHeight = this.heightIndex.getRowHeight(rowIndex) || this.rowHeightPx;
+    const rowTop = this.rowHeights.index.getRowOffset(rowIndex);
+    const rowSlotHeight =
+      this.rowHeights.index.getRowHeight(rowIndex) || this.rowHeights.rowHeightPx;
     const current = this.getBodyScrollTop();
     const nextTop =
       rowTop < current ? rowTop : Math.max(0, rowTop + rowSlotHeight - viewportHeight);
@@ -4250,9 +3814,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     syncFloatingZone(zones.right, this.floatingRightEl);
     if (syncRowHeights) {
       if (this.callbacks.hasAutoHeightColumns()) {
-        this.measuredRowHeights.clear();
+        this.rowHeights.forgetMeasuredRowHeights();
       }
-      this.syncAutoRowHeightsAndDetails();
+      this.rowHeights.syncAutoRowHeightsAndDetails();
     }
     this.updateHorizontalScrollbar();
     this.syncHorizontalScroll();
@@ -4355,7 +3919,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   private rowsPerViewport(): number {
     const height = this.getBodyViewportHeight();
-    return Math.max(1, Math.floor(height / this.rowHeightPx));
+    return Math.max(1, Math.floor(height / this.rowHeights.rowHeightPx));
   }
 
   /**
@@ -4405,24 +3969,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       }
     }
     return false;
-  }
-
-  /**
-   * Enter or Space on a master row's detail-toggle cell opens or closes its detail panel
-   * (the toggle button is not a tab stop). Returns true if handled.
-   */
-  private handleDetailToggleKeys(event: KeyboardEvent): boolean {
-    if (event.key !== 'Enter' && event.key !== ' ') return false;
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
-    const cell = event.target instanceof HTMLElement ? event.target : null;
-    if (!cell?.classList.contains('st-cell') || !cell.querySelector('.st-detail-toggle-btn')) {
-      return false;
-    }
-    const rowId = cell.closest<HTMLElement>('.st-row')?.dataset.stRowId;
-    if (rowId === undefined) return false;
-    event.preventDefault();
-    this.callbacks.onToggleRowExpanded(rowId);
-    return true;
   }
 
   private isInLink(event: Event): boolean {
@@ -4485,7 +4031,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.handleRowLinkKeys(event)) return;
     if (this.handleActionCellKeys(event)) return;
     if (this.checkboxCells.handleKeys(event)) return;
-    if (this.handleDetailToggleKeys(event)) return;
+    if (this.masterDetail.handleDetailToggleKeys(event)) return;
     const pagination = this.callbacks.getPaginationState();
     this.keyboardNav.handleKeyDown(event, {
       getRowCount: () => this.callbacks.getDisplayedRows().length,
@@ -4713,22 +4259,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (const [key, handle] of this.mountedHandleMap) this.safeDestroy(handle, 'cell', key);
     this.mountedHandleMap.clear();
 
-    // Details through their rows first, so a failing destroy is logged with its row id
-    for (const entry of this.rowPool.values()) {
-      if (!entry.detailHandle) continue;
-      this.safeDestroy(entry.detailHandle, 'detail', entry.rowId);
-      this.mountedDetailHandles.delete(entry.detailHandle);
-      entry.detailHandle = null;
-    }
-    for (const handle of this.mountedDetailHandles) this.safeDestroy(handle, 'detail');
-    this.mountedDetailHandles.clear();
-
-    // Kept for the panels of the next render
-    this.detailResizeObserver?.disconnect();
-    for (const el of this.renderedDetailEls) {
-      el.remove();
-    }
-    this.renderedDetailEls = [];
+    this.masterDetail.destroyPanels();
     this.rowPool.clear();
   }
 
@@ -4756,7 +4287,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.resizeObserver?.disconnect();
     this.removePageScrollListeners();
     this.destroyMountedComponents();
-    this.detailResizeObserver = null;
+    this.masterDetail.destroy();
     this.pageLayout = null;
     this.host.replaceChildren();
   }
