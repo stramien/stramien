@@ -602,7 +602,7 @@ Columns are as wide as their `width` (default 160px), and the grid scrolls sidew
 - **`flex`** on some columns: those take the width the others leave (`flex: 2` gets twice the share of `flex: 1`) and follow the grid's width, while the other columns keep theirs.
 - **`api.sizeColumnsToFit()`**, or "Fit all columns" in a column menu, fits the columns once, at the current width.
 
-Leave all three off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar.
+Leave `flex` and `sizeColumnsToFit()` off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar; `fitColumns` is safe there, as it never makes a column narrower than its `width`.
 
 ## 16. Row Styles from Data
 
