@@ -96,13 +96,18 @@ function compareSortKeys(a: unknown, b: unknown): number {
  * Sorts row nodes by a sort model. Each sorted column's value is read and, without a custom
  * `comparator`, converted once per row (numbers, timestamps, booleans as 0/1), so comparisons
  * never re-parse values. A custom `comparator` and a `sortBlanksLast` predicate receive the
- * raw values.
+ * raw values. `readValue` replaces how a row's value is read for a column (by default
+ * {@link getRawCellValue}).
  */
 export function sortRowNodes<TData>(
   nodes: RowNode<TData>[],
   sortModel: SortModelItem[],
   columns: ResolvedColDef<TData, unknown>[],
   api: GridApi<TData>,
+  readValue: (node: RowNode<TData>, colDef: ResolvedColDef<TData, unknown>) => unknown = (
+    node,
+    colDef,
+  ) => getRawCellValue(node, colDef, api),
 ): RowNode<TData>[] {
   if (sortModel.length === 0) {
     return [...nodes];
@@ -135,7 +140,7 @@ export function sortRowNodes<TData>(
     const values: unknown[] = [];
     const keys: unknown[] = [];
     for (const { colDef } of activeSorts) {
-      const raw = getRawCellValue(node, colDef, api);
+      const raw = readValue(node, colDef);
       values.push(raw);
       keys.push(colDef.comparator ? raw : toSortKey(raw, colDef.dataType));
     }

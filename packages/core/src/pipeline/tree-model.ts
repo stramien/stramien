@@ -1,5 +1,5 @@
 import type { FilterModel, GridApi, ResolvedColDef, RowNode, SortModelItem } from '../api/types.js';
-import { setFieldValue } from '../values/cell-value.js';
+import { getRawCellValue, setFieldValue } from '../values/cell-value.js';
 import { aggregate } from './aggregate.js';
 import { filterRowNodes, type QuickFilterCache } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
@@ -34,8 +34,8 @@ export interface TreeBuildConfig<TData> {
   /**
    * A column that shows the group keys (row grouping's automatic group column, pivot mode's
    * group column): a sort on `colId` orders the siblings of each level by that level's grouped
-   * column, as a sort on the grouped column does (its `dataType`, `comparator` and blanks
-   * last). Levels without a grouped column (the data rows) keep their order.
+   * value (`groupData`, never its aggregate) with the grouped column's `dataType`, `comparator`
+   * and blanks last. Levels without a grouped column (the data rows) keep their order.
    */
   groupSort?: {
     colId: string;
@@ -343,26 +343,39 @@ export function buildTreeResult<TData>(
     groupSort !== undefined &&
     sortModel.some((s) => s.colId === groupSort.colId) &&
     columns.some((c) => c.colId === groupSort.colId && c.sortable);
-  const levelSorts = new Map<
-    number,
-    { model: SortModelItem[]; columns: ResolvedColDef<TData, unknown>[] }
-  >();
-  const sortForLevel = (level: number) => {
+  type LevelSort = {
+    model: SortModelItem[];
+    columns: ResolvedColDef<TData, unknown>[];
+    readValue?: (node: RowNode<TData>, colDef: ResolvedColDef<TData, unknown>) => unknown;
+  };
+  const levelSorts = new Map<number, LevelSort>();
+  const sortForLevel = (level: number): LevelSort => {
     if (!groupSort || !sortsByGroupKeys) return { model: sortModel, columns };
     let levelSort = levelSorts.get(level);
     if (levelSort) return levelSort;
     const col = groupSort.columnForLevel(level);
-    const model: SortModelItem[] = [];
-    for (const item of sortModel) {
-      if (item.colId === groupSort.colId) {
-        if (col) model.push({ ...item, colId: col.colId });
-      } else if (!(col && !col.sortable && item.colId === col.colId)) {
-        // (A sort on a grouped column that is not sortable stays ignored)
-        model.push(item);
-      }
+    if (col) {
+      // The group key column sorts as the level's grouped column (its dataType, comparator and
+      // blanks last, even when that column is not sortable itself), reading the group's own
+      // value from groupData: aggData can hold the column's aggregate, which a sort on the
+      // grouped column itself orders by
+      const keyCol: ResolvedColDef<TData, unknown> = {
+        ...col,
+        colId: groupSort.colId,
+        sortable: true,
+      };
+      levelSort = {
+        model: sortModel,
+        columns: [keyCol, ...columns],
+        readValue: (node, colDef) =>
+          colDef === keyCol && node.isGroupRow
+            ? node.groupData?.[col.colId]
+            : getRawCellValue(node, colDef, api),
+      };
+    } else {
+      // Levels without a grouped column (the data rows) keep their order
+      levelSort = { model: sortModel.filter((s) => s.colId !== groupSort.colId), columns };
     }
-    // The grouped column sorts its level here even when it is not sortable itself
-    levelSort = { model, columns: col ? [{ ...col, sortable: true }, ...columns] : columns };
     levelSorts.set(level, levelSort);
     return levelSort;
   };
@@ -382,7 +395,13 @@ export function buildTreeResult<TData>(
           siblingNodes.push(e.node);
         }
       }
-      const sortedNodes = sortRowNodes(siblingNodes, levelSort.model, levelSort.columns, api);
+      const sortedNodes = sortRowNodes(
+        siblingNodes,
+        levelSort.model,
+        levelSort.columns,
+        api,
+        levelSort.readValue,
+      );
       ordered = sortedNodes.map((n) => entryByNode.get(n)!);
     }
 

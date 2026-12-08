@@ -172,6 +172,30 @@ describe('pivot mode', () => {
     expect(keys()).toEqual(['2025', '2024', '999', '(Blank)']);
   });
 
+  it('sorts the group column by key when the grouped column also has an aggFunc', () => {
+    const { api } = setup({}, [
+      { field: 'units', dataType: 'number', rowGroup: true, aggFunc: 'sum' },
+      { field: 'quarter', pivot: true },
+      { field: 'amount', aggFunc: 'sum' },
+    ]);
+    api.setRowData(
+      [5, 5, 5, 10, 7].map((units, id) => ({
+        id,
+        region: 'Europe',
+        country: 'NL',
+        quarter: 'Q1',
+        year: 2024,
+        amount: 1,
+        units,
+      })),
+    );
+    const keys = () => api.getDisplayedRows().map((n) => n.treeGroupKey);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'asc' }]);
+    expect(keys()).toEqual(['5', '7', '10']);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'desc' }]);
+    expect(keys()).toEqual(['10', '7', '5']);
+  });
+
   it('follows filters and data updates', () => {
     const { api } = setup();
     api.setColumnFilter('quarter', { filterType: 'set', values: ['Q1', 'Q2'] });

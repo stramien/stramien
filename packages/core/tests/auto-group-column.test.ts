@@ -331,6 +331,29 @@ describe('sorting the automatic group column', () => {
     expect(groupKeys(api)).toEqual(byColumnAsc);
   });
 
+  it('orders by the key, not the aggregate, when the grouped column also has an aggFunc', () => {
+    const api = grid(
+      [
+        { field: 'n', dataType: 'number', rowGroup: true, aggFunc: 'sum' },
+        { field: 'x', dataType: 'number' },
+      ],
+      [{ n: 5 }, { n: 5 }, { n: 5 }, { n: 10 }, { n: 7 }, { n: null }],
+    );
+    api.setSortModel([{ colId: AUTO, sort: 'asc' }]);
+    expect(groupKeys(api)).toEqual(['5', '7', '10', '(Blank)']);
+    api.setSortModel([{ colId: AUTO, sort: 'desc' }]);
+    expect(groupKeys(api)).toEqual(['10', '7', '5', '(Blank)']);
+    // Sorting the aggregated column itself still orders the groups by their sums (15, 10, 7)
+    api.setSortModel([{ colId: 'n', sort: 'desc' }]);
+    expect(groupKeys(api)).toEqual(['5', '10', '7', '(Blank)']);
+    // A secondary sort on that column still reads the aggregate
+    api.setSortModel([
+      { colId: AUTO, sort: 'asc' },
+      { colId: 'n', sort: 'desc' },
+    ]);
+    expect(groupKeys(api)).toEqual(['5', '7', '10', '(Blank)']);
+  });
+
   it('keeps (Blank) last for text keys and sorts every level by its own grouped column', () => {
     const api = grid(
       [
