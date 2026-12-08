@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions, type GridPlugin } from '../src/index.js';
+import {
+  createGrid,
+  type GridApi,
+  type GridOptions,
+  type GridPlugin,
+  StramienGridCore,
+} from '../src/index.js';
 
 // The grid's event lifecycle: API calls after destroy() are no-ops, gridReady reaches
 // listeners added after it fired, and gridReady comes before the events of construction.
@@ -146,6 +152,44 @@ describe('API calls after destroy()', () => {
     expect(api.canUndo()).toBe(false);
     expect(api.canRedo()).toBe(false);
     expect(() => api.getCellRangeSummary()).not.toThrow();
+  });
+
+  it('drop the row nodes cached by find and by pivot mode', () => {
+    // These caches are not reachable through the API, so read them on the core
+    const core = (options: Partial<GridOptions<Row>>) => {
+      const el = document.createElement('div');
+      document.body.appendChild(el);
+      hosts.push(el);
+      return new StramienGridCore<Row>(el, {
+        columnDefs: [
+          { field: 'id', aggFunc: 'count' },
+          { field: 'name', pivot: true, enablePivot: true },
+        ],
+        rowData: ROWS.map((r) => ({ ...r })),
+        getRowId: ({ data }) => String(data.id),
+        ...options,
+      });
+    };
+    type Internals = {
+      findRowsRef: readonly unknown[] | null;
+      pivotBuild: { keys: { keyOf: Map<unknown, string> } } | null;
+    };
+
+    const found = core({ findSearchValue: 'apple' });
+    const findState = found as unknown as Internals;
+    expect(found.api.findGetTotalMatches()).toBe(2);
+    expect(findState.findRowsRef?.length).toBeGreaterThan(0);
+    found.api.destroy();
+    expect(findState.findRowsRef).toBeNull();
+
+    const pivoted = core({ pivotMode: true });
+    const pivotState = pivoted as unknown as Internals;
+    const keys = pivotState.pivotBuild?.keys;
+    expect(keys?.keyOf.size).toBe(3);
+    pivoted.api.destroy();
+    // The generated pivot columns read the node keys through this holder
+    expect(keys?.keyOf.size).toBe(0);
+    expect(pivotState.pivotBuild).toBeNull();
   });
 
   it('a search typed just before destroy() logs no warning when its debounce ends', () => {

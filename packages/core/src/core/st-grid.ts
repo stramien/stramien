@@ -5025,6 +5025,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.findCells = [];
         this.findTotal = 0;
         this.findActive = null;
+        this.findRowsRef = null;
+        // The generated pivot columns keep reading the node keys through this holder
+        this.pivotBuild?.keys.keyOf.clear();
+        this.pivotBuild = null;
         this.undoRedoStack.clear();
         this.apiClosed = true;
       },
