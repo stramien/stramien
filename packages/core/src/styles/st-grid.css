@@ -2931,8 +2931,9 @@
 
   /* Touch screens (C114, U2, U6). Text entry uses 16px, below which iOS Safari zooms the page on
      focus and leaves it zoomed. Controls are at least 40px tall and small icons get a 24px or
-     larger hit area (WCAG 2.5.8). Heights and widths are minimums, so they win over the
-     desktop sizes whatever their specificity (compact density included). */
+     larger hit area (WCAG 2.5.8). Sizes are min-height/min-width, so they win over a desktop
+     `height`/`width` whatever its specificity; the compact density rules that set their own
+     font-size and min-width are listed explicitly. */
   @media (pointer: coarse) {
     .st-search-input,
     .st-find-input,
@@ -2963,6 +2964,7 @@
 
     .st-find-btn,
     .st-page-btn,
+    .st-grid[data-st-density="compact"] .st-page-btn,
     .st-filter-panel-close {
       min-width: 40px;
       min-height: 40px;
@@ -3003,13 +3005,11 @@
       transform: translate(-50%, -50%);
     }
 
+    /* The cell clips its overflow, so the square grows inward from the cell's corner */
     .st-fill-handle::before {
-      inset: auto;
-      top: 50%;
-      left: 50%;
+      inset: auto -1px -1px auto;
       width: 28px;
       height: 28px;
-      transform: translate(-50%, -50%);
     }
   }
 

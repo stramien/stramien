@@ -170,7 +170,13 @@ describe('touch screens: controls at least 40px tall (U6)', () => {
   });
 
   it('square buttons are as wide as they are tall', () => {
-    for (const selector of ['.st-find-btn', '.st-page-btn', '.st-filter-panel-close']) {
+    for (const selector of [
+      '.st-find-btn',
+      '.st-page-btn',
+      // compact density sets its own, more specific min-width
+      '.st-grid[data-st-density="compact"] .st-page-btn',
+      '.st-filter-panel-close',
+    ]) {
       expect(atLeastPx(coarse(selector).get('min-width')), selector).toBeGreaterThanOrEqual(40);
     }
   });
@@ -206,6 +212,12 @@ describe('touch screens: small icons get 24px or larger hit areas (C114)', () =>
       expect(atLeastPx(d.get('height'))).toBeGreaterThanOrEqual(24);
     },
   );
+
+  it('the fill handle hit area grows inward, since the cell clips its overflow', () => {
+    const d = onTouch('.st-fill-handle::before');
+    expect(d.get('inset')).toBe('auto -1px -1px auto');
+    expect(d.has('transform')).toBe(false);
+  });
 
   it('the checkbox is the containing block of its hit area', () => {
     // The fill handle is already absolutely positioned; the checkbox needs to be positioned
