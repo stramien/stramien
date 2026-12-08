@@ -23,6 +23,7 @@ declare module 'node:fs' {
   export function readFileSync(path: PathLike, options: Utf8 | { encoding: Utf8 }): string;
   export function readFileSync(path: PathLike): Uint8Array;
   export function existsSync(path: PathLike): boolean;
+  export function statSync(path: PathLike): { isDirectory(): boolean; isFile(): boolean };
   export function readdirSync(path: PathLike): string[];
   export function writeFileSync(path: PathLike, data: string | Uint8Array): void;
   export function mkdtempSync(prefix: string): string;

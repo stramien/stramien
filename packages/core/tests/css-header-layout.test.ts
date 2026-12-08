@@ -129,7 +129,7 @@ function specificity(selector: string): [number, number, number] {
 }
 
 function compare(a: number[], b: number[]): number {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
   return 0;
 }
 
@@ -151,7 +151,7 @@ function computed(device: Device, ...selectors: string[]): Map<string, string> {
       const important = /!important$/.test(rawValue);
       const value = rawValue.replace(/\s*!important$/, '');
       const layer = important ? 2 - layerRank(r) : layerRank(r);
-      const rank: Rank = [important ? 1 : 0, layer, ...spec, order];
+      const rank: Rank = [important ? 1 : 0, layer, ...spec!, order];
       const prev = won.get(prop);
       if (!prev || compare(rank, prev.rank) >= 0) won.set(prop, { rank, value });
     }

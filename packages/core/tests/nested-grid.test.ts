@@ -71,8 +71,8 @@ function setup(outerOptions: Record<string, unknown> = {}, innerOptions = {}) {
 /** A grid has one tab stop in its header row and one in its body. */
 function expectHeaderAndBodyStop(stops: Element[]) {
   expect(stops).toHaveLength(2);
-  expect(stops[0].classList.contains('st-header-cell')).toBe(true);
-  expect(stops[1].classList.contains('st-cell')).toBe(true);
+  expect(stops[0]?.classList.contains('st-header-cell')).toBe(true);
+  expect(stops[1]?.classList.contains('st-cell')).toBe(true);
 }
 
 const key = (target: Element, k: string, init: KeyboardEventInit = {}) =>

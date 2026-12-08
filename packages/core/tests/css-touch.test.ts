@@ -140,7 +140,7 @@ function touch(...selectors: string[]): Map<string, string> {
       const value = raw.replace(/\s*!important$/, '');
       // Important declarations reverse the layer order
       const layer = important ? 2 - layerRank(r) : layerRank(r);
-      const rank: Rank = [important ? 1 : 0, layer, ...spec, order];
+      const rank: Rank = [important ? 1 : 0, layer, ...spec!, order];
       const prev = won.get(prop);
       if (!prev || compare(rank, prev.rank) >= 0) won.set(prop, { rank, value });
     }
@@ -149,7 +149,7 @@ function touch(...selectors: string[]): Map<string, string> {
 }
 
 function compare(a: number[], b: number[]): number {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
   return 0;
 }
 
@@ -164,7 +164,7 @@ function atLeastPx(value: string | undefined): number {
   const px = value.match(/^(-?[\d.]+)px$/);
   if (px) return Number(px[1]);
   const max = value.match(/^max\((.*)\)$/);
-  if (max) return Math.max(...splitTopLevel(max[1]).map(atLeastPx));
+  if (max) return Math.max(...splitTopLevel(max[1]!).map(atLeastPx));
   return 0;
 }
 

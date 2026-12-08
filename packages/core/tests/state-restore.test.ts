@@ -101,7 +101,7 @@ describe('restored state is validated (C2)', () => {
   it('warns once per restore, naming what it dropped', () => {
     grid({ initialState: raw({ sortModel: [{ colId: 'a', sort: 'up' }], layout: 'nope' }) });
     expect(warn).toHaveBeenCalledTimes(1);
-    const message = String(warn.mock.calls[0][0]);
+    const message = String(warn.mock.calls[0]?.[0]);
     expect(message).toContain('sortModel[0]');
     expect(message).toContain('layout');
   });
@@ -252,7 +252,7 @@ describe('the restored page is applied after the data and filters (C47)', () => 
     expect(api.getPaginationState().totalPages).toBe(1);
     api.applyState({ filterModel: {}, pagination: { currentPage: 3, pageSize: 10 } });
     expect(api.getPaginationState()).toMatchObject({ currentPage: 3, totalPages: 10 });
-    expect(api.getDisplayedRows()[0].data.id).toBe(30);
+    expect(api.getDisplayedRows()[0]?.data.id).toBe(30);
   });
 
   it('applyState lands on the page after the quick filter is cleared', () => {
@@ -270,7 +270,7 @@ describe('the restored page is applied after the data and filters (C47)', () => 
     });
     api.setRowData(makeRows(100));
     expect(api.getPaginationState().currentPage).toBe(4);
-    expect(api.getDisplayedRows()[0].data.id).toBe(40);
+    expect(api.getDisplayedRows()[0]?.data.id).toBe(40);
   });
 
   it('keeps an applyState page until the first rows arrive', () => {
@@ -301,7 +301,7 @@ describe('the restored page is applied after the data and filters (C47)', () => 
     });
     api.updateOptions({ rowData: makeRows(100) });
     expect(api.getPaginationState().currentPage).toBe(4);
-    expect(api.getDisplayedRows()[0].data.id).toBe(40);
+    expect(api.getDisplayedRows()[0]?.data.id).toBe(40);
   });
 
   it('keeps an initialState page until rows arrive through a transaction', () => {
@@ -312,7 +312,7 @@ describe('the restored page is applied after the data and filters (C47)', () => 
     });
     api.applyTransaction({ add: makeRows(100) });
     expect(api.getPaginationState().currentPage).toBe(4);
-    expect(api.getDisplayedRows()[0].data.id).toBe(40);
+    expect(api.getDisplayedRows()[0]?.data.id).toBe(40);
   });
 
   it('drops a pending page once the user changes the page or the filter', () => {

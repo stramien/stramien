@@ -43,8 +43,8 @@ function importantDeclarations(): { selector: string; decl: string }[] {
   const out: { selector: string; decl: string }[] = [];
   const re = /([^{}]+)\{([^{}]*)\}/g;
   for (let m = re.exec(css); m; m = re.exec(css)) {
-    const selector = m[1].trim().replace(/\s+/g, ' ');
-    for (const decl of m[2].split(';')) {
+    const selector = m[1]!.trim().replace(/\s+/g, ' ');
+    for (const decl of m[2]!.split(';')) {
       if (decl.includes('!important')) out.push({ selector, decl: decl.trim() });
     }
   }

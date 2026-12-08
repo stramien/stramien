@@ -72,7 +72,7 @@ function stubNativePopover() {
   Element.prototype.matches = function (this: Element, selector: string) {
     if (selector === ':popover-open') return (this as HTMLElement).dataset?.testOpen === 'true';
     return prevMatches.call(this, selector);
-  };
+  } as Element['matches'];
   (globalThis as { CSS?: unknown }).CSS = { supports: () => true };
   restorers.push(() => {
     delete proto.popover;

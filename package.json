@@ -30,7 +30,7 @@
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:coverage": "vitest run --coverage",
     "coverage:summary": "node scripts/coverage-summary.mjs",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && pnpm typecheck:tests",
     "typecheck:tests": "tsc -p tsconfig.test.json",
     "check:packages": "node scripts/check-packages.mjs",
     "changeset": "changeset",

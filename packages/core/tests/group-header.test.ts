@@ -82,11 +82,12 @@ function groupRows(el: HTMLElement): HTMLElement[] {
 }
 
 /** Group row cells in visual order (left zone, centre zone, right zone). */
-function rowCells(row: HTMLElement): HTMLElement[] {
+function rowCells(row: HTMLElement | undefined): HTMLElement[] {
+  if (!row) throw new Error('no such group header row');
   return Array.from(row.querySelectorAll<HTMLElement>('.st-header-group-cell'));
 }
 
-function describeCells(row: HTMLElement) {
+function describeCells(row: HTMLElement | undefined) {
   return rowCells(row).map((c) => ({
     text: c.textContent,
     role: c.getAttribute('role'),

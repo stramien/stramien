@@ -70,7 +70,7 @@ describe('API calls after destroy()', () => {
     expect(onModelUpdated).not.toHaveBeenCalled();
     expect(tx).toEqual({ add: [], update: [], remove: [] });
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toMatch(/destroy/);
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(/destroy/);
   });
 
   it('give the empty result of methods that return one', () => {

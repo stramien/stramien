@@ -53,8 +53,8 @@ function expectTwoStops(el: HTMLElement) {
   const stops = tabStops(el);
   expect(stops.map((s) => s.className)).toHaveLength(2);
   const [header, body] = stops;
-  expect(header.classList.contains('st-header-cell')).toBe(true);
-  expect(body.classList.contains('st-cell')).toBe(true);
+  expect(header?.classList.contains('st-header-cell')).toBe(true);
+  expect(body?.classList.contains('st-cell')).toBe(true);
 }
 
 const headerCell = (el: HTMLElement, colId: string) =>

@@ -26,8 +26,8 @@ pnpm test
 | `pnpm test:browser` | Run the real-browser tests in headless Chromium (see [Browser tests](#browser-tests)) |
 | `pnpm test:coverage` | Run the unit tests with coverage and check the per-package thresholds (see [Coverage](#coverage)). Run `pnpm build` first |
 | `pnpm coverage:summary` | Print the coverage of each package from the last `pnpm test:coverage` run as a Markdown table |
-| `pnpm typecheck` | Run TypeScript checks across all packages and demos |
-| `pnpm typecheck:tests` | Typecheck every package's tests against the source (`tsconfig.test.json`). Not yet part of `pnpm typecheck` or CI: some known test-only errors remain |
+| `pnpm typecheck` | Run TypeScript checks across all packages and demos, then `pnpm typecheck:tests` |
+| `pnpm typecheck:tests` | Typecheck every package's tests against the source (`tsconfig.test.json`). Part of `pnpm typecheck`, so CI runs it |
 | `pnpm lint` | Run Biome linter and formatter checks |
 | `pnpm changeset` | Add a changeset that says how your change bumps the version (see [Releasing](#releasing)) |
 | `pnpm release:version` | Apply the pending changesets: bump every `@stramien/*` package, the root and the demos to one version |

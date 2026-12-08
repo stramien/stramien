@@ -6,10 +6,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 /**
  * tooling-05 (C123): the tests are typechecked by the root tsconfig.test.json
- * (`pnpm typecheck:tests`). These checks cover the setup only: that every package's tests are in
- * the program and that the program has no environment errors (missing node, vitest or library
- * declarations), which would bury the real errors. Real type errors in tests are not asserted here
- * because the script stays out of `typecheck` and CI until the remaining ones are fixed.
+ * (`pnpm typecheck:tests`), which `pnpm typecheck` (and so CI) runs. These checks cover the setup:
+ * that every package's tests are in the program, that the program has no environment errors
+ * (missing node, vitest or library declarations), which would bury the real errors, and that it
+ * has no type errors at all.
  */
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -43,13 +43,12 @@ beforeAll(() => {
 }, 120_000);
 
 describe('typecheck:tests setup (C123)', () => {
-  it('has a typecheck:tests script that is not part of typecheck yet', () => {
+  it('has a typecheck:tests script that typecheck runs', () => {
     const pkg = JSON.parse(ts.sys.readFile(resolve(root, 'package.json')) ?? '{}') as {
       scripts?: Record<string, string>;
     };
     expect(pkg.scripts?.['typecheck:tests']).toBe('tsc -p tsconfig.test.json');
-    expect(pkg.scripts?.typecheck).not.toContain('typecheck:tests');
-    expect(pkg.scripts?.typecheck).not.toContain('tsconfig.test.json');
+    expect(pkg.scripts?.typecheck).toContain('typecheck:tests');
   });
 
   it('parses tsconfig.test.json without errors', () => {
@@ -79,6 +78,16 @@ describe('typecheck:tests setup (C123)', () => {
       ...program.getGlobalDiagnostics(),
       ...program.getSemanticDiagnostics(),
     ].filter((d) => ENVIRONMENT_CODES.has(d.code));
+    expect(format(diags)).toEqual([]);
+  }, 120_000);
+
+  it('reports no type errors in the tests', () => {
+    if (!program) throw new Error('no program');
+    const diags = [
+      ...program.getOptionsDiagnostics(),
+      ...program.getGlobalDiagnostics(),
+      ...program.getSemanticDiagnostics(),
+    ];
     expect(format(diags)).toEqual([]);
   }, 120_000);
 });

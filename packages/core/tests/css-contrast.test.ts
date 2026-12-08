@@ -146,7 +146,7 @@ function resolveVars(value: string, mode: Mode, depth = 0): string {
       break;
     }
   }
-  const [name, ...fallback] = splitArgs(value.slice(at + 4, end));
+  const [name = '', ...fallback] = splitArgs(value.slice(at + 4, end));
   const tokenValue = tokens[mode].get(name) ?? (fallback.length ? fallback.join(', ') : undefined);
   if (tokenValue === undefined) throw new Error(`unset token ${name} (${mode})`);
   const replaced =
@@ -161,27 +161,28 @@ function parseColor(value: string): RGBA {
   if (v === 'black') return [0, 0, 0, 1];
   let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
   if (m) {
-    const hex = m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1];
+    const digits = m[1]!;
+    const hex = digits.length === 3 ? [...digits].map((c) => c + c).join('') : digits;
     return [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).concat(1) as RGBA;
   }
   m = /^rgba?\((.*)\)$/i.exec(v);
   if (m) {
-    const [r, g, b, a = '1'] = splitArgs(m[1]);
+    const [r, g, b, a = '1'] = splitArgs(m[1]!);
     return [Number(r), Number(g), Number(b), Number(a)];
   }
   m = /^color-mix\(in srgb,(.*)\)$/i.exec(v);
   if (m) {
-    const [first, second] = splitArgs(m[1]);
+    const [first = '', second = ''] = splitArgs(m[1]!);
     const pa = /^(.*?)\s+([\d.]+)%$/.exec(first);
     const pb = /^(.*?)\s+([\d.]+)%$/.exec(second);
-    const colorA = parseColor(pa ? pa[1] : first);
-    const colorB = parseColor(pb ? pb[1] : second);
+    const colorA = parseColor(pa ? pa[1]! : first);
+    const colorB = parseColor(pb ? pb[1]! : second);
     const wa = pa ? Number(pa[2]) / 100 : pb ? 1 - Number(pb[2]) / 100 : 0.5;
     // Premultiplied mix, as color-mix() does with transparent.
     const alpha = colorA[3] * wa + colorB[3] * (1 - wa);
     if (alpha === 0) return [0, 0, 0, 0];
     const ch = (i: number) =>
-      (colorA[i] * colorA[3] * wa + colorB[i] * colorB[3] * (1 - wa)) / alpha;
+      (colorA[i]! * colorA[3] * wa + colorB[i]! * colorB[3] * (1 - wa)) / alpha;
     return [ch(0), ch(1), ch(2), alpha];
   }
   throw new Error(`cannot parse colour ${value}`);
@@ -192,7 +193,7 @@ const token = (name: string, mode: Mode) => color(`var(${name})`, mode);
 
 function over(fg: RGBA, bg: RGBA): RGBA {
   const a = fg[3];
-  return [0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a)).concat(1) as RGBA;
+  return [0, 1, 2].map((i) => fg[i]! * a + bg[i]! * (1 - a)).concat(1) as RGBA;
 }
 
 function luminance([r, g, b]: RGBA): number {
@@ -204,7 +205,8 @@ function luminance([r, g, b]: RGBA): number {
 }
 
 function contrast(a: RGBA, b: RGBA): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  const hi = Math.max(luminance(a), luminance(b));
+  const lo = Math.min(luminance(a), luminance(b));
   return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100;
 }
 

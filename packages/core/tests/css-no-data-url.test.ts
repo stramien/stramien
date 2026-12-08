@@ -157,13 +157,13 @@ describe('CSS-only select chevron (C120)', () => {
       (r) => isForcedColors(r) && SELECTS.every((s) => r.selectors.includes(s)),
     );
     expect(forced).toHaveLength(1);
-    const d = declarations(forced[0].body);
+    const d = declarations(forced[0]!.body);
     expect(d.get('appearance')).toBe('auto');
     expect(d.get('background-image')).toBe('none');
     // After the base rule (so it wins over appearance: none) and before the base-select
     // block (so the branded picker, whose icon is text, keeps working in forced colors)
-    const at = rules.indexOf(forced[0]);
-    expect(at).toBeGreaterThan(rules.indexOf(fallback[0]));
+    const at = rules.indexOf(forced[0]!);
+    expect(at).toBeGreaterThan(rules.indexOf(fallback[0]!));
     const firstBaseSelect = rules.findIndex(isBaseSelect);
     expect(at).toBeLessThan(firstBaseSelect);
   });
