@@ -136,14 +136,15 @@ describe('touch screens (coarse pointer emulation)', () => {
     await expect
       .poll(() => popover.querySelectorAll('input.st-popover-input').length)
       .toBeGreaterThan(0);
-    for (const input of popover.querySelectorAll<HTMLElement>('input.st-popover-input')) {
-      if (input.closest('[hidden]')) continue;
-      expectTouchInput(input, 'popover input');
-    }
-    for (const select of popover.querySelectorAll<HTMLElement>('select')) {
-      if (select.closest('[hidden]')) continue;
-      expectTouchInput(select, 'popover select');
-    }
+    const shown = (selector: string) =>
+      [...popover.querySelectorAll<HTMLElement>(selector)].filter((c) => !c.closest('[hidden]'));
+    const inputs = shown('input.st-popover-input');
+    const selects = shown('select');
+    // The number filter: an operator select and a value box at least
+    expect(inputs.length).toBeGreaterThan(0);
+    expect(selects.length).toBeGreaterThan(0);
+    for (const input of inputs) expectTouchInput(input, 'popover input');
+    for (const select of selects) expectTouchInput(select, 'popover select');
   });
 
   it.each([
@@ -182,6 +183,8 @@ describe('touch screens (coarse pointer emulation)', () => {
     // Without hover the buttons always show, at 28px
     expectTarget(q(header, '.st-filter-btn'), 28, 'header filter button');
     expectTarget(q(header, '.st-menu-btn'), 28, 'header menu button');
+    expect(el.querySelectorAll('.st-find-btn').length).toBeGreaterThan(0);
+    expect(el.querySelectorAll('.st-page-btn').length).toBeGreaterThan(0);
     for (const btn of el.querySelectorAll<HTMLElement>('.st-find-btn')) {
       expectTarget(btn, 40, 'find button');
     }

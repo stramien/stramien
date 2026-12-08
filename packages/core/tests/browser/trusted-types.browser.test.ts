@@ -121,7 +121,9 @@ describe('Trusted Types and img-src CSP', () => {
     expect(doc.querySelectorAll('.st-menu-btn').length).toBeGreaterThan(0);
     expect(doc.querySelectorAll('svg').length).toBeGreaterThan(0);
     // The stylesheet is applied in the frame
-    expect(getComputedStyle(q(doc, '.st-grid')).display).not.toBe('inline');
+    const gridStyle = getComputedStyle(q(doc, '.st-grid'));
+    expect(gridStyle.getPropertyValue('--st-bg').trim()).not.toBe('');
+    expect(getComputedStyle(q(doc, '.st-sr-only')).position).toBe('absolute');
 
     const header = (colId: string) => q(doc, `.st-header-cell[data-st-col-id="${colId}"]`);
     const popover = () => q(doc, '.st-popover');
