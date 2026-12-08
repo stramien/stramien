@@ -1,5 +1,5 @@
 import type { GridApi, ResolvedColDef, RowNode, SortModelItem } from '../api/types.js';
-import { getRawCellValue } from './filter-engine.js';
+import { getRawCellValue } from '../values/cell-value.js';
 
 const collator = new Intl.Collator(undefined, {
   numeric: true,

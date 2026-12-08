@@ -1,5 +1,9 @@
 import type { ExcelExportParams, GridApi, ResolvedColDef, RowNode } from '../api/types.js';
-import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
+import {
+  getFormattedCellValue,
+  getRawCellValue,
+  isPlainNumberText,
+} from '../pipeline/filter-engine.js';
 import { selectExportColumns } from './csv-exporter.js';
 import { buildXlsx, buildXlsxCompressed, type XlsxCell, type XlsxSheet } from './xlsx-writer.js';
 
@@ -77,10 +81,6 @@ export function toExcelDate(value: unknown): { serial: number; hasTime: boolean 
   const serial = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) / 86_400_000 + EXCEL_EPOCH_OFFSET;
   if (!Number.isFinite(serial) || serial < FIRST_SAFE_SERIAL) return null;
   return { serial, hasTime: p.h !== 0 || p.mi !== 0 || p.s !== 0 };
-}
-
-function isPlainNumberText(value: string): boolean {
-  return value.trim() !== '' && Number.isFinite(Number(value));
 }
 
 /**

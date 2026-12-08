@@ -223,9 +223,12 @@ export interface ContextMenuParams<TData = Record<string, unknown>> {
 
 /** Totals of the selected block of cells (`cellSelectionSummary`, `api.getCellRangeSummary`). */
 export interface CellRangeSummary {
-  /** Cells in the block with a value. */
+  /** Cells in the block with a value (not `null`, `undefined` or `''`). */
   count: number;
-  /** Cells with a number (sum, average, lowest and highest count these). */
+  /**
+   * Cells with a number (sum, average, lowest and highest count these): a finite number, or
+   * text that is one (`'12'`), as for the built-in `aggFunc`s. Blank text is not 0.
+   */
   numberCount: number;
   sum?: number;
   avg?: number;
@@ -253,7 +256,11 @@ export interface ColumnInsights {
   emptyCount: number;
   /** Distinct non-empty values. */
   distinctCount: number;
-  /** For number and date columns: lowest, highest and (numbers) average, formatted. */
+  /**
+   * For number and date columns (at least 90% of the values are numbers or dates; numeric
+   * text such as `'12'` counts as a number, as for the built-in `aggFunc`s): lowest, highest
+   * and (numbers) average, formatted.
+   */
   min?: string;
   max?: string;
   avg?: string;

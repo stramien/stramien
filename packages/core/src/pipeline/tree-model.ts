@@ -1,5 +1,7 @@
 import type { FilterModel, GridApi, ResolvedColDef, RowNode, SortModelItem } from '../api/types.js';
-import { filterRowNodes, getRawCellValue } from './filter-engine.js';
+import { setFieldValue } from '../values/cell-value.js';
+import { aggregate } from './aggregate.js';
+import { filterRowNodes } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
 
 export interface TreeBuildConfig<TData> {
@@ -68,61 +70,6 @@ function makePathKey(path: string[]): string {
     key += `${seg.length}:${seg}`;
   }
   return key;
-}
-
-function setNestedField(target: Record<string, unknown>, field: string, value: unknown): void {
-  if (!field.includes('.')) {
-    target[field] = value;
-    return;
-  }
-  const parts = field.split('.');
-  let current: Record<string, unknown> = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i]!;
-    if (typeof current[part] !== 'object' || current[part] === null) {
-      current[part] = {};
-    }
-    current = current[part] as Record<string, unknown>;
-  }
-  current[parts[parts.length - 1]!] = value;
-}
-
-function toAggregatableNumbers(values: unknown[]): number[] {
-  const out: number[] = [];
-  for (const v of values) {
-    if (typeof v === 'number') {
-      if (Number.isFinite(v)) out.push(v);
-    } else if (typeof v === 'string' && v.trim() !== '') {
-      const n = Number(v);
-      if (Number.isFinite(n)) out.push(n);
-    }
-  }
-  return out;
-}
-
-export function computeGroupAggregation<TData>(
-  col: ResolvedColDef<TData, unknown>,
-  descendants: RowNode<TData>[],
-  api: GridApi<TData>,
-): unknown {
-  if (!col.aggFunc) return undefined;
-  const values = descendants.map((n) => getRawCellValue(n, col, api));
-  if (typeof col.aggFunc === 'function') {
-    return col.aggFunc({ values, nodes: descendants, colDef: col, api });
-  }
-  const nums = toAggregatableNumbers(values);
-  switch (col.aggFunc) {
-    case 'count':
-      return values.filter((v) => v !== null && v !== undefined && v !== '').length;
-    case 'sum':
-      return nums.reduce((acc, n) => acc + n, 0);
-    case 'avg':
-      return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
-    case 'min':
-      return nums.length > 0 ? nums.reduce((a, b) => Math.min(a, b)) : null;
-    case 'max':
-      return nums.length > 0 ? nums.reduce((a, b) => Math.max(a, b)) : null;
-  }
 }
 
 export function clearTreeMetadata<TData>(nodes: RowNode<TData>[]): void {
@@ -293,13 +240,13 @@ export function buildTreeResult<TData>(
       const synthData: Record<string, unknown> = {};
       config.fillGroupData?.(synthData, entry.level, realDescendants);
       if (config.treeColDef?.field) {
-        setNestedField(synthData, config.treeColDef.field, entry.key);
+        setFieldValue(synthData, config.treeColDef.field, entry.key);
       }
       for (const col of aggColumns) {
         if (!col.field) continue;
-        const aggVal = computeGroupAggregation(col, realDescendants, api);
+        const aggVal = aggregate(col, realDescendants, api);
         if (aggVal !== undefined) {
-          setNestedField(synthData, col.field, aggVal);
+          setFieldValue(synthData, col.field, aggVal);
         }
       }
       entry.node = {

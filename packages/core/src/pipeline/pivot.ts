@@ -1,11 +1,7 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
-import {
-  BLANK_SET_KEY,
-  getFormattedCellValue,
-  getRawCellValue,
-  setFilterKey,
-} from './filter-engine.js';
-import { computeGroupAggregation } from './tree-model.js';
+import { getFormattedCellValue, getRawCellValue } from '../values/cell-value.js';
+import { aggregate as aggregateColumn } from './aggregate.js';
+import { BLANK_SET_KEY, setFilterKey } from './filter-engine.js';
 
 export const PIVOT_GROUP_COL_ID = '__st_pivot_group__';
 const RESULT_PREFIX = '__st_pivot__:';
@@ -132,7 +128,7 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     // A group without rows for a key shows an empty cell, not a zero
     if (nodes.length === 0) return undefined;
     if (isCount) return nodes.length;
-    return computeGroupAggregation(valueCol, nodes, api);
+    return aggregateColumn(valueCol, nodes, api);
   };
 
   const single = valueColumns.length === 1;

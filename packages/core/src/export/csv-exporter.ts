@@ -1,6 +1,10 @@
 import type { CsvExportParams, GridApi, ResolvedColDef, RowNode } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
-import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
+import {
+  getFormattedCellValue,
+  getRawCellValue,
+  isPlainNumberText,
+} from '../pipeline/filter-engine.js';
 
 function escapeCsvField(value: string, separator: string): string {
   const needsQuotes =
@@ -20,10 +24,6 @@ const FORMULA_TRIGGER = /^[=+\-@\t\r]/;
  * (`-1+A1`, `-1+cmd|' /C calc'!A0`).
  */
 const FORMULA_SYNTAX = /[=+\-(|!@"\t\r\n]/;
-
-function isPlainNumberText(value: string): boolean {
-  return value.trim() !== '' && Number.isFinite(Number(value));
-}
 
 /** `true` for a finite number or a string that parses as one (`-1250`, `' 3.5 '`). */
 function isNumericRaw(raw: unknown): boolean {

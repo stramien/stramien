@@ -238,7 +238,7 @@ interface ColGroupDef<TData> {
 | `allowedAggFuncs` | `BuiltInAggFunc[]` | The aggFuncs the group bar offers for the column. Default: all built-in ones. Doesn't limit `aggFunc` or `setColumnAggFunc`. |
 | `defaultAggFunc` | `BuiltInAggFunc` | The aggFunc the group bar gives the column when it adds it to **Values**. Default `'sum'`. |
 | `enableRowGroup` | `boolean` | Adds **Group by &lt;column&gt;** (or **Ungroup &lt;column&gt;** while grouped) to the column menu, and lets the group bar add the column to **Rows**. While rows are grouped by such columns and the group bar is not shown, every column menu lists their **Ungroup** items, so hidden grouped columns can be ungrouped too. Default `false`. |
-| `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((params) => unknown)` | Aggregation used by `pinnedBottomSummary` and by the group rows of tree data and row grouping. Built-in functions skip blank (`null`, `undefined`, empty) and non-numeric cells; `count` counts non-blank cells. Without a `valueFormatter`/`summaryFormatter`, `avg` is shown with at most two decimals. |
+| `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| ((params) => unknown)` | Aggregation used by `pinnedBottomSummary` and by the group rows of tree data and row grouping. Built-in functions use the numeric cells only: finite numbers and text that is a number (`'12'`, `' 3.5 '`), whatever the `dataType`; blank text, `NaN`, dates and other values are skipped, not counted as 0. `count` counts cells that are not `null`, `undefined` or `''`. The selected-cells summary and column insights follow the same rule. Without a `valueFormatter`/`summaryFormatter`, `avg` is shown with at most two decimals. |
 | `summaryFormatter` | `({ value, colDef, api }) => string` | Formats the aggregated value in the pinned summary row. |
 
 ---
@@ -274,7 +274,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 - `undoCellEditing()` / `redoCellEditing()` / `canUndo()` / `canRedo()` (a paste is one step)
 - `getCellRange()` → `{ startRowIndex, endRowIndex, colIds } | null` / `setCellRange({ startRowIndex, endRowIndex, startColId, endColId } | null)` (with `cellSelection`)
 - `getLayout()` / `setLayout('table' | 'list' | 'gallery')`
-- `getCellRangeSummary()` → `{ count, numberCount, sum?, avg?, min?, max?, formatted } | null`: totals of the selected cells
+- `getCellRangeSummary()` → `{ count, numberCount, sum?, avg?, min?, max?, formatted } | null`: totals of the selected cells. Numbers are counted as for the built-in `aggFunc`s (numeric text such as `'12'` too, blank text never)
 - `getColumnInsights(colId)` → `{ rowCount, emptyCount, distinctCount, min?, max?, avg?, filtered } | null`: what a column holds
 
 ### State Persistence, CSV and Excel Export

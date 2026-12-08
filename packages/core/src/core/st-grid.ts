@@ -62,6 +62,7 @@ import {
 } from '../export/csv-exporter.js';
 import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
+import { aggregate, isCountedCell, isNumericCell, roundAggregate } from '../pipeline/aggregate.js';
 import {
   BLANK_SET_KEY,
   filterRowNodes,
@@ -72,6 +73,7 @@ import {
   parseLocalDate,
   resolveColumnFilterType,
   sameCellValue,
+  setFieldValue,
   setFilterKey,
 } from '../pipeline/filter-engine.js';
 import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
@@ -103,40 +105,6 @@ function shallowEqual(a: unknown, b: unknown): boolean {
     }
   }
   return true;
-}
-
-function setFieldValue(target: Record<string, unknown>, field: string, value: unknown): void {
-  if (!field.includes('.')) {
-    target[field] = value;
-    return;
-  }
-  const parts = field.split('.');
-  let current: Record<string, unknown> = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const key = parts[i]!;
-    if (typeof current[key] !== 'object' || current[key] === null) {
-      current[key] = {};
-    }
-    current = current[key] as Record<string, unknown>;
-  }
-  current[parts[parts.length - 1]!] = value;
-}
-
-/**
- * Numeric values for the built-in aggregations. Blank cells (null, undefined, empty or
- * whitespace-only strings) and non-numeric values are skipped rather than coerced to 0.
- */
-function toAggregatableNumbers(values: unknown[]): number[] {
-  const out: number[] = [];
-  for (const v of values) {
-    if (typeof v === 'number') {
-      if (Number.isFinite(v)) out.push(v);
-    } else if (typeof v === 'string' && v.trim() !== '') {
-      const n = Number(v);
-      if (Number.isFinite(n)) out.push(n);
-    }
-  }
-  return out;
 }
 
 /**
@@ -1297,32 +1265,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     for (const col of cols) {
       if (!col.aggFunc) continue;
-      const values = nodes.map((n) => getRawCellValue(n, col, this.api));
-      let aggValue: unknown;
-
-      if (typeof col.aggFunc === 'function') {
-        aggValue = col.aggFunc({ values, nodes, colDef: col, api: this.api });
-      } else {
-        const nums = toAggregatableNumbers(values);
-        switch (col.aggFunc) {
-          case 'count':
-            aggValue = values.filter((v) => v !== null && v !== undefined && v !== '').length;
-            break;
-          case 'sum':
-            aggValue = nums.reduce((acc, n) => acc + n, 0);
-            break;
-          case 'avg':
-            // 0 for an empty set, as in 0.1.0, so existing formatters never receive null
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
-            break;
-          case 'min':
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => Math.min(a, b)) : null;
-            break;
-          case 'max':
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => Math.max(a, b)) : null;
-            break;
-        }
-      }
+      const aggValue = aggregate(col, nodes, this.api);
 
       if (col.summaryFormatter) {
         formattedCells[col.colId] = col.summaryFormatter({
@@ -1334,7 +1277,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         formattedCells[col.colId] = String(aggValue ?? 0);
       } else if (col.aggFunc === 'avg' && typeof aggValue === 'number' && !col.valueFormatter) {
         // Without a formatter, show averages with at most two decimals instead of 0.333333…
-        formattedCells[col.colId] = String(Math.round(aggValue * 100) / 100);
+        formattedCells[col.colId] = String(roundAggregate(aggValue));
       } else {
         formattedCells[col.colId] = getFormattedCellValue(dummyNode, col, aggValue, this.api);
       }
@@ -1550,15 +1493,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       if (node.isGroupRow) continue;
       for (const col of cols) {
         const raw = getRawCellValue(node, col, this.api);
-        if (raw === null || raw === undefined || raw === '') continue;
+        if (!isCountedCell(raw)) continue;
         count++;
-        const n =
-          typeof raw === 'number'
-            ? raw
-            : col.dataType === 'number' && typeof raw === 'string'
-              ? Number(raw)
-              : Number.NaN;
-        if (!Number.isFinite(n)) continue;
+        if (!isNumericCell(raw, col)) continue;
+        const n = Number(raw);
         numberCount++;
         sum += n;
         if (n < min) min = n;
@@ -1594,7 +1532,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       return plain.format(value);
     };
     // A formatter gets the average rounded to two decimals, not 133.33333333333334
-    const avg = Math.round(out.avg * 100) / 100;
+    const avg = roundAggregate(out.avg);
     out.formatted = { sum: format(sum), avg: format(avg), min: format(min), max: format(max) };
     return out;
   }
@@ -2111,12 +2049,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         }
         return null;
       }
-      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-      if (col.dataType === 'number' && typeof raw === 'string' && raw.trim() !== '') {
-        const n = Number(raw);
-        return Number.isFinite(n) ? n : null;
-      }
-      return null;
+      return isNumericCell(raw, col) ? Number(raw) : null;
     };
     for (const node of nodes) {
       const raw = getRawCellValue(node, col, this.api);
@@ -2167,7 +2100,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       out.max = format(max.raw);
       if (!isDate) {
         const avg = sum / numCount;
-        out.avg = col.valueFormatter ? format(avg) : String(Math.round(avg * 100) / 100);
+        out.avg = col.valueFormatter ? format(avg) : String(roundAggregate(avg));
       }
     }
     return out;

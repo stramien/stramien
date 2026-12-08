@@ -691,7 +691,7 @@ For thresholds and signs, `toneColumn()` writes the function for you:
 
 ## 20. Totals of Selected Cells
 
-With `cellSelection`, selecting two or more cells shows a small bar at the bottom right with their **Sum**, **Avg**, **Min**, **Max** and **Count**, as in a spreadsheet. Sum, average and the extremes count number cells only; Count counts every cell with a value. When the numbers come from one column (or columns with the same `valueFormatter`), the totals are formatted like its cells, so a currency column sums to `€1,830,577`.
+With `cellSelection`, selecting two or more cells shows a small bar at the bottom right with their **Sum**, **Avg**, **Min**, **Max** and **Count**, as in a spreadsheet. Sum, average and the extremes count number cells only, by the same rule as the built-in `aggFunc`s: a number, or text that is a number such as `'12'` (blank text is not 0). Count counts every cell with a value. When the numbers come from one column (or columns with the same `valueFormatter`), the totals are formatted like its cells, so a currency column sums to `€1,830,577`.
 
 `api.getCellRangeSummary()` returns the same numbers (and their formatted text) for your own status bar. `cellSelectionSummary: false` hides the bar.
 

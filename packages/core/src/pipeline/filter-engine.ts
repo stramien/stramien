@@ -16,41 +16,24 @@ import type {
   TextFilterOperator,
 } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
+import {
+  formatLocalDate,
+  getFormattedCellValue,
+  getRawCellValue,
+  isPlainNumberText,
+  setFieldValue,
+} from '../values/cell-value.js';
 import { matchesSearchTerms, normalizeForSearch, parseSearchQuery } from './search-query.js';
 
-export function getRawCellValue<TData>(
-  node: RowNode<TData>,
-  colDef: ResolvedColDef<TData, unknown>,
-  api: GridApi<TData>,
-): unknown {
-  if (colDef.valueGetter) {
-    return colDef.valueGetter({ data: node.data, node, colDef, api });
-  }
-  if (!colDef.field) return undefined;
-  const field = colDef.field;
-  if (!field.includes('.')) {
-    return (node.data as Record<string, unknown>)?.[field];
-  }
-  let current: unknown = node.data;
-  for (const part of field.split('.')) {
-    if (current == null || typeof current !== 'object') return undefined;
-    current = (current as Record<string, unknown>)[part];
-  }
-  return current;
-}
-
-/**
- * Formats a Date as `YYYY-MM-DD` using its local calendar day. Dates built with
- * `new Date(y, m, d)` represent local midnight, so formatting them in UTC would shift
- * them to the previous day for anyone east of Greenwich.
- */
-export function formatLocalDate(date: Date): string {
-  if (Number.isNaN(date.getTime())) return '';
-  const y = String(date.getFullYear()).padStart(4, '0');
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+// The cell getters and setter live in values/cell-value.ts; re-exported here so the renderer,
+// exporters, editors and adapters keep importing them from the filter engine.
+export {
+  formatLocalDate,
+  getFormattedCellValue,
+  getRawCellValue,
+  isPlainNumberText,
+  setFieldValue,
+};
 
 /** Parses `YYYY-MM-DD` into a local-midnight Date, or returns null. */
 export function parseLocalDate(value: string): Date | null {
@@ -58,26 +41,6 @@ export function parseLocalDate(value: string): Date | null {
   if (!match) return null;
   const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   return Number.isNaN(date.getTime()) ? null : date;
-}
-
-export function getFormattedCellValue<TData>(
-  node: RowNode<TData>,
-  colDef: ResolvedColDef<TData, unknown>,
-  rawValue: unknown,
-  api: GridApi<TData>,
-): string {
-  if (colDef.valueFormatter) {
-    return colDef.valueFormatter({
-      value: rawValue,
-      data: node.data,
-      node,
-      colDef,
-      api,
-    });
-  }
-  if (rawValue === null || rawValue === undefined) return '';
-  if (rawValue instanceof Date) return formatLocalDate(rawValue);
-  return String(rawValue);
 }
 
 /** The column's `cellSubtitle` for a cell, or `''`. */
