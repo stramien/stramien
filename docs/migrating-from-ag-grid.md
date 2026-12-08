@@ -2,6 +2,8 @@
 
 Most AG Grid column and grid options have the same name in Stramien: `field`, `headerName`, `width`, `minWidth`, `flex`, `pinned`, `hide`, `sortable`, `resizable`, `valueGetter`, `valueFormatter`, `editable`, `rowGroup`, `aggFunc`, `treeData`, `getDataPath`, `masterDetail`, `pagination`, `paginationPageSize`, `getRowId`, `applyTransaction`, `onGridReady`, `onCellValueChanged` and `onSelectionChanged` all work as you would expect. This page lists what is different.
 
+In development the grid logs a console warning for many AG Grid names it does not use, such as `domLayout`, `autoGroupColumnDef`, `filter: 'agTextColumnFilter'`, `rowSelection: { mode: 'multiRow' }` and `pinned: true`. The warning names the Stramien replacement.
+
 ## Column definitions
 
 | AG Grid | Stramien |

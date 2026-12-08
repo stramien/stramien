@@ -336,6 +336,9 @@ function optionKeys<E extends OptionEffect>(
 /** Options the renderer reads on every render: a change re-renders without recomputing. */
 const RENDER_OPTION_KEYS = optionKeys('render');
 
+/** Every option name, for the development-time check of unknown options. */
+const KNOWN_OPTION_KEYS: ReadonlySet<string> = new Set(Object.keys(OPTION_EFFECT));
+
 /** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
 function fillValueText(value: unknown): string {
   if (value === null || value === undefined) return '';
@@ -387,6 +390,12 @@ import {
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import {
+  validateColumnDefs,
+  validateColumnIds,
+  validateGridOptions,
+  validateSortModel,
+} from './validate-options.js';
 
 function normalizeGlobalSearch(
   input: boolean | GlobalSearchConfig | undefined,
@@ -600,6 +609,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   readonly api: GridApi<TData>;
 
   constructor(container: HTMLElement, options: GridOptions<TData>) {
+    // Development only: warns about misconfigurations TypeScript would catch
+    validateGridOptions(options, options, KNOWN_OPTION_KEYS);
     this.options = { ...options };
     this.pivotModeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
@@ -957,6 +968,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       void this.fetchServerSideRows();
     }
 
+    const initialSource = options.initialState
+      ? 'initialState'
+      : options.initialSortModel
+        ? 'initialSortModel'
+        : 'initialFilterModel';
+    this.validateModelColumnIds(initialSource, initialState.columns);
+
     // gridReady comes first; then the events raised while building (such as modelUpdated and
     // the findChanged of findSearchValue), so listeners added in onGridReady hear them too
     this.readyPayload = { api: this.api };
@@ -968,6 +986,26 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       if (this.destroyed) break;
       fire();
     }
+  }
+
+  /**
+   * Development only: warns about column ids in the sort model, the filter model and restored
+   * column state that no column has. Skipped while there are no data columns yet (columns
+   * inferred from rows still to come) and in pivot mode, where ids name generated columns.
+   */
+  private validateModelColumnIds(
+    source: string,
+    stateColumns: readonly { colId: string }[] | undefined,
+    sort = true,
+    filter = true,
+  ): void {
+    if (this.columnController.getDataColumns().length === 0) return;
+    if (this.columnController.isPivotActive() || this.options.pivotMode) return;
+    const ids: string[] = [];
+    if (stateColumns) for (const c of stateColumns) ids.push(c.colId);
+    if (sort) for (const s of this.sortModel) ids.push(s.colId);
+    if (filter) ids.push(...Object.keys(this.filterModel));
+    validateColumnIds(ids, source, (colId) => this.columnController.getColumn(colId) !== undefined);
   }
 
   private applyAppearance(): void {
@@ -4030,6 +4068,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
+        validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
         this.options.columnDefs = columnDefs;
         this.columnController.setRowNumbers(this.options.rowNumbers);
         this.columnController.setColumnDefs(
@@ -4045,6 +4084,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => {
+        validateGridOptions(partial, { ...this.options, ...partial }, KNOWN_OPTION_KEYS);
         // The options before this update (the merge below makes a new object). A key passed
         // as undefined means "back to the default", but only when it was set before: an
         // option that was never set must not undo what the api or the user changed.
@@ -4406,6 +4446,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.recomputeAndRender();
         }
+        this.validateModelColumnIds('setFilterModel', undefined, false, true);
         this.emitFilterChanged();
         this.emitStateChanged();
       },
@@ -4487,6 +4528,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
 
       setSortModel: (model: SortModelItem[]) => {
+        validateSortModel(model, 'setSortModel');
         if (sameEditValue(model, this.sortModel)) return;
         this.sortModel = copyPlain(model);
         if (this.rowModel.getMode() === 'serverSide') {
@@ -4495,6 +4537,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.recomputeAndRender();
         }
+        this.validateModelColumnIds('setSortModel', undefined, true, false);
         this.emitSortChanged();
         this.emitStateChanged();
       },
@@ -4902,6 +4945,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         } else {
           this.recomputeAndRender();
         }
+        this.validateModelColumnIds(
+          'applyState',
+          state.columns,
+          state.sortModel !== undefined,
+          state.filterModel !== undefined,
+        );
         if (pivotChanged) this.emitPivotChanged();
         this.withSource('state', () => {
           if (sortChanged) this.emitSortChanged();
