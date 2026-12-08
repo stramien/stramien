@@ -132,6 +132,49 @@ describe('option validation: bad values warn once and name the replacement', () 
     expect(warningsWith('initialSortModel', 'sort "up"', "'asc' or 'desc'")).toHaveLength(1);
   });
 
+  it("a filter model with AG Grid's type and filter keys names operator and value", () => {
+    const api = grid({});
+    api.setFilterModel({ name: { filterType: 'text', type: 'contains', filter: 'A' } as never });
+    expect(
+      warningsWith('setFilterModel', 'column "name"', "AG Grid's", 'operator', 'value'),
+    ).toHaveLength(1);
+    api.setColumnFilter('age', { filterType: 'number', type: 'equals', filter: 31 } as never);
+    expect(warningsWith('setColumnFilter', 'column "age"', "AG Grid's")).toHaveLength(1);
+    grid({
+      initialFilterModel: { team: { filterType: 'text', type: 'equals', filter: 'Red' } as never },
+    });
+    expect(warningsWith('initialFilterModel', 'column "team"', "AG Grid's")).toHaveLength(1);
+    // Warns only: the model is kept as given
+    expect(api.getFilterModel().name).toEqual({
+      filterType: 'text',
+      type: 'contains',
+      filter: 'A',
+    });
+  });
+
+  it('a filter model without a known filterType or an operator warns', () => {
+    const api = grid({});
+    api.setFilterModel({ name: { operator: 'contains', value: 'A' } as never });
+    expect(warningsWith('setFilterModel', 'column "name"', 'filterType', "'text'")).toHaveLength(1);
+    api.setFilterModel({ age: { filterType: 'number', value: 3 } as never });
+    expect(warningsWith('setFilterModel', 'column "age"', 'no operator')).toHaveLength(1);
+  });
+
+  it("AG Grid's combined filter model names join and condition2", () => {
+    const api = grid({});
+    api.setFilterModel({
+      name: {
+        filterType: 'text',
+        operator: 'OR',
+        conditions: [
+          { filterType: 'text', type: 'contains', filter: 'A' },
+          { filterType: 'text', type: 'contains', filter: 'B' },
+        ],
+      } as never,
+    });
+    expect(warningsWith('column "name"', "AG Grid's combined", 'condition2')).toHaveLength(1);
+  });
+
   it('unknown colIds in the sort and filter model warn', () => {
     const api = grid({});
     api.setSortModel([{ colId: 'nope', sort: 'asc' }]);

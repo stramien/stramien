@@ -72,7 +72,7 @@ A column filter model uses `operator` and `value` where AG Grid uses `type` and 
 { team: { filterType: 'set', values: ['Red', 'Blue'] } }
 ```
 
-Date filter values are `YYYY-MM-DD` strings. Saved filter models from AG Grid need converting before you pass them to `initialState`.
+Date filter values are `YYYY-MM-DD` strings. Saved filter models from AG Grid need converting before you pass them to `initialState`. In development, `setFilterModel`, `setColumnFilter` and `initialFilterModel` log a console warning for a filter that still has AG Grid's `type` and `filter` keys or its `conditions` array, since the grid does not read them.
 
 AG Grid's combined model (`operator: 'AND' | 'OR'` with a `conditions` array) becomes the first condition plus `join` and `condition2`, because Stramien's `operator` is the comparison:
 

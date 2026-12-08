@@ -320,6 +320,49 @@ export function validateSortModel(model: unknown, source: string): void {
 }
 
 /**
+ * Checks a filter model (column id to column filter): each filter's `filterType`, and that a
+ * text, number or date filter has an `operator`. AG Grid's `type` and `filter` keys and its
+ * combined model (`conditions`) get a hint: the grid does not read them, so such a filter
+ * does not filter as meant. Changes nothing.
+ */
+export function validateFilterModel(model: unknown, source: string): void {
+  if (!optionValidationEnabled() || model === undefined || model === null) return;
+  if (!isRecord(model)) {
+    warnOnce(`${source}: the filter model must be an object of column id to column filter.`);
+    return;
+  }
+  for (const [colId, filter] of Object.entries(model)) validateColumnFilter(colId, filter, source);
+}
+
+/** Checks the filter of one column (see {@link validateFilterModel}). Changes nothing. */
+export function validateColumnFilter(colId: string, filter: unknown, source: string): void {
+  if (!optionValidationEnabled() || filter === undefined || filter === null) return;
+  const where = `${source}: the filter of column "${colId}"`;
+  if (!isRecord(filter)) {
+    warnOnce(`${where} is not a column filter: use { filterType, operator, value }.`);
+    return;
+  }
+  const filterType = filter.filterType;
+  if (typeof filterType !== 'string' || !FILTER_TYPES.includes(filterType)) {
+    warnOnce(`${where} has filterType ${show(filterType)}: use 'text', 'number', 'date' or 'set'.`);
+    return;
+  }
+  if (filterType === 'set') return;
+  if (Array.isArray(filter.conditions)) {
+    warnOnce(
+      `${where} is AG Grid's combined model (operator and conditions): use the first condition with join and condition2.`,
+    );
+    return;
+  }
+  if ('operator' in filter) return;
+  warnOnce(
+    'type' in filter || 'filter' in filter
+      ? `${where} uses AG Grid's type and filter keys: use operator and value (and valueTo for filterTo). As given it filters nothing.`
+      : `${where} has no operator, so it filters nothing.`,
+  );
+}
+
+/**
  * Warns about the column ids in `ids` for which `hasColumn` is false (an unknown colId in a
  * sort model, filter model or restored state). Changes nothing.
  */
@@ -339,7 +382,8 @@ export function validateColumnIds(
 
 /**
  * Checks grid options: unknown keys (with the Stramien name for AG Grid options and a
- * suggestion for typos), `rowSelection`, the column definitions and `initialSortModel`.
+ * suggestion for typos), `rowSelection`, the column definitions, `initialSortModel` and
+ * `initialFilterModel`.
  * `options` holds the keys to check (all options, or an update); `merged` is the whole set
  * after it, for `columnTypes`. `knownKeys` are the option names. Changes nothing.
  */
@@ -360,4 +404,6 @@ export function validateGridOptions(
   }
   if ('initialSortModel' in options)
     validateSortModel(options.initialSortModel, 'initialSortModel');
+  if ('initialFilterModel' in options)
+    validateFilterModel(options.initialFilterModel, 'initialFilterModel');
 }

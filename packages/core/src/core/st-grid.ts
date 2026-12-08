@@ -388,7 +388,9 @@ import { isSafeNavigationUrl } from '../values/url-safety.js';
 import {
   optionValidationEnabled,
   validateColumnDefs,
+  validateColumnFilter,
   validateColumnIds,
+  validateFilterModel,
   validateGridOptions,
   validateSortModel,
 } from './validate-options.js';
@@ -4825,6 +4827,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getQuickFilter: () => this.quickFilterText,
 
       setFilterModel: (model: FilterModel) => {
+        validateFilterModel(model, 'setFilterModel');
         const next = normalizeFilters(model);
         if (sameEditValue(next, this.filterModel)) return;
         this.filterModel = next;
@@ -4845,6 +4848,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getFilterModel: () => copyPlain(this.filterModel),
 
       setColumnFilter: (colId: string, model: ColumnFilterModel | null) => {
+        validateColumnFilter(colId, model, 'setColumnFilter');
         const next = { ...this.filterModel };
         if (model === null) {
           delete next[colId];
