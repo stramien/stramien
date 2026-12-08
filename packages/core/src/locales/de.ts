@@ -173,6 +173,7 @@ export const de: CompleteLocaleText = {
   filterPanelToggleActive: 'Filter ({count})',
   filterPanelShowMore: plural('{count} weitere anzeigen', '{count} weitere anzeigen'),
   filterPanelShowLess: 'Weniger anzeigen',
+  filterPanelShowRows: plural('{count} Zeile anzeigen', '{count} Zeilen anzeigen'),
   filterPanelMin: 'Min.',
   filterPanelMax: 'Max.',
   filterPanelFrom: 'Von',

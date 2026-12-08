@@ -803,6 +803,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** The panel shows (wide grid) or the drawer is open (narrow grid). */
   private filterPanelOpen: boolean | null = null;
   private filterDrawerOpen = false;
+  /** While the drawer is open: the scrim over the rest of the grid. */
+  private filterScrimEl: HTMLDivElement | null = null;
+  /** While the drawer is open: the grid parts made inert behind it. */
+  private filterInertEls: HTMLElement[] = [];
+  private filterOutsideListening = false;
   private filterPanelBtn: HTMLButtonElement | null = null;
   /** `animateRows`: running row animations, cancelled by the next render. */
   private rowAnimations: Animation[] = [];
@@ -4106,6 +4111,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const cfg = this.callbacks.getFilterPanelConfig();
     if (!cfg) {
       if (this.filterPanel) {
+        this.filterDrawerOpen = false;
+        this.syncFilterDrawerModal(false);
         this.filterPanel.destroy();
         this.filterPanel = null;
         this.rootEl.classList.remove('st-has-filter-panel', 'st-filter-drawer-mode');
@@ -4119,6 +4126,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         setColumnFilter: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
         clearAll: () => this.callbacks.onClearAllFilters(),
         getFacetValues: (colIds) => this.callbacks.getFacetValues(colIds),
+        getRowCount: () => this.callbacks.getFilteredRowCount(),
         t: (key, params) => this.t(key, params),
         onClose: () => this.closeFilterDrawer(true),
       });
@@ -4130,8 +4138,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       (this.rootEl.clientWidth || this.host.clientWidth) > 0;
     this.rootEl.classList.add('st-has-filter-panel');
     this.rootEl.classList.toggle('st-filter-drawer-mode', drawer);
-    panel.el.classList.toggle('st-filter-panel-drawer', drawer);
+    panel.setDrawer(drawer);
     panel.el.classList.toggle('st-filter-panel-right', cfg.position === 'right');
+    // A grid that widens (a phone turned sideways) shows the sidebar and drops the drawer
+    if (!drawer) this.filterDrawerOpen = false;
     const shown = drawer ? this.filterDrawerOpen : Boolean(this.filterPanelOpen);
     panel.el.hidden = !shown;
     if (drawer) {
@@ -4140,7 +4150,64 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (cfg.position === 'right') this.mainEl.appendChild(panel.el);
       else this.mainEl.insertBefore(panel.el, this.surfaceEl);
     }
+    this.syncFilterDrawerModal(drawer && shown);
     if (shown) panel.render();
+  }
+
+  /**
+   * The open drawer is modal: a scrim covers the rest of the grid, the grid's other parts are
+   * inert (the live region stays live), and a tap on the scrim or outside the grid closes it.
+   */
+  private syncFilterDrawerModal(open: boolean): void {
+    const panel = this.filterPanel;
+    if (!open || !panel) {
+      this.filterScrimEl?.remove();
+      this.filterScrimEl = null;
+      for (const el of this.filterInertEls) el.removeAttribute('inert');
+      this.filterInertEls = [];
+      return;
+    }
+    if (!this.filterScrimEl) {
+      const scrim = document.createElement('div');
+      scrim.className = 'st-filter-scrim';
+      scrim.setAttribute('aria-hidden', 'true');
+      // No focus move or text selection on press. It closes on click, not on pointerdown: the
+      // scrim gone at pointerdown, a touch tap's click would land on what it covered
+      scrim.addEventListener('pointerdown', (e) => e.preventDefault());
+      scrim.addEventListener('click', () => this.closeFilterDrawer(true));
+      this.filterScrimEl = scrim;
+    }
+    if (panel.el.previousElementSibling !== this.filterScrimEl) {
+      this.rootEl.insertBefore(this.filterScrimEl, panel.el);
+    }
+    for (const child of this.rootEl.children) {
+      if (
+        !(child instanceof HTMLElement) ||
+        child === panel.el ||
+        child === this.filterScrimEl ||
+        child === this.liveRegionEl ||
+        child.hasAttribute('inert')
+      ) {
+        continue;
+      }
+      child.setAttribute('inert', '');
+      this.filterInertEls.push(child);
+    }
+    if (!this.filterOutsideListening) {
+      this.filterOutsideListening = true;
+      document.addEventListener('pointerdown', (e) => this.onFilterDrawerOutsidePointer(e), {
+        capture: true,
+        signal: this.lifetime.signal,
+      });
+    }
+  }
+
+  /** A pointerdown outside the grid closes the open drawer; focus goes where the user tapped. */
+  private onFilterDrawerOutsidePointer(e: Event): void {
+    if (!this.filterScrimEl) return;
+    // Inside the grid there is only the drawer and the scrim (the rest is inert)
+    if (e.target instanceof Node && this.rootEl.contains(e.target)) return;
+    this.closeFilterDrawer(false);
   }
 
   /** The toolbar's Filters button: shows or hides the panel (opens the drawer when narrow). */
@@ -4151,7 +4218,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.filterDrawerOpen = true;
         this.syncFilterPanel();
         this.syncFilterPanelButton(true);
-        this.filterPanel?.el.querySelector<HTMLElement>('input, button')?.focus();
+        this.filterPanel?.focusFirst();
       }
       return;
     }
@@ -9479,6 +9546,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.closeContextMenu(false);
     // Every window and document listener, those of gestures and the context menu included
     this.lifetime.abort();
+    this.syncFilterDrawerModal(false);
     this.filterPanel?.destroy();
     this.resizeObserver?.disconnect();
     this.removePageScrollListeners();

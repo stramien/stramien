@@ -170,6 +170,7 @@ export const nl: CompleteLocaleText = {
   filterPanelToggleActive: 'Filters ({count})',
   filterPanelShowMore: plural('Nog {count} tonen', 'Nog {count} tonen'),
   filterPanelShowLess: 'Minder tonen',
+  filterPanelShowRows: plural('{count} rij tonen', '{count} rijen tonen'),
   filterPanelMin: 'Min',
   filterPanelMax: 'Max',
   filterPanelFrom: 'Van',

@@ -30,8 +30,10 @@ export interface FilterPanelDeps<TData> {
   getFacetValues: (
     colIds: string[],
   ) => Record<string, Array<{ key: string; count: number | null }>>;
+  /** The rows that pass the filters and the search, for the drawer's "Show N rows". */
+  getRowCount: () => number;
   t: (key: LocaleTextKey, params?: LocaleTextParams) => string;
-  /** Drawer mode: the panel closed itself (Escape, Close). */
+  /** Drawer mode: the panel closed itself (Escape, Close, "Show N rows"). */
   onClose: () => void;
 }
 
@@ -39,6 +41,9 @@ export type FacetKind = 'set' | 'number' | 'date' | 'text';
 
 /** Values shown before "Show N more". */
 const VISIBLE_VALUES = 8;
+
+/** What Tab can reach inside the panel. */
+const FOCUSABLE = 'button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /**
  * `filterPanel`: filters as a sidebar, one section per column: checkboxes with counts
@@ -52,6 +57,10 @@ export class FilterPanel<TData> {
   private readonly titleEl: HTMLHeadingElement;
   private readonly clearBtn: HTMLButtonElement;
   private readonly closeBtn: HTMLButtonElement;
+  private readonly footerEl: HTMLDivElement;
+  private readonly showRowsBtn: HTMLButtonElement;
+  private readonly footerClearBtn: HTMLButtonElement;
+  private drawer = false;
   private sectionSig = '';
   private readonly sections = new Map<string, HTMLElement>();
   private readonly expanded = new Set<string>();
@@ -74,16 +83,58 @@ export class FilterPanel<TData> {
     this.closeBtn.textContent = '×';
     this.closeBtn.addEventListener('click', () => deps.onClose());
     head.append(this.titleEl, this.clearBtn, this.closeBtn);
-    this.relabel();
     this.bodyEl = document.createElement('div');
     this.bodyEl.className = 'st-filter-panel-body';
-    this.el.append(head, this.bodyEl);
+    // Drawer only: see what the filters did and close, or start over
+    this.footerEl = document.createElement('div');
+    this.footerEl.className = 'st-filter-panel-footer';
+    this.footerEl.hidden = true;
+    this.footerClearBtn = document.createElement('button');
+    this.footerClearBtn.type = 'button';
+    this.footerClearBtn.className = 'st-btn st-filter-panel-footer-clear';
+    this.footerClearBtn.addEventListener('click', () => {
+      deps.clearAll();
+      // The button hides once nothing is filtered: keep focus in the drawer
+      this.showRowsBtn.focus();
+    });
+    this.showRowsBtn = document.createElement('button');
+    this.showRowsBtn.type = 'button';
+    this.showRowsBtn.className = 'st-btn st-filter-panel-show';
+    this.showRowsBtn.addEventListener('click', () => deps.onClose());
+    this.footerEl.append(this.footerClearBtn, this.showRowsBtn);
+    this.relabel();
+    this.el.append(head, this.bodyEl, this.footerEl);
     this.el.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.el.classList.contains('st-filter-panel-drawer')) {
+      if (!this.drawer) return;
+      if (e.key === 'Escape') {
         e.stopPropagation();
         deps.onClose();
+      } else if (e.key === 'Tab') {
+        this.trapTab(e);
       }
     });
+  }
+
+  /**
+   * Sidebar or drawer. The drawer is a modal dialog (the grid makes the rest inert and adds
+   * the scrim) with a footer; the sidebar is a plain landmark.
+   */
+  setDrawer(drawer: boolean): void {
+    this.drawer = drawer;
+    this.el.classList.toggle('st-filter-panel-drawer', drawer);
+    if (drawer) {
+      this.el.setAttribute('role', 'dialog');
+      this.el.setAttribute('aria-modal', 'true');
+    } else {
+      this.el.removeAttribute('role');
+      this.el.removeAttribute('aria-modal');
+    }
+    this.footerEl.hidden = !drawer;
+  }
+
+  /** Focuses the first control that shows (the drawer opening). */
+  focusFirst(): void {
+    this.focusables()[0]?.focus();
   }
 
   /**
@@ -95,6 +146,7 @@ export class FilterPanel<TData> {
     this.titleEl.textContent = this.deps.t('filterPanelTitle');
     this.clearBtn.textContent = this.deps.t('filterPanelClear');
     this.closeBtn.setAttribute('aria-label', this.deps.t('filterPanelClose'));
+    this.footerClearBtn.textContent = this.deps.t('filterPanelClear');
     this.sectionSig = '';
   }
 
@@ -114,7 +166,15 @@ export class FilterPanel<TData> {
       }
     }
     const model = this.deps.getFilterModel();
-    this.clearBtn.hidden = Object.keys(model).length === 0;
+    const filtered = Object.keys(model).length > 0;
+    // The drawer has its "Clear all" in the footer
+    this.clearBtn.hidden = !filtered || this.drawer;
+    this.footerClearBtn.hidden = !filtered;
+    if (this.drawer) {
+      this.showRowsBtn.textContent = this.deps.t('filterPanelShowRows', {
+        count: this.deps.getRowCount().toLocaleString(),
+      });
+    }
     const setCols = columns.filter((c) => c.kind === 'set').map((c) => c.col.colId);
     const facets = setCols.length > 0 ? this.deps.getFacetValues(setCols) : {};
     for (const { col, kind } of columns) {
@@ -130,6 +190,27 @@ export class FilterPanel<TData> {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     this.el.remove();
+  }
+
+  /** The panel's controls that show and take focus, in order. */
+  private focusables(): HTMLElement[] {
+    return [...this.el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (el) => !el.closest('[hidden]') && !(el as HTMLButtonElement).disabled,
+    );
+  }
+
+  /** Drawer: Tab and Shift+Tab wrap around inside the panel. */
+  private trapTab(e: KeyboardEvent): void {
+    const items = this.focusables();
+    if (items.length === 0) return;
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    const active = document.activeElement;
+    const inside = active instanceof HTMLElement && this.el.contains(active);
+    if (e.shiftKey ? !inside || active === first : !inside || active === last) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
   }
 
   private createSection(col: ResolvedColDef<TData, unknown>, kind: FacetKind): HTMLElement {

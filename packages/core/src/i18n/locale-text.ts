@@ -249,6 +249,8 @@ export const DEFAULT_LOCALE_TEXT = {
   /** Placeholders: `{count}`. */
   filterPanelShowMore: plural('Show {count} more', 'Show {count} more'),
   filterPanelShowLess: 'Show less',
+  /** The filter drawer's footer button that closes it. Placeholders: `{count}`. */
+  filterPanelShowRows: plural('Show {count} row', 'Show {count} rows'),
   filterPanelMin: 'Min',
   filterPanelMax: 'Max',
   filterPanelFrom: 'From',

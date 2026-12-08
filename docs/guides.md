@@ -846,7 +846,7 @@ filterPanel: { columns: ['category', 'brand', 'price', 'rating'], position: 'lef
 - **Min – max** for number columns, **from – to** for date columns, and a **Contains…** field for text columns you list.
 - It uses the ordinary column filters: column menus, floating filters, Clear filters, `setFilterModel` and `getState` stay in step with it. A filter the panel can't show (say "not equal" from a column menu) is named, with a Clear button.
 
-Without `columns`, every column with a set, number or date filter gets a section, hidden columns too. A **Filters** button in the toolbar (with the number of active filters) shows and hides the panel; on a grid narrower than 760px the panel opens as a drawer over the rows instead, which Escape and × close. With server-side rows the checkboxes list the known values without counts.
+Without `columns`, every column with a set, number or date filter gets a section, hidden columns too. A **Filters** button in the toolbar (with the number of active filters) shows and hides the panel; on a grid narrower than 760px the panel opens as a drawer over the rows instead. The drawer is a modal dialog: a scrim (`.st-filter-scrim`) dims the rest of the grid, which is inert while it is open, and Tab stays inside it. Escape, ×, a tap on the scrim and the footer's **Show N rows** button close it and put focus back on the Filters button; a tap outside the grid closes it too. The footer (`.st-filter-panel-footer`) also has **Clear all**. With server-side rows the checkboxes list the known values without counts.
 
 ## 33. Moving Columns
 
