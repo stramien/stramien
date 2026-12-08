@@ -739,8 +739,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * destroy() runs them: they stop the gesture's frame loop and timers and fire no callback.
    */
   private readonly activeGestures = new Set<() => void>();
-  /** Row counts used for aria-rowindex / aria-rowcount (header group rows, pinned rows). */
+  /**
+   * Row counts used for aria-rowindex / aria-rowcount (header group rows, the floating
+   * filter row when shown, pinned rows).
+   */
   private headerGroupRowCount = 0;
+  private floatingFilterRowCount = 0;
   private pinnedTopRowCount = 0;
   private pinnedBottomRowCount = 0;
   private ariaCellIdCounter = 0;
@@ -900,6 +904,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.floatingRootEl = document.createElement('div');
     this.floatingRootEl.className = 'st-floating-root';
     this.floatingRootEl.hidden = true;
+    // A grid row of its own (after the header row), so its controls sit in gridcells
+    this.floatingRootEl.setAttribute('role', 'row');
     this.floatingLeftEl = document.createElement('div');
     this.floatingLeftEl.className = 'st-zone-left';
     this.floatingCenterEl = document.createElement('div');
@@ -1328,7 +1334,25 @@ export class DomRenderer<TData = Record<string, unknown>> {
     if (this.surfaceEl.getAttribute('role') !== nextRole) {
       this.surfaceEl.setAttribute('role', nextRole);
     }
+    // More than one row (rowSelection 'multiple') or cell (a cellSelection block) can be
+    // selected at once
+    const multi =
+      this.callbacks.getSelectionConfig()?.mode === 'multiple' || this.isCellSelectionOn();
+    if (multi) this.surfaceEl.setAttribute('aria-multiselectable', 'true');
+    else this.surfaceEl.removeAttribute('aria-multiselectable');
     this.rootEl.classList.toggle('st-expand-on-row-click', this.callbacks.isExpandOnRowClick());
+  }
+
+  /**
+   * aria-selected marks a row as selectable, so it is only written with a row selection
+   * mode; without one, screen readers would announce "not selected" on every row.
+   */
+  private syncRowAriaSelected(rowEl: HTMLElement, selected: boolean): void {
+    if (this.callbacks.getSelectionConfig()) {
+      rowEl.setAttribute('aria-selected', selected ? 'true' : 'false');
+    } else {
+      rowEl.removeAttribute('aria-selected');
+    }
   }
 
   /**
@@ -1469,7 +1493,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const bottomRows = this.callbacks.getPinnedBottomRows();
     this.pinnedTopRowCount = topRows.length;
     this.pinnedBottomRowCount = bottomRows.length;
-    const headerRows = this.headerGroupRowCount + 1;
+    const headerRows = this.headerAriaRowCount();
     this.renderPinnedContainer(this.pinnedTopRootEl, topRows, headerRows + 1);
     this.renderPinnedContainer(
       this.pinnedBottomRootEl,
@@ -1497,12 +1521,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }, 160);
   }
 
+  /** Rows above the pinned top rows: header group rows, the header row, floating filters. */
+  private headerAriaRowCount(): number {
+    return this.headerGroupRowCount + 1 + this.floatingFilterRowCount;
+  }
+
   private updateAriaRowCount(): void {
     this.surfaceEl.setAttribute(
       'aria-rowcount',
       String(
-        this.headerGroupRowCount +
-          1 +
+        this.headerAriaRowCount() +
           this.pinnedTopRowCount +
           this.callbacks.getVisibleRowCount() +
           this.pinnedBottomRowCount,
@@ -1985,7 +2013,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.applyRowHeight(rowEl, node);
         rowEl.classList.toggle('st-row-selected', node.selected);
         if (rowEl.getAttribute('role') === 'row') {
-          rowEl.setAttribute('aria-selected', node.selected ? 'true' : 'false');
+          this.syncRowAriaSelected(rowEl, node.selected);
         }
         const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
         if (cb && cb.checked !== node.selected) {
@@ -2157,7 +2185,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       const selected = byId.get(id) ?? false;
       rowEl.classList.toggle('st-row-selected', selected);
       if (rowEl.getAttribute('role') === 'row') {
-        rowEl.setAttribute('aria-selected', selected ? 'true' : 'false');
+        this.syncRowAriaSelected(rowEl, selected);
       }
       const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
       if (cb && cb.checked !== selected) {
@@ -2615,6 +2643,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return cell;
     }
 
+    // The header's name is the column name alone: without this it is built from all of its
+    // content, filter and menu button labels included ("Name Filter Name Column actions…"),
+    // which screen readers read on every move into the column. The buttons keep their labels.
+    if (col.headerName) cell.setAttribute('aria-label', col.headerName);
+
     // Set aria-sort ONLY when sorted (never aria-sort="none")
     const sortIndex = sortModel.findIndex((s) => s.colId === col.colId);
     const sortEntry = sortIndex >= 0 ? sortModel[sortIndex] : undefined;
@@ -3055,6 +3088,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const flatCols = this.callbacks.getDisplayedColumnsFlat();
     const hasFloating = flatCols.some((c) => c.floatingFilter && resolveColumnFilterType(c));
     this.floatingRootEl.hidden = !hasFloating;
+    // A hidden row is out of the accessibility tree: count it only while it shows
+    const rowCount = hasFloating ? 1 : 0;
+    if (rowCount !== this.floatingFilterRowCount) {
+      this.floatingFilterRowCount = rowCount;
+      this.updateAriaRowCount();
+    }
+    this.floatingRootEl.setAttribute('aria-rowindex', String(this.headerGroupRowCount + 2));
     if (!hasFloating) {
       this.floatingLayoutSignature = '';
       this.floatingControls.clear();
@@ -3099,10 +3139,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.floatingRightEl.innerHTML = '';
 
     this.floatingSummaryCells.clear();
-    const buildZone = (cols: ResolvedColDef<TData, unknown>[], container: HTMLElement) => {
-      for (const col of cols) {
+    const buildZone = (
+      cols: ResolvedColDef<TData, unknown>[],
+      container: HTMLElement,
+      zoneStartIndex: number,
+    ) => {
+      cols.forEach((col, i) => {
         const cell = document.createElement('div');
         cell.className = 'st-floating-cell';
+        cell.setAttribute('role', 'gridcell');
+        cell.setAttribute('aria-colindex', String(zoneStartIndex + i + 1));
         cell.style.width = `${col.width}px`;
 
         const filterType = col.floatingFilter ? resolveColumnFilterType(col) : null;
@@ -3144,12 +3190,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
           this.floatingSummaryCells.set(col.colId, cell);
         }
         container.appendChild(cell);
-      }
+      });
     };
 
-    buildZone(zones.left, this.floatingLeftEl);
-    buildZone(zones.center, this.floatingCenterInnerEl);
-    buildZone(zones.right, this.floatingRightEl);
+    buildZone(zones.left, this.floatingLeftEl, 0);
+    buildZone(zones.center, this.floatingCenterInnerEl, zones.left.length);
+    buildZone(zones.right, this.floatingRightEl, zones.left.length + zones.center.length);
 
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     this.floatingCenterInnerEl.style.width = `${centerWidth}px`;
@@ -3472,11 +3518,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const nextColSig = this.getZoneColumnSignature();
 
     this.updateAriaRowCount();
-    // aria-rowindex of the first data row on this page: after the header rows, the pinned
-    // top rows and the rows of earlier pages
+    // aria-rowindex of the first data row on this page: after the header rows (and the
+    // floating filter row), the pinned top rows and the rows of earlier pages
     const pagination = this.callbacks.getPaginationState();
     const pageOffset = pagination.enabled ? pagination.currentPage * pagination.pageSize : 0;
-    const firstBodyAriaRow = this.headerGroupRowCount + 1 + this.pinnedTopRowCount + pageOffset + 1;
+    const firstBodyAriaRow = this.headerAriaRowCount() + this.pinnedTopRowCount + pageOffset + 1;
 
     // Show non-disruptive top progress bar when reloading while rows are already displayed
     this.loadingBarEl.hidden = !(loading && rows.length > 0);
@@ -3671,7 +3717,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           this.applyRowHeight(rowEl, node);
           if (rowEl.getAttribute('role') === 'row') {
             rowEl.setAttribute('aria-rowindex', String(firstBodyAriaRow + rowIdx));
-            rowEl.setAttribute('aria-selected', node.selected ? 'true' : 'false');
+            this.syncRowAriaSelected(rowEl, node.selected);
           }
           const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
           if (cb) {
@@ -4509,7 +4555,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       if (node.selected) rowEl.classList.add('st-row-selected');
       rowEl.setAttribute('role', 'row');
       rowEl.setAttribute('aria-rowindex', String(firstBodyAriaRow + rowIdx));
-      rowEl.setAttribute('aria-selected', node.selected ? 'true' : 'false');
+      this.syncRowAriaSelected(rowEl, node.selected);
       rowEl.dataset.stRowId = node.id;
       // The same displayed-row index as the row's cells carry
       rowEl.dataset.stRowIndex = String(rowIdx);
@@ -5052,7 +5098,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * right), because the zones scroll independently. Expose them as a single row: the
    * first element keeps role="row" and owns the other zones' cells via aria-owns (owned
    * elements follow the row's own children, preserving visual column order); the other
-   * elements become role="none".
+   * elements become role="none". Safe to run again when a zone's cells change (the column
+   * window in syncCenterCells): cells keep their ids and the list is rebuilt.
    */
   private linkZoneRowsForAria(zoneRows: HTMLElement[]): void {
     if (zoneRows.length < 2) return;
@@ -6868,6 +6915,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       return cell;
     });
     this.reconcileZoneChildren(rowEl, cells);
+    // When the left zone's row is the one exposed as the row, it owns the center cells:
+    // give the new cells ids and drop the removed ones from its aria-owns
+    if (entry.linkedRows[0] !== rowEl) this.linkZoneRowsForAria(entry.linkedRows);
     entry.centerColStart = start;
     entry.centerColEnd = end;
     if (desiredIds.has(this.callbacks.getTreeColumnId() ?? '')) this.syncTreeRowState(entry);
