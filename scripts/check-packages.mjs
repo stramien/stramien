@@ -21,7 +21,7 @@ const packages = ['core', 'charts', 'react', 'vue', 'angular'];
 // where they work, so that one rule is ignored for the Angular package only.
 const attwIgnoredRules = { angular: ['internal-resolution-error'] };
 // Entries that load without React, Vue, Angular or a DOM, so require() can run them fully on Node 22+.
-const loadableEntries = ['@stramien/core', '@stramien/core/locales'];
+const loadableEntries = ['@stramien/core', '@stramien/core/locales', '@stramien/core/internal'];
 
 const work = mkdtempSync(join(tmpdir(), 'stramien-pack-'));
 const failures = [];
