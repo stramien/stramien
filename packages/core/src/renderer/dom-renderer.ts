@@ -121,7 +121,7 @@ function findHighlights(): { match: Highlight; active: Highlight } | null {
 }
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
-import { ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
+import { columnAccessibleName, ROW_NUMBER_COL_ID } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import {
   isCheckedValue,
@@ -3050,7 +3050,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // The header's name is the column name alone: without this it is built from all of its
     // content, filter and menu button labels included ("Name Filter Name Column actions…"),
     // which screen readers read on every move into the column. The buttons keep their labels.
-    if (col.headerName) cell.setAttribute('aria-label', col.headerName);
+    // A header left empty is still named (from the field or id), except a row-drag grip's
+    const accessibleName = columnAccessibleName(col);
+    if (col.headerName || !col.noHeaderMenu) cell.setAttribute('aria-label', accessibleName);
 
     // Set aria-sort ONLY when sorted (never aria-sort="none")
     const sortIndex = sortModel.findIndex((s) => s.colId === col.colId);
@@ -3121,7 +3123,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       filterBtn.type = 'button';
       filterBtn.className = 'st-header-icon-btn st-filter-btn';
       filterBtn.tabIndex = -1;
-      filterBtn.setAttribute('aria-label', this.t('filterColumn', { column: col.headerName }));
+      filterBtn.setAttribute('aria-label', this.t('filterColumn', { column: accessibleName }));
       filterBtn.setAttribute('aria-haspopup', 'dialog');
       filterBtn.replaceChildren(svgIcon(FILTER_ICON));
       if (filterModel[col.colId]) {
@@ -3138,7 +3140,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     menuBtn.type = 'button';
     menuBtn.className = 'st-header-icon-btn st-menu-btn';
     menuBtn.tabIndex = -1;
-    menuBtn.setAttribute('aria-label', this.t('columnActions', { column: col.headerName }));
+    menuBtn.setAttribute('aria-label', this.t('columnActions', { column: accessibleName }));
     menuBtn.setAttribute('aria-haspopup', 'menu');
     menuBtn.replaceChildren(svgIcon(MENU_ICON));
     menuBtn.addEventListener('click', (e) => {
@@ -3560,7 +3562,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
         if (filterType === 'set') {
           const select = document.createElement('select');
           select.className = 'st-floating-select';
-          select.setAttribute('aria-label', this.t('filterColumn', { column: col.headerName }));
+          select.setAttribute(
+            'aria-label',
+            this.t('filterColumn', { column: columnAccessibleName(col) }),
+          );
           select.addEventListener('change', () => {
             if (select.value === FLOATING_MULTI_VALUE) return;
             if (select.value === FLOATING_MORE_VALUE) {
@@ -3592,7 +3597,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
             input.title = this.t('floatingNumberFilterHint');
           }
           input.placeholder = this.t('floatingFilterPlaceholder', { column: col.headerName });
-          input.setAttribute('aria-label', this.t('filterColumn', { column: col.headerName }));
+          input.setAttribute(
+            'aria-label',
+            this.t('filterColumn', { column: columnAccessibleName(col) }),
+          );
           input.addEventListener('input', () => {
             const existingTimer = this.floatingDebounceTimers.get(col.colId);
             if (existingTimer) clearTimeout(existingTimer);
@@ -9627,7 +9635,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.openPopover(
       trigger,
       wrap,
-      { role: 'menu', label: this.t('columnActions', { column: col.headerName }) },
+      { role: 'menu', label: this.t('columnActions', { column: columnAccessibleName(col) }) },
       returnTo,
     );
     this.focusPopover(enabledMenuItems(wrap)[0]);

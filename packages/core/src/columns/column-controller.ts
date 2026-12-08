@@ -27,13 +27,25 @@ const DEFAULT_MAX_WIDTH = 2000;
 const SELECTION_COL_WIDTH = 44;
 const DETAIL_COL_WIDTH = 40;
 
-function humanizeField(field: string): string {
+export function humanizeField(field: string): string {
   if (!field) return '';
   return field
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/[_.-]+/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase())
     .trim();
+}
+
+/**
+ * The column's name for screen readers: its header, else (a header left empty, such as an
+ * icon column's) a name from its field, else its id. Visible text keeps `headerName`.
+ */
+export function columnAccessibleName(col: {
+  headerName: string;
+  field?: string;
+  colId: string;
+}): string {
+  return col.headerName.trim() || (col.field ? humanizeField(col.field) : '') || col.colId;
 }
 
 export interface ColumnZones<TData> {
@@ -706,7 +718,12 @@ export class ColumnController<TData = Record<string, unknown>> {
       return acc;
     };
 
-    const leaves: { merged: ColDef<TData, any>; groupPath: HeaderGroupMeta[] }[] = [];
+    const leaves: {
+      merged: ColDef<TData, any>;
+      groupPath: HeaderGroupMeta[];
+      /** The column's own `sortable`, not one from `defaultColDef` or a column type */
+      ownSortable: boolean | undefined;
+    }[] = [];
     const visit = (items: ColumnDefItem<TData>[], groupPath: HeaderGroupMeta[]) => {
       for (const item of items) {
         if (isColGroupDef(item)) {
@@ -720,7 +737,11 @@ export class ColumnController<TData = Record<string, unknown>> {
         }
 
         const typeDef = resolveTypeDefs(item.type ?? defaultColDef?.type);
-        leaves.push({ merged: { ...defaultColDef, ...typeDef, ...item }, groupPath });
+        leaves.push({
+          merged: { ...defaultColDef, ...typeDef, ...item },
+          groupPath,
+          ownSortable: item.sortable,
+        });
       }
     };
     visit(columnDefs, []);
@@ -732,7 +753,7 @@ export class ColumnController<TData = Record<string, unknown>> {
       if (merged.colId != null && !usedIds.has(merged.colId)) explicitIds.add(merged.colId);
     }
 
-    for (const { merged, groupPath } of leaves) {
+    for (const { merged, groupPath, ownSortable } of leaves) {
       // A null colId (from JS or a framework binding) counts as not given
       const explicit = merged.colId ?? undefined;
       const baseId = explicit ?? merged.field ?? `col_${leafIdx}`;
@@ -760,7 +781,9 @@ export class ColumnController<TData = Record<string, unknown>> {
       const width = Math.min(maxWidth, Math.max(minWidth, rawWidth));
       // fitColumns only grows a column: never below the width it was given
       fitFloors.set(colId, merged.width !== undefined ? width : minWidth);
-      // A row-drag grip that shows no value: no column menu, and fitColumns leaves it alone
+      // A row-drag grip that shows no value: no column menu, no sorting unless the column
+      // itself asks for it (a sortable defaultColDef would sort it by nothing), and fitColumns
+      // and sizeColumnsToFit leave its width alone
       const gripOnly =
         merged.rowDrag === true && merged.field === undefined && merged.valueGetter === undefined;
 
@@ -778,7 +801,7 @@ export class ColumnController<TData = Record<string, unknown>> {
         maxWidth,
         resizable: merged.resizable ?? true,
         movable: merged.movable ?? true,
-        sortable: merged.sortable ?? true,
+        sortable: gripOnly ? (ownSortable ?? false) : (merged.sortable ?? true),
         pinned: merged.pinned ?? null,
         hide: merged.hide ?? false,
         searchable: merged.searchable ?? true,
@@ -1206,11 +1229,12 @@ export class ColumnController<TData = Record<string, unknown>> {
   sizeColumnsToFit(availableWidth: number): boolean {
     if (availableWidth <= 0) return false;
     const visible = this.getVisibleColumns();
-    const resizableCols = visible.filter((c) => !this.isSystemColumn(c));
+    // A row-drag grip keeps its width, as with fitColumns
+    const resizableCols = visible.filter((c) => !this.isSystemColumn(c) && !c.noHeaderMenu);
     if (resizableCols.length === 0) return false;
 
     const fixedWidth = visible
-      .filter((c) => this.isSystemColumn(c))
+      .filter((c) => !resizableCols.includes(c))
       .reduce((sum, c) => sum + c.width, 0);
 
     const targetSpace = Math.max(0, availableWidth - fixedWidth);

@@ -1208,7 +1208,8 @@ export interface ColDef<TData = Record<string, unknown>, TValue = any> {
    * Shows a grip in this column's cells that drags the row to another place (or moves it
    * with Alt+Arrow Up/Down when the grip has focus). Often a narrow column of its own:
    * `{ colId: 'drag', rowDrag: true, width: 44, headerName: '' }`. Such a grip-only column
-   * (no `field` or `valueGetter`) has no column menu and keeps its width with `fitColumns`.
+   * (no `field` or `valueGetter`) has no column menu, is not sortable unless it sets
+   * `sortable: true` itself, and keeps its width with `fitColumns` and `sizeColumnsToFit()`.
    * See `rowDragManaged` and `onRowDragEnd`.
    */
   rowDrag?: boolean;
@@ -1330,7 +1331,8 @@ export interface ResolvedColDef<TData = Record<string, unknown>, TValue = unknow
   isRowNumberColumn?: boolean;
   /**
    * Set by the grid on a row-drag grip column (`rowDrag` with no `field` and no
-   * `valueGetter`): its header has no column menu button and `fitColumns` keeps its width.
+   * `valueGetter`): its header has no column menu button, and `fitColumns` and
+   * `sizeColumnsToFit()` keep its width.
    */
   noHeaderMenu?: boolean;
   /**
