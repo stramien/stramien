@@ -247,6 +247,38 @@ describe('autoHeight measuring', () => {
     api.setColumnWidth('notes', 300);
     expect([...measuredIds()].sort()).toEqual([...renderedIds()].sort());
   });
+
+  it('measures rows rendered while the grid was hidden once it is shown', () => {
+    // A grid in an inactive tab or closed dialog: no layout, so every size reads 0
+    let hidden = true;
+    stubGetter(Element.prototype, 'scrollHeight', function () {
+      return !hidden && this.classList.contains('st-row') ? 72 : 0;
+    });
+    syncFrames();
+    const el = host();
+    const api = createGrid<Row>(el, {
+      columnDefs: [
+        { field: 'name', width: 120, pinned: 'left' },
+        { field: 'notes', width: 240, wrapText: true, autoHeight: true },
+      ],
+      rowData: makeRows(1000),
+      getRowId: ({ data }) => String(data.id),
+      rowHeight: 40,
+      virtualization: { enabled: true, overscan: 4, threshold: 50 },
+    });
+    const viewport = setViewportHeight(el, 0);
+    scrollBody(viewport, 0);
+    const rowZero = () => [...el.querySelectorAll<HTMLElement>('.st-row[data-st-row-id="0"]')];
+    expect(rowZero().length).toBe(2);
+    // Nothing measured while hidden is written as a height
+    for (const rowEl of rowZero()) expect(rowEl.style.height).not.toBe('40px');
+
+    hidden = false;
+    setViewportHeight(el, 400);
+    scrollBody(viewport, 72);
+    for (const rowEl of rowZero()) expect(rowEl.style.height).toBe('72px');
+    api.destroy();
+  });
 });
 
 describe('page-scroll layout reads', () => {

@@ -5634,18 +5634,27 @@ export class DomRenderer<TData = Record<string, unknown>> {
           rowEl.style.height = '';
         }
       }
-      const measuredHeights: number[] = [];
+      // null: the row is not laid out (a hidden grid, e.g. in an inactive tab or a closed
+      // dialog), so there is nothing to measure yet
+      const measuredHeights: Array<number | null> = [];
       for (const entry of activeEntries) {
         let maxH = this.callbacks.getRowHeight(entry.node) ?? minHeight;
+        let laidOut = false;
         for (const rowEl of entry.linkedRows) {
           const h = Math.ceil(Math.max(rowEl.offsetHeight, rowEl.scrollHeight));
+          if (h > 0) laidOut = true;
           if (h > maxH) maxH = h;
         }
-        measuredHeights.push(maxH);
+        measuredHeights.push(laidOut ? maxH : null);
       }
       for (let i = 0; i < activeEntries.length; i++) {
         const entry = activeEntries[i]!;
-        const maxH = measuredHeights[i]!;
+        const maxH = measuredHeights[i];
+        if (maxH === null || maxH === undefined) {
+          // Measure it on a render after the grid is shown, not at the row height minimum
+          entry.heightDirty = true;
+          continue;
+        }
         this.measuredRowHeights.set(entry.rowId, maxH);
         if (entry.linkedRows.length > 1) {
           for (const rowEl of entry.linkedRows) {
