@@ -208,6 +208,8 @@ export const OPTION_EFFECT = {
   pivotMaxColumns: 'recompute',
   quickFilterText: 'recompute',
   searchSyntax: 'recompute',
+  // Numbers typed in the search read in the locale; cells show numbers in it
+  locale: 'recompute',
   findSearchValue: 'recompute',
   pagination: 'recompute',
   paginationPageSize: 'recompute',
@@ -268,6 +270,7 @@ export const OPTION_EFFECT = {
   rowDragManaged: 'lazy',
   truncatedTextTooltip: 'lazy',
   copyHtml: 'lazy',
+  clipboardSanitizeFormulas: 'lazy',
   contextMenu: 'lazy',
   getContextMenuItems: 'lazy',
   enableCellChangeFlash: 'lazy',
@@ -5590,6 +5593,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       ensureIndexVisible: () => false,
       undoCellEditing: () => false,
       redoCellEditing: () => false,
+      exportDataAsExcel: () => Promise.resolve(),
       registerPlugin: () => () => {},
       on: () => () => {},
     };
