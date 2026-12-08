@@ -163,6 +163,7 @@ export {
   barColumn,
   booleanColumn,
   buildHtmlTable,
+  colDef,
   createBuiltInColumnTypes,
   currencyColumn,
   DEFAULT_LOCALE_TEXT,
