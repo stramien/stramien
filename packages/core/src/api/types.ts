@@ -1015,6 +1015,12 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   type?: string | string[];
 
   // Data access & formatting
+  /**
+   * Computes the cell's value from the row (`params.data`), instead of reading `field`.
+   * Called for data rows only: on a group row (row grouping, or a tree data path segment
+   * without a row of its own) the column shows its `aggFunc` aggregate
+   * ({@link RowNode.aggData}), or nothing when it has no `aggFunc`.
+   */
   valueGetter?: (params: ValueGetterParams<TData>) => TValue;
   valueFormatter?: (params: ValueFormatterParams<TData, TValue>) => string;
   /**
@@ -1224,7 +1230,9 @@ export interface ColDef<TData = Record<string, unknown>, TValue = unknown> {
   // Aggregation (for pinned summary rows, tree data and row grouping)
   /**
    * Built-in (`'sum' | 'avg' | 'min' | 'max' | 'count'`) or custom aggregator for
-   * `pinnedBottomSummary` and for the group rows of tree data and row grouping.
+   * `pinnedBottomSummary` and for the group rows of tree data and row grouping. It
+   * aggregates the column's values from `field` or `valueGetter`; a group row keeps the
+   * result in {@link RowNode.aggData} under the column's id.
    */
   aggFunc?: AggFunc<TData>;
   /** Formats the aggregated value rendered in the pinned bottom summary row. */

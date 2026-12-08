@@ -105,7 +105,7 @@ Stramien allows two conditions, as AG Grid does by default (`maxNumConditions: 2
 
 ## Group rows and `valueGetter`
 
-As in AG Grid, a group row has its aggregates in `node.aggData` and its grouped values in `node.groupData`, by column id. Stramien never calls a `valueGetter` for a group row, so a getter does not need a `params.data ? ... : null` guard: a computed column shows its `aggFunc` aggregate on group rows, or nothing without one.
+As in AG Grid, a group row has its aggregates in `node.aggData`, by column id. Its grouped values are in `node.groupData`, keyed by each grouped column's own id (AG Grid keys them by the auto group column). Stramien never calls a `valueGetter` for a group row, so a getter does not need a `params.data ? ... : null` guard: a computed column shows its `aggFunc` aggregate on group rows, or nothing without one.
 
 ## Change detection
 
