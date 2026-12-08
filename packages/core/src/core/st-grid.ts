@@ -418,6 +418,10 @@ interface PendingCellChange<TData> {
   colDef: ResolvedColDef<TData, unknown>;
   oldValue: unknown;
   newValue: unknown;
+  /** The undo record this change replays (undo/redo), to note the value written back. */
+  record?: CellEditRecord;
+  /** Set once applied: the cell value read back after the write. */
+  written?: unknown;
 }
 
 export class StramienGridCore<TData = Record<string, unknown>> {
@@ -1627,7 +1631,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       } else {
         continue;
       }
-      applied.push(change);
+      // A valueSetter can store something else than it was given: undo and redo compare the
+      // cell with what was really written
+      const written = getRawCellValue(node, colDef, this.api);
+      if (change.record) change.record.written = written;
+      applied.push({ ...change, written });
 
       const flashEnabled =
         colDef.enableCellChangeFlash ?? this.options.enableCellChangeFlash ?? false;
@@ -1647,11 +1655,12 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
     if (source !== 'undo' && source !== 'redo' && (this.options.undoRedoCellEditing ?? true)) {
       this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue }) => ({
+        applied.map(({ node, colDef, oldValue, newValue, written }) => ({
           rowId: node.id,
           colId: colDef.colId,
           oldValue,
           newValue,
+          written,
         })),
       );
     }
@@ -1672,18 +1681,28 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return applied;
   }
 
-  /** Undo (old values back) or redo one step of edits. */
+  /**
+   * Undo (old values back) or redo one step of edits. A cell that no longer holds the value
+   * the grid last wrote to it (a transaction or the app changed it since) is skipped, so a step
+   * never overwrites a newer value. Returns whether any cell changed.
+   */
   private applyEditStep(step: CellEditRecord[], source: 'undo' | 'redo'): boolean {
     const list: PendingCellChange<TData>[] = [];
     for (const rec of step) {
       const node = this.rowModel.getNodeById(rec.rowId);
       const colDef = this.columnController.getColumn(rec.colId);
       if (!node || !colDef) continue;
-      list.push(
-        source === 'undo'
-          ? { node, colDef, oldValue: rec.newValue, newValue: rec.oldValue }
-          : { node, colDef, oldValue: rec.oldValue, newValue: rec.newValue },
-      );
+      const current = getRawCellValue(node, colDef, this.api);
+      const expected =
+        'written' in rec ? rec.written : source === 'undo' ? rec.newValue : rec.oldValue;
+      if (!sameCellValue(current, expected)) continue;
+      list.push({
+        node,
+        colDef,
+        oldValue: current,
+        newValue: source === 'undo' ? rec.oldValue : rec.newValue,
+        record: rec,
+      });
     }
     return this.applyCellValueChanges(list, source).length > 0;
   }
@@ -2771,6 +2790,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       });
       if (stale()) return;
       if (reset) {
+        this.undoRedoStack.clear();
         this.rowModel.setServerPageData(
           res.rows,
           res.rows.length,
@@ -2861,6 +2881,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         signal: controller.signal,
       });
       if (stale()) return;
+      // Fresh rows from the server: undo steps for the old ones would write stale values
+      this.undoRedoStack.clear();
       this.rowModel.setServerPageData(
         res.rows,
         res.totalRows,
@@ -3428,6 +3450,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.renderer.scheduleVisibleEndCheck();
         const prevSnapshot = this.snapshotCellValues();
         this.options.rowData = rowData;
+        // Undo steps belong to the old rows: replaying them would write onto the new data
+        this.undoRedoStack.clear();
         this.rowModel.setRowData(
           rowData,
           this.options.getRowId,
@@ -3785,6 +3809,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             this.rowsNearEndFiredCount = -1;
             this.renderer.scheduleVisibleEndCheck();
           }
+          this.undoRedoStack.clear();
           this.rowModel.setRowData(
             this.options.rowData ?? [],
             this.options.getRowId,

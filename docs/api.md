@@ -271,7 +271,7 @@ Returned by `createGrid(...)` and passed on `(gridReady)` (Angular) / `onGridRea
 
 ### Inline Editing & Undo/Redo
 - `startEditingCell({ rowId, colId })` / `stopEditing(cancel?)`
-- `undoCellEditing()` / `redoCellEditing()` / `canUndo()` / `canRedo()` (a paste is one step)
+- `undoCellEditing()` / `redoCellEditing()` / `canUndo()` / `canRedo()` (a paste is one step). Undo and redo skip a cell whose value changed since the step (for example by `applyTransaction`), so they never overwrite a newer value; they return `false` when no cell changed. New `rowData`, `setRowData()` and each server-side load of fresh rows (a refresh, or a sort, filter or page change) clear the history.
 - `getCellRange()` → `{ startRowIndex, endRowIndex, colIds } | null` / `setCellRange({ startRowIndex, endRowIndex, startColId, endColId } | null)` (with `cellSelection`)
 - `getLayout()` / `setLayout('table' | 'list' | 'gallery')`
 - `getCellRangeSummary()` → `{ count, numberCount, sum?, avg?, min?, max?, formatted } | null`: totals of the selected cells

@@ -3,6 +3,13 @@ export interface CellEditRecord {
   colId: string;
   oldValue: unknown;
   newValue: unknown;
+  /**
+   * The value the cell read back after the grid last wrote this record (the edit, an undo or a
+   * redo). A `valueSetter` can store something other than the value it was given, so undo and
+   * redo compare the cell with this to tell whether it changed since. Left out: `newValue`
+   * after the edit, `oldValue` after an undo.
+   */
+  written?: unknown;
 }
 
 /** One undo step: the cells changed together (one edit, or a whole paste). */
