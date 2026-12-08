@@ -223,7 +223,7 @@ const columnDefs = [
 | `valueParser` | `(params) => TValue` | Converts text from the built-in `text`, `largeText`, `number`, `date` and string-valued `select` editors into the stored value. Not called for checkbox toggles, typed `select` options or custom editors. |
 | `valueSetter` | `(params) => boolean` | Custom mutation logic when committing an edit. |
 | `validator` | `(params) => string \| null \| undefined` | Return an error message string to reject invalid edits and show an inline validation banner. |
-| `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`, or to `width` when that is smaller). |
+| `width` / `minWidth` / `maxWidth` | `number` | Column width bounds in pixels (`minWidth` defaults to `64`, or to `width` when that is smaller; `badgeColumn()` sets `96`). |
 | `flex` | `number` | Takes this share of the width the other columns leave, following the grid's width. Ignored with `fitColumns`. |
 | `resizable` / `movable` | `boolean` | Enables resizing by dragging the header's edge or with Alt+←/→ on the focused header cell (`true`) and moving the column by dragging its header or with Move Left / Move Right in the column menu (`true`). See the [guide](./guides.md#33-moving-columns). |
 | `pinned` | `'left' \| 'right' \| null` | Pins the column to the left or right sticky zone. |

@@ -1911,8 +1911,8 @@ export interface GridOptions<TData = Record<string, unknown>> {
   rowClassRules?: Record<string, (params: RowClassParams<TData>) => boolean>;
   /**
    * Shows the full text when the pointer rests on a cell or header whose text is cut off
-   * with an ellipsis. Cells with a `tooltip` or a `cellRenderer` are left alone. Default:
-   * `true`.
+   * with an ellipsis. Cells with a `tooltip` or a `cellRenderer` are left alone, apart from
+   * the badges of `badgeColumn()` and `booleanColumn({ style: 'pill' })`. Default: `true`.
    */
   truncatedTextTooltip?: boolean;
   /**

@@ -262,3 +262,5 @@ gridCharts({ localeText: { chartStacked: 'Staplad', chartClose: 'Stäng diagramm
 ## Theming
 
 Charts use the grid's `--st-*` variables, so they follow the light, dark and custom themes. Series colors are `--st-chart-1` to `--st-chart-8`; `--st-chart-1` defaults to `--st-accent`.
+
+Chart styles are in cascade layers, like the grid's. A reset outside a layer (Tailwind CSS 3's preflight, normalize.css) beats them and strips the frame and legend pills of a chart outside a grid. Import `@stramien/core/reset-guard.css` right after the reset and before your own CSS; it guards standalone charts and the chart panel as well as the grid. See [Tailwind CSS 3 and other resets outside a layer](./theming.md#tailwind-css-3-and-other-resets-outside-a-layer). A reset in a layer (Tailwind CSS 4) needs only the [layer order](./theming.md#using-stramien-with-tailwind-css-or-another-css-reset).

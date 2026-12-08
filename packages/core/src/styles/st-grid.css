@@ -33,16 +33,23 @@
     --st-accent-subtle-dark: rgba(96, 165, 250, 0.18);
     --st-shadow-light: rgba(15, 23, 42, 0.1);
     --st-shadow-dark: rgba(0, 0, 0, 0.45);
-    --st-success-light: #15803d;
+    --st-success-light: #166534;
     --st-success-dark: #4ade80;
-    --st-info-light: #1d4ed8;
-    --st-info-dark: #60a5fa;
-    --st-warning-light: #b45309;
+    --st-info-light: #1e40af;
+    --st-info-dark: #a5cdfd;
+    --st-warning-light: #92400e;
     --st-warning-dark: #fbbf24;
-    --st-danger-light: #b91c1c;
-    --st-danger-dark: #f87171;
+    --st-danger-light: #991b1b;
+    --st-danger-dark: #fdb4b4;
     --st-purple-light: #6d28d9;
-    --st-purple-dark: #c084fc;
+    --st-purple-dark: #ddc0fe;
+    /* Text on a solid accent or danger fill: dark text on the lighter dark-mode fills */
+    --st-on-accent-light: #ffffff;
+    --st-on-accent-dark: #0b1220;
+    --st-on-danger-light: #ffffff;
+    --st-on-danger-dark: #0b1220;
+    --st-rating-color-light: #b45309;
+    --st-rating-color-dark: #f59e0b;
     --st-scrollbar-thumb-light: #64748b;
     --st-scrollbar-thumb-dark: #7c8ea6;
     --st-scrollbar-track: transparent;
@@ -68,12 +75,23 @@
     --st-warning: var(--st-warning-light);
     --st-danger: var(--st-danger-light);
     --st-purple: var(--st-purple-light);
+    --st-on-accent: var(--st-on-accent-light);
+    --st-on-danger: var(--st-on-danger-light);
+    --st-rating-color: var(--st-rating-color-light);
     --st-scrollbar-thumb: var(--st-scrollbar-thumb-light);
+    /* Buttons and chips sit raised on the elevated surface; inputs stay on --st-bg */
+    --st-control-bg: var(--st-surface-elevated);
 
     /* Typography & sizing tokens */
     /* --st-font-family is unset by default: the grid uses the host page's font */
     --st-font-size: 13.5px;
     --st-header-font-size: 12.5px;
+    /*
+     * Toolbar, popover, menu, filter panel and pager text. It follows --st-font-size, so the
+     * density presets and a themed cell size move it too; set it to size the chrome on its own.
+     * In-cell renderers (badges, bars, ratings, action buttons) size in em from the cell text.
+     */
+    --st-ui-font-size: calc(var(--st-font-size) - 0.5px);
     --st-row-height: 40px;
     --st-header-height: 42px;
     --st-floating-filter-height: 36px;
@@ -93,30 +111,39 @@
     accent-color: var(--st-accent);
   }
 
-  /* Fallback for browsers without light-dark() when theme is auto */
-  @media (prefers-color-scheme: dark) {
-    .st-grid:not([data-st-theme="light"]):not([data-st-theme="inherit"]) {
-      --st-bg: var(--st-bg-dark);
-      --st-surface: var(--st-surface-dark);
-      --st-surface-elevated: var(--st-surface-elevated-dark);
-      --st-row-odd: var(--st-row-odd-dark);
-      --st-row-even: var(--st-row-even-dark);
-      --st-row-hover: var(--st-row-hover-dark);
-      --st-row-selected: var(--st-row-selected-dark);
-      --st-row-selected-hover: var(--st-row-selected-hover-dark);
-      --st-border-color: var(--st-border-dark);
-      --st-border-strong: var(--st-border-strong-dark);
-      --st-text-primary: var(--st-text-primary-dark);
-      --st-text-secondary: var(--st-text-secondary-dark);
-      --st-accent: var(--st-accent-dark);
-      --st-accent-subtle: var(--st-accent-subtle-dark);
-      --st-shadow-color: var(--st-shadow-dark);
-      --st-success: var(--st-success-dark);
-      --st-info: var(--st-info-dark);
-      --st-warning: var(--st-warning-dark);
-      --st-danger: var(--st-danger-dark);
-      --st-purple: var(--st-purple-dark);
-      --st-scrollbar-thumb: var(--st-scrollbar-thumb-dark);
+  /*
+   * Fallback for browsers without light-dark() when theme is auto. Only there: its selector
+   * outranks the light-dark() rule below, so outside @supports not it would pin every token to
+   * its -dark value under OS dark even when the grid's color-scheme is forced to light.
+   */
+  @supports not (color: light-dark(white, black)) {
+    @media (prefers-color-scheme: dark) {
+      .st-grid:not([data-st-theme="light"]):not([data-st-theme="inherit"]) {
+        --st-bg: var(--st-bg-dark);
+        --st-surface: var(--st-surface-dark);
+        --st-surface-elevated: var(--st-surface-elevated-dark);
+        --st-row-odd: var(--st-row-odd-dark);
+        --st-row-even: var(--st-row-even-dark);
+        --st-row-hover: var(--st-row-hover-dark);
+        --st-row-selected: var(--st-row-selected-dark);
+        --st-row-selected-hover: var(--st-row-selected-hover-dark);
+        --st-border-color: var(--st-border-dark);
+        --st-border-strong: var(--st-border-strong-dark);
+        --st-text-primary: var(--st-text-primary-dark);
+        --st-text-secondary: var(--st-text-secondary-dark);
+        --st-accent: var(--st-accent-dark);
+        --st-accent-subtle: var(--st-accent-subtle-dark);
+        --st-shadow-color: var(--st-shadow-dark);
+        --st-success: var(--st-success-dark);
+        --st-info: var(--st-info-dark);
+        --st-warning: var(--st-warning-dark);
+        --st-danger: var(--st-danger-dark);
+        --st-purple: var(--st-purple-dark);
+        --st-on-accent: var(--st-on-accent-dark);
+        --st-on-danger: var(--st-on-danger-dark);
+        --st-rating-color: var(--st-rating-color-dark);
+        --st-scrollbar-thumb: var(--st-scrollbar-thumb-dark);
+      }
     }
   }
 
@@ -152,6 +179,9 @@
       --st-warning: light-dark(var(--st-warning-light), var(--st-warning-dark));
       --st-danger: light-dark(var(--st-danger-light), var(--st-danger-dark));
       --st-purple: light-dark(var(--st-purple-light), var(--st-purple-dark));
+      --st-on-accent: light-dark(var(--st-on-accent-light), var(--st-on-accent-dark));
+      --st-on-danger: light-dark(var(--st-on-danger-light), var(--st-on-danger-dark));
+      --st-rating-color: light-dark(var(--st-rating-color-light), var(--st-rating-color-dark));
       --st-scrollbar-thumb: light-dark(
         var(--st-scrollbar-thumb-light),
         var(--st-scrollbar-thumb-dark)
@@ -187,6 +217,9 @@
     --st-warning: var(--st-warning-light);
     --st-danger: var(--st-danger-light);
     --st-purple: var(--st-purple-light);
+    --st-on-accent: var(--st-on-accent-light);
+    --st-on-danger: var(--st-on-danger-light);
+    --st-rating-color: var(--st-rating-color-light);
     --st-scrollbar-thumb: var(--st-scrollbar-thumb-light);
     background-color: var(--st-bg);
     color: var(--st-text-primary);
@@ -215,6 +248,9 @@
     --st-warning: var(--st-warning-dark);
     --st-danger: var(--st-danger-dark);
     --st-purple: var(--st-purple-dark);
+    --st-on-accent: var(--st-on-accent-dark);
+    --st-on-danger: var(--st-on-danger-dark);
+    --st-rating-color: var(--st-rating-color-dark);
     --st-scrollbar-thumb: var(--st-scrollbar-thumb-dark);
     background-color: var(--st-bg);
     color: var(--st-text-primary);
@@ -237,6 +273,45 @@
     --st-header-height: 46px;
     --st-floating-filter-height: 40px;
     --st-cell-padding-x: 14px;
+  }
+
+  /*
+   * Print with the light palette (C121). Browsers leave out background colours when printing, so
+   * dark-theme text would come out light on white paper. Layered !important outranks
+   * [data-st-theme="dark"], the OS-dark fallback and tokens an app sets outside the layers; the
+   * values still come from the -light tokens, so a theme styles its printout through those.
+   */
+  @media print {
+    .st-grid,
+    .st-grid[data-st-theme] {
+      color-scheme: only light;
+      /* biome-ignore-start lint/complexity/noImportantStyles: the printout is always light */
+      --st-bg: var(--st-bg-light) !important;
+      --st-surface: var(--st-surface-light) !important;
+      --st-surface-elevated: var(--st-surface-elevated-light) !important;
+      --st-row-odd: var(--st-row-odd-light) !important;
+      --st-row-even: var(--st-row-even-light) !important;
+      --st-row-hover: var(--st-row-hover-light) !important;
+      --st-row-selected: var(--st-row-selected-light) !important;
+      --st-row-selected-hover: var(--st-row-selected-hover-light) !important;
+      --st-border-color: var(--st-border-light) !important;
+      --st-border-strong: var(--st-border-strong-light) !important;
+      --st-text-primary: var(--st-text-primary-light) !important;
+      --st-text-secondary: var(--st-text-secondary-light) !important;
+      --st-accent: var(--st-accent-light) !important;
+      --st-accent-subtle: var(--st-accent-subtle-light) !important;
+      --st-shadow-color: var(--st-shadow-light) !important;
+      --st-success: var(--st-success-light) !important;
+      --st-info: var(--st-info-light) !important;
+      --st-warning: var(--st-warning-light) !important;
+      --st-danger: var(--st-danger-light) !important;
+      --st-purple: var(--st-purple-light) !important;
+      --st-on-accent: var(--st-on-accent-light) !important;
+      --st-on-danger: var(--st-on-danger-light) !important;
+      --st-rating-color: var(--st-rating-color-light) !important;
+      --st-scrollbar-thumb: var(--st-scrollbar-thumb-light) !important;
+      /* biome-ignore-end lint/complexity/noImportantStyles: the printout is always light */
+    }
   }
 }
 
@@ -305,7 +380,7 @@
     background-color: var(--st-surface);
     border-bottom: 1px solid var(--st-border-color);
     flex-shrink: 0;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   .st-group-bar[hidden] {
@@ -343,7 +418,7 @@
     padding-inline: 10px 3px;
     border: 1px solid var(--st-border-strong);
     border-radius: 999px;
-    background-color: var(--st-bg);
+    background-color: var(--st-control-bg);
     color: var(--st-text-primary);
     font-weight: 500;
     white-space: nowrap;
@@ -395,7 +470,8 @@
   .st-group-bar-add {
     width: 26px;
     height: 26px;
-    border: 1px dashed var(--st-border-strong);
+    /* 3:1 against the group bar in both themes, like the glyph it frames */
+    border: 1px dashed color-mix(in srgb, var(--st-text-secondary) 75%, transparent);
     background-color: transparent;
     font-size: 16px;
   }
@@ -477,7 +553,7 @@
 
   .st-search-icon {
     position: absolute;
-    left: 10px;
+    inset-inline-start: 10px;
     width: 15px;
     height: 15px;
     color: var(--st-text-secondary);
@@ -487,13 +563,14 @@
   .st-search-input {
     width: 100%;
     height: 32px;
-    padding: 4px 30px 4px 32px;
+    padding-block: 4px;
+    padding-inline: 32px 30px;
     border: 1px solid var(--st-border-strong);
     border-radius: 7px;
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     transition:
       border-color 120ms ease,
       box-shadow 120ms ease;
@@ -504,7 +581,8 @@
   }
 
   .st-search-input:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 3px var(--st-accent-subtle);
   }
@@ -517,7 +595,7 @@
 
   .st-search-clear {
     position: absolute;
-    right: 6px;
+    inset-inline-end: 6px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -561,7 +639,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
   }
 
   .st-find-input::placeholder {
@@ -569,7 +647,8 @@
   }
 
   .st-find-input:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 3px var(--st-accent-subtle);
   }
@@ -577,7 +656,7 @@
   .st-find-count {
     padding: 0 6px;
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
@@ -619,13 +698,13 @@
   }
 
   ::highlight(st-find-active) {
-    background-color: var(--st-find-active, #f97316);
-    color: var(--st-find-active-text, #fff);
+    background-color: var(--st-find-active, #ea580c);
+    color: var(--st-find-active-text, #0f172a);
   }
 
   /* The cell of the active match; without the Highlight API, every matching cell */
   .st-cell.st-find-active {
-    box-shadow: inset 0 0 0 2px var(--st-find-active, #f97316);
+    box-shadow: inset 0 0 0 2px var(--st-find-active, #ea580c);
   }
 
   @supports not selector(::highlight(x)) {
@@ -640,9 +719,9 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     color: var(--st-text-secondary);
-    margin-left: auto;
+    margin-inline-start: auto;
   }
 
   .st-result-count {
@@ -668,10 +747,10 @@
     padding: 0 10px;
     border: 1px solid var(--st-border-strong);
     border-radius: 6px;
-    background-color: var(--st-bg);
+    background-color: var(--st-control-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     font-weight: 500;
     cursor: pointer;
   }
@@ -699,8 +778,7 @@
   .st-loading-bar {
     position: absolute;
     top: 0;
-    left: 0;
-    right: 0;
+    inset-inline: 0;
     height: 3px;
     overflow: hidden;
     background-color: var(--st-accent-subtle);
@@ -756,14 +834,18 @@
     border-bottom: 1px solid var(--st-border-color);
   }
 
+  /* The label is a sticky span (.st-header-group-label) aligned to the start, so it stays
+     readable while its span scrolls partly out of view. The cell must not be a scroll
+     container: overflow: hidden here would make the cell the label's scrollport and stop it
+     sticking. overflow: clip clips without being one. */
   .st-header-group-cell {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     flex-shrink: 0;
     height: 32px;
     padding: 0 var(--st-cell-padding-x);
-    border-right: 1px solid var(--st-border-color);
+    border-inline-end: 1px solid var(--st-border-color);
     font-size: var(--st-header-group-font-size);
     font-weight: 700;
     letter-spacing: var(--st-header-group-letter-spacing);
@@ -771,12 +853,24 @@
     color: var(--st-text-secondary);
     user-select: none;
     white-space: nowrap;
+    overflow: clip;
+  }
+
+  /* Sticks to the start of the centre zone's scrollport (.st-zone-center scrolls by
+     scrollLeft), a padding's width in, and never leaves its own cell. In the pinned zones
+     nothing scrolls, so it stays put and max-width plus the ellipsis clamp it to the cell. */
+  .st-header-group-label {
+    position: sticky;
+    inset-inline-start: var(--st-cell-padding-x);
+    min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .st-header-group-cell:last-child {
-    border-right: none;
+    border-inline-end: none;
   }
 
   .st-header-group-cell.st-header-group-empty {
@@ -799,7 +893,10 @@
   .st-pinned-bottom-root {
     /* Both axes: overflow-y alone would make overflow-x compute to auto (scrollable) */
     overflow: hidden;
+    /* The same gutter as .st-body-viewport, thin included: a default-width gutter is wider
+       with classic scrollbars and would shift the right-pinned zone left of the body's */
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
   }
 
   .st-row-height-probe {
@@ -881,7 +978,7 @@
     align-items: center;
     flex-shrink: 0;
     height: var(--st-header-height);
-    border-right: 1px solid var(--st-border-color);
+    border-inline-end: 1px solid var(--st-border-color);
     font-size: var(--st-header-font-size);
     font-weight: 600;
     color: var(--st-text-secondary);
@@ -890,7 +987,7 @@
   }
 
   .st-header-cell:last-child {
-    border-right: none;
+    border-inline-end: none;
   }
 
   .st-header-cell:focus-visible {
@@ -923,7 +1020,7 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
   }
 
@@ -936,9 +1033,11 @@
     outline-offset: -2px;
   }
 
+  /* As wide as its text, so the sort indicator follows it in every alignment (U24, U32); it
+     still shrinks to an ellipsis when the header is narrow */
   .st-header-label {
     display: block;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-inline-size: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -990,12 +1089,14 @@
 
   .st-header-cell[aria-sort="ascending"] .st-sort-indicator::before {
     content: "▲";
-    font-size: 9px;
+    font-size: 12px;
+    line-height: 1;
   }
 
   .st-header-cell[aria-sort="descending"] .st-sort-indicator::before {
     content: "▼";
-    font-size: 9px;
+    font-size: 12px;
+    line-height: 1;
   }
 
   .st-sort-order {
@@ -1008,15 +1109,26 @@
     color: var(--st-accent);
   }
 
+  /* Right-aligned (numeric) headers: indicator and badge go before the text, so the text keeps
+     lining up with the values below it */
+  /* biome-ignore lint/style/noDescendingSpecificity: sets only order, which no other rule sets */
+  .st-header-align-right .st-sort-indicator,
+  .st-header-align-right .st-sort-order {
+    order: -1;
+  }
+
+  /* Filter and menu buttons. Hidden, they float over the header's end and take no room. Shown,
+     they join the header's flex row, so the label ellipsizes before the icons and the sort
+     indicator stays in view (C139, U5) */
   .st-header-actions {
     position: absolute;
-    right: 4px;
+    inset-inline-end: 4px;
     top: 50%;
     transform: translateY(-50%);
     display: flex;
     align-items: center;
     gap: 1px;
-    padding-left: 6px;
+    padding-inline-start: 6px;
     background: linear-gradient(to right, transparent, var(--st-surface) 22%);
     opacity: 0;
     pointer-events: none;
@@ -1027,6 +1139,12 @@
   .st-header-cell:focus-within .st-header-actions,
   /* biome-ignore lint/style/noDescendingSpecificity: state rule; specificity, not order, decides */
   .st-header-actions:has(.st-active) {
+    position: static;
+    transform: none;
+    flex: none;
+    margin-inline-end: 4px;
+    padding-inline-start: 0;
+    background: none;
     opacity: 1;
     pointer-events: auto;
   }
@@ -1096,11 +1214,11 @@
     flex-shrink: 0;
     height: var(--st-floating-filter-height);
     padding: 4px 6px;
-    border-right: 1px solid var(--st-border-color);
+    border-inline-end: 1px solid var(--st-border-color);
   }
 
   .st-floating-cell:last-child {
-    border-right: none;
+    border-inline-end: none;
   }
 
   .st-floating-input,
@@ -1113,11 +1231,12 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
   }
 
   .st-floating-input:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 2px var(--st-accent-subtle);
   }
@@ -1129,11 +1248,12 @@
     gap: 2px;
     max-width: 100%;
     height: 22px;
-    padding: 0 2px 0 8px;
+    padding-block: 0;
+    padding-inline: 8px 2px;
     border-radius: 11px;
     background-color: var(--st-accent-subtle);
     color: var(--st-accent);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-weight: 500;
   }
 
@@ -1225,7 +1345,9 @@
     flex-shrink: 0;
     background-color: var(--st-bg);
     overflow: hidden;
+    /* Thin, like the body viewport's gutter it lines up with */
     scrollbar-gutter: stable;
+    scrollbar-width: thin;
   }
 
   .st-hscroll-spacer {
@@ -1258,12 +1380,25 @@
   /* Legacy WebKit fallback when standard scrollbar-color is unsupported */
   @supports not (scrollbar-color: auto) {
     .st-body-viewport,
-    .st-hscroll-viewport {
+    .st-hscroll-viewport,
+    .st-header-root,
+    .st-floating-root,
+    .st-header-groups-root,
+    .st-pinned-top-root,
+    .st-pinned-bottom-root,
+    .st-hscroll {
       scrollbar-width: auto;
     }
 
+    /* The rows that mirror the body's gutter reserve it at the same 8px */
     .st-body-viewport::-webkit-scrollbar,
-    .st-hscroll-viewport::-webkit-scrollbar {
+    .st-hscroll-viewport::-webkit-scrollbar,
+    .st-header-root::-webkit-scrollbar,
+    .st-floating-root::-webkit-scrollbar,
+    .st-header-groups-root::-webkit-scrollbar,
+    .st-pinned-top-root::-webkit-scrollbar,
+    .st-pinned-bottom-root::-webkit-scrollbar,
+    .st-hscroll::-webkit-scrollbar {
       width: 8px;
       height: 8px;
     }
@@ -1385,8 +1520,7 @@
 
   .st-detail-row {
     position: absolute;
-    left: 0;
-    right: 0;
+    inset-inline: 0;
     z-index: 3;
     background-color: var(--st-surface);
     border-bottom: 1px solid var(--st-border-strong);
@@ -1408,7 +1542,7 @@
   }
 
   .st-detail-default-label {
-    font-size: 11px;
+    font-size: calc(var(--st-ui-font-size) - 2px);
     font-weight: 600;
     text-transform: var(--st-detail-label-text-transform);
     letter-spacing: var(--st-detail-label-letter-spacing);
@@ -1416,7 +1550,7 @@
   }
 
   .st-detail-default-value {
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     color: var(--st-text-primary);
   }
 
@@ -1479,7 +1613,7 @@
     flex-shrink: 0;
     height: 100%;
     padding: 0 var(--st-cell-padding-x);
-    border-right: 1px solid transparent;
+    border-inline-end: 1px solid transparent;
     min-inline-size: 0;
     overflow: hidden;
   }
@@ -1665,25 +1799,29 @@
   }
 
   .st-cell-editor-custom.st-cell-editor-invalid {
-    outline: 2px solid #dc2626;
+    outline: 2px solid var(--st-danger);
     outline-offset: -1px;
     border-radius: 5px;
   }
 
   .st-cell-editor-invalid {
+    /*
+     * Beats the editor's focus border color. Layered !important also beats app !important, so
+     * the value comes from --st-danger to stay themable.
+     */
     /* biome-ignore lint/complexity/noImportantStyles: overrides the editor's focus border color */
-    border-color: #dc2626 !important;
+    border-color: var(--st-danger) !important;
   }
 
   .st-cell-editor-error {
     position: absolute;
-    left: 4px;
+    inset-inline-start: 4px;
     top: calc(100% + 2px);
     padding: 4px 8px;
     border-radius: 6px;
-    background-color: #dc2626;
-    color: #ffffff;
-    font-size: 11.5px;
+    background-color: var(--st-danger);
+    color: var(--st-on-danger);
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
     font-weight: 500;
     white-space: nowrap;
     box-shadow: 0 4px 12px var(--st-shadow-color);
@@ -1705,7 +1843,7 @@
 
   @keyframes st-flash-up {
     0% {
-      background-color: color-mix(in srgb, #16a34a 26%, transparent);
+      background-color: color-mix(in srgb, var(--st-success) 26%, transparent);
     }
     100% {
       background-color: transparent;
@@ -1714,7 +1852,7 @@
 
   @keyframes st-flash-down {
     0% {
-      background-color: color-mix(in srgb, #dc2626 24%, transparent);
+      background-color: color-mix(in srgb, var(--st-danger) 24%, transparent);
     }
     100% {
       background-color: transparent;
@@ -1784,16 +1922,106 @@
     line-height: 1.25;
   }
 
-  .st-checkbox {
+  /* Checkboxes are drawn by the theme, so they follow the palette in dark mode instead of the
+     browser's grey squares: the selection column, editable checkbox cells, the filter panel
+     and the set lists of popovers (column chooser, set filter). Forced colors falls back to
+     the native control, see the forced-colors block. */
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    box-sizing: border-box;
     width: 15px;
     height: 15px;
-    cursor: pointer;
     margin: 0;
+    /* text-secondary keeps the edge at 3:1 or more on every surface (WCAG 1.4.11) */
+    border: 1.5px solid var(--st-text-secondary);
+    border-radius: 4px;
+    background-color: transparent;
+    vertical-align: middle;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
   }
 
-  /* Always-visible checkbox of an editable checkbox cell; the cell keeps the focus ring */
-  .st-cell-checkbox {
-    accent-color: var(--st-accent);
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  )::before {
+    content: "";
+    width: 12px;
+    height: 12px;
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):hover:not(:disabled) {
+    border-color: var(--st-accent);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):is(:checked, :indeterminate) {
+    border-color: var(--st-accent);
+    background-color: var(--st-accent);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):checked::before {
+    background-color: var(--st-on-accent);
+    /* The check is clipped out of the square rather than masked with an SVG image, so a
+       strict img-src CSP cannot block it (12px box, 1.8px stroke from (2.5,6.2) via
+       (4.8,8.5) to (9.5,3.5)) */
+    clip-path: polygon(
+      1.86px 6.84px,
+      4.82px 9.79px,
+      10.16px 4.12px,
+      8.84px 2.88px,
+      4.78px 7.21px,
+      3.14px 5.56px
+    );
+  }
+
+  /* After :checked, so a box that is both shows the dash */
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):indeterminate::before {
+    background-color: var(--st-on-accent);
+    clip-path: inset(5.1px 2.1px round 0.9px);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 2px;
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 
   /* ================= Overlays ================= */
@@ -1827,7 +2055,7 @@
     color: var(--st-text-primary);
     box-shadow: 0 10px 28px var(--st-shadow-color);
     font-family: var(--st-font-family, inherit);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     z-index: 1000;
   }
 
@@ -1856,7 +2084,7 @@
   }
 
   .st-popover-title {
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-weight: 600;
     color: var(--st-text-secondary);
     margin: 0 0 8px 0;
@@ -1930,7 +2158,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   .st-popover-actions {
@@ -1946,22 +2174,23 @@
     padding: 5px 10px;
     border: 1px solid var(--st-border-strong);
     border-radius: 6px;
-    background-color: var(--st-bg);
+    background-color: var(--st-control-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     font-weight: 500;
     cursor: pointer;
   }
 
+  /* Shade the control fill itself: on a popover it matches the surface, so --st-row-hover would not show */
   .st-btn:hover {
-    background-color: var(--st-row-hover);
+    background-color: color-mix(in srgb, var(--st-text-primary) 8%, var(--st-control-bg));
   }
 
   .st-btn-primary {
     background-color: var(--st-accent);
     border-color: var(--st-accent);
-    color: #ffffff;
+    color: var(--st-on-accent);
   }
 
   .st-btn-primary:hover {
@@ -1986,8 +2215,8 @@
     background: transparent;
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
-    text-align: left;
+    font-size: var(--st-ui-font-size);
+    text-align: start;
     cursor: pointer;
   }
 
@@ -2017,8 +2246,10 @@
     display: none;
   }
 
+  /* Keyboard focus: the hover tint alone is too faint (1.0:1 in dark), so add the ring */
   .st-menu-item:focus-visible:not(:disabled) {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -2px;
     background-color: var(--st-row-hover);
   }
 
@@ -2029,7 +2260,7 @@
   .st-menu-shortcut {
     margin-inline-start: 24px;
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
   }
 
   /* Cursor datasource: a later page failed to load */
@@ -2041,14 +2272,15 @@
     align-items: center;
     gap: 10px;
     max-width: calc(100% - 28px);
-    padding: 6px 6px 6px 14px;
+    padding-block: 6px;
+    padding-inline: 14px 6px;
     transform: translateX(-50%);
     border: 1px solid color-mix(in srgb, var(--st-danger) 45%, var(--st-border-strong));
     border-radius: 999px;
     background-color: var(--st-surface-elevated);
     box-shadow: 0 4px 14px var(--st-shadow-color);
     color: var(--st-text-primary);
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   /* The surface and the filter panel side by side */
@@ -2075,7 +2307,7 @@
     border-inline-end: 1px solid var(--st-border-color);
     background-color: var(--st-surface);
     color: var(--st-text-primary);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
   }
 
   .st-filter-panel[hidden] {
@@ -2103,7 +2335,7 @@
   .st-filter-panel-title {
     flex: 1 1 auto;
     margin: 0;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     font-weight: 700;
   }
 
@@ -2114,7 +2346,7 @@
     background: none;
     color: var(--st-accent);
     font: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     cursor: pointer;
   }
 
@@ -2154,7 +2386,7 @@
   .st-filter-section-title {
     padding: 0 0 6px;
     color: var(--st-text-secondary);
-    font-size: 11.5px;
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
     font-weight: 700;
     letter-spacing: 0.03em;
     text-transform: uppercase;
@@ -2189,7 +2421,7 @@
 
   .st-filter-value-count {
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
   }
 
@@ -2230,7 +2462,7 @@
     align-items: center;
     gap: 6px;
     color: var(--st-text-secondary);
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   /* Narrow grids: the panel slides over the rows */
@@ -2240,7 +2472,8 @@
 
   .st-filter-panel.st-filter-panel-drawer {
     position: absolute;
-    inset: 0 auto 0 0;
+    inset-block: 0;
+    inset-inline: 0 auto;
     z-index: 20;
     width: min(320px, 88%);
     box-shadow: 0 12px 32px var(--st-shadow-color);
@@ -2300,7 +2533,7 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--st-border-color);
     background-color: var(--st-surface);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
   }
 
   .st-card-sort-label {
@@ -2365,7 +2598,7 @@
     grid-column: main;
     grid-row: 1;
     height: 26px;
-    font-size: 15px;
+    font-size: calc(var(--st-font-size) + 1.5px);
     font-weight: 600;
   }
 
@@ -2382,10 +2615,11 @@
   }
 
   .st-grid.st-card-layout .st-card-image .st-image {
+    /* Layered !important beats app !important, so the size is set through --st-card-image-size */
     /* biome-ignore lint/complexity/noImportantStyles: a bigger picture than the table's inline size */
-    width: 76px !important;
+    width: var(--st-card-image-size, 76px) !important;
     /* biome-ignore lint/complexity/noImportantStyles: a bigger picture than the table's inline size */
-    height: 76px !important;
+    height: var(--st-card-image-size, 76px) !important;
   }
 
   .st-grid.st-card-layout .st-body-viewport .st-cell.st-card-actions {
@@ -2409,7 +2643,7 @@
     flex: 0 0 min(38%, 112px);
     overflow: hidden;
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 400;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -2493,7 +2727,7 @@
 
   .st-grid.st-card-layout.st-card-gallery .st-body-viewport .st-cell.st-card-title {
     height: 24px;
-    font-size: 14.5px;
+    font-size: calc(var(--st-font-size) + 1px);
   }
 
   .st-grid.st-card-layout.st-card-gallery
@@ -2524,7 +2758,7 @@
     .st-cell[data-st-col-id="__st_selection__"] {
     position: absolute;
     top: 8px;
-    left: 8px;
+    inset-inline-start: 8px;
     z-index: 1;
     height: auto;
     padding: 4px;
@@ -2606,7 +2840,7 @@
     background-color: var(--st-surface-elevated);
     box-shadow: 0 8px 22px var(--st-shadow-color);
     color: var(--st-text-primary);
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     font-weight: 600;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -2672,7 +2906,7 @@
   /* cellSelectionSummary: totals of the selected cells, bottom right of the body */
   .st-range-summary {
     position: absolute;
-    right: 14px;
+    inset-inline-end: 14px;
     z-index: 6;
     display: flex;
     flex-wrap: wrap;
@@ -2684,7 +2918,7 @@
     background-color: var(--st-surface-elevated);
     box-shadow: 0 4px 14px var(--st-shadow-color);
     color: var(--st-text-primary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
     pointer-events: none;
   }
@@ -2712,7 +2946,7 @@
     border-radius: 6px;
     background-color: color-mix(in srgb, var(--st-text-secondary) 9%, transparent);
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: calc(var(--st-ui-font-size) - 1px);
     font-variant-numeric: tabular-nums;
   }
 
@@ -2721,7 +2955,7 @@
   }
 
   .st-column-insights-note {
-    font-size: 11px;
+    font-size: calc(var(--st-ui-font-size) - 2px);
   }
 
   .st-menu-divider {
@@ -2743,7 +2977,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     cursor: pointer;
     padding: 2px 4px;
     border-radius: 4px;
@@ -2763,7 +2997,7 @@
     padding: 7px 12px;
     background-color: var(--st-surface);
     border-top: 1px solid var(--st-border-color);
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
     font-variant-numeric: tabular-nums;
     color: var(--st-text-secondary);
     flex-shrink: 0;
@@ -2783,7 +3017,7 @@
     background-color: var(--st-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 12.5px;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
   }
 
   .st-page-btn {
@@ -2795,10 +3029,10 @@
     padding: 0 6px;
     border: 1px solid var(--st-border-strong);
     border-radius: 6px;
-    background-color: var(--st-bg);
+    background-color: var(--st-control-bg);
     color: var(--st-text-primary);
     font-family: inherit;
-    font-size: 13px;
+    font-size: var(--st-ui-font-size);
     cursor: pointer;
   }
 
@@ -2815,8 +3049,15 @@
 
   /* ================= Touch & Narrow Container Responsiveness ================= */
   @media (hover: none) {
-    /* On touch devices there is no hover; keep header filter & menu controls discoverable */
+    /* On touch devices there is no hover; keep header filter & menu controls discoverable, in
+       the header's flex row so they never cover the label or the sort indicator (C139, U5) */
     .st-header-actions {
+      position: static;
+      transform: none;
+      flex: none;
+      margin-inline-end: 4px;
+      padding-inline-start: 0;
+      background: none;
       opacity: 1;
       pointer-events: auto;
     }
@@ -2838,7 +3079,7 @@
 
   .st-grid.st-narrow .st-toolbar-meta {
     width: 100%;
-    margin-left: 0;
+    margin-inline-start: 0;
     justify-content: space-between;
   }
 
@@ -2851,6 +3092,41 @@
     padding: 12px 14px;
   }
 
+  /* The group/pivot bar is one row that scrolls sideways (C146), instead of a line per zone.
+     The 4px block padding keeps the chip buttons' focus ring inside the scroll box. */
+  .st-grid.st-narrow .st-group-bar {
+    flex-wrap: nowrap;
+    gap: 6px 14px;
+    padding: 4px 10px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 10px;
+    scrollbar-width: thin;
+  }
+
+  .st-grid.st-narrow .st-group-bar-zone {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    scroll-snap-align: start;
+  }
+
+  .st-grid.st-narrow .st-group-bar-label {
+    font-size: calc(var(--st-ui-font-size) - 2px);
+    white-space: nowrap;
+  }
+
+  .st-grid.st-narrow .st-group-bar-empty {
+    white-space: nowrap;
+  }
+
+  .st-grid.st-narrow .st-group-chip,
+  .st-grid.st-narrow .st-group-bar-switch {
+    flex-shrink: 0;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
   /* ================= Select Controls ================= */
   .st-floating-select,
   .st-popover-select,
@@ -2858,10 +3134,24 @@
   .st-cell-editor-select {
     appearance: none;
     padding-right: 26px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='13' height='13' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4 6.25 8 10.25 12 6.25' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    /* A CSS-only chevron: two gradient triangles side by side that meet in a point. Gradients
+       are not images, so a strict img-src CSP cannot block them, and they follow the theme. */
+    background-image:
+      linear-gradient(
+        45deg,
+        transparent calc(50% - 0.5px),
+        var(--st-text-secondary) calc(50% + 0.5px)
+      ),
+      linear-gradient(
+        135deg,
+        var(--st-text-secondary) calc(50% - 0.5px),
+        transparent calc(50% + 0.5px)
+      );
     background-repeat: no-repeat;
-    background-position: right 7px center;
-    background-size: 13px 13px;
+    background-position:
+      right 14px top 55%,
+      right 9px top 55%;
+    background-size: 5px 5px;
     cursor: pointer;
     transition:
       border-color 120ms ease,
@@ -2877,9 +3167,23 @@
   .st-floating-select:focus-visible,
   .st-popover-select:focus-visible,
   .st-page-size-select:focus-visible {
-    outline: none;
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
     border-color: var(--st-accent);
     box-shadow: 0 0 0 2px var(--st-accent-subtle);
+  }
+
+  /* Forced colors paints gradient backgrounds away, so the selects that draw the chevron fall
+     back to the native control and its arrow. Before the base-select block: the branded
+     picker draws its icon as text, which forced colors keeps. */
+  @media (forced-colors: active) {
+    .st-floating-select,
+    .st-popover-select,
+    .st-page-size-select,
+    .st-cell-editor-select {
+      appearance: auto;
+      background-image: none;
+    }
   }
 
   /* Progressive enhancement: branded top-layer select picker on desktop hover devices
@@ -2937,7 +3241,7 @@
       .st-page-size-select option {
         padding: 5px 8px;
         border-radius: 5px;
-        font-size: 12.5px;
+        font-size: calc(var(--st-ui-font-size) - 0.5px);
         color: var(--st-text-primary);
         cursor: pointer;
       }
@@ -3020,12 +3324,12 @@
 
   .st-bar-value {
     flex: 0 0 auto;
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--st-text-primary);
     min-width: 34px;
-    text-align: right;
+    text-align: end;
   }
 
   /* imageColumn: thumbnails with a neutral placeholder */
@@ -3070,7 +3374,7 @@
     position: relative;
     display: inline-block;
     color: color-mix(in srgb, var(--st-text-secondary) 35%, transparent);
-    font-size: 14px;
+    font-size: 1.04em;
     letter-spacing: 1px;
     line-height: 1;
   }
@@ -3078,16 +3382,17 @@
   .st-rating-stars::after {
     content: attr(data-stars);
     position: absolute;
-    inset: 0 auto 0 0;
+    inset-block: 0;
+    inset-inline: 0 auto;
     width: var(--st-rating-fill);
     overflow: hidden;
-    color: #f59e0b;
+    color: var(--st-rating-color);
     white-space: nowrap;
   }
 
   .st-rating-count {
     color: var(--st-text-secondary);
-    font-size: 12px;
+    font-size: 0.89em;
   }
 
   /* ColDef.cellTone: colored value text, or a shaped dot before the value */
@@ -3144,18 +3449,33 @@
     clip-path: polygon(50% 0, 100% 100%, 0 100%);
   }
 
+  /*
+   * A badge wider than its cell shrinks to the cell instead of being cut off flat by the
+   * cell's overflow: it keeps its padding and rounded end, and its text (.st-badge-text)
+   * ends in an ellipsis.
+   */
   .st-badge {
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     padding: 2px 9px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     line-height: 1.35;
     white-space: nowrap;
+    overflow: hidden;
     background-color: color-mix(in srgb, var(--st-text-secondary) 14%, transparent);
     color: var(--st-text-primary);
+  }
+
+  .st-badge-text {
+    min-inline-size: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .st-badge[data-tone="success"] {
@@ -3211,7 +3531,7 @@
   }
 
   .st-bool-text {
-    font-size: 12.5px;
+    font-size: 0.93em;
     font-weight: 600;
   }
 
@@ -3250,7 +3570,7 @@
   }
 
   .st-sparkline-value {
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     color: var(--st-text-primary);
@@ -3275,7 +3595,7 @@
     background-color: transparent;
     color: var(--st-text-secondary);
     font-family: inherit;
-    font-size: 12px;
+    font-size: 0.89em;
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
@@ -3340,6 +3660,29 @@
       border-color: GrayText;
       color: GrayText;
     }
+
+    /* The selection background is painted away, so outline selected rows instead */
+    .st-row.st-row-selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    /* The themed check and dash are backgrounds; the native control draws its state itself */
+    :is(
+        .st-checkbox,
+        .st-filter-value input[type="checkbox"],
+        .st-set-option input[type="checkbox"]
+      ) {
+      appearance: auto;
+    }
+
+    :is(
+        .st-checkbox,
+        .st-filter-value input[type="checkbox"],
+        .st-set-option input[type="checkbox"]
+      )::before {
+      content: none;
+    }
   }
 
   .st-action-btn:disabled {
@@ -3354,7 +3697,7 @@
   .st-action-btn[data-tone="primary"][data-variant="solid"] {
     background-color: var(--st-accent);
     border-color: var(--st-accent);
-    color: #ffffff;
+    color: var(--st-on-accent);
   }
 
   .st-action-btn[data-tone="danger"][data-variant="outline"] {
@@ -3364,7 +3707,7 @@
   .st-action-btn[data-tone="danger"][data-variant="solid"] {
     background-color: var(--st-danger);
     border-color: var(--st-danger);
-    color: #ffffff;
+    color: var(--st-on-danger);
   }
 
   .st-action-btn:hover:not(:disabled) {
@@ -3376,9 +3719,10 @@
     color: var(--st-accent);
   }
 
+  /* Hover moves the fill toward the page text colour, away from the on-colour, so contrast grows */
   .st-action-btn[data-tone="primary"][data-variant="solid"]:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--st-accent) 88%, black);
-    color: #ffffff;
+    background-color: color-mix(in srgb, var(--st-accent) 88%, var(--st-text-primary));
+    color: var(--st-on-accent);
   }
 
   .st-action-btn[data-tone="danger"]:hover:not(:disabled) {
@@ -3386,14 +3730,13 @@
   }
 
   .st-action-btn[data-tone="danger"][data-variant="solid"]:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--st-danger) 88%, black);
-    color: #ffffff;
+    background-color: color-mix(in srgb, var(--st-danger) 88%, var(--st-text-primary));
+    color: var(--st-on-danger);
   }
 
   .st-grid[data-st-density="compact"] .st-action-btn {
     height: 22px;
     padding: 0 6px;
-    font-size: 11.5px;
   }
 
   .st-grid[data-st-density="compact"] .st-action-btn-icon-only {
@@ -3555,7 +3898,7 @@
     background-color: var(--st-surface);
     border: 1px solid var(--st-border-color);
     color: var(--st-text-secondary);
-    font-size: 11px;
+    font-size: 0.81em;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1;
@@ -3563,21 +3906,18 @@
 
   .st-grid[data-st-density="compact"] .st-pagination {
     padding: 5px 10px;
-    font-size: 12px;
   }
 
   .st-grid[data-st-density="compact"] .st-page-btn,
   .st-grid[data-st-density="compact"] .st-page-size-select {
     height: 24px;
     min-width: 24px;
-    font-size: 12px;
   }
 
   .st-grid[data-st-density="compact"] .st-tree-count {
     height: 16px;
     min-inline-size: 18px;
     padding: 0 5px;
-    font-size: 10.5px;
   }
 
   /* ================= Layout: heightMode, maxHeight, stickyHeader ================= */
@@ -3649,5 +3989,150 @@
   .st-grid[data-st-sticky] .st-cell {
     scroll-margin-top: calc(var(--st-sticky-top, 0px) + var(--st-header-stack-height, 0px));
     scroll-margin-bottom: 16px;
+  }
+
+  /*
+   * Printing (C121) shows the rows the grid has rendered: those in view plus a few above and
+   * below, not all rows (export to CSV or Excel for the full data). They flow onto the page
+   * instead of being clipped to the scroll box, and the interactive chrome is left out. The
+   * palette switches to light in the theme layer.
+   */
+  @media print {
+    .st-grid .st-toolbar,
+    .st-grid .st-pagination,
+    .st-grid .st-hscroll,
+    .st-grid .st-header-actions,
+    .st-grid .st-resize-handle,
+    .st-grid .st-loading-bar {
+      display: none;
+    }
+
+    .st-grid,
+    .st-grid[data-st-page-scroll] {
+      height: auto;
+      min-height: 0;
+      /* heightMode 'content' sets maxHeight inline on the grid. A printed 70vh cap would leave
+         the rows running past the grid's bottom border */
+      /* biome-ignore lint/complexity/noImportantStyles: beats the inline maxHeight */
+      max-height: none !important;
+      overflow: visible;
+    }
+
+    .st-grid .st-body-viewport {
+      flex: none;
+      overflow: visible;
+    }
+
+    /* The rows above and below the rendered ones are inline padding; the printout starts at the
+       first rendered row */
+    .st-body-left,
+    .st-body-center-inner,
+    .st-body-right {
+      /* biome-ignore lint/complexity/noImportantStyles: beats the inline virtual-scroll padding */
+      padding-block: 0 !important;
+    }
+
+    /* No scrollbar, so no gutter to line the header and pinned rows up with */
+    .st-grid
+      :is(
+        .st-body-viewport,
+        .st-header-root,
+        .st-floating-root,
+        .st-header-groups-root,
+        .st-pinned-top-root,
+        .st-pinned-bottom-root
+      ) {
+      scrollbar-gutter: auto;
+    }
+
+    /* The header prints once above the rows, not at its sticky offset from the page scroll */
+    .st-grid[data-st-sticky] .st-header-stack {
+      position: static;
+    }
+  }
+
+  /* Touch screens (C114, U2, U6). Text entry uses 16px, below which iOS Safari zooms the page on
+     focus and leaves it zoomed. Controls are at least 40px tall and small icons get a 24px or
+     larger hit area (WCAG 2.5.8). Sizes are min-height/min-width, so they win over a desktop
+     `height`/`width` whatever its specificity. This block stays last in the layer: where a
+     desktop rule sets the same font-size or min-width, the touch rule repeats its selector
+     (compact density) and wins by coming later. */
+  @media (pointer: coarse) {
+    .st-search-input,
+    .st-find-input,
+    .st-floating-input,
+    .st-floating-select,
+    .st-popover-input,
+    .st-popover-select,
+    .st-page-size-select,
+    .st-grid[data-st-density="compact"] .st-page-size-select {
+      min-height: 40px;
+      font-size: 16px;
+    }
+
+    .st-cell-editor-input,
+    .st-cell-editor-select,
+    .st-cell-editor-textarea {
+      font-size: max(16px, var(--st-font-size));
+    }
+
+    /* Room for the 40px floating filter inputs */
+    .st-floating-root {
+      min-height: max(48px, var(--st-floating-filter-height));
+    }
+
+    .st-floating-cell {
+      min-height: 48px;
+    }
+
+    .st-find-btn,
+    .st-page-btn,
+    .st-grid[data-st-density="compact"] .st-page-btn,
+    .st-filter-panel-close {
+      min-width: 40px;
+      min-height: 40px;
+    }
+
+    /* Borderless glyphs do not read as buttons without hover */
+    .st-find-btn {
+      border: 1px solid var(--st-border-strong);
+      background-color: var(--st-control-bg);
+    }
+
+    .st-btn {
+      min-height: 40px;
+    }
+
+    /* Filter and menu: 28px each, far enough apart that 24px circles do not overlap */
+    .st-header-actions {
+      gap: 4px;
+    }
+
+    .st-header-icon-btn {
+      min-width: 28px;
+      min-height: 28px;
+    }
+
+    /* The box keeps its look; an invisible square around it takes the tap */
+    .st-checkbox {
+      position: relative;
+    }
+
+    .st-checkbox::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+    }
+
+    /* The cell clips its overflow, so the square grows inward from the cell's corner */
+    .st-fill-handle::before {
+      inset: auto -1px -1px auto;
+      width: 28px;
+      height: 28px;
+    }
   }
 }

@@ -11,8 +11,11 @@
  * applies to them: the grid root, everything outside cells and detail rows (toolbar,
  * headers, popovers, pagination) and, inside cells, the elements with an `st-` class
  * (badges, checkboxes, editors). What your renderers put in cells and detail rows keeps the
- * reset. The rules have the specificity of one class, so your own CSS, utility classes and
- * `cellClass` that come after this file still win.
+ * reset. Charts from @stramien/charts get the same protection outside a grid (a standalone
+ * `createChart` chart, a chart in a detail row): the chart root, the chart panel root and the
+ * elements inside them with an `st-` class (legend, tooltip, panel controls). The rules have
+ * the specificity of one class, so your own CSS, utility classes and `cellClass` that come
+ * after this file still win.
  *
  *   @import "tailwindcss/base";
  *   @import "@stramien/core/reset-guard.css";
@@ -32,6 +35,16 @@
 :where(.st-grid) :is([class^="st-"], [class*=" st-"]),
 :where(.st-grid) :is([class^="st-"], [class*=" st-"])::before,
 :where(.st-grid) :is([class^="st-"], [class*=" st-"])::after,
-:where(.st-grid) :is([class^="st-"], [class*=" st-"])::placeholder {
+:where(.st-grid) :is([class^="st-"], [class*=" st-"])::placeholder,
+.st-chart,
+.st-chart::before,
+.st-chart::after,
+.st-chart-panel,
+.st-chart-panel::before,
+.st-chart-panel::after,
+:where(.st-chart, .st-chart-panel) :is([class^="st-"], [class*=" st-"]),
+:where(.st-chart, .st-chart-panel) :is([class^="st-"], [class*=" st-"])::before,
+:where(.st-chart, .st-chart-panel) :is([class^="st-"], [class*=" st-"])::after,
+:where(.st-chart, .st-chart-panel) :is([class^="st-"], [class*=" st-"])::placeholder {
   all: revert-layer;
 }

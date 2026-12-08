@@ -248,7 +248,12 @@ const grid = createGrid(document.getElementById('grid')!, {
 
 ## Theming
 
-Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and customize any `--st-*` CSS custom property or toggle `theme="auto" | "light" | "dark"` and `density="default" | "compact"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./docs/theming.md) for the full token reference.
+Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and customize any `--st-*` CSS custom property or toggle `theme="auto" | "light" | "dark"` and `density="default" | "compact" | "comfortable"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./docs/theming.md) for the full token reference.
+
+## Limitations
+
+- **Right-to-left layouts** (`dir="rtl"`) are not supported yet.
+- **Printing** prints the rows the grid has rendered (those in view plus a few around them), in the light palette and without the toolbar and pager. Use CSV or Excel export for the full data. See [Printing](./docs/theming.md#printing).
 
 ## Contributing
 

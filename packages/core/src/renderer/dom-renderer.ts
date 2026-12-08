@@ -5451,7 +5451,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     const target = event.target;
     if (!(target instanceof Element)) return;
     const el = target.closest<HTMLElement>(
-      '.st-cell-value, .st-header-label, .st-header-group-cell',
+      '.st-cell-value, .st-badge-text, .st-header-label, .st-header-group-cell',
     );
     if (!el || !this.rootEl.contains(el)) return;
     const auto = el.dataset.stAutoTitle !== undefined;
