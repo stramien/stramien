@@ -1,4 +1,6 @@
 import type { CellRendererParams, ColDef, ColumnDefItem } from '../api/types.js';
+import { markAverageInput } from '../values/cell-value.js';
+import { isSafeNavigationUrl } from '../values/url-safety.js';
 import {
   booleanColumn,
   markVanillaRenderer,
@@ -21,6 +23,28 @@ type Kind = 'number' | 'boolean' | 'date' | 'dateTime' | 'url' | 'numberArray' |
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
 const URL_RE = /^https?:\/\/[^\s]+$/i;
+/** Keys that field paths refuse (see `setFieldValue`), so they never become columns. */
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Whether a field holds identifiers, which read as numbers but are not quantities: `id` (any
+ * case), or a name ending in `Id`, `ID`, `_id` or `_ID` (`customerId`, `order_id`), judged by
+ * the leaf of a dotted field. `paid` and `valid` are not identifiers.
+ */
+function isIdField(field: string): boolean {
+  const leaf = field.slice(field.lastIndexOf('.') + 1);
+  return /^id$/i.test(leaf) || /(?:[a-z\d](?:Id|ID)|_(?:id|ID))$/.test(leaf);
+}
+
+/**
+ * Identifiers show as typed (`12345`, not `12,345`): any `valueFormatter` opts a number column
+ * out of the implicit number format. Averages reach it rounded to two decimals (`2.33`).
+ */
+const plainValue = markAverageInput(
+  ({ value }: { value: unknown }): string =>
+    value === null || value === undefined ? '' : String(value),
+  'rounded',
+);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
@@ -49,7 +73,8 @@ function kindOf(value: unknown): Kind {
 
 /** Opens http(s) links in a new tab; anything else (never a `javascript:` URL) is text. */
 const linkRenderer = markVanillaRenderer(({ value }: CellRendererParams<unknown, unknown>) => {
-  const href = typeof value === 'string' && URL_RE.test(value) ? value : null;
+  const href =
+    typeof value === 'string' && URL_RE.test(value) && isSafeNavigationUrl(value) ? value : null;
   if (!href) return value == null ? '' : String(value);
   const a = document.createElement('a');
   a.className = 'st-cell-value st-cell-link';
@@ -72,6 +97,9 @@ const linkRenderer = markVanillaRenderer(({ value }: CellRendererParams<unknown,
  * - `http(s)://` text: a link that opens in a new tab
  * - arrays of numbers: a sparkline; other arrays: the items joined with commas
  * - text: a set filter for a handful of distinct values, else a text filter
+ *
+ * Keys named `__proto__`, `constructor` or `prototype` (at either level) are skipped: field
+ * paths with those segments are never read or written.
  */
 export function inferColumnDefs<TData = Record<string, unknown>>(
   rows: readonly TData[],
@@ -98,9 +126,11 @@ export function inferColumnDefs<TData = Record<string, unknown>>(
   for (const row of sample) {
     if (!isPlainObject(row)) continue;
     for (const [key, value] of Object.entries(row)) {
+      // JSON.parse keeps "__proto__" as an own key; such fields are never read or written
+      if (UNSAFE_KEYS.has(key)) continue;
       if (isPlainObject(value)) {
         for (const [sub, subValue] of Object.entries(value)) {
-          if (!isPlainObject(subValue)) visit(`${key}.${sub}`, subValue);
+          if (!UNSAFE_KEYS.has(sub) && !isPlainObject(subValue)) visit(`${key}.${sub}`, subValue);
         }
       } else {
         visit(key, value);
@@ -123,7 +153,13 @@ export function inferColumnDefs<TData = Record<string, unknown>>(
     const base: ColDef<TData, unknown> = { field };
     switch (kind) {
       case 'number':
-        return { ...base, dataType: 'number', filter: 'number', align: 'right' };
+        return {
+          ...base,
+          dataType: 'number',
+          filter: 'number',
+          align: 'right',
+          ...(isIdField(field) ? { valueFormatter: plainValue } : {}),
+        };
       case 'boolean':
         return {
           ...base,

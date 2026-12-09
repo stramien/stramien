@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
   group: publish-npm
@@ -16,35 +15,55 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # id-token: write lets npm mint the OIDC token for Trusted Publishing. Only this job holds it.
+    permissions:
+      contents: read
+      id-token: write
     steps:
+      # A dispatch from a branch named like a tag (refs/heads/v1.2.3) would pass the version check
+      # below, so manual runs must start from a real v* tag. Values go through env, never inline.
+      - name: Refuse manual dispatches that do not start from a v* tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ] || [[ "$REF" != refs/tags/v* ]]; then
+            echo "::error::Manual publishes must be started from a v* release tag, not ${REF} (${REF_TYPE})"
+            exit 1
+          fi
+
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: pnpm
+          # No dependency cache in the release job: a cache written by another workflow must not
+          # feed a build that publishes with provenance.
+          package-manager-cache: false
 
-      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
-        run: npm install -g npm@^11.5.1 && npm --version
+      # Trusted Publishing needs npm >= 11.5.1. Pinned to an exact version so a new npm release
+      # cannot run with id-token: write before it has been reviewed. Dependabot does not track
+      # this line: bump it by hand.
+      - name: Install npm for OIDC Trusted Publishing
+        run: npm install -g npm@11.21.3 && npm --version # zizmor: ignore[adhoc-packages] exact version, reviewed by hand
 
-      # Runs for manual dispatches too: they must be started from the release tag.
-      # The tag is passed through env, never interpolated into the script.
+      # Runs for manual dispatches too (the guard above ensures they start from a v* tag).
+      # The tag is passed through env, never interpolated into the script. The script checks the
+      # root, every package under packages/ and every demo under apps/, and that every internal
+      # @stramien/* range uses workspace: (pnpm writes the real range on publish). It needs only
+      # Node built-ins, so it runs before `pnpm install`.
       - name: Verify tag matches every package version
         env:
           TAG_NAME: ${{ github.event.release.tag_name || github.ref_name }}
-        run: |
-          for DIR in . packages/core packages/charts packages/angular packages/react packages/vue; do
-            PKG_VERSION=$(node -p "require('./${DIR}/package.json').version")
-            if [ "$TAG_NAME" != "v${PKG_VERSION}" ]; then
-              echo "::error::Tag ${TAG_NAME} does not match ${DIR}/package.json version v${PKG_VERSION}"
-              exit 1
-            fi
-          done
+        run: node scripts/release-versions.mjs check "$TAG_NAME"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -54,6 +73,14 @@ jobs:
 
       - name: Build libraries
         run: pnpm build
+
+      # Packs every package and runs publint, attw and a require() check on the tarballs
+      - name: Check package shape
+        run: pnpm check:packages
+
+      # Fails the release when a bundle grows past its budget in .size-limit.json
+      - name: Size limit
+        run: pnpm size
 
       - name: Test
         run: pnpm test

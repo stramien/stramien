@@ -1,21 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; team?: string; seen?: number; n?: number };
 
-let hosts: HTMLElement[] = [];
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     columnDefs: [{ field: 'name' }, { field: 'n' }],
     rowData: [
       { id: 1, name: 'one', n: 1 },

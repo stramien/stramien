@@ -1,22 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  createGrid,
-  type GridApi,
-  type GridOptions,
-  type GridPlugin,
-  type GridPluginHost,
-  type GridPluginInstance,
-} from '../src/index.js';
+import type { GridOptions, GridPlugin, GridPluginHost, GridPluginInstance } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string };
 
-let hosts: HTMLElement[] = [];
-
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: [
       { id: 1, name: 'Ada' },
       { id: 2, name: 'Grace' },
@@ -51,8 +40,6 @@ function probePlugin(id: string, label = 'Probe') {
 }
 
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
@@ -325,7 +312,8 @@ describe('modelUpdated, themeChanged and localeTextChanged options', () => {
     api.setTheme('dark');
     api.updateOptions({ theme: 'light' });
     api.updateOptions({ localeText: { columns: 'Kolommen' } });
-    expect(calls).toEqual(['model 4', 'theme dark', 'theme light', 'locale Kolommen']);
+    // New texts run the rows again (cells may show them), then report the new texts
+    expect(calls).toEqual(['model 4', 'theme dark', 'theme light', 'model 4', 'locale Kolommen']);
     api.destroy();
   });
 });

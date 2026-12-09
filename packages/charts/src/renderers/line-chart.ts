@@ -1,5 +1,5 @@
 import { niceLinearScale } from '../scales/nice-scale.js';
-import { seriesColorVar, svgEl, truncateLabel } from '../svg-utils.js';
+import { seriesColorVar, seriesDashArray, svgEl, truncateLabel } from '../svg-utils.js';
 import {
   bindDatumInteraction,
   drawHorizontalGridlines,
@@ -20,13 +20,17 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
   if (stacked) {
     min = 0;
     max = 0;
+    // Positive values stack up from zero and negative ones down from it, as in a stacked column
     for (let i = 0; i < categories.length; i++) {
-      let sum = 0;
+      let pos = 0;
+      let neg = 0;
       for (const s of visibleSeries) {
         const v = s.datums[i]?.value ?? 0;
-        sum += Math.max(0, v);
+        if (v >= 0) pos += v;
+        else neg += v;
       }
-      if (sum > max) max = sum;
+      if (pos > max) max = pos;
+      if (neg < min) min = neg;
     }
   } else {
     for (const s of visibleSeries) {
@@ -62,11 +66,15 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
   const linesG = svgEl('g', { class: 'st-chart-lines' });
   const pointsG = svgEl('g', { class: 'st-chart-points' });
 
-  const prevUpper = new Array<number>(categories.length).fill(0);
+  // The top of the positive stack and the bottom of the negative stack of each category
+  const posAcc = new Array<number>(categories.length).fill(0);
+  const negAcc = new Array<number>(categories.length).fill(0);
   const showAllDots = categories.length <= 45;
 
   for (const ser of visibleSeries) {
     const color = seriesColorVar(ser.colorIndex, ser.colorOverride);
+    // Line series 2 on are dashed, by colour slot so that hiding a series keeps the others' patterns
+    const dash = isArea ? undefined : seriesDashArray(ser.colorIndex);
     const segments: Array<Array<{ x: number; y: number; lowerY: number; datumIdx: number }>> = [];
     let current: Array<{ x: number; y: number; lowerY: number; datumIdx: number }> = [];
 
@@ -80,15 +88,15 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
         continue;
       }
       const x = idxToX(i);
-      const val = stacked ? Math.max(0, datum.value) + prevUpper[i]! : datum.value;
-      const lowerVal = stacked ? prevUpper[i]! : 0;
-      if (stacked) prevUpper[i] = val;
-      current.push({
-        x,
-        y: valToY(val),
-        lowerY: stacked ? valToY(lowerVal) : baselineY,
-        datumIdx: i,
-      });
+      let val = datum.value;
+      let lowerY = baselineY;
+      if (stacked) {
+        const acc = datum.value >= 0 ? posAcc : negAcc;
+        lowerY = valToY(acc[i]!);
+        val = acc[i]! + datum.value;
+        acc[i] = val;
+      }
+      current.push({ x, y: valToY(val), lowerY, datumIdx: i });
     }
     if (current.length > 0) segments.push(current);
 
@@ -114,16 +122,16 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
         const lineD = seg
           .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
           .join(' ');
-        linesG.appendChild(
-          svgEl('path', {
-            d: lineD,
-            fill: 'none',
-            stroke: color,
-            'stroke-width': '2',
-            'stroke-linecap': 'round',
-            'stroke-linejoin': 'round',
-          }),
-        );
+        const path = svgEl('path', {
+          d: lineD,
+          fill: 'none',
+          stroke: color,
+          'stroke-width': '2',
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+        });
+        if (dash) path.setAttribute('stroke-dasharray', dash);
+        linesG.appendChild(path);
       }
 
       for (const pt of seg) {

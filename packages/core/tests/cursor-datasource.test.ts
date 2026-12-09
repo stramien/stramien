@@ -3,9 +3,9 @@ import {
   type CursorDatasource,
   type CursorGetRowsRequest,
   createGrid,
-  type GridApi,
   type GridOptions,
 } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Entry = { id: number; action: string };
 
@@ -72,10 +72,7 @@ function server(total: number, opts: { failOnCursor?: string } = {}) {
 }
 
 function setup(ds: CursorDatasource<Entry>, options: Partial<GridOptions<Entry>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Entry> = createGrid<Entry>(el, {
+  const { el, api } = mountGrid<Entry>({
     rowData: [],
     rowModelType: 'serverSide',
     serverSideDatasource: ds,

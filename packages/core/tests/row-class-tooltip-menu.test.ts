@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; status: string; overdue: boolean };
 
@@ -9,7 +10,6 @@ const rows = (): Row[] => [
   { id: 3, name: 'Clara', status: 'open', overdue: false },
 ];
 
-let hosts: HTMLElement[] = [];
 let clipboard: string[] = [];
 
 beforeEach(() => {
@@ -26,16 +26,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     columnDefs: [
       { field: 'id', pinned: 'left' },
       { field: 'name' },
@@ -186,11 +181,11 @@ describe('context menu', () => {
     expect(seen).toEqual(['Bram:name']);
   });
 
-  it('opens with Copy, Copy with headers and Export CSV, focused on the first item', () => {
+  it('opens with Copy, Copy with headers and Export all rows as CSV, focused on the first item', () => {
     const { el, cell } = setup({ contextMenu: true });
     const event = rightClick(cell(2, 'name'));
     expect(event.defaultPrevented).toBe(true);
-    expect(menuItems(el)).toEqual(['Copy', 'Copy with headers', 'Export CSV']);
+    expect(menuItems(el)).toEqual(['Copy', 'Copy with headers', 'Export all rows as CSV']);
     const menu = el.querySelector<HTMLElement>('.st-context-menu [role="menu"]')!;
     expect(menu.getAttribute('aria-label')).toBe('Cell actions');
     expect(document.activeElement).toBe(menu.querySelector('.st-menu-item'));
@@ -230,7 +225,7 @@ describe('context menu', () => {
       'Delete',
       'Copy',
       'Copy with headers',
-      'Export CSV',
+      'Export all rows as CSV',
     ]);
     const buttons = el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item');
     expect(buttons[1]!.disabled).toBe(true);

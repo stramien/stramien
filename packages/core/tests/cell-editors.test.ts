@@ -7,6 +7,8 @@ import {
   type GridApi,
   type GridOptions,
 } from '../src/index.js';
+import { grid } from './fixtures/device-tree.js';
+import { COLS, makeHost, PRODUCTS, type Product } from './fixtures/products.js';
 
 interface Setting {
   path: string[];
@@ -154,6 +156,7 @@ describe('per-row cell editors', () => {
     const select = cell('network.mode').querySelector<HTMLSelectElement>('select')!;
     expect([...select.options].map((o) => o.textContent)).toEqual(['Low', 'High']);
     expect(select.selectedIndex).toBe(1);
+    select.dispatchEvent(new Event('pointerdown'));
     select.selectedIndex = 0;
     select.dispatchEvent(new Event('change'));
     expect(dataOf(api, 'network.mode').desired).toBe(1);
@@ -478,6 +481,206 @@ describe('custom editors', () => {
     expect(cell(id).querySelector<HTMLInputElement>('input.st-cell-editor-input')).not.toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('Unknown cell editor "tags"'));
     warn.mockRestore();
+    api.destroy();
+  });
+});
+
+function bodyCell(el: HTMLElement, rowId: string, colId: string): HTMLElement {
+  return el.querySelector(
+    `.st-row[data-st-row-id="${rowId}"] .st-cell[data-st-col-id="${colId}"]`,
+  ) as HTMLElement;
+}
+
+describe('date editor', () => {
+  it('opens with the local date and keeps Date values as Dates', () => {
+    const el = host();
+    const row = { d: new Date(2024, 0, 15) };
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'd', dataType: 'date', editable: true }],
+      rowData: [row],
+    });
+    api.startEditingCell({ rowId: '0', colId: 'd' });
+    const input = el.querySelector('.st-cell-editor-input') as HTMLInputElement;
+    expect(input.type).toBe('date');
+    expect(input.value).toBe('2024-01-15');
+    input.value = '2024-02-01';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(row.d).toBeInstanceOf(Date);
+    expect([row.d.getFullYear(), row.d.getMonth(), row.d.getDate()]).toEqual([2024, 1, 1]);
+    api.destroy();
+  });
+});
+
+describe('select editor', () => {
+  it('writes nothing when an empty cell is opened and left, and keeps the values array', () => {
+    const el = host();
+    const values = ['Open', 'Closed'];
+    const onCellValueChanged = vi.fn();
+    const row = { status: null as string | null };
+    const api = createGrid(el, {
+      columnDefs: [
+        { field: 'status', editable: true, cellEditor: 'select', cellEditorParams: { values } },
+      ],
+      rowData: [row],
+      onCellValueChanged,
+    });
+    api.startEditingCell({ rowId: '0', colId: 'status' });
+    const select = el.querySelector('.st-cell-editor-select') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    select.dispatchEvent(new Event('blur'));
+    expect(onCellValueChanged).not.toHaveBeenCalled();
+    expect(row.status).toBeNull();
+    expect(api.canUndo()).toBe(false);
+    expect(values).toEqual(['Open', 'Closed']);
+    api.destroy();
+  });
+
+  it('does not offer the (Blank) set-filter placeholder as a value', () => {
+    const el = host();
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'status', editable: true, filter: 'set' }],
+      rowData: [{ status: 'Open' }, { status: null }],
+    });
+    api.startEditingCell({ rowId: '0', colId: 'status' });
+    const select = el.querySelector('.st-cell-editor-select') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['Open']);
+    api.destroy();
+  });
+});
+
+describe('editing across re-renders', () => {
+  it('keeps the editor and its typed value through a live data update', () => {
+    const el = host();
+    const onCellValueChanged = vi.fn();
+    const api = createGrid<{ id: number; name: string }>(el, {
+      columnDefs: [{ field: 'id' }, { field: 'name', editable: true }],
+      rowData: [
+        { id: 1, name: 'a' },
+        { id: 2, name: 'b' },
+      ],
+      getRowId: ({ data }) => String(data.id),
+      onCellValueChanged,
+    });
+    api.startEditingCell({ rowId: '2', colId: 'name' });
+    const input = el.querySelector('.st-cell-editor-input') as HTMLInputElement;
+    input.value = 'typed';
+    // a row is added above: the row order changes, so the body is rebuilt
+    api.applyTransaction({ add: [{ id: 3, name: 'c' }], addIndex: 0 });
+    const resumed = el.querySelector('.st-cell-editor-input') as HTMLInputElement;
+    expect(resumed).not.toBeNull();
+    expect(resumed.value).toBe('typed');
+    expect(document.activeElement).toBe(resumed);
+    expect(onCellValueChanged).not.toHaveBeenCalled();
+    key(resumed, 'Enter');
+    expect(api.getRowNode('2')?.data.name).toBe('typed');
+    expect(onCellValueChanged).toHaveBeenCalledTimes(1);
+    api.destroy();
+  });
+
+  it('keeps focus in the grid when Tab leaves the last editable cell', () => {
+    const el = host();
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'a' }, { field: 'b', editable: true }],
+      rowData: [{ a: 1, b: 'x' }],
+    });
+    api.startEditingCell({ rowId: '0', colId: 'b' });
+    const input = el.querySelector('.st-cell-editor-input') as HTMLInputElement;
+    key(input, 'Tab');
+    expect(document.activeElement).toBe(bodyCell(el, '0', 'b'));
+    api.destroy();
+  });
+
+  it('does not commit or fire callbacks when destroyed while editing', () => {
+    const el = host();
+    const onCellValueChanged = vi.fn();
+    const row = { name: 'a' };
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'name', editable: true }],
+      rowData: [row],
+      onCellValueChanged,
+    });
+    api.startEditingCell({ rowId: '0', colId: 'name' });
+    const input = el.querySelector('.st-cell-editor-input') as HTMLInputElement;
+    input.value = 'changed';
+    api.destroy();
+    input.dispatchEvent(new Event('blur'));
+    expect(onCellValueChanged).not.toHaveBeenCalled();
+    expect(row.name).toBe('a');
+  });
+});
+
+describe('singleClickEdit', () => {
+  it('starts editing on a single click, with a per-column override', () => {
+    const { api, cell } = grid({
+      treeData: false,
+      singleClickEdit: true,
+      columnDefs: [
+        { field: 'name', editable: true },
+        { field: 'type', editable: true, singleClickEdit: false },
+      ],
+    });
+    cell('d1', 'name')!.click();
+    expect(cell('d1', 'name')!.classList.contains('st-cell-editing')).toBe(true);
+    api.stopEditing(true);
+    cell('d1', 'type')!.click();
+    expect(cell('d1', 'type')!.classList.contains('st-cell-editing')).toBe(false);
+    api.destroy();
+  });
+});
+
+describe('inline editing with validation and undo', () => {
+  it('supports inline cell editing with validation, cellValueChanged event, and Undo/Redo', () => {
+    const el = makeHost();
+    const onCellValueChanged = vi.fn();
+    const rows = PRODUCTS.map((p) => ({ ...p }));
+    const api = createGrid<Product>(el, {
+      rowData: rows,
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      enableCellChangeFlash: true,
+      onCellValueChanged,
+    });
+
+    const priceCell = el.querySelector<HTMLElement>(
+      '.st-row[data-st-row-id="2"] .st-cell[data-st-col-id="price"]',
+    )!;
+    priceCell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
+    const input = priceCell.querySelector<HTMLInputElement>('.st-cell-editor-input')!;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe('250');
+
+    // Invalid value triggers validation error and keeps editor open
+    input.value = '-10';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(priceCell.querySelector('.st-cell-editor-error')?.textContent).toBe(
+      'Price must be >= 0',
+    );
+    expect(rows[1]!.price).toBe(250);
+
+    // Valid value commits cleanly
+    input.value = '300';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(rows[1]!.price).toBe(300);
+    expect(onCellValueChanged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        colId: 'price',
+        oldValue: 250,
+        newValue: 300,
+        source: 'edit',
+      }),
+    );
+
+    // Undo reverts value
+    expect(api.canUndo()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(rows[1]!.price).toBe(250);
+    expect(api.canRedo()).toBe(true);
+
+    // Redo reapplies value
+    expect(api.redoCellEditing()).toBe(true);
+    expect(rows[1]!.price).toBe(300);
+
     api.destroy();
   });
 });

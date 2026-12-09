@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { findIndexOf, findMatchAt, findTextRanges } from '../src/core/find.js';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { GridApi, GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; city: string; age: number };
 
@@ -11,16 +12,8 @@ const ROWS: Row[] = [
   { id: 4, name: 'Dewi', city: 'Amsterdam', age: 35 },
 ];
 
-const hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts.splice(0)) el.remove();
-});
-
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: ROWS.map((r) => ({ ...r })),
     getRowId: ({ data }) => String(data.id),
     columnDefs: [{ field: 'name' }, { field: 'city' }, { field: 'age', dataType: 'number' }],
@@ -144,7 +137,8 @@ describe('find', () => {
     expect(amsterdam).toBeDefined();
     const arnhem = api.getDisplayedRows().find((n) => n.isGroupRow && n.treeGroupKey === 'Arnhem')!;
     api.setTreeNodeExpanded(arnhem.id, false);
-    expect(api.findGetTotalMatches()).toBe(all - 1);
+    // Matches inside a collapsed group still count
+    expect(api.findGetTotalMatches()).toBe(all);
     api.setTreeNodeExpanded(arnhem.id, true);
     expect(api.findGetTotalMatches()).toBe(all);
 

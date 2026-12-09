@@ -1,18 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { createGrid, type GridApi } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; note: string | null };
 
-const hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts.splice(0)) el.remove();
-});
-
 function setup(params: Record<string, unknown> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: [
       { id: 1, note: 'First line' },
       { id: 2, note: null },

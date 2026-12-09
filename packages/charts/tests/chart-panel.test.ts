@@ -323,6 +323,32 @@ describe('opening and closing the panel', () => {
   });
 });
 
+describe('the panel as a drawer', () => {
+  // Opens the bottom panel in a grid whose root reports the given height
+  const openInShortGrid = (options: Partial<GridOptions<Row>> = {}) => {
+    const { el, api } = setupGrid({ plugins: [gridCharts({ toolbarButton: true })], ...options });
+    const root = el.querySelector<HTMLElement>('.st-grid')!;
+    Object.defineProperty(root, 'clientHeight', { value: 300, configurable: true });
+    Object.defineProperty(root, 'clientWidth', { value: 1000, configurable: true });
+    el.querySelector<HTMLButtonElement>('[data-st-plugin-item]')!.click();
+    return { panel: panelOf(el), api };
+  };
+
+  it('becomes a drawer at the bottom of a short grid', () => {
+    const { panel, api } = openInShortGrid();
+    expect(panel.classList.contains('st-chart-panel-drawer')).toBe(true);
+    api.destroy();
+  });
+
+  it('stays docked at the bottom of a grid whose height follows its rows', () => {
+    // Its height grows with the panel, so there is no lack of room to make up for
+    const { panel, api } = openInShortGrid({ heightMode: 'content' });
+    expect(panel.classList.contains('st-chart-panel-drawer')).toBe(false);
+    expect(panel.style.height).toBe('260px');
+    api.destroy();
+  });
+});
+
 describe('clicking a date', () => {
   const day = (iso: string) => {
     const [y, m, d] = iso.split('-').map(Number);
@@ -983,6 +1009,8 @@ describe('column pickers', () => {
         { field: 'revenue', dataType: 'number', aggFunc: 'sum' },
         { field: 'profit', dataType: 'number', aggFunc: 'avg' },
       ],
+      // Left to itself the chart plots the summed column only: an average is named
+      plugins: [gridCharts({ open: true, chartOptions: { values: ['revenue', 'profit'] } })],
     });
     const agg = aggSelect(el);
     expect(agg.value).toBe('');

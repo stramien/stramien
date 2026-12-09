@@ -47,6 +47,12 @@ export interface ChartDatum<TData = Record<string, unknown>> {
   rows: TData[];
   /** Grid row ids represented by this datum (empty for plain `data` arrays). */
   rowIds: string[];
+  /**
+   * `true` on the slice of a pie or donut that adds up the categories beyond `maxSlices`
+   * (labelled with the locale's `chartOther`). Not set on a real category, even one whose
+   * text is the same. Clicking this slice does not filter the grid.
+   */
+  isOther?: boolean;
 }
 
 export interface ChartDatumClickEvent<TData = Record<string, unknown>> {
@@ -112,6 +118,8 @@ export interface ChartOptions<TData = Record<string, unknown>> {
   /**
    * Value series column id(s), field(s), or `ChartSeriesDef` objects.
    * For `scatter`: first is X, second is Y (or use `xField` / `yField`).
+   * When omitted, the chart picks numeric columns on one scale; when it combines rows, only
+   * the columns whose `aggFunc` adds up (`sum`, `count`) if there are any.
    */
   values?: Array<ChartSeriesInput<TData>>;
   /** Explicit X numeric column id/field for `scatter` charts. */
@@ -124,7 +132,11 @@ export interface ChartOptions<TData = Record<string, unknown>> {
   stacked?: boolean;
   /** Aggregation when grouping duplicate category values (default `'sum'`, or column `aggFunc`). */
   aggFunc?: ChartAggFunc;
-  /** Max slices shown in `pie` / `donut` before rolling the rest into `"Other"` (default `8`). */
+  /**
+   * Max slices shown in `pie` / `donut` before rolling the rest into `"Other"` (default `8`, at
+   * most `8`: the size of the palette, so no two slices share a colour). "Other" is drawn in the
+   * neutral `--st-chart-other`.
+   */
   maxSlices?: number;
   /** Chart header title. */
   title?: string;
@@ -171,7 +183,10 @@ export interface GridChartsOptions<TData = Record<string, unknown>> {
   defaultType?: ChartType;
   /** Scope used when opened without a multi-cell range selected (default `'filtered'`). */
   fallbackScope?: Exclude<ChartScope, 'cellRange'>;
-  /** Initial panel size in px (height for `'bottom'`, default `260`; width for `'right'`, default `380`). */
+  /**
+   * Initial panel size in px (height for `'bottom'`, default `260`; width for `'right'`, default
+   * `380`). Without it, a bottom panel takes at most 45% of the grid's height.
+   */
   panelSize?: number;
   /** Add a "Chart" toggle button to the grid toolbar (default `false`). */
   toolbarButton?: boolean;
@@ -200,6 +215,7 @@ export interface GridChartsOptions<TData = Record<string, unknown>> {
   /**
    * Options for the docked chart. `category` and `values` are the columns it starts with,
    * until the user picks others in the panel; `stacked` is the starting state of that button.
+   * `title` and `subtitle` head the chart.
    */
   chartOptions?: Partial<
     Pick<
@@ -209,6 +225,8 @@ export interface GridChartsOptions<TData = Record<string, unknown>> {
       | 'aggFunc'
       | 'stacked'
       | 'maxSlices'
+      | 'title'
+      | 'subtitle'
       | 'gridlines'
       | 'dataLabels'
       | 'onDatumClick'
@@ -234,4 +252,9 @@ export interface ChartColumnMeta<TData = Record<string, unknown>> {
   colDef?: ResolvedColDef<TData, unknown>;
   nodeToRaw: (node: RowNode<TData>) => unknown;
   nodeToFormatted: (node: RowNode<TData>, raw: unknown) => string;
+  /**
+   * The text the grid's set filter keys a cell by (the raw number of a number column without a
+   * `valueFormatter`, not its display format). Default: `nodeToFormatted`.
+   */
+  nodeToKeyText?: (node: RowNode<TData>, raw: unknown) => string;
 }

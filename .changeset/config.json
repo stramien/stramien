@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@4.1.0/schema.json",
+  "baseBranch": "main",
+  "access": "public",
+  "fixed": [["@stramien/*"]],
+  "linked": [],
+  "ignore": [],
+  "updateInternalDependencies": "patch",
+  "privatePackages": false,
+  "changelog": false,
+  "commit": false,
+  "format": false
+}

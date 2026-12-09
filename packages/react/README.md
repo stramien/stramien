@@ -94,10 +94,33 @@ const flagCell = vanillaRenderer(({ value }) => {
 });
 ```
 
+Each cell is rendered on its own, so a cell re-renders only when its own params change (or
+a context it reads changes). Scrolling, edits in other rows and re-renders of the component
+that renders `<StramienGrid>` do not re-run the renderers of cells that stay visible, so you
+don't need to wrap cell components in `memo` for that. Keep `columnDefs` stable (a module
+constant, `useMemo` or state): a new `columnDefs` array re-renders every cell.
+
 An error thrown by one cell renderer is logged and leaves that cell empty instead of
 unmounting your app.
 
 See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
+
+## Smaller bundles
+
+`StramienGrid` from `@stramien/react` includes every grid feature. `StramienGrid` from `@stramien/react/modular` is the same component with a `modules` prop: it includes only the feature modules you pass, and your bundler leaves the rest out.
+
+```tsx
+import { cellEditingModule, paginationModule, StramienGrid } from '@stramien/react/modular';
+
+// Outside the component, or memoized: the grid reads `modules` once, when it is created
+const modules = [cellEditingModule, paginationModule];
+
+<StramienGrid rowData={rows} columnDefs={columns} pagination modules={modules} />;
+```
+
+The modular entry exports the 18 modules and the same types and helpers as `@stramien/react`. Without modules the component is about 73 kB instead of 109 kB (minified and brotli-compressed, React excluded). See [Smaller bundles](../core/README.md#smaller-bundles) in the core README for what each module adds and what works without any.
+
+`modules` is read once. Passing a new array with the same modules on a re-render is fine; to switch modules, give the component a new `key`.
 
 ## License
 

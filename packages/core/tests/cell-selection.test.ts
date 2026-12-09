@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseClipboardTable, parsePastedNumber } from '../src/editing/clipboard.js';
-import {
-  type CellSelectionChangedEvent,
-  type CellValueChangedEvent,
-  createGrid,
-  type GridOptions,
+import type {
+  CellSelectionChangedEvent,
+  CellValueChangedEvent,
+  GridOptions,
 } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 interface Row {
   id: string;
@@ -25,22 +25,16 @@ function data(): Row[] {
   ];
 }
 
-let hosts: HTMLElement[] = [];
 afterEach(() => {
-  for (const h of hosts) h.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
   const ranges: CellSelectionChangedEvent<Row>[] = [];
   const changes: CellValueChangedEvent<Row>[] = [];
   const rowClicks: string[] = [];
   const rows = data();
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: rows,
     columnDefs: [
       { field: 'name', editable: true },
@@ -104,13 +98,14 @@ describe('parseClipboardTable', () => {
 
 describe('parsePastedNumber', () => {
   it('reads formatted numbers', () => {
-    expect(parsePastedNumber('1250')).toBe(1250);
-    expect(parsePastedNumber('$1,250.50')).toBe(1250.5);
-    expect(parsePastedNumber('(1,250)')).toBe(-1250);
-    expect(parsePastedNumber('€ 1.250,75')).toBe(1250.75);
-    expect(parsePastedNumber('3,5')).toBe(3.5);
-    expect(parsePastedNumber('12 %')).toBe(12);
-    expect(parsePastedNumber('abc')).toBeNull();
+    // Separators read in the locale; en-US here so the test does not depend on the machine
+    expect(parsePastedNumber('1250', 'en-US')).toBe(1250);
+    expect(parsePastedNumber('$1,250.50', 'en-US')).toBe(1250.5);
+    expect(parsePastedNumber('(1,250)', 'en-US')).toBe(-1250);
+    expect(parsePastedNumber('€ 1.250,75', 'en-US')).toBe(1250.75);
+    expect(parsePastedNumber('3,5', 'en-US')).toBe(3.5);
+    expect(parsePastedNumber('12 %', 'en-US')).toBe(12);
+    expect(parsePastedNumber('abc', 'en-US')).toBeNull();
   });
 });
 
@@ -190,7 +185,7 @@ describe('cell selection', () => {
   });
 
   it('pastes a block into editable cells, parsing values, as one undo step', () => {
-    const { api, rows, changes, cell, mouse, paste, live } = setup();
+    const { api, rows, changes, cell, mouse, paste, live } = setup({ locale: 'en-US' });
     mouse('mousedown', cell(0, 0));
     mouse('mouseup', cell(0, 0));
     const ev = paste(cell(0, 0), 'Avocado\t$1,200\t-5\tX9\nBlueberry\t7\t25\tY9\n');
@@ -264,5 +259,58 @@ describe('cell selection', () => {
     expect(api.getCellRange()).toBeNull();
     expect(ranges.at(-1)!.range).toBeNull();
     expect(cell(2, 1).classList.contains('st-cell-range')).toBe(false);
+  });
+});
+
+describe('cellSelection switched at runtime (updateOptions)', () => {
+  const block = { startRowIndex: 0, endRowIndex: 1, startColId: 'name', endColId: 'qty' };
+
+  for (const off of [false, undefined]) {
+    for (const cellSelectionSummary of [undefined, false]) {
+      it(`cellSelection: ${off} (summary ${cellSelectionSummary ?? 'on'}) clears the block, its drawing, and reports it once`, () => {
+        const { el, api, ranges, cell } = setup({ cellSelectionSummary });
+        api.setCellRange(block);
+        expect(cell(0, 0).classList.contains('st-cell-range')).toBe(true);
+        const before = ranges.length;
+        api.updateOptions({ cellSelection: off });
+        expect(api.getCellRange()).toBeNull();
+        expect(ranges.length).toBe(before + 1);
+        expect(ranges.at(-1)!.range).toBeNull();
+        expect(el.querySelector('.st-cell-range')).toBeNull();
+        expect(el.querySelector('.st-has-cell-range')).toBeNull();
+        expect(el.querySelector('[aria-multiselectable]')).toBeNull();
+        // Switched back on, the old block does not come back
+        api.updateOptions({ cellSelection: true });
+        expect(api.getCellRange()).toBeNull();
+        expect(el.querySelector('.st-cell-range')).toBeNull();
+        expect(el.querySelector('[aria-multiselectable="true"]')).not.toBeNull();
+        expect(ranges.length).toBe(before + 1);
+      });
+    }
+  }
+
+  it('switching it off without a block reports nothing', () => {
+    const { api, ranges } = setup();
+    api.updateOptions({ cellSelection: false });
+    expect(ranges).toEqual([]);
+  });
+
+  it('a new config object with the same flag keeps the block', () => {
+    const { api, ranges } = setup({ cellSelection: { paste: true } });
+    api.setCellRange(block);
+    const before = ranges.length;
+    api.updateOptions({ cellSelection: { paste: true } });
+    expect(api.getCellRange()).not.toBeNull();
+    expect(ranges.length).toBe(before);
+  });
+
+  it('adding a fill handle to the config shows it on the selected block', () => {
+    const { el, api } = setup();
+    api.setCellRange(block);
+    expect(el.querySelector('.st-fill-handle-cell')).toBeNull();
+    api.updateOptions({ cellSelection: { handle: { mode: 'fill' } } });
+    expect(el.querySelector('.st-fill-handle-cell')).not.toBeNull();
+    api.updateOptions({ cellSelection: true });
+    expect(el.querySelector('.st-fill-handle-cell')).toBeNull();
   });
 });

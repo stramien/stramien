@@ -3,6 +3,7 @@ import type {
   CellRendererParams,
   ColumnDefItem,
   GridApi,
+  LocaleTextChangedEvent,
 } from '@stramien/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -172,7 +173,7 @@ describe('@stramien/vue adapter', () => {
             },
             onModelUpdated: () => calls.push('model'),
             onThemeChanged: (e: { theme: string }) => calls.push(`theme ${e.theme}`),
-            onLocaleTextChanged: (e: { localeText?: { columns?: string } }) =>
+            onLocaleTextChanged: (e: LocaleTextChangedEvent<Row>) =>
               calls.push(`locale ${e.localeText?.columns}`),
           });
       },
@@ -184,7 +185,8 @@ describe('@stramien/vue adapter', () => {
     columns.value = 'Kolommen';
     await flushPortals();
     api!.applyTransaction({ add: [{ id: 2, name: 'Bram', v: 20 }] });
-    expect(calls).toEqual(['theme dark', 'locale Kolommen', 'model']);
+    // New texts run the rows again (cells may show them)
+    expect(calls).toEqual(['model', 'theme dark', 'locale Kolommen', 'model']);
   });
 
   it('sends only changed props so unrelated updates do not clobber API state', async () => {

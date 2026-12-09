@@ -1,0 +1,225 @@
+import type { GlobalSearchConfig, VirtualizationConfig } from '../api/types.js';
+import { resolveCellEditor } from '../editing/cell-editors.js';
+import type { Translate } from '../i18n/locale-text.js';
+import type { RendererCallbacks } from '../renderer/dom-renderer.js';
+import type { GridCoreInternals } from './grid-core-internals.js';
+
+function normalizeVirtualization(
+  input?: boolean | VirtualizationConfig,
+): Required<VirtualizationConfig> {
+  if (input === false) {
+    return { enabled: false, overscan: 8, threshold: 60, columns: false };
+  }
+  if (input === true || input === undefined) {
+    return { enabled: true, overscan: 8, threshold: 60, columns: true };
+  }
+  return {
+    enabled: input.enabled ?? true,
+    overscan: Math.max(1, input.overscan ?? 8),
+    threshold: Math.max(0, input.threshold ?? 60),
+    columns: input.columns ?? true,
+  };
+}
+
+function normalizeGlobalSearch(
+  input: boolean | GlobalSearchConfig | undefined,
+  t: Translate,
+): Required<GlobalSearchConfig> | null {
+  if (!input) return null;
+  const config = input === true ? {} : input;
+  return {
+    enabled: config.enabled ?? true,
+    placeholder: config.placeholder ?? t('searchPlaceholder'),
+    debounceMs: config.debounceMs ?? 150,
+    showResultCount: config.showResultCount ?? true,
+    ariaLabel: config.ariaLabel ?? t('searchLabel'),
+  };
+}
+
+/**
+ * What the renderer callbacks read of the grid core. This file is the one place where the
+ * core is adapted to the renderer, so the port is wide here and only here.
+ */
+export type RendererCallbacksHost<TData> = Pick<
+  GridCoreInternals<TData>,
+  | 'api'
+  | 'buildPinnedBottomRenderRows'
+  | 'buildPinnedTopRenderRows'
+  | 'clipboard'
+  | 'columnController'
+  | 'density'
+  | 'destroyed'
+  | 'edit'
+  | 'emit'
+  | 'errorMessage'
+  | 'eventBus'
+  | 'exporter'
+  | 'filterModel'
+  | 'handleRowClick'
+  | 'handleToggleHeaderCheckbox'
+  | 'handleToggleRowSelection'
+  | 'headerCheckboxState'
+  | 'hierarchy'
+  | 'loading'
+  | 'openInNewTab'
+  | 'options'
+  | 'plugins'
+  | 'quickFilterText'
+  | 'renderer'
+  | 'resolveRowClasses'
+  | 'rowHref'
+  | 'rowLinkColumnId'
+  | 'rowModel'
+  | 'selectionController'
+  | 'serverSide'
+  | 'rowsNearEnd'
+  | 'sortModel'
+  | 't'
+  | 'withSource'
+>;
+
+/**
+ * The callbacks the grid core gives its DomRenderer: how the renderer reads the grid's state
+ * and asks it for changes. Every read is lazy (inside a callback) except `translate`; the
+ * renderer is only read from callbacks that run after it is constructed.
+ */
+export function buildRendererCallbacks<TData>(
+  host: RendererCallbacksHost<TData>,
+): RendererCallbacks<TData> {
+  return {
+    getApi: () => host.api,
+    translate: host.t,
+    getColumnsByZone: () => host.columnController.getDisplayedColumnsByZone(),
+    getHeaderGroupRows: () => host.columnController.getHeaderGroupRows(),
+    getDisplayedColumnsFlat: () => host.columnController.getDisplayedColumnsFlat(),
+    getAllColumns: () => host.columnController.getAllColumns(),
+    hasAutoHeightColumns: () => host.columnController.hasAutoHeightColumns(),
+    getDisplayedRows: () => host.rowModel.getDisplayedNodes(),
+    getPinnedTopRows: () => host.buildPinnedTopRenderRows(),
+    getPinnedBottomRows: () => host.buildPinnedBottomRenderRows(),
+    getFilteredRowCount: () => host.rowModel.getFilteredCount(),
+    getVisibleRowCount: () => host.rowModel.getVisibleRowCount(),
+    getTotalRowCount: () => host.rowModel.getTotalCount(),
+    isTreeDataEnabled: () => host.hierarchy.isHierarchyActive(),
+    isRowGroupingActive: () => host.hierarchy.isRowGroupingActive(),
+    isPivotMode: () => Boolean(host.options.pivotMode),
+    getTreeColumnId: () => host.hierarchy.resolveTreeColumnId(),
+    getTreeShowChildCount: () => host.options.treeShowChildCount !== false,
+    getTreeIndentPx: () => host.options.treeIndentPx ?? 22,
+    getTreeToggleLabel: () => host.options.treeToggleLabel,
+    isSingleClickEdit: (col) => col.singleClickEdit ?? host.options.singleClickEdit ?? false,
+    onToggleTreeNodeExpanded: (rowId) => host.api.toggleTreeNodeExpanded(rowId),
+    getTreeExpandAllControl: () => host.hierarchy.resolveTreeExpandAllControl(),
+    hasColSpanColumns: () =>
+      host.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
+    getTreeExpandAllState: () => host.hierarchy.getTreeExpandAllState(),
+    onExpandAllTreeNodes: () => host.api.expandAllTreeNodes(),
+    onCollapseAllTreeNodes: () => host.api.collapseAllTreeNodes(),
+    onSetTreeNodeExpanded: (rowId, expanded) => host.api.setTreeNodeExpanded(rowId, expanded),
+    getSortModel: () => host.sortModel,
+    getFilterModel: () => host.filterModel,
+    getQuickFilterText: () => host.quickFilterText,
+    getGlobalSearchConfig: () => normalizeGlobalSearch(host.options.globalSearch, host.t),
+    getCsvExportEnabled: () => Boolean(host.options.csvExport),
+    getVirtualizationConfig: () => normalizeVirtualization(host.options.virtualization),
+    getRowHeight: (node) => {
+      const fn = host.options.getRowHeight;
+      if (!fn || node.isGroupRow) return undefined;
+      const h = fn({ data: node.data, node, api: host.api });
+      return typeof h === 'number' && Number.isFinite(h) && h > 0 ? Math.round(h) : undefined;
+    },
+    hasRowHeightCallback: () => Boolean(host.options.getRowHeight),
+    getRowHref: (node) => host.rowHref(node),
+    getRowLinkColumnId: () => host.rowLinkColumnId(),
+    onOpenRowInNewTab: (node) => {
+      const href = host.rowHref(node);
+      if (href) host.openInNewTab(href);
+    },
+    getRowHeightPx: () =>
+      host.options.rowHeight ??
+      (host.density === 'compact' ? 30 : host.density === 'comfortable' ? 44 : 40),
+    getSelectionConfig: () => host.selectionController.getConfig(),
+    getHeaderCheckboxState: () => host.headerCheckboxState(),
+    getPaginationState: () => host.rowModel.getPaginationState(),
+    getGroupKeyLabel: (node) => host.hierarchy.groupRowLabel(node),
+    getMountAdapter: () => host.options.componentMountAdapter,
+    getLoading: () => host.loading,
+    // Without the server-side module the server-side row model loads no rows: its error overlay
+    getErrorMessage: () =>
+      host.errorMessage ??
+      (host.serverSide === null && host.rowModel.getMode() === 'serverSide'
+        ? host.t('loadError')
+        : null),
+    getNoRowsMessage: () => host.options.noRowsMessage ?? host.t('noRows'),
+    getNoMatchingRowsMessage: () => host.options.noMatchingRowsMessage ?? host.t('noMatchingRows'),
+    isCellEditable: (node, colDef) => host.edit.isCellEditable(node, colDef),
+    onQuickFilterInput: (text) => host.withSource('ui', () => host.api.setQuickFilter(text)),
+    onToggleSort: (colId, multiSort) =>
+      host.withSource('ui', () => host.api.toggleColumnSort(colId, multiSort)),
+    onClearAllFilters: () => host.withSource('ui', () => host.api.clearAllFilters()),
+    onExportCsv: () => {
+      const cfg = typeof host.options.csvExport === 'object' ? host.options.csvExport : undefined;
+      return host.exporter.exportCsv(cfg);
+    },
+    onRetryServerSide: () => host.api.refreshServerSide(),
+    onCommitCellEdit: (rowId, colId, value, textEditorType) =>
+      host.edit.handleCommitCellEdit(rowId, colId, value, textEditorType),
+    resolveCellEditor: (node, colDef) =>
+      resolveCellEditor(node, colDef, {
+        api: host.api,
+        registry: host.options.cellEditors,
+        mountAdapter: host.options.componentMountAdapter,
+      }),
+    onCopy: (rowIndex, colIndex) => host.clipboard.handleCopy(rowIndex, colIndex),
+    getPluginToolbarItems: () => host.plugins.collectPluginToolbarItems(),
+    getRowClasses: (node, rowIndex) => host.resolveRowClasses(node, rowIndex),
+    isLoadingSkeleton: () => host.options.loadingSkeleton !== false,
+    isAnimateRows: () => host.options.animateRows !== false,
+    isTruncatedTextTooltipEnabled: () => host.options.truncatedTextTooltip !== false,
+    onUndo: () => host.api.undoCellEditing(),
+    onRedo: () => host.api.redoCellEditing(),
+    onRowClick: (node, event) => host.handleRowClick(node, event),
+    onCellClick: (node, colDef, value, event) => {
+      const payload = {
+        api: host.api,
+        node,
+        data: node.data,
+        colDef,
+        value,
+        rowIndex: node.rowIndex,
+        event,
+      };
+      host.emit('cellClicked', payload);
+    },
+    onToggleRowSelection: (node, shiftKey) => host.handleToggleRowSelection(node, shiftKey),
+    onToggleHeaderCheckbox: () => host.handleToggleHeaderCheckbox(),
+    onResizeColumn: (colId, width, finished) =>
+      host.withSource('ui', () => host.api.setColumnWidth(colId, width, finished)),
+    onAutoSizeColumn: (colId) => host.withSource('ui', () => host.api.autoSizeColumn(colId)),
+    onMoveColumn: (colId, toIndex, pinned) =>
+      host.withSource('ui', () => host.api.moveColumn(colId, toIndex, pinned)),
+    previewColumnMove: (colId, toIndex, pinned) =>
+      host.columnController.previewMove(colId, toIndex, pinned),
+    isPinningCollapsed: () => host.columnController.isPinningCollapsed(),
+    onGoToPage: (page) => host.api.goToPage(page),
+    onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
+      host.rowsNearEnd.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
+    wantsVisibleRowsEnd: () =>
+      !host.destroyed &&
+      (host.serverSide?.loadsMoreOnScroll() === true ||
+        (!host.options.pagination &&
+          host.rowModel.getMode() === 'clientSide' &&
+          (Boolean(host.options.onRowsNearEnd) || host.eventBus.hasListeners('rowsNearEnd')))),
+    onRetryLoadMore: () => host.serverSide?.loadMoreRows(),
+    onViewportResize: () => {
+      // The width columns can fill: without the pinned zones' borders and a scrollbar
+      const width = host.renderer.getColumnFitWidth();
+      const { widthsChanged, zonesChanged } = host.columnController.setViewportWidth(width);
+      if (zonesChanged) {
+        host.renderer.renderAll();
+      } else if (widthsChanged) {
+        host.renderer.updateColumnWidthsOnly();
+      }
+    },
+  };
+}

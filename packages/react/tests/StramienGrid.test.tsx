@@ -453,7 +453,8 @@ describe('onModelUpdated, onThemeChanged and onLocaleTextChanged', () => {
     eventCalls.length = 0;
     act(() => root?.render(<EventProbe theme="dark" columns="Kolommen" />));
     act(() => probe.api!.applyTransaction({ add: [{ id: 2, v: 2 }] }));
-    expect(eventCalls).toEqual(['theme dark', 'locale Kolommen', 'model']);
+    // New texts run the rows again (cells may show them)
+    expect(eventCalls).toEqual(['model', 'theme dark', 'locale Kolommen', 'model']);
   });
 });
 

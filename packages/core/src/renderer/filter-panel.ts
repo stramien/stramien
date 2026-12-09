@@ -7,8 +7,15 @@ import type {
   SetFilterModel,
   TextFilterModel,
 } from '../api/types.js';
+import type { FacetKind } from '../core/column-facets.js';
 import type { LocaleTextKey, LocaleTextParams } from '../i18n/locale-text.js';
-import { BLANK_SET_KEY } from '../pipeline/filter-engine.js';
+import { BLANK_SET_KEY, setKeyLabel } from '../pipeline/filter-engine.js';
+import {
+  dateInputValue,
+  dateRangeCondition,
+  numberRangeCondition,
+  parseNumberInput,
+} from './filter-conditions.js';
 
 /** What the filter panel needs from the grid. */
 export interface FilterPanelDeps<TData> {
@@ -24,17 +31,20 @@ export interface FilterPanelDeps<TData> {
   getFacetValues: (
     colIds: string[],
   ) => Record<string, Array<{ key: string; count: number | null }>>;
+  /** The rows that pass the filters and the search, for the drawer's "Show N rows". */
+  getRowCount: () => number;
   t: (key: LocaleTextKey, params?: LocaleTextParams) => string;
-  /** Drawer mode: the panel closed itself (Escape, Close). */
+  /** Drawer mode: the panel closed itself (Escape, Close, "Show N rows"). */
   onClose: () => void;
 }
 
-export type FacetKind = 'set' | 'number' | 'date' | 'text';
+export type { FacetKind };
 
 /** Values shown before "Show N more". */
 const VISIBLE_VALUES = 8;
-/** Lower bound used for a date range with only an end date. */
-const EARLIEST_DAY = '0001-01-01';
+
+/** What Tab can reach inside the panel. */
+const FOCUSABLE = 'button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 /**
  * `filterPanel`: filters as a sidebar, one section per column: checkboxes with counts
@@ -45,53 +55,115 @@ const EARLIEST_DAY = '0001-01-01';
 export class FilterPanel<TData> {
   readonly el: HTMLElement;
   private readonly bodyEl: HTMLDivElement;
+  private readonly titleEl: HTMLHeadingElement;
   private readonly clearBtn: HTMLButtonElement;
   private readonly closeBtn: HTMLButtonElement;
+  private readonly footerEl: HTMLDivElement;
+  private readonly showRowsBtn: HTMLButtonElement;
+  private readonly footerClearBtn: HTMLButtonElement;
+  private drawer = false;
   private sectionSig = '';
   private readonly sections = new Map<string, HTMLElement>();
   private readonly expanded = new Set<string>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly deps: FilterPanelDeps<TData>) {
-    this.el = document.createElement('aside');
+    // A div, not an aside: the drawer is a dialog, which an aside can't be
+    this.el = document.createElement('div');
     this.el.className = 'st-filter-panel';
-    this.el.setAttribute('aria-label', deps.t('filterPanelTitle'));
+    this.el.setAttribute('role', 'complementary');
     const head = document.createElement('div');
     head.className = 'st-filter-panel-head';
-    const title = document.createElement('h2');
-    title.className = 'st-filter-panel-title';
-    title.textContent = deps.t('filterPanelTitle');
+    this.titleEl = document.createElement('h2');
+    this.titleEl.className = 'st-filter-panel-title';
     this.clearBtn = document.createElement('button');
     this.clearBtn.type = 'button';
     this.clearBtn.className = 'st-filter-panel-clear';
-    this.clearBtn.textContent = deps.t('filterPanelClear');
     this.clearBtn.addEventListener('click', () => deps.clearAll());
     this.closeBtn = document.createElement('button');
     this.closeBtn.type = 'button';
     this.closeBtn.className = 'st-filter-panel-close';
-    this.closeBtn.setAttribute('aria-label', deps.t('filterPanelClose'));
     this.closeBtn.textContent = '×';
     this.closeBtn.addEventListener('click', () => deps.onClose());
-    head.append(title, this.clearBtn, this.closeBtn);
+    head.append(this.titleEl, this.clearBtn, this.closeBtn);
     this.bodyEl = document.createElement('div');
     this.bodyEl.className = 'st-filter-panel-body';
-    this.el.append(head, this.bodyEl);
+    // Drawer only: see what the filters did and close, or start over
+    this.footerEl = document.createElement('div');
+    this.footerEl.className = 'st-filter-panel-footer';
+    this.footerEl.hidden = true;
+    this.footerClearBtn = document.createElement('button');
+    this.footerClearBtn.type = 'button';
+    this.footerClearBtn.className = 'st-btn st-filter-panel-footer-clear';
+    this.footerClearBtn.addEventListener('click', () => {
+      deps.clearAll();
+      // The button hides once nothing is filtered: keep focus in the drawer
+      this.showRowsBtn.focus();
+    });
+    this.showRowsBtn = document.createElement('button');
+    this.showRowsBtn.type = 'button';
+    this.showRowsBtn.className = 'st-btn st-filter-panel-show';
+    this.showRowsBtn.addEventListener('click', () => deps.onClose());
+    this.footerEl.append(this.footerClearBtn, this.showRowsBtn);
+    this.relabel();
+    this.el.append(head, this.bodyEl, this.footerEl);
     this.el.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.el.classList.contains('st-filter-panel-drawer')) {
+      if (!this.drawer) return;
+      if (e.key === 'Escape') {
         e.stopPropagation();
         deps.onClose();
+      } else if (e.key === 'Tab') {
+        this.trapTab(e);
       }
     });
+  }
+
+  /**
+   * Sidebar or drawer. The drawer is a modal dialog (the grid makes the rest inert and adds
+   * the scrim) with a footer; the sidebar is a complementary landmark.
+   */
+  setDrawer(drawer: boolean): void {
+    this.drawer = drawer;
+    this.el.classList.toggle('st-filter-panel-drawer', drawer);
+    this.el.setAttribute('role', drawer ? 'dialog' : 'complementary');
+    if (drawer) {
+      this.el.setAttribute('aria-modal', 'true');
+      // A tap on a blank part of the drawer keeps focus in it (and Escape working)
+      this.el.tabIndex = -1;
+    } else {
+      this.el.removeAttribute('aria-modal');
+      this.el.removeAttribute('tabindex');
+    }
+    this.footerEl.hidden = !drawer;
+  }
+
+  /** Focuses the first control that shows (the drawer opening). */
+  focusFirst(): void {
+    this.focusables()[0]?.focus();
+  }
+
+  /**
+   * Sets the panel's own labels again and rebuilds its sections on the next `render`, e.g.
+   * after the `localeText` changed.
+   */
+  relabel(): void {
+    this.el.setAttribute('aria-label', this.deps.t('filterPanelTitle'));
+    this.titleEl.textContent = this.deps.t('filterPanelTitle');
+    this.clearBtn.textContent = this.deps.t('filterPanelClear');
+    this.closeBtn.setAttribute('aria-label', this.deps.t('filterPanelClose'));
+    this.footerClearBtn.textContent = this.deps.t('filterPanelClear');
+    this.sectionSig = '';
   }
 
   /** Brings every section in line with the filter model and the current counts. */
   render(): void {
     const columns = this.deps.getColumns();
-    const sig = columns.map(({ col, kind }) => `${col.colId}:${kind}`).join('|');
+    // Everything a section shows from the column, so a renamed column gets a new legend
+    const sig = JSON.stringify(columns.map(({ col, kind }) => [col.colId, kind, col.headerName]));
     if (sig !== this.sectionSig) {
       this.sectionSig = sig;
       this.sections.clear();
-      this.bodyEl.innerHTML = '';
+      this.bodyEl.replaceChildren();
       for (const { col, kind } of columns) {
         const section = this.createSection(col, kind);
         this.sections.set(col.colId, section);
@@ -99,7 +171,15 @@ export class FilterPanel<TData> {
       }
     }
     const model = this.deps.getFilterModel();
-    this.clearBtn.hidden = Object.keys(model).length === 0;
+    const filtered = Object.keys(model).length > 0;
+    // The drawer has its "Clear all" in the footer
+    this.clearBtn.hidden = !filtered || this.drawer;
+    this.footerClearBtn.hidden = !filtered;
+    if (this.drawer) {
+      this.showRowsBtn.textContent = this.deps.t('filterPanelShowRows', {
+        count: this.deps.getRowCount().toLocaleString(),
+      });
+    }
     const setCols = columns.filter((c) => c.kind === 'set').map((c) => c.col.colId);
     const facets = setCols.length > 0 ? this.deps.getFacetValues(setCols) : {};
     for (const { col, kind } of columns) {
@@ -115,6 +195,30 @@ export class FilterPanel<TData> {
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     this.el.remove();
+  }
+
+  /** The panel's controls that show and take focus, in order. */
+  private focusables(): HTMLElement[] {
+    return [...this.el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (el) => !el.closest('[hidden]') && !(el as HTMLButtonElement).disabled,
+    );
+  }
+
+  /** Drawer: Tab and Shift+Tab wrap around inside the panel. */
+  private trapTab(e: KeyboardEvent): void {
+    const items = this.focusables();
+    if (items.length === 0) return;
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    const active = document.activeElement;
+    const inside = active instanceof HTMLElement && this.el.contains(active);
+    const wrap = e.shiftKey
+      ? !inside || active === first || active === this.el
+      : !inside || active === last;
+    if (wrap) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
   }
 
   private createSection(col: ResolvedColDef<TData, unknown>, kind: FacetKind): HTMLElement {
@@ -222,10 +326,15 @@ export class FilterPanel<TData> {
     }
     // A fixed order (alphabetical, blanks last), so nothing moves when a box is ticked or
     // the counts change
+    // By the text that shows (a translated boolean label), not the key
+    const labelOf = (key: string) => setKeyLabel(col, key, this.deps.t);
     all.sort(
       (a, b) =>
         Number(a.key === BLANK_SET_KEY) - Number(b.key === BLANK_SET_KEY) ||
-        a.key.localeCompare(b.key, undefined, { numeric: true, sensitivity: 'base' }),
+        labelOf(a.key).localeCompare(labelOf(b.key), undefined, {
+          numeric: true,
+          sensitivity: 'base',
+        }),
     );
     const expanded = this.expanded.has(col.colId);
     // The first values, plus any ticked value further down
@@ -237,7 +346,7 @@ export class FilterPanel<TData> {
         document.activeElement instanceof HTMLInputElement && list.contains(document.activeElement)
           ? document.activeElement.value
           : null;
-      list.innerHTML = '';
+      list.replaceChildren();
       for (const { key, count } of shown) {
         const label = document.createElement('label');
         label.className = 'st-filter-value';
@@ -248,7 +357,7 @@ export class FilterPanel<TData> {
         box.addEventListener('change', () => this.commitSet(col.colId, list));
         const text = document.createElement('span');
         text.className = 'st-filter-value-label';
-        text.textContent = key === BLANK_SET_KEY ? this.deps.t('blankValue') : key;
+        text.textContent = labelOf(key);
         label.append(box, text);
         if (count !== null) {
           const n = document.createElement('span');
@@ -317,7 +426,7 @@ export class FilterPanel<TData> {
     const fits = !m || (m.filterType === 'date' && m.operator === 'inRange' && !m.condition2);
     this.toggleCustom(custom, controls, colId, fits);
     if (!fits) return;
-    setValue(min, m && m.value !== EARLIEST_DAY ? (m.value ?? '') : '');
+    setValue(min, dateInputValue(m?.value));
     setValue(max, m?.valueTo ?? '');
   }
 
@@ -336,7 +445,7 @@ export class FilterPanel<TData> {
   private showCustom(custom: HTMLElement, colId: string): void {
     if (!custom.hidden && custom.childElementCount > 0) return;
     custom.hidden = false;
-    custom.innerHTML = '';
+    custom.replaceChildren();
     const text = document.createElement('span');
     text.textContent = this.deps.t('filterPanelCustom');
     const clear = document.createElement('button');
@@ -376,33 +485,15 @@ export class FilterPanel<TData> {
     const minRaw = row.querySelector<HTMLInputElement>('.st-filter-min')!.value.trim();
     const maxRaw = row.querySelector<HTMLInputElement>('.st-filter-max')!.value.trim();
     if (kind === 'date') {
-      if (!minRaw && !maxRaw) {
-        this.deps.setColumnFilter(colId, null);
-        return;
-      }
-      this.deps.setColumnFilter(colId, {
-        filterType: 'date',
-        operator: 'inRange',
-        value: minRaw || EARLIEST_DAY,
-        valueTo: maxRaw || null,
-      });
+      const range = dateRangeCondition(minRaw, maxRaw);
+      this.deps.setColumnFilter(colId, range && { ...range, filterType: 'date' });
       return;
     }
-    const min = minRaw === '' ? null : Number(minRaw);
-    const max = maxRaw === '' ? null : Number(maxRaw);
-    const valid = (n: number | null) => n === null || Number.isFinite(n);
-    if (!valid(min) || !valid(max)) return;
-    if (min === null && max === null) {
-      this.deps.setColumnFilter(colId, null);
-      return;
-    }
-    const model: NumberFilterModel =
-      min !== null && max !== null
-        ? { filterType: 'number', operator: 'inRange', value: min, valueTo: max }
-        : min !== null
-          ? { filterType: 'number', operator: 'greaterThanOrEqual', value: min }
-          : { filterType: 'number', operator: 'lessThanOrEqual', value: max };
-    this.deps.setColumnFilter(colId, model);
+    const min = parseNumberInput(minRaw);
+    const max = parseNumberInput(maxRaw);
+    if (min === undefined || max === undefined) return;
+    const range = numberRangeCondition(min, max);
+    this.deps.setColumnFilter(colId, range && { ...range, filterType: 'number' });
   }
 
   private debounce(colId: string, fn: () => void): void {

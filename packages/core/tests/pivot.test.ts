@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ColDef, createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { ColDef, GridApi, GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Sale = {
   id: number;
@@ -26,10 +27,7 @@ afterEach(() => {
 });
 
 function setup(options: Partial<GridOptions<Sale>> = {}, columnDefs?: ColDef<Sale>[]) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Sale> = createGrid<Sale>(el, {
+  const { el, api } = mountGrid<Sale>({
     rowData: SALES.map((s) => ({ ...s })),
     getRowId: ({ data }) => String(data.id),
     columnDefs: columnDefs ?? [
@@ -43,6 +41,7 @@ function setup(options: Partial<GridOptions<Sale>> = {}, columnDefs?: ColDef<Sal
     pivotMode: true,
     ...options,
   });
+  hosts.push(el);
   return { el, api };
 }
 
@@ -155,6 +154,47 @@ describe('pivot mode', () => {
     expect(shown(api)).toEqual(['Region', 'Q2', 'Q3']);
   });
 
+  it('sorts number group keys by the grouped column, with (Blank) last', () => {
+    const { api } = setup({}, [
+      { field: 'year', dataType: 'number', rowGroup: true },
+      { field: 'quarter', pivot: true },
+      { field: 'amount', aggFunc: 'sum' },
+    ]);
+    api.setRowData([
+      ...SALES.map((s) => ({ ...s })),
+      { id: 6, region: 'Asia', country: 'JP', quarter: 'Q1', year: 999, amount: 1, units: 1 },
+    ]);
+    const keys = () => api.getDisplayedRows().map((n) => n.treeGroupKey);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'asc' }]);
+    expect(keys()).toEqual(['999', '2024', '2025', '(Blank)']);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'desc' }]);
+    expect(keys()).toEqual(['2025', '2024', '999', '(Blank)']);
+  });
+
+  it('sorts the group column by key when the grouped column also has an aggFunc', () => {
+    const { api } = setup({}, [
+      { field: 'units', dataType: 'number', rowGroup: true, aggFunc: 'sum' },
+      { field: 'quarter', pivot: true },
+      { field: 'amount', aggFunc: 'sum' },
+    ]);
+    api.setRowData(
+      [5, 5, 5, 10, 7].map((units, id) => ({
+        id,
+        region: 'Europe',
+        country: 'NL',
+        quarter: 'Q1',
+        year: 2024,
+        amount: 1,
+        units,
+      })),
+    );
+    const keys = () => api.getDisplayedRows().map((n) => n.treeGroupKey);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'asc' }]);
+    expect(keys()).toEqual(['5', '7', '10']);
+    api.setSortModel([{ colId: '__st_pivot_group__', sort: 'desc' }]);
+    expect(keys()).toEqual(['10', '7', '5']);
+  });
+
   it('follows filters and data updates', () => {
     const { api } = setup();
     api.setColumnFilter('quarter', { filterType: 'set', values: ['Q1', 'Q2'] });
@@ -190,7 +230,13 @@ describe('pivot mode', () => {
     const saved = api.getState();
     api.applyState({ pivot: { mode: false, columns: [] } });
     expect(api.isPivotMode()).toBe(false);
-    expect(api.getColumns().some((c) => c.pivotRole)).toBe(false);
+    // Only the automatic group column of the remaining row grouping is generated now
+    expect(
+      api
+        .getColumns()
+        .filter((c) => c.pivotRole)
+        .map((c) => c.colId),
+    ).toEqual(['__st_auto_group__']);
     api.applyState(saved);
     expect(api.getPivotColumns()).toEqual(['year']);
     expect(shown(api)).toEqual(['Region', '2024', '2025', '(Blank)']);

@@ -1,25 +1,19 @@
-// The components of the built package, compiled at run time by @angular/compiler. They use
-// signal inputs and decorators, which only the Angular compiler handles: vitest's esbuild
-// can't load the source. CI builds before it tests; without a build this suite is skipped.
+// The components of the built package, compiled at run time by @angular/compiler (see
+// built-package.ts). Without a build this suite is skipped locally and fails in CI.
 import '@angular/compiler';
-import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   type ApplicationRef,
   type ComponentRef,
   createComponent,
-  provideExperimentalZonelessChangeDetection,
+  provideZonelessChangeDetection,
   type Type,
 } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
 import type { GridApi } from '@stramien/core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { chartsPath, gridPath, requireBuiltPackage } from './built-package.js';
 
-const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/fesm2022');
-const gridPath = resolve(dist, 'stramien-angular.mjs');
-const chartsPath = resolve(dist, 'stramien-angular-charts.mjs');
-const built = existsSync(gridPath) && existsSync(chartsPath);
+const built = requireBuiltPackage();
 
 interface Row {
   id: number;
@@ -74,7 +68,7 @@ describe.runIf(built)('Angular components (built package)', () => {
   beforeAll(async () => {
     ({ StramienGridComponent } = await import(/* @vite-ignore */ gridPath));
     ({ StramienChartComponent } = await import(/* @vite-ignore */ chartsPath));
-    app = await createApplication({ providers: [provideExperimentalZonelessChangeDetection()] });
+    app = await createApplication({ providers: [provideZonelessChangeDetection()] });
   });
 
   it('emits modelUpdated, themeChanged and localeTextChanged from the grid', async () => {
@@ -97,7 +91,8 @@ describe.runIf(built)('Angular components (built package)', () => {
     ref.setInput('localeText', { columns: 'Kolommen' });
     await settle();
     api.applyTransaction({ add: [{ id: 4, region: 'Nordics', revenue: 100 }] });
-    expect(calls).toEqual(['theme dark', 'locale Kolommen', 'model']);
+    // New texts run the rows again (cells may show them)
+    expect(calls).toEqual(['model', 'theme dark', 'locale Kolommen', 'model']);
   });
 
   it('draws a chart of a grid and follows its inputs', async () => {

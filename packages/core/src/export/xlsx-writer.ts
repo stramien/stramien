@@ -161,7 +161,9 @@ function numberText(n: number): string {
 }
 
 function worksheetXml(sheet: XlsxSheet, styles: StyleTable): string {
-  const width = Math.max(1, ...sheet.rows.map((r) => r.length), sheet.colWidths?.length ?? 0);
+  // A loop, not Math.max(...): spreading one argument per row overflows above ~120k rows
+  let width = Math.max(1, sheet.colWidths?.length ?? 0);
+  for (const row of sheet.rows) if (row.length > width) width = row.length;
   const height = Math.max(1, sheet.rows.length);
   const parts: string[] = [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',

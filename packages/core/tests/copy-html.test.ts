@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildHtmlTable, createGrid, type GridOptions } from '../src/index.js';
+import { buildHtmlTable, type GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; note: string; amount: number };
 
@@ -8,7 +9,6 @@ const rows = (): Row[] => [
   { id: 2, name: 'Bo & Co', note: 'ok', amount: -5 },
 ];
 
-let hosts: HTMLElement[] = [];
 let written: { text: string; html?: string }[] = [];
 let writeTextOnly = false;
 
@@ -47,8 +47,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   delete (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
 });
 
@@ -62,10 +60,7 @@ const flush = async () => {
 };
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: rows(),
     getRowId: ({ data }) => String(data.id),
     cellSelection: true,
@@ -92,7 +87,7 @@ describe('copy as an HTML table', () => {
     copyKey();
     await flush();
     expect(written).toHaveLength(1);
-    expect(written[0]!.text).toBe('Ann <admin>\tline 1 line 2\t1200\nBo & Co\tok\t-5');
+    expect(written[0]!.text).toBe('Ann <admin>\t"line 1\nline 2"\t1200\nBo & Co\tok\t-5');
     expect(written[0]!.html).toBe(
       '<table><tr><td>Ann &lt;admin&gt;</td><td>line 1<br style="mso-data-placement:same-cell">line 2</td><td style="text-align:right">1200</td></tr>' +
         '<tr><td>Bo &amp; Co</td><td>ok</td><td style="text-align:right">-5</td></tr></table>',

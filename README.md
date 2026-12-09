@@ -4,13 +4,13 @@
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-2563eb.svg)](https://stramien.github.io/stramien/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A modern, framework-agnostic TypeScript data grid built with a **zero-dependency core engine** and built-in virtualized DOM renderer, with first-class **Angular (v18+, Signals, zoneless)**, **React (18/19)**, and **Vue 3** adapters.
+A modern, framework-agnostic TypeScript data grid built with a **zero-dependency core engine** and built-in virtualized DOM renderer, with first-class **Angular (v18 to v22, Signals, zoneless)**, **React (18/19)**, and **Vue (3.3+)** adapters.
 
 ### Live Playgrounds
 
-Try all four identical interactive playgrounds directly on GitHub Pages. Each has eight tabs: Employees (the full feature tour), Devices, Products, Tasks, Sales, Charts, Audit log and Instant grid:
+Try all four identical interactive playgrounds directly on GitHub Pages. Each has the same tabs: Employees (the full feature tour), Devices, Products, Tasks, Sales, Charts, Pivot, Audit log and Instant grid:
 
-- **[Angular 19 Playground (Signals + Zoneless)](https://stramien.github.io/stramien/angular/)**
+- **[Angular 22 Playground (Signals + Zoneless)](https://stramien.github.io/stramien/angular/)**
 - **[React 19 Playground (Portals)](https://stramien.github.io/stramien/react/)**
 - **[Vue 3 Playground (Teleport + Scoped Slots)](https://stramien.github.io/stramien/vue/)**
 - **[Vanilla TypeScript Playground](https://stramien.github.io/stramien/vanilla/)**
@@ -25,11 +25,13 @@ Try all four identical interactive playgrounds directly on GitHub Pages. Each ha
 | [`@stramien/charts`](./packages/charts) | Zero-dependency SVG charts (`column`, `bar`, `line`, `area`, `pie`, `donut`, `scatter`), interactive `gridCharts()` range panel, and React/Vue wrappers |
 | [`@stramien/angular`](./packages/angular) | Modern Angular standalone `<stramien-grid>` and `<stramien-chart>` (`@stramien/angular/charts`) components, Signal inputs/outputs, zoneless-ready |
 | [`@stramien/react`](./packages/react) | React 18/19 `<StramienGrid>` component with Portal-based custom React cell and Master–Detail renderers |
-| [`@stramien/vue`](./packages/vue) | Vue 3 `<StramienGrid>` component with `<Teleport>`-based scoped slots (`#cell-<colId>`, `#detail`) and Vue component renderers |
+| [`@stramien/vue`](./packages/vue) | Vue 3.3+ `<StramienGrid>` component with `<Teleport>`-based scoped slots (`#cell-<colId>`, `#detail`) and Vue component renderers |
+
+The React peer range is `^18.0.0 || ^19.0.0` (also for `@stramien/charts/react`) and the Vue peer range is `^3.3.0` (also for `@stramien/charts/vue`). Besides the locked React 19 and Vue 3.5, CI runs the adapter and chart tests on the latest React 18 and Vue 3.3, and builds an app on the lowest Angular major of the `@stramien/angular` peer range.
 
 ## Features
 
-- **Built-in Column Types, Sparklines & Row Actions:** Reusable `columnTypes` registry (`type: 'currency'` or `type: [...]`) plus tree-shakeable zero-dependency presets: `currencyColumn` (including accounting notation & sign coloring), `percentColumn`, `barColumn` (accessible threshold progress bars), `badgeColumn` (tones from a value map or a function), `booleanColumn`, `sparklineColumn` (inline SVG area/line/bar charts with trend coloring), `imageColumn` (lazy thumbnails with placeholders), `ratingColumn` (stars with review counts), `relativeTimeColumn` ("5 minutes ago" in any locale, kept current), `actionsColumn` (icon/text row action buttons with per-row disabled/hidden state), and `createBuiltInColumnTypes()`.
+- **Built-in Column Types, Sparklines & Row Actions:** Reusable `columnTypes` registry (`type: 'currency'` or `type: [...]`) plus tree-shakeable zero-dependency presets: `currencyColumn` (including accounting notation & sign coloring), `percentColumn`, `numberColumn` (decimals, locale and grouping), `barColumn` (accessible threshold progress bars), `badgeColumn` (tones from a value map or a function), `booleanColumn`, `sparklineColumn` (inline SVG area/line/bar charts with trend coloring), `imageColumn` (lazy thumbnails with placeholders), `ratingColumn` (stars with review counts), `relativeTimeColumn` ("5 minutes ago" in any locale, kept current), `actionsColumn` (icon/text row action buttons with per-row disabled/hidden state), and `createBuiltInColumnTypes()`.
 - **Integrated & Companion Charts (`@stramien/charts`):** Optional zero-dependency SVG charts (`column`, `bar`, `line`, `area`, `pie`, `donut`, `scatter`) via `gridCharts()` ("Chart selection" context menu + resizable docked panel) and `createChart()` / framework wrappers (`@stramien/charts/react`, `@stramien/charts/vue`, `@stramien/angular/charts`) with live filtering, click-to-filter, and SVG/PNG export.
 - **Built-in Global Search:** One toolbar search box to filter across all searchable fields (multi-term, case- & diacritic-insensitive, debounced, with result count, clear button, `Escape` to clear, and per-column `searchable` / `getQuickFilterText` controls).
 - **Text Wrap & Auto Row Height:** Per-column `wrapText: true` and `autoHeight: true` (plus grid-level defaults) with synchronized row height measurement across pinned-left, center, and pinned-right zones.
@@ -50,14 +52,14 @@ Try all four identical interactive playgrounds directly on GitHub Pages. Each ha
 - **Gallery View & Filter Sidebar:** switch between a table and a gallery of cards (`layout`, `layoutToggle`), and filter from a shop-style sidebar with counts per value (`filterPanel`).
 - **Drag to Reorder, Cards on Phones, Instant Grids:** drag rows by a grip (or Alt+↑/↓), show rows as cards on narrow screens (`cardLayout`), and leave out `columnDefs` to have the grid pick typed columns from any JSON.
 - **Cursor Pagination:** `serverSideDatasource: { getRowsAfter({ cursor }) }` for APIs that page with cursors, with infinite scroll, retry and a fresh start on sort or search.
-- **Row Styles, Tooltips & Context Menu:** color rows from their data with `getRowClass` / `rowClassRules`, show the full text of cut-off cells on hover (or your own `tooltip` per column), and a keyboard-accessible right-click menu (`contextMenu`) with Copy, Copy with headers, Export CSV and items of your own (`getContextMenuItems`).
+- **Row Styles, Tooltips & Context Menu:** color rows from their data with `getRowClass` / `rowClassRules`, show the full text of cut-off cells on hover (or your own `tooltip` per column), and a keyboard-accessible right-click menu (`contextMenu`) with Copy, Copy with headers, Export all rows as CSV and items of your own (`getContextMenuItems`).
 - **CSV and Excel Export & Clipboard Copy:** RFC-4180 `api.exportDataAsCsv()` / `api.getDataAsCsv()`, Excel `.xlsx` files with typed numbers and dates, merged group headers and filter buttons (`api.exportDataAsExcel()`, no dependencies), toolbar **Export CSV** and **Export Excel** buttons, and `Cmd/Ctrl+C` TSV clipboard copy.
 - **Server-Side / Async Data Source:** `rowModelType: 'serverSide'` + `serverSideDatasource` with `AbortSignal` cancellation, non-disruptive loading bar, and retryable error overlay.
 - **Sorting, Column Filtering, Pagination, Column Interactions & Row Selection:** Multi-sort, row numbers, column spanning (`colSpan`), find (highlight matches and step through them), a fill handle, `text`/`number`/`date`/`set` filters (text, number and date with an optional second AND/OR condition) + floating filters, a custom external filter, pagination bar, drag resize/reorder/pinning, single/multi/Shift-range selection, Light/Dark/Compact themes, and WAI-ARIA keyboard navigation.
 
 ## Quick Start (Monorepo)
 
-Requires **Node.js >= 20** and **pnpm 10+**.
+Requires **Node.js 22.22.3+, 24.15+ or 26+** (what the Angular 22 CLI and ng-packagr 22 accept) and **pnpm 10+**. CI builds and tests on Node 22 and 24.
 
 ```bash
 pnpm install
@@ -70,7 +72,7 @@ pnpm test
 All four playgrounds (`apps/demo-angular`, `apps/demo-react`, `apps/demo-vue`, `apps/demo-vanilla`) implement the exact same feature set for side-by-side parity:
 
 ```bash
-pnpm dev:angular   # Angular 19 (Signals + Zoneless) demo on http://localhost:4200
+pnpm dev:angular   # Angular 22 (Signals + Zoneless) demo on http://localhost:4200
 pnpm dev:react     # React 19 demo on http://localhost:5173
 pnpm dev:vue       # Vue 3 demo on http://localhost:5174
 pnpm dev:vanilla   # Vanilla TypeScript demo
@@ -78,7 +80,7 @@ pnpm dev:vanilla   # Vanilla TypeScript demo
 
 ## Usage
 
-### Angular (v18+, Signals & Zoneless)
+### Angular (v18 to v22, Signals & Zoneless)
 
 Add the stylesheet once in your global `styles.css`:
 
@@ -181,7 +183,7 @@ export function EmployeesTable({ rows }: { rows: Employee[] }) {
 }
 ```
 
-### Vue 3 (Composition API + Scoped Slots)
+### Vue 3.3+ (Composition API + Scoped Slots)
 
 ```vue
 <script setup lang="ts">
@@ -236,6 +238,40 @@ const grid = createGrid(document.getElementById('grid')!, {
 });
 ```
 
+## ESM Only
+
+The packages ship as ES modules only. There is no CommonJS build: the export maps have `types`, `import` and `default` conditions and no `require` condition (`@stramien/angular`, built by ng-packagr, has `types` and `default`). Vite, webpack 5, Next.js and the Angular CLI load them without any setup, and Node 22.12 and later can also `require()` them.
+
+Vitest works out of the box. Jest does not: it runs tests as CommonJS and leaves `node_modules` untransformed, so the first test stops with `Must use import to load ES Module`. There are two ways around that.
+
+The first is to run Jest in ESM mode. Start it with `NODE_OPTIONS=--experimental-vm-modules npx jest` and write the tests with `import` (`.mjs` files, or `.js` files in a package with `"type": "module"`). TypeScript tests also need ESM output from their transform, such as ts-jest's `useESM` option; see Jest's [ECMAScript Modules](https://jestjs.io/docs/ecmascript-modules) page.
+
+The second is to have Babel turn the Stramien packages into CommonJS. Stop Jest from skipping `@stramien/*` in `node_modules` and transform their `.js` and `.mjs` files with `babel-jest`:
+
+```js
+// jest.config.cjs
+module.exports = {
+  testEnvironment: 'jsdom',
+  transform: {
+    '^.+\\.m?js$': 'babel-jest',
+    // plus your TypeScript transform, e.g. '^.+\\.tsx?$': 'ts-jest'
+  },
+  // Works for npm and Yarn (node_modules/@stramien/...) and pnpm (node_modules/.pnpm/@stramien+...)
+  transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm/)?@stramien)'],
+  // Jest cannot parse CSS, so map `import '@stramien/core/styles.css'` to an empty module
+  moduleNameMapper: { '\\.css$': '<rootDir>/style-stub.cjs' },
+};
+```
+
+```js
+// babel.config.cjs: a project-wide config, because .babelrc files do not apply to node_modules
+module.exports = {
+  presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+};
+```
+
+`style-stub.cjs` holds one line, `module.exports = {};`. ESM mode needs the same `moduleNameMapper` entry if your tests import the stylesheet. Presets that set their own `transformIgnorePatterns`, such as `jest-preset-angular`, need `@stramien` added to the exceptions in their pattern.
+
 ## Documentation
 
 | Guide | Contents |
@@ -248,7 +284,12 @@ const grid = createGrid(document.getElementById('grid')!, {
 
 ## Theming
 
-Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and customize any `--st-*` CSS custom property or toggle `theme="auto" | "light" | "dark"` and `density="default" | "compact"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./docs/theming.md) for the full token reference.
+Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and customize any `--st-*` CSS custom property or toggle `theme="auto" | "light" | "dark"` and `density="default" | "compact" | "comfortable"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./docs/theming.md) for the full token reference.
+
+## Limitations
+
+- **Right-to-left layouts** (`dir="rtl"`) are not supported yet.
+- **Printing** prints the rows the grid has rendered (those in view plus a few around them), in the light palette and without the toolbar and pager. Use CSV or Excel export for the full data. See [Printing](./docs/theming.md#printing).
 
 ## Contributing
 

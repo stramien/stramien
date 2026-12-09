@@ -79,10 +79,10 @@ describe('fitColumns', () => {
     expect(widths(api)).toEqual([200, 400, 200]);
   });
 
-  it('never goes below minWidth: the grid scrolls instead', () => {
+  it('never goes below the defined widths: the grid scrolls instead', () => {
     surface = 150;
     const api = grid({ defaultColDef: { minWidth: 80 } });
-    expect(widths(api)).toEqual([80, 80, 80]);
+    expect(widths(api)).toEqual([100, 200, 100]);
   });
 
   it('can be switched on and off at runtime', () => {
@@ -120,5 +120,73 @@ describe('flex', () => {
     const w = widths(api);
     expect(w[0]).toBe(101);
     expect(w[1]! + w[2]!).toBe(699);
+  });
+});
+
+describe('row-drag grip columns', () => {
+  const grip = { colId: 'drag', rowDrag: true, headerName: '', width: 44 } as const;
+
+  it('keeps its width when the columns are sized to fit', () => {
+    const api = grid({
+      fitColumns: false,
+      columnDefs: [grip, { field: 'a', width: 100 }, { field: 'b', width: 300 }],
+    });
+    api.sizeColumnsToFit();
+    const w = widths(api);
+    expect(w[0]).toBe(44);
+    expect(w[1]! + w[2]!).toBe(800 - 44);
+    expect(w[2]).toBe(w[1]! * 3);
+  });
+
+  it('is not sortable unless the column asks for it', () => {
+    const ctrl = new ColumnController<Row>();
+    ctrl.setColumnDefs([grip, { field: 'a' }]);
+    expect(ctrl.getAllColumns().map((c) => c.sortable)).toEqual([false, true]);
+    ctrl.setColumnDefs([{ ...grip, sortable: true }]);
+    expect(ctrl.getAllColumns()[0]!.sortable).toBe(true);
+  });
+
+  it('stays unsortable under a defaultColDef that makes columns sortable', () => {
+    const api = grid({
+      fitColumns: false,
+      defaultColDef: { sortable: true },
+      columnDefs: [grip, { field: 'a' }],
+    });
+    expect(api.getColumns().map((c) => c.sortable)).toEqual([false, true]);
+    const host = hosts[hosts.length - 1]!;
+    const header = host.querySelector('[role="columnheader"][data-st-col-id="drag"]');
+    expect(header?.querySelector('.st-header-sort-btn')).toBeNull();
+  });
+});
+
+describe('a column with an empty header', () => {
+  it('still names its column menu for screen readers, from its field', () => {
+    grid({
+      fitColumns: false,
+      columnDefs: [{ field: 'a', headerName: '' }, { field: 'b' }],
+    });
+    const host = hosts[hosts.length - 1]!;
+    const header = host.querySelector<HTMLElement>('[role="columnheader"][data-st-col-id="a"]')!;
+    expect(header.querySelector('.st-header-label')!.textContent).toBe('');
+    expect(header.getAttribute('aria-label')).toBe('A');
+    const menuBtn = header.querySelector<HTMLButtonElement>('.st-menu-btn')!;
+    expect(menuBtn.getAttribute('aria-label')).toBe('Column actions for A');
+    menuBtn.click();
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu?.getAttribute('aria-label')).toBe('Column actions for A');
+  });
+
+  it('falls back to the column id when there is no field', () => {
+    grid({
+      fitColumns: false,
+      columnDefs: [{ colId: 'tools', headerName: '', valueGetter: () => 1 }, { field: 'b' }],
+    });
+    const host = hosts[hosts.length - 1]!;
+    const header = host.querySelector<HTMLElement>(
+      '[role="columnheader"][data-st-col-id="tools"]',
+    )!;
+    expect(header.querySelector('.st-menu-btn')!.getAttribute('aria-label')).toBe(
+      'Column actions for tools',
+    );
   });
 });

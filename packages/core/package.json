@@ -36,11 +36,23 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./locales": {
       "types": "./dist/locales.d.ts",
-      "import": "./dist/locales.js"
+      "import": "./dist/locales.js",
+      "default": "./dist/locales.js"
+    },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js",
+      "default": "./dist/internal.js"
+    },
+    "./modular": {
+      "types": "./dist/modular.d.ts",
+      "import": "./dist/modular.js",
+      "default": "./dist/modular.js"
     },
     "./styles.css": "./dist/styles.css",
     "./reset-guard.css": "./dist/reset-guard.css"
@@ -51,7 +63,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/locales.ts --format esm --dts --clean --sourcemap && node -e \"const fs=require('fs'); fs.copyFileSync('src/styles/st-grid.css', 'dist/styles.css'); fs.copyFileSync('src/styles/reset-guard.css', 'dist/reset-guard.css');\"",
+    "build": "tsup src/index.ts src/locales.ts src/internal.ts src/modular.ts --format esm --dts --clean --sourcemap && node -e \"const fs=require('fs'); fs.copyFileSync('src/styles/st-grid.css', 'dist/styles.css'); fs.copyFileSync('src/styles/reset-guard.css', 'dist/reset-guard.css');\"",
     "typecheck": "tsc --noEmit"
   }
 }

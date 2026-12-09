@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridOptions, type RowDragEndEvent } from '../src/index.js';
+import type { GridOptions, RowDragEndEvent } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Task = { id: number; title: string; points: number };
 
@@ -15,7 +16,6 @@ if (typeof PointerEvent === 'undefined') {
   (globalThis as { PointerEvent?: unknown }).PointerEvent = class extends MouseEvent {};
 }
 
-let hosts: HTMLElement[] = [];
 let frames: FrameRequestCallback[] = [];
 
 beforeEach(() => {
@@ -37,17 +37,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(options: Partial<GridOptions<Task>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
   const events: RowDragEndEvent<Task>[] = [];
-  const api = createGrid<Task>(el, {
+  const { el, api } = mountGrid<Task>({
     rowData: tasks(),
     getRowId: ({ data }) => String(data.id),
     columnDefs: [

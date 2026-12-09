@@ -1,5 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { type ColDef, createGrid, type GridOptions } from '../src/index.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ColDef, GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = Record<string, string | number>;
 
@@ -22,12 +23,6 @@ afterAll(() => {
   }
 });
 
-let hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const h of hosts) h.remove();
-  hosts = [];
-});
-
 function rows(n: number): Row[] {
   return Array.from({ length: n }, (_, r) => {
     const row: Row = { id: `r${r}` };
@@ -37,10 +32,7 @@ function rows(n: number): Row[] {
 }
 
 function setup(options: Partial<GridOptions<Row>> = {}, colOverrides: Partial<ColDef<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: rows(5),
     columnDefs: Array.from({ length: COLS }, (_, c) => ({
       field: `c${c}`,
@@ -187,5 +179,33 @@ describe('column virtualization', () => {
     const { api, renderedCols } = setup();
     api.autoSizeAllColumns();
     expect(renderedCols().length).toBeLessThan(COLS);
+  });
+
+  it('destroys a component mounted in a cell that scrolled in when its row leaves', () => {
+    const FW = { fw: true };
+    const live = new Set<string>();
+    const { api, scrollTo } = setup(
+      {
+        componentMountAdapter: {
+          canMount: (r) => r === FW,
+          mount: (_el, _r, p) => {
+            const key = `${p.node.id}:${p.colDef.field}`;
+            live.add(key);
+            return { destroy: () => live.delete(key) };
+          },
+        },
+      },
+      { cellRenderer: FW as never },
+    );
+    expect(live.has('r0:c15')).toBe(false);
+    scrollTo(1500);
+    expect(live.has('r0:c15')).toBe(true);
+
+    // r0 leaves the rendered rows: every component of its cells goes with it
+    api.setQuickFilter('1:');
+    expect([...live].filter((k) => k.startsWith('r0:'))).toEqual([]);
+    expect(live.has('r1:c15')).toBe(true);
+    api.destroy();
+    expect(live.size).toBe(0);
   });
 });

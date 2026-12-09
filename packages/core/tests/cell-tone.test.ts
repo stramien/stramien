@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { createGrid, type GridOptions, toneColumn } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import { type GridOptions, toneColumn } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Device = { id: number; name: string; battery: number; margin: number; state: string };
 
@@ -9,17 +10,8 @@ const devices = (): Device[] => [
   { id: 3, name: 'Sensor C', battery: 80, margin: 340, state: 'idle' },
 ];
 
-let hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
-});
-
 function setup(options: Partial<GridOptions<Device>>) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Device>(el, {
+  const { el, api } = mountGrid<Device>({
     rowData: devices(),
     getRowId: ({ data }) => String(data.id),
     columnDefs: [],

@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  type ColDef,
-  ColumnController,
-  filterRowNodes,
-  type GridApi,
-  type RowNode,
-  sortRowNodes,
-} from '../src/index.js';
+import { type ColDef, filterRowNodes, type GridApi, type RowNode } from '../src/index.js';
+import { ColumnController, sortRowNodes } from '../src/internal.js';
 
 interface Person {
   id: number;

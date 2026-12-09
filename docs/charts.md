@@ -101,6 +101,8 @@ import { StramienChart } from '@stramien/charts/vue';
 </template>
 ```
 
+The Vue and React components pass the chart only the props that changed. An array with the same items, such as the inline `:values` above, or a new `@datum-click` listener is no change, so a parent that renders again for something else does not make the chart read its data and draw again.
+
 ### Angular (`@stramien/angular/charts`)
 
 ```ts
@@ -131,9 +133,9 @@ import { StramienChartComponent } from '@stramien/angular/charts';
 | `category` | `string` | first text column | Column id or field to plot by. |
 | `values` | `Array<string \| ChartSeriesDef>` | see below | The columns to plot. For `scatter` the first is X and the second Y. |
 | `xField` / `yField` / `sizeField` | `string` | | Columns of a `scatter` chart: X, Y and the size of the points. |
-| `stacked` | `boolean` | `false` | Stack the series of a `column`, `bar` or `area` chart. |
+| `stacked` | `boolean` | `false` | Stack the series of a `column`, `bar` or `area` chart. Positive values stack up from zero and negative values down from it. |
 | `aggFunc` | `'sum' \| 'avg' \| 'min' \| 'max' \| 'count' \| 'none'` | the column's `aggFunc`, else `'sum'` | How rows with the same category become one value. |
-| `maxSlices` | `number` | `8` | Slices of a `pie` or `donut` before the rest becomes "Other". |
+| `maxSlices` | `number` | `8` | Slices of a `pie` or `donut` before the rest becomes "Other" (its datum has `isOther: true`). At most `8`, the number of series colors, so no two slices share a color. "Other" is drawn in the neutral `--st-chart-other`. |
 | `title` / `subtitle` | `string` | | Shown above the chart, and in exported images. |
 | `legend` | `boolean` | on with several series, and for pie and donut | |
 | `gridlines` | `boolean` | `true` | |
@@ -141,7 +143,7 @@ import { StramienChartComponent } from '@stramien/angular/charts';
 | `height` | `number` | height of the container, else `240` | In pixels. |
 | `theme` | `'auto' \| 'light' \| 'dark' \| 'inherit'` | the grid's theme | For a chart outside a grid. |
 | `clickAction` | `'none' \| 'filter' \| 'select'` | `'none'` | What a click (or Enter) on a bar, slice or point does to the grid. See [Clicking a chart](#clicking-a-chart). |
-| `onDatumClick` | `(event) => void` | | Called with `{ datum, chart, event }` for a click or Enter on a bar, slice or point. `datum` has the category, value, the rows behind it (`rows`, `rowIds`) and more. |
+| `onDatumClick` | `(event) => void` | | Called with `{ datum, chart, event }` for a click or Enter on a bar, slice or point. `datum` has the category, value, the rows behind it (`rows`, `rowIds`) and more; `isOther` is `true` on the "Other" slice of a pie or donut. |
 | `ariaLabel` | `string` | the title | Name of the chart for screen readers. |
 | `emptyMessage` | `string` | "No numeric data to plot" | |
 | `localeText` | `Partial<ChartLocaleText>` | | Replaces chart texts. See [Translations](#translations). |
@@ -151,6 +153,14 @@ A chart instance has `update(options)`, `refresh()`, `exportSvg(fileName?)`, `ex
 ### Which columns a chart plots
 
 Without `values`, a chart plots the numeric columns of the grid (not a column named `id`), up to six. It leaves out columns on a very different scale from the first one, more than twenty times larger or smaller: revenue in the hundreds of thousands and a score from 1 to 10 share one axis, and the score would be a flat line at the bottom. Name the columns in `values` to plot them whatever their scale. A chart of a cell range plots the numeric columns in the range, up to six.
+
+When a category holds several rows (a grouped grid, or a region that appears on many rows), the chart draws one combined value a category, and its own pick follows each column's `aggFunc`:
+
+- When some columns add up (`aggFunc: 'sum'` or `'count'`), it plots only those. A column without an `aggFunc` would be summed, and a total of unit prices means nothing; an `avg` column, such as a margin, would be a flat line next to totals.
+- The yardstick for the scale is the largest of those columns, judged on the totals the chart draws, not on single rows. On the Sales showcase, grouped by region, that is Revenue; Units (a hundred times smaller) are left out.
+- Without any column that adds up, it plots the columns with an `aggFunc`, and without any `aggFunc` at all, every numeric column, summed.
+
+A chart-wide `aggFunc` (or the panel's aggregation) changes the values drawn and their scale, not which columns count as measures. A scatter chart plots a point a row and keeps the rule of the first column. Name the columns in `values` (or pick them in the panel) to plot an average or a price anyway.
 
 A value can be a column id or an object:
 
@@ -177,7 +187,7 @@ A category column with `dataType: 'date'` is plotted in time order, whatever the
 
 ### Clicking a chart
 
-With `clickAction: 'filter'`, a click on a bar, slice or point filters the grid to that category, using the column's own filter (set, text or date). The chart keeps showing the other categories with the chosen one highlighted. A second click on it clears the filter. A date category filters to its first and last day with an "in range" date filter: one day, or a whole month or year when the column's `valueFormatter` groups dates that way. Labels whose days interleave, such as weekdays or hours, filter by the label instead. The bar of empty cells (labelled —) filters to the blanks. The "Other" slice of a pie or donut does not filter.
+With `clickAction: 'filter'`, a click on a bar, slice or point filters the grid to that category, using the column's own filter (set, text or date). The chart keeps showing the other categories with the chosen one highlighted. A second click on it clears the filter. A date category filters to its first and last day with an "in range" date filter: one day, or a whole month or year when the column's `valueFormatter` groups dates that way. Labels whose days interleave, such as weekdays or hours, filter by the label instead. The bar of empty cells (labelled —) filters to the blanks. The "Other" slice of a pie or donut does not filter. A real category with the same text does.
 
 With `clickAction: 'select'`, a click selects the rows behind the bar, slice or point, and fires `selectionChanged` once. A second click clears the selection. The grid needs `rowSelection`.
 
@@ -187,7 +197,7 @@ A scatter chart draws a point for each row, at the values of `xField` and `yFiel
 
 ### Large data
 
-Rows with the same category are aggregated, so a chart of 100,000 rows by region is a handful of bars. A chart with more categories than fit draws a sample: at most 300 bars, or 1,200 points of a line, area or scatter chart. The sample keeps the lowest and highest values of each stretch, so the shape stays. The chart then says "Showing 300 of 12,000 points" below the plot, and in an exported image.
+Rows with the same category are aggregated, so a chart of 100,000 rows by region is a handful of bars. A chart with more categories than fit draws a sample: at most 300 bars, or 1,200 points of a line, area or scatter chart. The sample of a line or area chart keeps the lowest and highest values of each stretch, so the shape stays. The sample of a scatter chart spreads evenly over the rows and always keeps the points with the lowest and highest X and Y, so outliers stay. Rows without an X or a Y are not counted as points. The chart then says "Showing 300 of 12,000 points" below the plot, and in an exported image.
 
 ## The chart panel (`gridCharts`)
 
@@ -199,16 +209,18 @@ Rows with the same category are aggregated, so a chart of 100,000 rows by region
 | `defaultType` | `ChartType` | `'column'` | |
 | `allowedTypes` | `ChartType[]` | all seven | The types in the switcher, in this order. |
 | `fallbackScope` | `'filtered' \| 'displayed' \| 'all' \| 'selected'` | `'filtered'` | The rows to plot when no block of cells is selected. |
-| `panelSize` | `number` | `260` (bottom), `380` (right) | Height or width in pixels. The user can drag the edge. |
+| `panelSize` | `number` | `260` (bottom), `380` (right) | Height or width in pixels. The user can drag the edge. Without it, a bottom panel takes at most 45% of the grid's height (not below 170px), so that rows stay in sight; a grid with `heightMode: 'content'` keeps 260px. |
 | `toolbarButton` | `boolean` | `false` | A Chart button in the grid's toolbar. |
 | `contextMenu` | `boolean` | `true` | Add "Chart selection" to the context menu. See [Context menu](#context-menu). |
 | `contextMenuLabel` | `string` | "Chart selection" | |
 | `columnPicker` | `boolean` | `true` | Show the Category, Values and Combine rows pickers. |
 | `clickAction` | `'none' \| 'filter' \| 'select'` | `'none'` | As for a chart. |
-| `chartOptions` | object | | For the chart in the panel: `category` and `values` (the columns it starts with), `stacked` (the starting state of the Stacked button), `aggFunc`, `maxSlices`, `gridlines`, `dataLabels` and `onDatumClick`. |
+| `chartOptions` | object | | For the chart in the panel: `category` and `values` (the columns it starts with), `stacked` (the starting state of the Stacked button), `aggFunc`, `maxSlices`, `title`, `subtitle`, `gridlines`, `dataLabels` and `onDatumClick`. |
 | `localeText` | `Partial<ChartLocaleText>` | | Replaces chart texts. |
 
 Options passed with `gridCharts()` are declarative: pass the plugin again with other options (as a framework does on every render) and the panel follows. An option you no longer pass goes back to its default. What the user did in the meantime, such as resizing the panel or closing it, stays.
+
+A new function alone, such as an inline `onOpenChange`, `chartOptions.onDatumClick`, or a `valueFormatter` or `valueGetter` in `chartOptions.values`, is no change either: the panel calls the latest one, without drawing the chart again. What the chart already drew with an earlier function stays until it draws again, when the data or another option changes: labels from an earlier `valueFormatter`, and also the plotted values from an earlier `valueGetter`. A `valueGetter` that now returns other values for the same rows does not redraw the chart by itself; to show them at once, call `update()` on the handle of `attachGridCharts()`, which always draws the chart anew.
 
 `attachGridCharts(api, options)` returns a handle:
 
@@ -229,7 +241,7 @@ A **Combine rows** select says how the rows of a category are combined: Sum, Ave
 
 ### Context menu
 
-`gridCharts()` adds "Chart selection" after the grid's own menu items, or after the items of your `getContextMenuItems`. On a grid without `contextMenu` this turns the menu on, with Copy, Copy with headers and Export CSV above the chart item. To keep the grid without a menu, pass `gridCharts({ contextMenu: false, toolbarButton: true })`. The grid's `contextMenu: false` also keeps the item out, and so does a `getContextMenuItems` that returns no items for a cell.
+`gridCharts()` adds "Chart selection" after the grid's own menu items, or after the items of your `getContextMenuItems`. On a grid without `contextMenu` this turns the menu on, with Copy, Copy with headers and Export all rows as CSV above the chart item. To keep the grid without a menu, pass `gridCharts({ contextMenu: false, toolbarButton: true })`. The grid's `contextMenu: false` also keeps the item out, and so does a `getContextMenuItems` that returns no items for a cell.
 
 ### Server-side rows
 
@@ -261,4 +273,19 @@ gridCharts({ localeText: { chartStacked: 'Staplad', chartClose: 'Stäng diagramm
 
 ## Theming
 
-Charts use the grid's `--st-*` variables, so they follow the light, dark and custom themes. Series colors are `--st-chart-1` to `--st-chart-8`; `--st-chart-1` defaults to `--st-accent`.
+Charts use the grid's `--st-*` variables, so they follow the light, dark and custom themes. Series colors are `--st-chart-1` to `--st-chart-8`, and the "Other" slice of a pie or donut is `--st-chart-other`, a neutral gray. The default palette has a light and a dark value for each slot (`--st-chart-1-light`, `--st-chart-1-dark` and so on), and neighboring slots differ in hue and lightness. Slots 1 to 6, the ones most charts use, also stay apart for color-blind readers; slot 7 (violet) is close to slot 1 (blue) for them. In a line chart the lines also differ in pattern: series 1 is solid and series 2 to 8 each have their own dash pattern, which the legend shows as well.
+
+The series colors do not follow `--st-accent`, so a theme accent never lands on the same color as one of the slots. A theme that wants its accent as the first series, or its own palette, sets the slots on `.st-chart`:
+
+```css
+.my-theme .st-chart {
+  --st-chart-1: var(--st-accent);
+  --st-chart-2: #b45309;
+}
+```
+
+To change one slot in light and dark mode at once, set its `-light` and `-dark` values instead. Browsers without `light-dark()` get the light values, or the dark ones when the system is in dark mode.
+
+There are 8 series colors. A column, bar or line chart with more than 8 series reuses them from the start (series 9 has the color of series 1), so give such series their own `color`, or chart fewer at a time. A pie or donut never shows more than 8 slices.
+
+Chart styles are in cascade layers, like the grid's. A reset outside a layer (Tailwind CSS 3's preflight, normalize.css) beats them and strips the frame and legend pills of a chart outside a grid. Import `@stramien/core/reset-guard.css` right after the reset and before your own CSS; it guards standalone charts and the chart panel as well as the grid. See [Tailwind CSS 3 and other resets outside a layer](./theming.md#tailwind-css-3-and-other-resets-outside-a-layer). A reset in a layer (Tailwind CSS 4) needs only the [layer order](./theming.md#using-stramien-with-tailwind-css-or-another-css-reset).

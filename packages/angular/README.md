@@ -1,6 +1,6 @@
 # @stramien/angular
 
-Modern Angular (v18+, standalone, Signals, zoneless-ready) adapter for [Stramien](https://github.com/stramien/stramien).
+Modern Angular (v18 to v22, standalone, Signals, zoneless-ready) adapter for [Stramien](https://github.com/stramien/stramien).
 
 ## Install
 
@@ -77,6 +77,34 @@ A component used as `cellRenderer` receives the cell parameters as `params`, dec
 either as an input (`params = input<CellRendererParams<Row>>()`) or as a plain field.
 
 See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
+
+## Smaller bundles
+
+`StramienGridComponent` from `@stramien/angular` includes every grid feature. `StramienGridComponent` from `@stramien/angular/modular` is the same component with a `modules` input: it includes only the feature modules you pass, and your bundler leaves the rest out. Import the directives (`StCellDirective`, ...) from the same entry.
+
+```ts
+import { Component } from '@angular/core';
+import {
+  cellEditingModule,
+  paginationModule,
+  StCellDirective,
+  StramienGridComponent,
+} from '@stramien/angular/modular';
+
+@Component({
+  selector: 'app-orders',
+  imports: [StramienGridComponent, StCellDirective],
+  template: `<stramien-grid [rowData]="rows" [columnDefs]="columns" [pagination]="true" [modules]="modules" />`,
+})
+export class OrdersComponent {
+  readonly modules = [cellEditingModule, paginationModule];
+  // ...
+}
+```
+
+The modular entry also exports everything `@stramien/core/modular` exports: the 18 modules, `createGridCore`, and the types and helpers. See [Smaller bundles](../core/README.md#smaller-bundles) in the core README for what each module adds and what works without any.
+
+`modules` is read once, when the grid is created. To switch modules, create the component again (for example inside `@if`).
 
 ## License
 

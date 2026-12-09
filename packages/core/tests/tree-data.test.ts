@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrid, type TreeNodeToggledEvent } from '../src/index.js';
+import { type Device, devices, grid } from './fixtures/device-tree.js';
 
 interface OrgPerson {
   id: string;
@@ -416,6 +417,95 @@ describe('Tree Data (hierarchical rows)', () => {
 
     const listener = vi.fn();
     api.on('treeNodeToggled', listener);
+    api.destroy();
+  });
+});
+
+describe('tree toggle accessible name', () => {
+  it('uses the displayed value for real rows and the path segment for group rows', () => {
+    const { api, cell } = grid();
+    expect(
+      cell('o1', 'name')!.querySelector('.st-tree-toggle-btn')!.getAttribute('aria-label'),
+    ).toBe('Toggle Anouk Mulder');
+    expect(
+      cell(':g', 'name')!.querySelector('.st-tree-toggle-btn')!.getAttribute('aria-label'),
+    ).toBe('Toggle g');
+    api.destroy();
+  });
+
+  it('can be configured', () => {
+    const { api, cell } = grid({
+      treeToggleLabel: ({ label, expanded }) => `${expanded ? 'Collapse' : 'Expand'} ${label}`,
+    });
+    expect(
+      cell('o1', 'name')!.querySelector('.st-tree-toggle-btn')!.getAttribute('aria-label'),
+    ).toBe('Collapse Anouk Mulder');
+    api.destroy();
+  });
+});
+
+describe('tree group aggregates', () => {
+  it('re-render when rowData is replaced with new objects', () => {
+    const { api, cell } = grid();
+    expect(cell(':g', 'drift')!.textContent).toBe('1');
+    const next = devices();
+    next[3]!.drift = 0;
+    api.updateOptions({ rowData: next });
+    expect(cell(':g', 'drift')!.textContent).toBe('0');
+    api.destroy();
+  });
+});
+
+describe('tree group aggregates, other changes', () => {
+  it('follow removed and added rows, edits and transactions', () => {
+    const { api, cell } = grid();
+    expect(cell(':o1', 'drift')).toBeNull(); // o1 is a real row, not a group
+    expect(cell(':g', 'drift')!.textContent).toBe('1');
+    // applyTransaction update
+    api.applyTransaction({ update: [{ ...devices()[3]!, drift: 3 }] });
+    expect(cell(':g', 'drift')!.textContent).toBe('3');
+    // add a row under the same group
+    api.applyTransaction({
+      add: [
+        { id: 'd4', path: ['g', 'd4'], name: 'X', devId: '', type: 'Phone', battery: 1, drift: 2 },
+      ],
+    });
+    expect(cell(':g', 'drift')!.textContent).toBe('5');
+    // remove it again
+    api.applyTransaction({ remove: [{ id: 'd4' } as Device] });
+    expect(cell(':g', 'drift')!.textContent).toBe('3');
+    // rowData with one row fewer
+    api.updateOptions({
+      rowData: devices()
+        .filter((d) => d.id !== 'd3')
+        .concat([
+          {
+            id: 'd5',
+            path: ['g', 'd5'],
+            name: 'Y',
+            devId: '',
+            type: 'Phone',
+            battery: 1,
+            drift: 7,
+          },
+        ]),
+    });
+    expect(cell(':g', 'drift')!.textContent).toBe('7');
+    api.destroy();
+  });
+
+  it('follow an edit of a leaf', () => {
+    const { api, cell } = grid({
+      columnDefs: [
+        { field: 'name' },
+        { field: 'drift', aggFunc: 'sum', editable: true, dataType: 'number' },
+      ],
+    });
+    api.startEditingCell({ rowId: 'd3', colId: 'drift' });
+    const input = cell('d3', 'drift')!.querySelector<HTMLInputElement>('input')!;
+    input.value = '4';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(cell(':g', 'drift')!.textContent).toBe('4');
     api.destroy();
   });
 });

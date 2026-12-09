@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { type ColDef, createGrid, inferColumnDefs } from '../src/index.js';
+import { type ColDef, type ColumnDefItem, createGrid, inferColumnDefs } from '../src/index.js';
 
 let hosts: HTMLElement[] = [];
 afterEach(() => {
@@ -23,8 +23,8 @@ const sample = () =>
     notes: i === 3 ? null : `note ${i}`,
   }));
 
-const byField = (defs: ReturnType<typeof inferColumnDefs>) =>
-  Object.fromEntries(defs.map((d) => [(d as ColDef).field, d as ColDef]));
+const byField = <T>(defs: ColumnDefItem<T>[]) =>
+  Object.fromEntries(defs.map((d) => [(d as ColDef<T>).field, d as ColDef<T>]));
 
 describe('inferColumnDefs', () => {
   it('picks a column type from the values', () => {

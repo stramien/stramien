@@ -1,12 +1,21 @@
 import { StramienChart } from '@stramien/charts/react';
 import { type GridApi, type GridDensity, type GridOptions, StramienGrid } from '@stramien/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DEMO_THEME_BASE, type DemoThemeId, getDemoThemeClass } from './demo-data';
+import {
+  DEMO_THEME_BASE,
+  type DemoThemeId,
+  getDemoThemeClass,
+  isDemoNarrow,
+  revealDemoTab,
+  watchDemoNarrow,
+  watchDemoTabOverflow,
+} from './demo-data';
 import {
   type AnyRow,
   INSTANT_SAMPLE,
   parseInstantJson,
   SHOWCASES,
+  showcaseHeightMode,
   showcaseOptions,
   tabFromHash,
 } from './showcases';
@@ -27,25 +36,35 @@ export function useHashTab(): string {
   return tab;
 }
 
+/** Whether the phone layout applies (see `DEMO_NARROW_QUERY`), following screen changes. */
+export function useDemoNarrow(): boolean {
+  const [narrow, setNarrow] = useState(isDemoNarrow);
+  useEffect(() => {
+    setNarrow(isDemoNarrow());
+    return watchDemoNarrow(setNarrow);
+  }, []);
+  return narrow;
+}
+
+/** The demo links; the current one is scrolled into view on narrow screens. */
 export function DemoTabs({ current }: { current: string }) {
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => watchDemoTabOverflow(listRef.current!), []);
+  useEffect(() => revealDemoTab(listRef.current!, current), [current]);
   return (
-    <div className="demo-tabs" role="tablist" aria-label="Demos">
+    <nav ref={listRef} className="demo-tabs" aria-label="Demos">
       {TABS.map((t) => (
-        <button
+        <a
           key={t.id}
           id={`tab-btn-${t.id}`}
-          type="button"
+          href={`#${t.id}`}
           className="demo-tab"
-          role="tab"
-          aria-selected={t.id === current}
-          onClick={() => {
-            window.location.hash = t.id;
-          }}
+          aria-current={t.id === current ? 'page' : undefined}
         >
           {t.title}
-        </button>
+        </a>
       ))}
-    </div>
+    </nav>
   );
 }
 
@@ -54,10 +73,13 @@ export function ShowcasePanel({
   id,
   theme,
   density,
+  narrow,
 }: {
   id: string;
   theme: DemoThemeId;
   density: GridDensity;
+  /** Phone layout: the "try this" list starts closed and the grid takes its rows' height. */
+  narrow: boolean;
 }) {
   const sc = SHOWCASES.find((s) => s.id === id)!;
   const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
@@ -86,15 +108,17 @@ export function ShowcasePanel({
   };
 
   return (
-    <div role="tabpanel" aria-labelledby={`tab-btn-${id}`}>
+    <section aria-labelledby={`tab-btn-${id}`}>
       <div className="demo-showcase-intro">
         <h2>{sc.title}</h2>
-        <p>{sc.tagline}</p>
-        <ul>
-          {sc.tryThis.map((tip) => (
-            <li key={tip}>{tip}</li>
-          ))}
-        </ul>
+        <details className="demo-try" open={!narrow}>
+          <summary>{sc.tagline}</summary>
+          <ul>
+            {sc.tryThis.map((tip) => (
+              <li key={tip}>{tip}</li>
+            ))}
+          </ul>
+        </details>
       </div>
       {id === 'instant' && (
         <div className="demo-instant">
@@ -151,8 +175,14 @@ export function ShowcasePanel({
         className={`demo-showcase-grid${sc.fitContent ? ' demo-showcase-grid-fit' : ''} ${getDemoThemeClass(theme)}`}
       >
         {/* A new key mounts a fresh grid for new instant rows (columns are picked again) */}
-        <StramienGrid key={version} {...options} {...look} onGridReady={onGridReady} />
+        <StramienGrid
+          key={version}
+          {...options}
+          {...look}
+          heightMode={showcaseHeightMode(sc, narrow)}
+          onGridReady={onGridReady}
+        />
       </section>
-    </div>
+    </section>
   );
 }

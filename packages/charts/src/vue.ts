@@ -12,6 +12,7 @@ import {
   watch,
 } from 'vue';
 import { createChart } from './chart.js';
+import { changedOptions } from './option-diff.js';
 import type {
   ChartAggFunc,
   ChartClickAction,
@@ -81,6 +82,10 @@ export const StramienChart = defineComponent({
   setup(props, { emit, expose, attrs }) {
     const hostRef = ref<HTMLDivElement | null>(null);
     let chart: ChartInstance<any> | null = null;
+    /** The options the chart has now. */
+    let applied: ChartOptions<any> = {};
+    // One function for the life of the component: a new inline listener is not a changed option
+    const forwardDatumClick = (e: ChartDatumClickEvent<any>) => emit('datumClick', e);
 
     const snapshotOptions = (): ChartOptions<any> => {
       const rawData = props.data ? props.data.map((r) => unwrapRaw(r)) : undefined;
@@ -108,17 +113,25 @@ export const StramienChart = defineComponent({
         ariaLabel: props.ariaLabel,
         emptyMessage: props.emptyMessage,
         localeText: props.localeText,
-        onDatumClick: props.onDatumClick ? (e) => emit('datumClick', e) : undefined,
+        onDatumClick: props.onDatumClick ? forwardDatumClick : undefined,
       };
     };
 
     onMounted(() => {
       if (!hostRef.value) return;
-      chart = createChart(hostRef.value, snapshotOptions());
+      applied = snapshotOptions();
+      chart = createChart(hostRef.value, applied);
     });
 
+    // Runs on every render of the parent that passes the props again. An inline
+    // `:values="['a']"` is a new array each time: only options that really changed go to the
+    // chart, as each `update()` reads the data again and draws the whole chart anew.
     watch(snapshotOptions, (next) => {
-      chart?.update(next);
+      if (!chart) return;
+      const changes = changedOptions(applied, next);
+      if (!changes) return;
+      applied = next;
+      chart.update(changes);
     });
 
     onBeforeUnmount(() => {

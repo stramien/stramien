@@ -5,15 +5,15 @@ import {
   createComponent,
   Directive,
   inject,
-  provideExperimentalZonelessChangeDetection,
+  provideZonelessChangeDetection,
   TemplateRef,
 } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
 import type { CellEditorComponentParams, CellRendererParams } from '@stramien/core';
 import { describe, expect, it, vi } from 'vitest';
-import { AngularMountAdapter } from '../src/angular-mount-adapter.js';
-import type { StCellTemplateContext } from '../src/st-cell.directive.js';
-import type { StEditorTemplateContext } from '../src/st-editor.directive.js';
+import { AngularMountAdapter } from '../modular/src/angular-mount-adapter.js';
+import type { StCellTemplateContext } from '../modular/src/st-cell.directive.js';
+import type { StEditorTemplateContext } from '../modular/src/st-editor.directive.js';
 
 // Decorators applied by hand: vitest's esbuild does not emit Angular-style decorators
 class PlainFieldCell {
@@ -47,7 +47,7 @@ Component({
 
 async function createAdapter() {
   const app = await createApplication({
-    providers: [provideExperimentalZonelessChangeDetection()],
+    providers: [provideZonelessChangeDetection()],
   });
   const detachView = vi.spyOn(app, 'detachView');
   return { adapter: new AngularMountAdapter(app, app.injector), app, detachView };
@@ -141,7 +141,7 @@ const editorParams = (value: unknown, editorName?: string) => {
       eGridCell: document.createElement('div'),
       setValue,
       stopEditing,
-    } as unknown as CellEditorComponentParams<unknown, never>,
+    } as unknown as CellEditorComponentParams,
     setValue,
   };
 };

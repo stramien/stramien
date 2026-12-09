@@ -14,7 +14,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=20.0.0"
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   },
   "packageManager": "pnpm@10.33.0",
   "scripts": {
@@ -27,7 +27,20 @@
     "build:demos": "pnpm --filter demo-vanilla build && pnpm --filter demo-react build && pnpm --filter demo-vue build && pnpm --filter demo-angular build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "pnpm -r typecheck",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:angular": "pnpm build:core && pnpm build:charts && pnpm build:angular && vitest run packages/angular",
+    "test:coverage": "vitest run --coverage",
+    "coverage:summary": "node scripts/coverage-summary.mjs",
+    "typecheck": "pnpm -r typecheck && pnpm typecheck:tests",
+    "typecheck:tests": "tsc -p tsconfig.test.json",
+    "check:packages": "node scripts/check-packages.mjs",
+    "check:demos": "node scripts/check-demo-copies.mjs",
+    "check:docs": "node scripts/check-api-docs.mjs",
+    "check:file-size": "node scripts/check-file-size.mjs",
+    "changeset": "changeset",
+    "release:version": "changeset version && node scripts/release-versions.mjs sync",
+    "release:check": "node scripts/release-versions.mjs check",
+    "size": "size-limit",
     "lint": "biome check . --error-on-warnings",
     "lint:fix": "biome check --write .",
     "dev:vanilla": "pnpm --filter demo-vanilla dev",
@@ -36,10 +49,18 @@
     "dev:angular": "pnpm --filter demo-angular start"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.0.0",
+    "@changesets/cli": "^3.1.0",
+    "@size-limit/preset-small-lib": "^14.3.0",
+    "@vitest/browser": "3.2.7",
+    "@vitest/coverage-v8": "3.2.7",
     "jsdom": "^26.1.0",
-    "tsup": "^8.5.0",
-    "typescript": "~5.8.3",
+    "playwright": "^1.65.2",
+    "publint": "^0.3.25",
+    "size-limit": "^14.3.0",
+    "tsup": "^9.0.0",
+    "typescript": "~6.0.3",
     "vite": "^6.2.0",
     "vitest": "^3.1.1"
   }

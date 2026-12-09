@@ -1,30 +1,80 @@
 @layer stramien.base, stramien.theme;
 
 @layer stramien.theme {
-  .st-chart,
-  .st-chart-panel {
-    --st-chart-1: var(--st-accent, #2563eb);
-    --st-chart-2: light-dark(#0d9488, #2dd4bf);
-    --st-chart-3: light-dark(#d97706, #fbbf24);
-    --st-chart-4: light-dark(#7c3aed, #c084fc);
-    --st-chart-5: light-dark(#e11d48, #fb7185);
-    --st-chart-6: light-dark(#0284c7, #38bdf8);
-    --st-chart-7: light-dark(#16a34a, #4ade80);
-    --st-chart-8: light-dark(#ea580c, #fb923c);
+  /*
+   * Series colours, as -light/-dark pairs resolved like the grid's tokens: plain light values,
+   * an @media fallback for an OS in dark mode, then light-dark() where the browser has it.
+   * Neighbouring slots differ in hue and lightness; slots 1-6 stay apart for colour-blind readers.
+   * "--st-chart-other" is the neutral grey of the pie's "Other" slice.
+   * Equal specificity throughout (:where()), so the later light-dark() rule always beats the
+   * @media fallback: a theme with color-scheme: only light keeps its light colours.
+   */
+  :where(.st-chart, .st-chart-panel) {
+    --st-chart-1-light: #2563eb;
+    --st-chart-1-dark: #60a5fa;
+    --st-chart-2-light: #d97706;
+    --st-chart-2-dark: #fbbf24;
+    --st-chart-3-light: #0d9488;
+    --st-chart-3-dark: #2dd4bf;
+    --st-chart-4-light: #db2777;
+    --st-chart-4-dark: #ec4899;
+    --st-chart-5-light: #15803d;
+    --st-chart-5-dark: #86efac;
+    --st-chart-6-light: #9a3412;
+    --st-chart-6-dark: #f97316;
+    --st-chart-7-light: #7c3aed;
+    --st-chart-7-dark: #c084fc;
+    --st-chart-8-light: #0284c7;
+    --st-chart-8-dark: #38bdf8;
+    --st-chart-other-light: #7c8a9e;
+    --st-chart-other-dark: #6b7789;
+
+    /* Fallback defaults (light mode) */
+    --st-chart-1: var(--st-chart-1-light);
+    --st-chart-2: var(--st-chart-2-light);
+    --st-chart-3: var(--st-chart-3-light);
+    --st-chart-4: var(--st-chart-4-light);
+    --st-chart-5: var(--st-chart-5-light);
+    --st-chart-6: var(--st-chart-6-light);
+    --st-chart-7: var(--st-chart-7-light);
+    --st-chart-8: var(--st-chart-8-light);
+    --st-chart-other: var(--st-chart-other-light);
   }
 
-  /* Standalone charts outside .st-grid carry the same Stramien light/dark token defaults */
+  /* Standalone charts outside .st-grid carry the same Stramien light/dark tokens as the grid */
   :where(.st-chart):not(.st-grid *) {
-    --st-bg: light-dark(#ffffff, #11161f);
-    --st-surface: light-dark(#f8fafc, #18202c);
-    --st-surface-elevated: light-dark(#ffffff, #1f2937);
-    --st-border-color: light-dark(#e2e8f0, #2a3444);
-    --st-border-strong: light-dark(#cbd5e1, #3b475c);
-    --st-text-primary: light-dark(#0f172a, #f1f5f9);
-    --st-text-secondary: light-dark(#475569, #94a3b8);
-    --st-accent: light-dark(#2563eb, #60a5fa);
-    --st-accent-subtle: light-dark(rgba(37, 99, 235, 0.12), rgba(96, 165, 250, 0.18));
-    --st-shadow-color: light-dark(rgba(15, 23, 42, 0.1), rgba(0, 0, 0, 0.45));
+    --st-bg-light: #ffffff;
+    --st-bg-dark: #11161f;
+    --st-surface-light: #f8fafc;
+    --st-surface-dark: #18202c;
+    --st-surface-elevated-light: #ffffff;
+    --st-surface-elevated-dark: #1f2937;
+    --st-border-light: #e2e8f0;
+    --st-border-dark: #2a3444;
+    --st-border-strong-light: #cbd5e1;
+    --st-border-strong-dark: #3b475c;
+    --st-text-primary-light: #0f172a;
+    --st-text-primary-dark: #f1f5f9;
+    --st-text-secondary-light: #475569;
+    --st-text-secondary-dark: #94a3b8;
+    --st-accent-light: #2563eb;
+    --st-accent-dark: #60a5fa;
+    --st-accent-subtle-light: rgba(37, 99, 235, 0.12);
+    --st-accent-subtle-dark: rgba(96, 165, 250, 0.18);
+    --st-shadow-light: rgba(15, 23, 42, 0.1);
+    --st-shadow-dark: rgba(0, 0, 0, 0.45);
+
+    /* Fallback defaults (light mode) */
+    --st-bg: var(--st-bg-light);
+    --st-surface: var(--st-surface-light);
+    --st-surface-elevated: var(--st-surface-elevated-light);
+    --st-border-color: var(--st-border-light);
+    --st-border-strong: var(--st-border-strong-light);
+    --st-text-primary: var(--st-text-primary-light);
+    --st-text-secondary: var(--st-text-secondary-light);
+    --st-accent: var(--st-accent-light);
+    --st-accent-subtle: var(--st-accent-subtle-light);
+    --st-shadow-color: var(--st-shadow-light);
 
     color-scheme: light dark;
     background-color: var(--st-bg);
@@ -34,34 +84,124 @@
     padding: 12px 14px;
   }
 
+  /* Fallback for browsers without light-dark() when the theme is auto */
+  @media (prefers-color-scheme: dark) {
+    :where(.st-chart:not([data-st-theme="light"]):not([data-st-theme="inherit"]), .st-chart-panel) {
+      --st-chart-1: var(--st-chart-1-dark);
+      --st-chart-2: var(--st-chart-2-dark);
+      --st-chart-3: var(--st-chart-3-dark);
+      --st-chart-4: var(--st-chart-4-dark);
+      --st-chart-5: var(--st-chart-5-dark);
+      --st-chart-6: var(--st-chart-6-dark);
+      --st-chart-7: var(--st-chart-7-dark);
+      --st-chart-8: var(--st-chart-8-dark);
+      --st-chart-other: var(--st-chart-other-dark);
+    }
+
+    :where(.st-chart:not([data-st-theme="light"]):not([data-st-theme="inherit"])):not(.st-grid *) {
+      --st-bg: var(--st-bg-dark);
+      --st-surface: var(--st-surface-dark);
+      --st-surface-elevated: var(--st-surface-elevated-dark);
+      --st-border-color: var(--st-border-dark);
+      --st-border-strong: var(--st-border-strong-dark);
+      --st-text-primary: var(--st-text-primary-dark);
+      --st-text-secondary: var(--st-text-secondary-dark);
+      --st-accent: var(--st-accent-dark);
+      --st-accent-subtle: var(--st-accent-subtle-dark);
+      --st-shadow-color: var(--st-shadow-dark);
+    }
+  }
+
+  /*
+   * Component-level themes for browsers without light-dark(). Before the light-dark() rule, so
+   * where it applies the series follow the color-scheme in effect, as the rest of the chart does.
+   */
+  :where(.st-chart[data-st-theme="light"]) {
+    --st-chart-1: var(--st-chart-1-light);
+    --st-chart-2: var(--st-chart-2-light);
+    --st-chart-3: var(--st-chart-3-light);
+    --st-chart-4: var(--st-chart-4-light);
+    --st-chart-5: var(--st-chart-5-light);
+    --st-chart-6: var(--st-chart-6-light);
+    --st-chart-7: var(--st-chart-7-light);
+    --st-chart-8: var(--st-chart-8-light);
+    --st-chart-other: var(--st-chart-other-light);
+  }
+
+  :where(.st-chart[data-st-theme="dark"]) {
+    --st-chart-1: var(--st-chart-1-dark);
+    --st-chart-2: var(--st-chart-2-dark);
+    --st-chart-3: var(--st-chart-3-dark);
+    --st-chart-4: var(--st-chart-4-dark);
+    --st-chart-5: var(--st-chart-5-dark);
+    --st-chart-6: var(--st-chart-6-dark);
+    --st-chart-7: var(--st-chart-7-dark);
+    --st-chart-8: var(--st-chart-8-dark);
+    --st-chart-other: var(--st-chart-other-dark);
+  }
+
+  /* Modern light-dark() resolution */
+  @supports (color: light-dark(white, black)) {
+    :where(.st-chart, .st-chart-panel) {
+      --st-chart-1: light-dark(var(--st-chart-1-light), var(--st-chart-1-dark));
+      --st-chart-2: light-dark(var(--st-chart-2-light), var(--st-chart-2-dark));
+      --st-chart-3: light-dark(var(--st-chart-3-light), var(--st-chart-3-dark));
+      --st-chart-4: light-dark(var(--st-chart-4-light), var(--st-chart-4-dark));
+      --st-chart-5: light-dark(var(--st-chart-5-light), var(--st-chart-5-dark));
+      --st-chart-6: light-dark(var(--st-chart-6-light), var(--st-chart-6-dark));
+      --st-chart-7: light-dark(var(--st-chart-7-light), var(--st-chart-7-dark));
+      --st-chart-8: light-dark(var(--st-chart-8-light), var(--st-chart-8-dark));
+      --st-chart-other: light-dark(var(--st-chart-other-light), var(--st-chart-other-dark));
+    }
+
+    :where(.st-chart):not(.st-grid *) {
+      --st-bg: light-dark(var(--st-bg-light), var(--st-bg-dark));
+      --st-surface: light-dark(var(--st-surface-light), var(--st-surface-dark));
+      --st-surface-elevated: light-dark(
+        var(--st-surface-elevated-light),
+        var(--st-surface-elevated-dark)
+      );
+      --st-border-color: light-dark(var(--st-border-light), var(--st-border-dark));
+      --st-border-strong: light-dark(var(--st-border-strong-light), var(--st-border-strong-dark));
+      --st-text-primary: light-dark(var(--st-text-primary-light), var(--st-text-primary-dark));
+      --st-text-secondary: light-dark(
+        var(--st-text-secondary-light),
+        var(--st-text-secondary-dark)
+      );
+      --st-accent: light-dark(var(--st-accent-light), var(--st-accent-dark));
+      --st-accent-subtle: light-dark(var(--st-accent-subtle-light), var(--st-accent-subtle-dark));
+      --st-shadow-color: light-dark(var(--st-shadow-light), var(--st-shadow-dark));
+    }
+  }
+
   :where(.st-chart[data-st-theme="light"]):not(.st-grid *) {
     color-scheme: only light;
-    --st-bg: #ffffff;
-    --st-surface: #f8fafc;
-    --st-surface-elevated: #ffffff;
-    --st-border-color: #e2e8f0;
-    --st-border-strong: #cbd5e1;
-    --st-text-primary: #0f172a;
-    --st-text-secondary: #475569;
-    --st-accent: #2563eb;
-    --st-accent-subtle: rgba(37, 99, 235, 0.12);
-    --st-shadow-color: rgba(15, 23, 42, 0.1);
+    --st-bg: var(--st-bg-light);
+    --st-surface: var(--st-surface-light);
+    --st-surface-elevated: var(--st-surface-elevated-light);
+    --st-border-color: var(--st-border-light);
+    --st-border-strong: var(--st-border-strong-light);
+    --st-text-primary: var(--st-text-primary-light);
+    --st-text-secondary: var(--st-text-secondary-light);
+    --st-accent: var(--st-accent-light);
+    --st-accent-subtle: var(--st-accent-subtle-light);
+    --st-shadow-color: var(--st-shadow-light);
     background-color: var(--st-bg);
     color: var(--st-text-primary);
   }
 
   :where(.st-chart[data-st-theme="dark"]):not(.st-grid *) {
     color-scheme: only dark;
-    --st-bg: #11161f;
-    --st-surface: #18202c;
-    --st-surface-elevated: #1f2937;
-    --st-border-color: #2a3444;
-    --st-border-strong: #3b475c;
-    --st-text-primary: #f1f5f9;
-    --st-text-secondary: #94a3b8;
-    --st-accent: #60a5fa;
-    --st-accent-subtle: rgba(96, 165, 250, 0.18);
-    --st-shadow-color: rgba(0, 0, 0, 0.45);
+    --st-bg: var(--st-bg-dark);
+    --st-surface: var(--st-surface-dark);
+    --st-surface-elevated: var(--st-surface-elevated-dark);
+    --st-border-color: var(--st-border-dark);
+    --st-border-strong: var(--st-border-strong-dark);
+    --st-text-primary: var(--st-text-primary-dark);
+    --st-text-secondary: var(--st-text-secondary-dark);
+    --st-accent: var(--st-accent-dark);
+    --st-accent-subtle: var(--st-accent-subtle-dark);
+    --st-shadow-color: var(--st-shadow-dark);
     background-color: var(--st-bg);
     color: var(--st-text-primary);
   }
@@ -292,7 +432,8 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .st-chart-tooltip-row strong {
+  /* By class: the st- class lets reset-guard.css undo a reset's strong { font-weight: bolder } */
+  .st-chart-tooltip-value {
     color: var(--st-text-primary);
     font-weight: 600;
   }
@@ -353,6 +494,18 @@
     height: 9px;
     border-radius: 2px;
     flex-shrink: 0;
+  }
+
+  /* Line charts: a sample of the line with its dash pattern, drawn in currentColor */
+  .st-chart-legend-swatch-line {
+    display: inline-flex;
+    width: 26px;
+    border-radius: 0;
+  }
+
+  .st-chart-legend-swatch-line svg {
+    display: block;
+    overflow: visible;
   }
 
   /* ================= Docked Grid Chart Panel ================= */
@@ -471,6 +624,14 @@
     outline-offset: 1px;
   }
 
+  /* Touch: 16px text so iOS Safari does not zoom on focus, and a 40px target, as the grid's popover selects */
+  @media (pointer: coarse) {
+    .st-chart-panel-select {
+      min-height: 40px;
+      font-size: 16px;
+    }
+  }
+
   .st-chart-values {
     position: relative;
   }
@@ -503,10 +664,6 @@
   .st-chart-values-list-end {
     right: 0;
     left: auto;
-  }
-
-  .st-chart-values-list[hidden] {
-    display: none;
   }
 
   .st-chart-values-item {

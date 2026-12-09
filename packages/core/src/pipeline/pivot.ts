@@ -1,13 +1,9 @@
 import type { GridApi, ResolvedColDef, RowNode } from '../api/types.js';
-import {
-  BLANK_SET_KEY,
-  getFormattedCellValue,
-  getRawCellValue,
-  setFilterKey,
-} from './filter-engine.js';
-import { computeGroupAggregation } from './tree-model.js';
+import { buildGroupColumn, PIVOT_GROUP_COL_ID } from '../columns/group-column.js';
+import { getRawCellValue } from '../values/cell-value.js';
+import { aggregate as aggregateColumn } from './aggregate.js';
+import { BLANK_SET_KEY, getCellSetKey } from './filter-engine.js';
 
-export const PIVOT_GROUP_COL_ID = '__st_pivot_group__';
 const RESULT_PREFIX = '__st_pivot__:';
 const TOTAL_PREFIX = '__st_pivot_total__:';
 const KEY_SEP = '\u0001';
@@ -24,6 +20,11 @@ export interface PivotBuildInput<TData> {
   maxColumns: number;
   text: {
     blank: string;
+    /**
+     * The text a key of `col` shows (`(Blank)`, a `booleanColumn()` key in the grid's
+     * language). Default: `blank` for `(Blank)`, other keys as they are.
+     */
+    keyLabel?: (col: ResolvedColDef<TData, unknown> | undefined, key: string) => string;
     count: string;
     total: string;
     /** "Sum of Sales" for a value column. */
@@ -44,6 +45,13 @@ export interface PivotBuild<TData> {
    * signature, the grid keeps the old columns and moves the new map into their holder.
    */
   keys: { keyOf: Map<RowNode<TData>, string> };
+}
+
+/** One group's rows split by key path, and the key map and row count it was made from. */
+interface Buckets<TData> {
+  keyOf: Map<RowNode<TData>, string>;
+  length: number;
+  byPath: Map<string, RowNode<TData>[]>;
 }
 
 interface KeyLevel<TData> {
@@ -87,7 +95,7 @@ export { isPivotColId };
 /**
  * The columns of a pivot table: a group column for the row keys, the total columns, and one
  * column per pivot key and value column. Each carries an `aggFunc` that aggregates only the
- * rows with its key, so the row grouping tree fills the group rows, and `pinnedBottomSummary`
+ * rows with its key (read from the group's rows split by key once, not rescanned per column), so the row grouping tree fills the group rows, and `pinnedBottomSummary`
  * the grand totals, without knowing about pivoting.
  */
 export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBuild<TData> {
@@ -99,6 +107,10 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   } as ResolvedColDef<TData, unknown>;
   const valueColumns = input.valueColumns.length > 0 ? input.valueColumns : [countColumn];
   const isCount = input.valueColumns.length === 0;
+  const labelOf =
+    text.keyLabel ??
+    ((_col: ResolvedColDef<TData, unknown> | undefined, key: string) =>
+      key === BLANK_SET_KEY ? text.blank : key);
 
   // Every row's key path, and the distinct paths in order
   const keyOf = new Map<RowNode<TData>, string>();
@@ -107,11 +119,11 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   for (const node of rows) {
     const levels: KeyLevel<TData>[] = pivotColumns.map((col) => {
       const raw = getRawCellValue(node, col, api);
-      const formatted = getFormattedCellValue(node, col, raw, api);
-      const key = setFilterKey(raw, formatted);
+      // Keys match set-filter keys: the raw number, not its display format
+      const key = getCellSetKey(node, col, raw, api);
       return {
         key,
-        label: key === BLANK_SET_KEY ? text.blank : key,
+        label: labelOf(col, key),
         raw,
         node,
       };
@@ -128,11 +140,34 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     return 0;
   });
 
+  // Each group's rows split by key path in one pass, shared by all result columns. The row
+  // grouping tree and the summary row pass one array per group per recompute, so the array
+  // is the cache key; a new key map (a rebuild with the same columns) or a changed length
+  // makes a new split.
+  const bucketCache = new WeakMap<RowNode<TData>[], Buckets<TData>>();
+  const bucketOf = (nodes: RowNode<TData>[], path: string): RowNode<TData>[] => {
+    const keyOf = keys.keyOf;
+    let cached = bucketCache.get(nodes);
+    if (!cached || cached.keyOf !== keyOf || cached.length !== nodes.length) {
+      const byPath = new Map<string, RowNode<TData>[]>();
+      for (const n of nodes) {
+        const p = keyOf.get(n);
+        if (p === undefined) continue;
+        const bucket = byPath.get(p);
+        if (bucket) bucket.push(n);
+        else byPath.set(p, [n]);
+      }
+      cached = { keyOf, length: nodes.length, byPath };
+      bucketCache.set(nodes, cached);
+    }
+    return cached.byPath.get(path) ?? [];
+  };
+
   const aggregate = (valueCol: ResolvedColDef<TData, unknown>, nodes: RowNode<TData>[]) => {
     // A group without rows for a key shows an empty cell, not a zero
     if (nodes.length === 0) return undefined;
     if (isCount) return nodes.length;
-    return computeGroupAggregation(valueCol, nodes, api);
+    return aggregateColumn(valueCol, nodes, api);
   };
 
   const single = valueColumns.length === 1;
@@ -207,11 +242,7 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
               ? text.count
               : text.valueHeader(valueCol),
         headerGroupPath,
-        aggFunc: ({ nodes }) =>
-          aggregate(
-            valueCol,
-            nodes.filter((n) => keys.keyOf.get(n) === path),
-          ),
+        aggFunc: ({ nodes }) => aggregate(valueCol, bucketOf(nodes, path)),
         pivotRole: 'result' as const,
         pivotKeys: labels,
       });
@@ -219,34 +250,12 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
   }
 
   const groupHeader = groupColumns.map((c) => c.headerName).join(' › ');
-  const groupCol: ResolvedColDef<TData, unknown> = {
-    colId: PIVOT_GROUP_COL_ID,
-    field: PIVOT_GROUP_COL_ID,
-    headerName: groupHeader || text.total,
-    width: 220,
-    minWidth: 80,
-    maxWidth: 1000,
-    resizable: true,
-    movable: false,
-    sortable: true,
-    pinned: 'left',
-    hide: false,
-    searchable: false,
-    wrapText: false,
-    autoHeight: false,
-    filter: false,
-    editable: false,
-    headerGroupPath: [],
-    pivotRole: 'group',
-    // The key of each level, with its ancestors' keys for copies and exports
-    valueFormatter: ({ node }) =>
-      (node?.treePath ?? []).map((key) => (key === BLANK_SET_KEY ? text.blank : key)).join(' › '),
-    comparator: (a, b) =>
-      String(a ?? '').localeCompare(String(b ?? ''), undefined, {
-        numeric: true,
-        sensitivity: 'base',
-      }),
-  };
+  // Group key paths start with "Total" when there are no group columns
+  const groupCol = buildGroupColumn<TData>(
+    PIVOT_GROUP_COL_ID,
+    groupHeader || text.total,
+    (key, level) => labelOf(groupColumns[level], key),
+  );
 
   const columns = [
     groupCol,
@@ -259,7 +268,10 @@ export function buildPivotColumns<TData>(input: PivotBuildInput<TData>): PivotBu
     signature: [
       groupHeader,
       input.rowTotals ?? '',
-      ...columns.map((c) => `${c.colId}\u0002${c.headerName}`),
+      // The labels too: a language switch renames the group headers above the columns
+      ...columns.map(
+        (c) => `${c.colId}\u0002${c.headerName}\u0002${c.pivotKeys?.join('\u0003') ?? ''}`,
+      ),
     ].join(KEY_SEP),
     droppedColumns: dropped,
     keys,

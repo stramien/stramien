@@ -1,5 +1,9 @@
 import type { ExcelExportParams, GridApi, ResolvedColDef, RowNode } from '../api/types.js';
-import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
+import {
+  getFormattedCellValue,
+  getRawCellValue,
+  isPlainNumberText,
+} from '../pipeline/filter-engine.js';
 import { selectExportColumns } from './csv-exporter.js';
 import { buildXlsx, buildXlsxCompressed, type XlsxCell, type XlsxSheet } from './xlsx-writer.js';
 
@@ -79,10 +83,6 @@ export function toExcelDate(value: unknown): { serial: number; hasTime: boolean 
   return { serial, hasTime: p.h !== 0 || p.mi !== 0 || p.s !== 0 };
 }
 
-function isPlainNumberText(value: string): boolean {
-  return value.trim() !== '' && Number.isFinite(Number(value));
-}
-
 /**
  * A data cell for Excel. Numbers, dates and booleans keep their type, so they can be summed,
  * sorted and charted; everything else is the text the grid shows.
@@ -125,6 +125,12 @@ function dataCell<TData>(
 /** Grid widths in pixels as Excel widths in characters (about 7px each at Calibri 11). */
 const toChars = (px: number) => Math.min(100, Math.max(4, (px - 5) / 7));
 
+/** Excel's row limit per sheet, header rows included. Export leaves the rows past it out. */
+export const EXCEL_MAX_ROWS = 1_048_576;
+
+/** Excel's column limit per sheet. A wider export is refused: no column can be left out quietly. */
+export const EXCEL_MAX_COLUMNS = 16_384;
+
 export function buildExcelSheet<TData>(
   rows: RowNode<TData>[],
   allColumns: ResolvedColDef<TData, unknown>[],
@@ -132,6 +138,13 @@ export function buildExcelSheet<TData>(
   params: ExcelExportParams = {},
 ): XlsxSheet {
   const cols = selectExportColumns(allColumns, params);
+  if (cols.length > EXCEL_MAX_COLUMNS) {
+    throw new Error(
+      `[stramien] Excel export: ${cols.length.toLocaleString('en-US')} columns do not fit in a ` +
+        `sheet of ${EXCEL_MAX_COLUMNS.toLocaleString('en-US')} columns. Export fewer columns ` +
+        '(columnIds, or leave out hidden ones).',
+    );
+  }
   const targetRows = params.onlySelected ? rows.filter((r) => r.selected) : rows;
   const sheetRows: XlsxCell[][] = [];
   const merges: NonNullable<XlsxSheet['merges']> = [];
@@ -167,7 +180,18 @@ export function buildExcelSheet<TData>(
     headerRows = sheetRows.length;
   }
 
-  for (const node of targetRows) {
+  // Excel opens no sheet past its row limit: the rows beyond it are left out, with a warning
+  const room = EXCEL_MAX_ROWS - headerRows;
+  if (targetRows.length > room) {
+    console.warn(
+      `[stramien] Excel export: ${targetRows.length.toLocaleString('en-US')} rows do not fit ` +
+        `in a sheet of ${EXCEL_MAX_ROWS.toLocaleString('en-US')} rows; only the first ` +
+        `${room.toLocaleString('en-US')} are exported.`,
+    );
+  }
+  const count = Math.min(targetRows.length, room);
+  for (let i = 0; i < count; i++) {
+    const node = targetRows[i]!;
     sheetRows.push(cols.map((col) => dataCell(node, col, api)));
   }
 

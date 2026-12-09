@@ -1,5 +1,7 @@
 import type { FilterModel, GridApi, ResolvedColDef, RowNode, SortModelItem } from '../api/types.js';
-import { filterRowNodes, getRawCellValue } from './filter-engine.js';
+import { getRawCellValue, setFieldValue } from '../values/cell-value.js';
+import { aggregate } from './aggregate.js';
+import { filterRowNodes, type QuickFilterCache } from './filter-engine.js';
 import { sortRowNodes } from './sort-engine.js';
 
 export interface TreeBuildConfig<TData> {
@@ -8,12 +10,15 @@ export interface TreeBuildConfig<TData> {
   treeColDef?: ResolvedColDef<TData, unknown>;
   /**
    * Fills extra fields of a synthesized group row's data (row grouping: the grouped columns'
-   * values). Runs before the tree column's key and the aggregates are written.
+   * values). `groupData` is the row's {@link RowNode.groupData}: the same values by column id,
+   * so a grouped column without a `field` (a `valueGetter` column) has a value too. Runs
+   * before the tree column's key and the aggregates are written.
    */
   fillGroupData?: (
     data: Record<string, unknown>,
     level: number,
     realDescendants: RowNode<TData>[],
+    groupData: Record<string, unknown>,
   ) => void;
   groupDefaultExpanded: number;
   /**
@@ -26,6 +31,16 @@ export interface TreeBuildConfig<TData> {
    * columns to aggregate and sort by (pivot mode generates columns from those rows).
    */
   resolveColumns?: (realFilteredNodes: RowNode<TData>[]) => ResolvedColDef<TData, unknown>[];
+  /**
+   * A column that shows the group keys (row grouping's automatic group column, pivot mode's
+   * group column): a sort on `colId` orders the siblings of each level by that level's grouped
+   * value (`groupData`, never its aggregate) with the grouped column's `dataType`, `comparator`
+   * and blanks last. Levels without a grouped column (the data rows) keep their order.
+   */
+  groupSort?: {
+    colId: string;
+    columnForLevel: (level: number) => ResolvedColDef<TData, unknown> | undefined;
+  };
   expandAllMode: 'all' | 'none' | null;
   expandedOverrides: ReadonlyMap<string, boolean>;
   filterCollapsedIds: ReadonlySet<string>;
@@ -44,9 +59,44 @@ export interface TreeBuildResult<TData> {
   expandedIds: string[];
   /** Every node of the filtered tree in hierarchical display order, collapsed branches included. */
   orderedNodes: RowNode<TData>[];
+  /**
+   * The built tree, to flatten again with `flattenBuiltTree` when only the expansion changes
+   * (no filtering, grouping, aggregating or sorting runs then).
+   */
+  tree: BuiltTree<TData>;
 }
 
-interface InternalTreeEntry<TData> {
+/** The expansion inputs of a tree flatten; all other inputs belong to the built tree. */
+export type TreeExpansionConfig<TData> = Pick<
+  TreeBuildConfig<TData>,
+  'groupDefaultExpanded' | 'expandAllMode' | 'expandedOverrides' | 'filterCollapsedIds'
+>;
+
+/**
+ * A filtered, aggregated and sorted tree from `buildTreeResult`. Only `flattenBuiltTree` reads
+ * it; it holds the nodes of the data it was built from, so it is stale once that data changes.
+ */
+export interface BuiltTree<TData> {
+  /** The kept roots, siblings sorted, with their kept children. */
+  readonly roots: readonly InternalTreeEntry<TData>[];
+  /** Whether a filter was active when the tree was built. */
+  readonly hasFilter: boolean;
+  /** Pivot mode: data rows are not walked. */
+  readonly hideLeafRows: boolean;
+  /** The tree column's id at build time: filler group rows hold their key in its field. */
+  readonly treeColId: string | undefined;
+}
+
+/** The outputs of a flatten that depend on the expansion. */
+export interface TreeFlattenResult<TData> {
+  /** Visible flattened rows in display order (respecting expanded/collapsed branches). */
+  flattenedNodes: RowNode<TData>[];
+  /** IDs of currently expanded tree nodes in the filtered tree. */
+  expandedIds: string[];
+}
+
+/** @internal A node of the tree being built. */
+export interface InternalTreeEntry<TData> {
   key: string;
   pathKey: string;
   path: string[];
@@ -60,6 +110,9 @@ interface InternalTreeEntry<TData> {
   descendantCount: number;
 }
 
+/** Shared by built entries once their lookup map is no longer needed. */
+const NO_CHILDREN_BY_KEY = new Map<string, never>();
+
 function makePathKey(path: string[]): string {
   let key = '';
   for (let i = 0; i < path.length; i++) {
@@ -68,61 +121,6 @@ function makePathKey(path: string[]): string {
     key += `${seg.length}:${seg}`;
   }
   return key;
-}
-
-function setNestedField(target: Record<string, unknown>, field: string, value: unknown): void {
-  if (!field.includes('.')) {
-    target[field] = value;
-    return;
-  }
-  const parts = field.split('.');
-  let current: Record<string, unknown> = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const part = parts[i]!;
-    if (typeof current[part] !== 'object' || current[part] === null) {
-      current[part] = {};
-    }
-    current = current[part] as Record<string, unknown>;
-  }
-  current[parts[parts.length - 1]!] = value;
-}
-
-function toAggregatableNumbers(values: unknown[]): number[] {
-  const out: number[] = [];
-  for (const v of values) {
-    if (typeof v === 'number') {
-      if (Number.isFinite(v)) out.push(v);
-    } else if (typeof v === 'string' && v.trim() !== '') {
-      const n = Number(v);
-      if (Number.isFinite(n)) out.push(n);
-    }
-  }
-  return out;
-}
-
-export function computeGroupAggregation<TData>(
-  col: ResolvedColDef<TData, unknown>,
-  descendants: RowNode<TData>[],
-  api: GridApi<TData>,
-): unknown {
-  if (!col.aggFunc) return undefined;
-  const values = descendants.map((n) => getRawCellValue(n, col, api));
-  if (typeof col.aggFunc === 'function') {
-    return col.aggFunc({ values, nodes: descendants, colDef: col, api });
-  }
-  const nums = toAggregatableNumbers(values);
-  switch (col.aggFunc) {
-    case 'count':
-      return values.filter((v) => v !== null && v !== undefined && v !== '').length;
-    case 'sum':
-      return nums.reduce((acc, n) => acc + n, 0);
-    case 'avg':
-      return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
-    case 'min':
-      return nums.length > 0 ? nums.reduce((a, b) => Math.min(a, b)) : null;
-    case 'max':
-      return nums.length > 0 ? nums.reduce((a, b) => Math.max(a, b)) : null;
-  }
 }
 
 export function clearTreeMetadata<TData>(nodes: RowNode<TData>[]): void {
@@ -154,6 +152,10 @@ export function buildTreeResult<TData>(
   config: TreeBuildConfig<TData>,
   searchSyntax = true,
   externalFilter: ((node: RowNode<TData>) => boolean) | null = null,
+  /** The grid's `locale`, for numbers typed in the global search. */
+  locale?: string,
+  /** The grid's cache of each row's quick-filter text. */
+  quickFilterCache?: QuickFilterCache<TData> | null,
 ): TreeBuildResult<TData> {
   const hasFilter =
     Object.keys(filterModel).length > 0 ||
@@ -168,6 +170,8 @@ export function buildTreeResult<TData>(
         api,
         searchSyntax,
         externalFilter,
+        locale,
+        quickFilterCache,
       )
     : allNodes;
   const matchedIds = hasFilter ? new Set(realFilteredNodes.map((n) => n.id)) : null;
@@ -254,7 +258,8 @@ export function buildTreeResult<TData>(
   }
 
   // Prune branches that do not match the active filter and collect real descendants for rollups
-  const aggColumns = columns.filter((c) => Boolean(c.aggFunc) && Boolean(c.field));
+  // Every aggFunc column, with or without a field: a valueGetter column aggregates too
+  const aggColumns = columns.filter((c) => Boolean(c.aggFunc));
   const nodeById = new Map<string, RowNode<TData>>();
 
   const finalizeEntry = (
@@ -262,6 +267,8 @@ export function buildTreeResult<TData>(
   ): { keep: boolean; realDescendants: RowNode<TData>[] } => {
     const keptChildren: InternalTreeEntry<TData>[] = [];
     const realDescendants: RowNode<TData>[] = [];
+    // Only the build looks children up by key; the tree is kept for re-flattens
+    entry.childrenByKey = NO_CHILDREN_BY_KEY;
 
     for (const child of entry.children) {
       const childRes = finalizeEntry(child);
@@ -290,17 +297,22 @@ export function buildTreeResult<TData>(
 
     if (entry.node === null) {
       // Synthesize a filler group row for intermediate path segments without a backing row
+      // Its values live by column id (read by getRawCellValue, which never calls a
+      // valueGetter for a group row) and, for columns with a field, in its data as well, for
+      // formatters and renderers that read `data`
       const synthData: Record<string, unknown> = {};
-      config.fillGroupData?.(synthData, entry.level, realDescendants);
-      if (config.treeColDef?.field) {
-        setNestedField(synthData, config.treeColDef.field, entry.key);
+      const groupData: Record<string, unknown> = Object.create(null);
+      const aggData: Record<string, unknown> = Object.create(null);
+      config.fillGroupData?.(synthData, entry.level, realDescendants, groupData);
+      if (config.treeColDef) {
+        groupData[config.treeColDef.colId] = entry.key;
+        if (config.treeColDef.field) setFieldValue(synthData, config.treeColDef.field, entry.key);
       }
       for (const col of aggColumns) {
-        if (!col.field) continue;
-        const aggVal = computeGroupAggregation(col, realDescendants, api);
-        if (aggVal !== undefined) {
-          setNestedField(synthData, col.field, aggVal);
-        }
+        const aggVal = aggregate(col, realDescendants, api);
+        if (aggVal === undefined) continue;
+        aggData[col.colId] = aggVal;
+        if (col.field) setFieldValue(synthData, col.field, aggVal);
       }
       entry.node = {
         id: `__st_tree_group__:${entry.pathKey}`,
@@ -309,6 +321,8 @@ export function buildTreeResult<TData>(
         rowIndex: -1,
         selected: false,
         isGroupRow: true,
+        groupData,
+        aggData,
       };
     } else {
       entry.node.isGroupRow = false;
@@ -323,12 +337,56 @@ export function buildTreeResult<TData>(
     if (res.keep) keptRoots.push(root);
   }
 
+  // A sort on the group key column sorts each level by its grouped column instead
+  const groupSort = config.groupSort;
+  const sortsByGroupKeys =
+    groupSort !== undefined &&
+    sortModel.some((s) => s.colId === groupSort.colId) &&
+    columns.some((c) => c.colId === groupSort.colId && c.sortable);
+  type LevelSort = {
+    model: SortModelItem[];
+    columns: ResolvedColDef<TData, unknown>[];
+    readValue?: (node: RowNode<TData>, colDef: ResolvedColDef<TData, unknown>) => unknown;
+  };
+  const levelSorts = new Map<number, LevelSort>();
+  const sortForLevel = (level: number): LevelSort => {
+    if (!groupSort || !sortsByGroupKeys) return { model: sortModel, columns };
+    let levelSort = levelSorts.get(level);
+    if (levelSort) return levelSort;
+    const col = groupSort.columnForLevel(level);
+    if (col) {
+      // The group key column sorts as the level's grouped column (its dataType, comparator and
+      // blanks last, even when that column is not sortable itself), reading the group's own
+      // value from groupData: aggData can hold the column's aggregate, which a sort on the
+      // grouped column itself orders by
+      const keyCol: ResolvedColDef<TData, unknown> = {
+        ...col,
+        colId: groupSort.colId,
+        sortable: true,
+      };
+      levelSort = {
+        model: sortModel,
+        columns: [keyCol, ...columns],
+        readValue: (node, colDef) =>
+          colDef === keyCol && node.isGroupRow
+            ? node.groupData?.[col.colId]
+            : getRawCellValue(node, colDef, api),
+      };
+    } else {
+      // Levels without a grouped column (the data rows) keep their order
+      levelSort = { model: sortModel.filter((s) => s.colId !== groupSort.colId), columns };
+    }
+    levelSorts.set(level, levelSort);
+    return levelSort;
+  };
+
   // Sort siblings recursively within each parent while preserving hierarchy
   const sortEntries = (entries: InternalTreeEntry<TData>[]): InternalTreeEntry<TData>[] => {
     if (sortModel.length === 0) return entries;
 
     let ordered = entries;
     if (entries.length > 1) {
+      const levelSort = sortForLevel(entries[0]!.level);
       const entryByNode = new Map<RowNode<TData>, InternalTreeEntry<TData>>();
       const siblingNodes: RowNode<TData>[] = [];
       for (const e of entries) {
@@ -337,7 +395,13 @@ export function buildTreeResult<TData>(
           siblingNodes.push(e.node);
         }
       }
-      const sortedNodes = sortRowNodes(siblingNodes, sortModel, columns, api);
+      const sortedNodes = sortRowNodes(
+        siblingNodes,
+        levelSort.model,
+        levelSort.columns,
+        api,
+        levelSort.readValue,
+      );
       ordered = sortedNodes.map((n) => entryByNode.get(n)!);
     }
 
@@ -350,10 +414,56 @@ export function buildTreeResult<TData>(
   };
 
   const orderedRoots = sortEntries(keptRoots);
+  const tree: BuiltTree<TData> = {
+    roots: orderedRoots,
+    hasFilter,
+    hideLeafRows: Boolean(config.hideLeafRows),
+    treeColId: config.treeColDef?.colId,
+  };
 
-  const flattenedNodes: RowNode<TData>[] = [];
   const orderedNodes: RowNode<TData>[] = [];
   const expandableIds: string[] = [];
+  const { flattenedNodes, expandedIds } = flattenTree(tree, config, (node, hasChildren) => {
+    nodeById.set(node.id, node);
+    orderedNodes.push(node);
+    if (hasChildren) expandableIds.push(node.id);
+  });
+
+  return {
+    flattenedNodes,
+    realFilteredNodes,
+    nodeById,
+    expandableIds,
+    expandedIds,
+    orderedNodes,
+    tree,
+  };
+}
+
+/**
+ * Flattens a tree built by `buildTreeResult` again for new expansion state: sets each node's
+ * `expanded` and returns the visible rows and the expanded ids. The tree's nodes, their order,
+ * aggregates and the other tree fields stay as built.
+ */
+export function flattenBuiltTree<TData>(
+  tree: BuiltTree<TData>,
+  expansion: TreeExpansionConfig<TData>,
+): TreeFlattenResult<TData> {
+  return flattenTree(tree, expansion, null);
+}
+
+/**
+ * Walks the whole built tree in display order, collapsed branches too (their nodes keep an
+ * `expanded` state of their own). On the first flatten after a build, `onNode` gets every node
+ * and the tree fields are written; later flattens only write `expanded`.
+ */
+function flattenTree<TData>(
+  tree: BuiltTree<TData>,
+  config: TreeExpansionConfig<TData>,
+  onNode: ((node: RowNode<TData>, hasChildren: boolean) => void) | null,
+): TreeFlattenResult<TData> {
+  const { hasFilter, hideLeafRows } = tree;
+  const flattenedNodes: RowNode<TData>[] = [];
   const expandedIds: string[] = [];
 
   const isExpanded = (entry: InternalTreeEntry<TData>, nodeId: string): boolean => {
@@ -370,31 +480,32 @@ export function buildTreeResult<TData>(
     return config.groupDefaultExpanded === -1 || entry.level < config.groupDefaultExpanded;
   };
 
-  const walk = (entries: InternalTreeEntry<TData>[], parentId: string | null, visible: boolean) => {
+  const walk = (
+    entries: readonly InternalTreeEntry<TData>[],
+    parentId: string | null,
+    visible: boolean,
+  ) => {
     for (const entry of entries) {
       const node = entry.node!;
-      if (config.hideLeafRows && !node.isGroupRow) continue;
-      const children = config.hideLeafRows
+      if (hideLeafRows && !node.isGroupRow) continue;
+      const children = hideLeafRows
         ? entry.children.filter((c) => c.node?.isGroupRow)
         : entry.children;
       const hasChildren = children.length > 0;
       const expanded = isExpanded(entry, node.id);
 
-      node.treeLevel = entry.level;
-      node.parentId = parentId;
-      node.treePath = entry.path;
-      node.hasChildren = hasChildren;
-      node.childCount = children.length;
-      node.descendantCount = entry.descendantCount;
-      node.expanded = hasChildren ? expanded : false;
-      node.treeGroupKey = entry.key;
-
-      nodeById.set(node.id, node);
-      orderedNodes.push(node);
-      if (hasChildren) {
-        expandableIds.push(node.id);
-        if (expanded) expandedIds.push(node.id);
+      if (onNode) {
+        node.treeLevel = entry.level;
+        node.parentId = parentId;
+        node.treePath = entry.path;
+        node.hasChildren = hasChildren;
+        node.childCount = children.length;
+        node.descendantCount = entry.descendantCount;
+        node.treeGroupKey = entry.key;
+        onNode(node, hasChildren);
       }
+      node.expanded = hasChildren ? expanded : false;
+      if (hasChildren && expanded) expandedIds.push(node.id);
 
       if (visible) {
         flattenedNodes.push(node);
@@ -406,14 +517,6 @@ export function buildTreeResult<TData>(
     }
   };
 
-  walk(orderedRoots, null, true);
-
-  return {
-    flattenedNodes,
-    realFilteredNodes,
-    nodeById,
-    expandableIds,
-    expandedIds,
-    orderedNodes,
-  };
+  walk(tree.roots, null, true);
+  return { flattenedNodes, expandedIds };
 }

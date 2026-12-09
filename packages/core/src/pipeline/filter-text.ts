@@ -2,14 +2,23 @@ import type {
   ColumnFilterModel,
   NumberFilterModel,
   NumberFilterOperator,
+  ResolvedColDef,
   SetFilterModel,
 } from '../api/types.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import { BLANK_SET_KEY, secondFilterCondition } from './filter-engine.js';
+import { formatLocaleNumber, parseLocaleNumber } from '../values/value-semantics.js';
+import { secondFilterCondition, setKeyLabel } from './filter-engine.js';
 
 const englishText: Translate = createTranslator(() => undefined);
 
-const NUM = String.raw`[-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+)`;
+/**
+ * Lower bound of a date range with only an end date. The filter engine has no open lower
+ * bound for dates; the inputs show this sentinel as empty and the summaries as `≤ end`.
+ */
+export const EARLIEST_DAY = '0001-01-01';
+
+// Digits with `.` or `,` separators (grouping or decimal, decided by parseLocaleNumber)
+const NUM = String.raw`[-+]?(?:\d+(?:[.,]\d+)*(?:[.,]\d*)?|[.,]\d+)`;
 const COMPARISON = new RegExp(String.raw`^(<=|>=|!=|<>|≠|≤|≥|<|>|=)?\s*(${NUM})$`);
 const RANGE = new RegExp(String.raw`^(${NUM})\s*(?:\.\.|–|—|-)\s*(${NUM})$`);
 
@@ -36,23 +45,28 @@ const SYMBOL_BY_OPERATOR: Partial<Record<NumberFilterOperator, string>> = {
   greaterThanOrEqual: '>=',
 };
 
-function toNumber(text: string): number {
-  return Number(text.replace(',', '.'));
+function toNumber(text: string, locale: string | undefined): number {
+  return parseLocaleNumber(text, locale) ?? Number.NaN;
 }
 
 /**
  * Parses the text of a floating number filter: `20`, `=20`, `<20`, `<=20`, `>50`, `>=50`,
- * `!=0` (or `<>0`, `≠0`) and ranges `10-20`, `10..20`, `-5 - 5`. A decimal comma is
- * accepted. Returns `null` for empty text (no filter) and `undefined` for text that is not
- * (yet) a valid filter.
+ * `!=0` (or `<>0`, `≠0`) and ranges `10-20`, `10..20`, `-5 - 5`. Numbers are read in
+ * `locale` (the grid's `locale`; `undefined` means the runtime default), see
+ * `parseLocaleNumber`: in `en-US` `1,500` is 1500 and `1,5` is 1.5, in `de-DE` `1.500` is
+ * 1500. Returns `null` for empty text (no filter) and `undefined` for text that is not (yet)
+ * a valid filter.
  */
-export function parseNumberFilterText(text: string): NumberFilterModel | null | undefined {
+export function parseNumberFilterText(
+  text: string,
+  locale?: string,
+): NumberFilterModel | null | undefined {
   const raw = text.trim();
   if (!raw) return null;
   const range = RANGE.exec(raw);
   if (range) {
-    const a = toNumber(range[1]!);
-    const b = toNumber(range[2]!);
+    const a = toNumber(range[1]!, locale);
+    const b = toNumber(range[2]!, locale);
     if (Number.isFinite(a) && Number.isFinite(b)) {
       return {
         filterType: 'number',
@@ -64,7 +78,7 @@ export function parseNumberFilterText(text: string): NumberFilterModel | null | 
   }
   const cmp = COMPARISON.exec(raw.replace(/\s+/g, ' '));
   if (cmp) {
-    const value = toNumber(cmp[2]!);
+    const value = toNumber(cmp[2]!, locale);
     if (Number.isFinite(value)) {
       return { filterType: 'number', operator: OPERATOR_BY_SYMBOL[cmp[1] ?? '']!, value };
     }
@@ -72,19 +86,32 @@ export function parseNumberFilterText(text: string): NumberFilterModel | null | 
   return undefined;
 }
 
-/** The floating filter text for a number filter model (the inverse of the parser). */
-export function formatNumberFilterText(model: NumberFilterModel): string {
+/**
+ * The floating filter text for a number filter model (the inverse of the parser), with the
+ * decimal separator of `locale` and no grouping.
+ */
+export function formatNumberFilterText(model: NumberFilterModel, locale?: string): string {
   if (model.operator === 'inRange') {
     if (model.value == null || model.valueTo == null) return '';
-    return `${model.value}-${model.valueTo}`;
+    return `${formatLocaleNumber(model.value, locale)}-${formatLocaleNumber(model.valueTo, locale)}`;
   }
   const symbol = SYMBOL_BY_OPERATOR[model.operator];
   if (symbol === undefined || model.value == null) return '';
-  return `${symbol}${model.value}`;
+  return `${symbol}${formatLocaleNumber(model.value, locale)}`;
 }
 
-/** A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`. */
-export function describeFilterModel(model: ColumnFilterModel, t: Translate = englishText): string {
+/**
+ * A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`.
+ * Numbers use the decimal separator of `locale` (the grid's `locale`; `undefined` means the
+ * runtime default). With the column, a set filter value shows as its label (a translated
+ * `booleanColumn()` key).
+ */
+export function describeFilterModel<TData = unknown>(
+  model: ColumnFilterModel,
+  t: Translate = englishText,
+  locale?: string,
+  colDef?: ResolvedColDef<TData, unknown>,
+): string {
   const second = secondFilterCondition(model);
   if (second) {
     const {
@@ -93,39 +120,52 @@ export function describeFilterModel(model: ColumnFilterModel, t: Translate = eng
       ...first
     } = model as Exclude<ColumnFilterModel, SetFilterModel>;
     const join = t(model.filterType !== 'set' && model.join === 'or' ? 'filterOr' : 'filterAnd');
-    return `${describeCondition(first as ColumnFilterModel, t)} ${join} ${describeCondition(second, t)}`;
+    return `${describeCondition(first as ColumnFilterModel, t, locale)} ${join} ${describeCondition(second, t, locale)}`;
   }
-  return describeCondition(model, t);
+  return describeCondition(model, t, locale, colDef);
 }
 
-function describeCondition(model: ColumnFilterModel, t: Translate): string {
+const SUMMARY_SYMBOL_BY_OPERATOR: Partial<Record<NumberFilterOperator, string>> = {
+  ...SYMBOL_BY_OPERATOR,
+  equals: '=',
+  notEqual: '≠',
+  lessThanOrEqual: '≤',
+  greaterThanOrEqual: '≥',
+};
+
+function describeCondition<TData>(
+  model: ColumnFilterModel,
+  t: Translate,
+  locale: string | undefined,
+  colDef?: ResolvedColDef<TData, unknown>,
+): string {
   if ('operator' in model) {
     if (model.operator === 'blank') return t('filterBlank');
     if (model.operator === 'notBlank') return t('filterNotBlank');
   }
+  const num = (value: number | null | undefined) =>
+    value == null ? '' : formatLocaleNumber(value, locale);
   switch (model.filterType) {
     case 'set': {
       if (model.values.length !== 1) return t('selectedCount', { count: model.values.length });
       const only = model.values[0]!;
-      return only === BLANK_SET_KEY ? t('blankValue') : only;
+      return setKeyLabel(colDef, only, t);
     }
     case 'number': {
-      if (model.operator === 'inRange') return `${model.value ?? ''}–${model.valueTo ?? ''}`;
-      const symbol =
-        model.operator === 'equals'
-          ? '='
-          : model.operator === 'notEqual'
-            ? '≠'
-            : model.operator === 'lessThanOrEqual'
-              ? '≤'
-              : model.operator === 'greaterThanOrEqual'
-                ? '≥'
-                : (SYMBOL_BY_OPERATOR[model.operator] ?? '');
-      return `${symbol} ${model.value ?? ''}`.trim();
+      if (model.operator === 'inRange') return `${num(model.value)}–${num(model.valueTo)}`;
+      const symbol = SUMMARY_SYMBOL_BY_OPERATOR[model.operator] ?? '';
+      return `${symbol} ${num(model.value)}`.trim();
     }
     case 'date': {
       const v = model.value ?? '';
-      if (model.operator === 'inRange') return `${v}–${model.valueTo ?? ''}`;
+      if (model.operator === 'inRange') {
+        // An open start (the popover's EARLIEST_DAY) or end reads as one bound, not a range
+        const from = v === EARLIEST_DAY ? '' : v;
+        const to = model.valueTo ?? '';
+        if (!from && to) return `≤ ${to}`;
+        if (from && !to) return `≥ ${from}`;
+        return `${from}–${to}`;
+      }
       if (model.operator === 'before') return t('summaryBefore', { value: v });
       if (model.operator === 'after') return t('summaryAfter', { value: v });
       return v;

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ComponentMountAdapter, createGrid } from '../src/index.js';
 import { VirtualHeightIndex } from '../src/renderer/virtual-height-index.js';
+import { COLS, makeHost, type Product } from './fixtures/products.js';
 
 let hosts: HTMLElement[] = [];
 
@@ -73,6 +74,61 @@ describe('VirtualHeightIndex', () => {
     expect(atBottom.padBottom).toBe(0);
     expect(atBottom.start).toBeLessThan(10_000 - 5);
     expect(atBottom.padTop).toBe(idx.getRowOffset(atBottom.start));
+  });
+
+  // Ported from the removed `computeVirtualRange` helper (C19): these guard the windowing path
+  // the renderer actually uses.
+  describe('computeRange with uniform rows', () => {
+    const viewport = 560;
+    const overscan = 8;
+    function uniform(count: number): VirtualHeightIndex {
+      const idx = new VirtualHeightIndex();
+      idx.build(count, () => 40);
+      return idx;
+    }
+
+    it('covers the last rows when scrolled to the bottom', () => {
+      // 1000 rows, viewport shows 14; max scrollTop is 1000*40-560 = 39440
+      const range = uniform(1000).computeRange(39_440, viewport, overscan);
+      expect(range.end).toBe(1000);
+      expect(range.start).toBeLessThanOrEqual(986);
+      expect(range.padBottom).toBe(0);
+    });
+
+    it('clamps a stale scroll offset to the new row count', () => {
+      // A filter shrank 1000 rows to 271 while scrollTop was 20000.
+      const range = uniform(271).computeRange(20_000, viewport, overscan);
+      expect(range.clampedScrollTop).toBe(271 * 40 - viewport);
+      expect(range.end).toBe(271);
+      expect(range.start).toBeLessThanOrEqual(271 - 14);
+      expect(range.padBottom).toBe(0);
+    });
+
+    it('renders every row of a list shorter than the viewport, even with a stale offset', () => {
+      for (const scrollTop of [0, 20_000]) {
+        const range = uniform(5).computeRange(scrollTop, viewport, overscan);
+        expect(range).toEqual({
+          start: 0,
+          end: 5,
+          padTop: 0,
+          padBottom: 0,
+          totalHeight: 200,
+          clampedScrollTop: 0,
+        });
+      }
+    });
+
+    it('starts at 0 at the top', () => {
+      const range = uniform(1000).computeRange(0, viewport, overscan);
+      expect(range.start).toBe(0);
+      expect(range.end).toBe(23);
+      expect(range.padTop).toBe(0);
+    });
+
+    it('is the only windowing implementation (the duplicate helper is gone)', async () => {
+      const mod: Record<string, unknown> = await import('../src/renderer/dom-renderer.js');
+      expect(mod.computeVirtualRange).toBeUndefined();
+    });
   });
 });
 
@@ -174,8 +230,9 @@ describe('keyed row pool during virtual scrolling (#2)', () => {
     const mounted = new Map<string, number>();
     const destroyed = new Map<string, number>();
 
+    const CUSTOM = { custom: true };
     const adapter: ComponentMountAdapter = {
-      canMount: (renderer) => renderer === 'CUSTOM',
+      canMount: (renderer) => renderer === CUSTOM,
       mount: (container, _renderer, params) => {
         const id = params.node.id;
         mounted.set(id, (mounted.get(id) ?? 0) + 1);
@@ -189,7 +246,7 @@ describe('keyed row pool during virtual scrolling (#2)', () => {
     };
 
     const api = createGrid(el, {
-      columnDefs: [{ field: 'v', cellRenderer: 'CUSTOM' }],
+      columnDefs: [{ field: 'v', cellRenderer: CUSTOM }],
       rowData: rows,
       getRowId: ({ data }) => String(data.id),
       rowHeight: 40,
@@ -428,5 +485,258 @@ describe('responsive pinning collapse on narrow viewports', () => {
         value: 0,
       });
     }
+  });
+});
+
+const key = (target: Element, k: string, init: KeyboardEventInit = {}) =>
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...init }));
+
+interface Row {
+  id: number;
+  name: string;
+  qty: number;
+  price: number;
+  locked: boolean;
+}
+
+const rows = (): Row[] => [
+  { id: 1, name: 'a', qty: 2, price: 10, locked: false },
+  { id: 2, name: 'b', qty: 3, price: 5, locked: false },
+];
+
+describe('virtualization row height', () => {
+  it('uses --st-row-height when a theme overrides it', () => {
+    const el = host();
+    const rows = Array.from({ length: 500 }, (_, i) => ({ id: i }));
+    const api = createGrid(el, { columnDefs: [{ field: 'id' }], rowData: rows });
+    (el.querySelector('.st-grid') as HTMLElement).style.setProperty('--st-row-height', '25px');
+    api.refreshCells();
+    const center = el.querySelector('.st-body-center-inner') as HTMLElement;
+    const rendered = center.querySelectorAll('.st-row').length;
+    expect(center.style.paddingBottom).toBe(`${(500 - rendered) * 25}px`);
+    api.destroy();
+  });
+
+  it('does not read a rem token as pixels', () => {
+    const el = host();
+    const rows = Array.from({ length: 500 }, (_, i) => ({ id: i }));
+    const api = createGrid(el, { columnDefs: [{ field: 'id' }], rowData: rows });
+    (el.querySelector('.st-grid') as HTMLElement).style.setProperty('--st-row-height', '2.5rem');
+    api.refreshCells();
+    const center = el.querySelector('.st-body-center-inner') as HTMLElement;
+    const rendered = center.querySelectorAll('.st-row').length;
+    // jsdom has no layout, so the configured 40px is used rather than 2.5px
+    expect(center.style.paddingBottom).toBe(`${(500 - rendered) * 40}px`);
+    api.destroy();
+  });
+});
+
+describe('variable-height virtualization at the bottom', () => {
+  it('stays at the bottom when the last rows measure taller than estimated', () => {
+    const proto = HTMLElement.prototype;
+    const original = Object.getOwnPropertyDescriptor(proto, 'offsetHeight');
+    Object.defineProperty(proto, 'offsetHeight', {
+      configurable: true,
+      get() {
+        return this.classList?.contains('st-row') ? 80 : 0;
+      },
+    });
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    try {
+      const el = host();
+      const data = Array.from({ length: 2000 }, (_, i) => ({ id: i, text: `row ${i}` }));
+      const api = createGrid(el, {
+        rowData: data,
+        getRowId: ({ data: d }) => String(d.id),
+        rowHeight: 40,
+        columnDefs: [{ field: 'text', wrapText: true, autoHeight: true }],
+        virtualization: { enabled: true, overscan: 4, threshold: 50 },
+      });
+      const viewport = el.querySelector('.st-body-viewport') as HTMLDivElement;
+      Object.defineProperty(viewport, 'clientHeight', { value: 400, configurable: true });
+
+      // Jump to the bottom (the grid clamps the offset to its estimated total height)
+      viewport.scrollTop = 1e9;
+      viewport.dispatchEvent(new Event('scroll'));
+
+      const center = el.querySelector('.st-body-center-inner') as HTMLElement;
+      const rendered = center.querySelectorAll('.st-row');
+      expect(rendered[rendered.length - 1]?.getAttribute('data-st-row-id')).toBe('1999');
+      // Content bottom = padTop + rendered rows (80px each); the viewport must end there
+      const padTop = Number.parseFloat(center.style.paddingTop || '0');
+      const contentBottom = padTop + rendered.length * 80;
+      expect(viewport.scrollTop + 400).toBe(contentBottom);
+      api.destroy();
+    } finally {
+      raf.mockRestore();
+      if (original) Object.defineProperty(proto, 'offsetHeight', original);
+    }
+  });
+});
+
+describe('keyboard navigation', () => {
+  it('Ctrl+End renders and focuses the last row of a virtualized grid', () => {
+    const el = host();
+    const rows = Array.from({ length: 1000 }, (_, i) => ({ id: i }));
+    const api = createGrid(el, { columnDefs: [{ field: 'id' }], rowData: rows });
+    const first = el.querySelector('[data-st-row-index="0"][data-st-col-index="0"]') as HTMLElement;
+    first.focus();
+    key(first, 'End', { ctrlKey: true });
+    const last = el.querySelector('[data-st-row-index="999"][data-st-col-index="0"]');
+    expect(last).not.toBeNull();
+    expect(document.activeElement).toBe(last);
+    expect(el.querySelectorAll('.st-body-viewport [tabindex="0"]').length).toBe(1);
+    api.destroy();
+  });
+
+  it('PageDown moves focus down a viewport when pagination is off', () => {
+    const el = host();
+    const rows = Array.from({ length: 200 }, (_, i) => ({ id: i }));
+    const api = createGrid(el, { columnDefs: [{ field: 'id' }], rowData: rows, rowHeight: 40 });
+    const first = el.querySelector('[data-st-row-index="0"][data-st-col-index="0"]') as HTMLElement;
+    first.focus();
+    key(first, 'PageDown');
+    const focused = document.activeElement as HTMLElement;
+    expect(Number(focused.dataset.stRowIndex)).toBeGreaterThan(0);
+    api.destroy();
+  });
+});
+
+describe('responsive pinning', () => {
+  const narrow = (width: number) => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get() {
+        return this.classList?.contains('st-grid-surface') ? width : 0;
+      },
+    });
+  };
+  const restore = () =>
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 0 });
+
+  const cols = () => [
+    { field: 'id', width: 100 },
+    { field: 'name', width: 150 },
+    { field: 'qty', width: 150 },
+  ];
+  const leftHeaders = (el: HTMLElement) =>
+    el.querySelectorAll('.st-header-root .st-zone-left .st-header-cell').length;
+
+  it('re-evaluates the collapse when applyState pins a wide column', () => {
+    narrow(400);
+    try {
+      const el = host();
+      const api = createGrid<Row>(el, {
+        rowData: rows(),
+        getRowId: ({ data }) => String(data.id),
+        columnDefs: cols(),
+      });
+      api.applyState({
+        columns: [
+          { colId: 'id', width: 300, pinned: 'left', hide: false },
+          { colId: 'name', width: 150, pinned: null, hide: false },
+          { colId: 'qty', width: 150, pinned: null, hide: false },
+        ],
+      });
+      // 400 - 300 < 220: the pinned column must fold into the center zone
+      expect(leftHeaders(el)).toBe(0);
+      expect(api.getState().columns.find((c) => c.colId === 'id')?.pinned).toBe('left');
+      api.destroy();
+    } finally {
+      restore();
+    }
+  });
+
+  it('dropping a column while collapsed reorders it without pinning it', () => {
+    narrow(360);
+    try {
+      const el = host();
+      const api = createGrid<Row>(el, {
+        rowData: rows(),
+        getRowId: ({ data }) => String(data.id),
+        columnDefs: [{ field: 'id', width: 200, pinned: 'left' }, ...cols().slice(1)],
+      });
+      expect(leftHeaders(el)).toBe(0);
+      const header = (colId: string) =>
+        el.querySelector(
+          `.st-header-root .st-header-cell[data-st-col-id="${colId}"]`,
+        ) as HTMLElement;
+      // A pointer drag from the qty header to the far left
+      const pointer = (type: string, clientX: number) =>
+        new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY: 5 });
+      header('qty').dispatchEvent(pointer('pointerdown', 300));
+      window.dispatchEvent(pointer('pointermove', 200));
+      window.dispatchEvent(pointer('pointermove', 0));
+      window.dispatchEvent(pointer('pointerup', 0));
+
+      const state = api.getState().columns;
+      expect(state.find((c) => c.colId === 'qty')?.pinned ?? null).toBeNull();
+      expect(state.map((c) => c.colId).indexOf('qty')).toBeLessThan(
+        state.map((c) => c.colId).indexOf('name'),
+      );
+      api.destroy();
+    } finally {
+      restore();
+    }
+  });
+
+  it('disables the pin menu items while collapsed', () => {
+    narrow(360);
+    try {
+      const el = host();
+      const api = createGrid<Row>(el, {
+        rowData: rows(),
+        getRowId: ({ data }) => String(data.id),
+        columnDefs: [{ field: 'id', width: 200, pinned: 'left' }, ...cols().slice(1)],
+      });
+      (
+        el.querySelector('.st-header-cell[data-st-col-id="name"] .st-menu-btn') as HTMLElement
+      ).click();
+      const items = [...el.querySelectorAll<HTMLButtonElement>('.st-popover .st-menu-item')];
+      // The item also holds the reason as a note, so match on its label
+      const pinLeft = items.find(
+        (b) => b.querySelector('.st-menu-item-label')?.textContent === 'Pin Left',
+      );
+      expect(pinLeft?.disabled).toBe(true);
+      expect(items.find((b) => b.textContent === 'Hide Column')?.disabled).toBe(false);
+      api.destroy();
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('large datasets', () => {
+  it('virtualizes large datasets so only a windowed slice of DOM rows is rendered', () => {
+    const bigData: Product[] = Array.from({ length: 5000 }, (_, i) => ({
+      id: i + 1,
+      name: `Product ${i + 1}`,
+      category: i % 2 === 0 ? 'Hardware' : 'Software',
+      price: 100 + (i % 500),
+    }));
+
+    const el = makeHost();
+    const api = createGrid<Product>(el, {
+      rowData: bigData,
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      pagination: false,
+      virtualization: { enabled: true, overscan: 5, threshold: 50 },
+    });
+
+    const renderedCenterRows = el.querySelectorAll('.st-body-center .st-row');
+    expect(api.getDisplayedRows()).toHaveLength(5000);
+    // Viewport defaults to 480px / 40px = 12 visible + 10 overscan = 22 rows (far fewer than 5000!)
+    expect(renderedCenterRows.length).toBeGreaterThan(10);
+    expect(renderedCenterRows.length).toBeLessThan(60);
+
+    // Bottom spacer accounts for remaining unrendered rows
+    const centerInner = el.querySelector<HTMLElement>('.st-body-center-inner')!;
+    expect(Number.parseInt(centerInner.style.paddingBottom, 10)).toBeGreaterThan(150000);
+
+    api.destroy();
   });
 });

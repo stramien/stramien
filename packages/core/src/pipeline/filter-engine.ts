@@ -16,69 +16,30 @@ import type {
   TextFilterOperator,
 } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
+import type { Translate } from '../i18n/locale-text.js';
+import {
+  formatLocalDate,
+  getFormattedCellValue,
+  getNumberFormat,
+  getRawCellValue,
+  getSetKeyCodec,
+  isPlainNumberText,
+  setFieldValue,
+} from '../values/cell-value.js';
+import { isBlankValue, parseLocalDate, toLocalDayMs } from '../values/value-semantics.js';
 import { matchesSearchTerms, normalizeForSearch, parseSearchQuery } from './search-query.js';
 
-export function getRawCellValue<TData>(
-  node: RowNode<TData>,
-  colDef: ResolvedColDef<TData, unknown>,
-  api: GridApi<TData>,
-): unknown {
-  if (colDef.valueGetter) {
-    return colDef.valueGetter({ data: node.data, node, colDef, api });
-  }
-  if (!colDef.field) return undefined;
-  const field = colDef.field;
-  if (!field.includes('.')) {
-    return (node.data as Record<string, unknown>)?.[field];
-  }
-  let current: unknown = node.data;
-  for (const part of field.split('.')) {
-    if (current == null || typeof current !== 'object') return undefined;
-    current = (current as Record<string, unknown>)[part];
-  }
-  return current;
-}
-
-/**
- * Formats a Date as `YYYY-MM-DD` using its local calendar day. Dates built with
- * `new Date(y, m, d)` represent local midnight, so formatting them in UTC would shift
- * them to the previous day for anyone east of Greenwich.
- */
-export function formatLocalDate(date: Date): string {
-  if (Number.isNaN(date.getTime())) return '';
-  const y = String(date.getFullYear()).padStart(4, '0');
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-/** Parses `YYYY-MM-DD` into a local-midnight Date, or returns null. */
-export function parseLocalDate(value: string): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-export function getFormattedCellValue<TData>(
-  node: RowNode<TData>,
-  colDef: ResolvedColDef<TData, unknown>,
-  rawValue: unknown,
-  api: GridApi<TData>,
-): string {
-  if (colDef.valueFormatter) {
-    return colDef.valueFormatter({
-      value: rawValue,
-      data: node.data,
-      node,
-      colDef,
-      api,
-    });
-  }
-  if (rawValue === null || rawValue === undefined) return '';
-  if (rawValue instanceof Date) return formatLocalDate(rawValue);
-  return String(rawValue);
-}
+// The cell getters and setter live in values/cell-value.ts; re-exported here so the renderer,
+// exporters, editors and adapters keep importing them from the filter engine.
+// parseLocalDate lives in values/value-semantics.ts.
+export {
+  formatLocalDate,
+  getFormattedCellValue,
+  getRawCellValue,
+  isPlainNumberText,
+  parseLocalDate,
+  setFieldValue,
+};
 
 /** The column's `cellSubtitle` for a cell, or `''`. */
 export function getCellSubtitle<TData>(
@@ -144,16 +105,63 @@ export function buildQuickFilterHaystack<TData>(
   return normalizeForSearch(parts.join(' '));
 }
 
+/**
+ * Each row's normalized quick-filter text, kept between filter runs so a new search query
+ * does not read and format every cell again. A grid owns one (in its row model).
+ *
+ * Rows are keyed by node and the data object it holds: new row data is searched afresh.
+ * Entries also drop when the columns (by identity) or the locale differ from the last run. The
+ * grid calls `invalidate` for rows it changes in place (cell edits) and `clear` when
+ * anything else the text depends on may have changed (an option that changes what cells read,
+ * `refreshCells`). Not part of the public API.
+ */
+export class QuickFilterCache<TData = unknown> {
+  private haystacks = new WeakMap<RowNode<TData>, { data: TData; text: string }>();
+  private columns: readonly ResolvedColDef<TData, unknown>[] = [];
+  private locale: string | undefined;
+
+  /** Forgets every row. */
+  clear(): void {
+    this.haystacks = new WeakMap();
+  }
+
+  /** Forgets the given rows (their data changed in place). */
+  invalidate(nodes: Iterable<RowNode<TData>>): void {
+    for (const node of nodes) this.haystacks.delete(node);
+  }
+
+  /** Starts a filter run: drops every row when the columns or the locale changed. */
+  prepare(columns: readonly ResolvedColDef<TData, unknown>[], locale: string | undefined): void {
+    const same =
+      locale === this.locale &&
+      columns.length === this.columns.length &&
+      columns.every((col, i) => col === this.columns[i]);
+    if (same) return;
+    this.clear();
+    this.columns = [...columns];
+    this.locale = locale;
+  }
+
+  /** The row's search text, built on first use and again when the node holds other data. */
+  get(
+    node: RowNode<TData>,
+    columns: ResolvedColDef<TData, unknown>[],
+    api: GridApi<TData>,
+  ): string {
+    const hit = this.haystacks.get(node);
+    if (hit && hit.data === node.data) return hit.text;
+    const text = buildQuickFilterHaystack(node, columns, api);
+    this.haystacks.set(node, { data: node.data, text });
+    return text;
+  }
+}
+
 export function parseQuickFilterTokens(query: string): string[] {
   const trimmed = query.trim();
   if (!trimmed) return [];
   return normalizeForSearch(trimmed)
     .split(/\s+/)
     .filter((token) => token.length > 0);
-}
-
-function isBlankValue(value: unknown): boolean {
-  return value === null || value === undefined || String(value).trim() === '';
 }
 
 function matchesTextTarget(target: string, needle: string, operator: TextFilterOperator): boolean {
@@ -201,9 +209,10 @@ function matchesTextFilter(
     : main || sub;
 }
 
+/** A cell's number for the number filter; blank cells (also whitespace-only text) are null. */
 function toNumericValue(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  if (typeof value === 'number') return Number.isNaN(value) ? null : value;
+  if (isBlankValue(value)) return null;
+  if (typeof value === 'number') return value;
   const parsed = Number(value);
   return Number.isNaN(parsed) ? null : parsed;
 }
@@ -245,37 +254,12 @@ function matchesNumberFilter(value: unknown, model: NumberFilterModel): boolean 
   }
 }
 
-/** Local calendar day of a Date, as a comparable day number (UTC ms of that y/m/d). */
-function localDayMs(d: Date): number | null {
-  if (Number.isNaN(d.getTime())) return null;
-  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
-/**
- * Normalises a cell or filter value to a calendar day. Date objects and timestamps use
- * their local calendar day (matching how they are displayed); `YYYY-MM-DD…` strings keep
- * their literal day in every time zone.
- */
-function toDateDayMs(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') return null;
-  if (value instanceof Date) return localDayMs(value);
-  if (typeof value === 'number') return localDayMs(new Date(value));
-  const str = String(value).trim();
-  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
-  if (isoMatch) {
-    return Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
-  }
-  const parsed = Date.parse(str);
-  if (Number.isNaN(parsed)) return null;
-  return localDayMs(new Date(parsed));
-}
-
 function matchesDateFilter(value: unknown, model: DateFilterModel): boolean {
-  const dayMs = toDateDayMs(value);
+  const dayMs = toLocalDayMs(value);
   if (model.operator === 'blank') return dayMs === null;
   if (model.operator === 'notBlank') return dayMs !== null;
 
-  const targetMs = toDateDayMs(model.value);
+  const targetMs = toLocalDayMs(model.value);
   if (targetMs === null) return true;
   if (dayMs === null) return false;
 
@@ -287,7 +271,7 @@ function matchesDateFilter(value: unknown, model: DateFilterModel): boolean {
     case 'after':
       return dayMs > targetMs;
     case 'inRange': {
-      const toMs = toDateDayMs(model.valueTo);
+      const toMs = toLocalDayMs(model.valueTo);
       if (toMs === null) return dayMs >= targetMs;
       const lo = Math.min(targetMs, toMs);
       const hi = Math.max(targetMs, toMs);
@@ -308,7 +292,7 @@ export function isFilterConditionComplete(
   if (filterType === 'number') {
     return typeof cond.value === 'number' && Number.isFinite(cond.value);
   }
-  return toDateDayMs(cond.value) !== null;
+  return toLocalDayMs(cond.value) !== null;
 }
 
 /**
@@ -355,8 +339,77 @@ export function setFilterKey(value: unknown, formatted: string): string {
   return isBlankValue(value) ? BLANK_SET_KEY : String(value);
 }
 
+/**
+ * The set filter, row group and pivot key of a cell: {@link setFilterKey} of its key text
+ * (`getFormattedCellValue` with `{ key: true }`), which does not follow the language.
+ */
+export function getCellSetKey<TData>(
+  node: RowNode<TData>,
+  colDef: ResolvedColDef<TData, unknown>,
+  raw: unknown,
+  api: GridApi<TData>,
+): string {
+  return setFilterKey(raw, getFormattedCellValue(node, colDef, raw, api, { key: true }));
+}
+
+/**
+ * The text a set filter or row group key shows: the translated `blankValue` for `(Blank)`,
+ * the translated label of a `booleanColumn()` key, and any other key as it is (also keys of
+ * values no row has now, and server-side distinct values).
+ */
+export function setKeyLabel<TData>(
+  colDef: ResolvedColDef<TData, unknown> | undefined,
+  key: string,
+  t: Translate,
+): string {
+  if (key === BLANK_SET_KEY) return t('blankValue');
+  const codec = colDef ? getSetKeyCodec(colDef.valueFormatter) : undefined;
+  return codec ? codec.label(key, t) : key;
+}
+
+/**
+ * The text a row group or pivot key shows: {@link setKeyLabel}, except that a number in a
+ * `dataType: 'number'` column without a `valueFormatter` shows as its cells do, in the grid's
+ * `locale` (`1234,5` for the key `1234.5` in `'de-DE'`). The key itself stays the raw number,
+ * so group ids and pivot column ids do not depend on the locale.
+ */
+export function groupKeyLabel<TData>(
+  colDef: ResolvedColDef<TData, unknown> | undefined,
+  key: string,
+  t: Translate,
+  locale: string | undefined,
+): string {
+  if (colDef && !colDef.valueFormatter && colDef.dataType === 'number') {
+    // Only the keys `String(value)` gives for a finite number, as the cells format numbers
+    // only; text such as `'007'` shows as it is
+    const n = Number(key);
+    if (Number.isFinite(n) && String(n) === key) return getNumberFormat(locale)(n);
+  }
+  return setKeyLabel(colDef, key, t);
+}
+
+/**
+ * The set filter's ticked values as a `Set`, per model: built once instead of scanning the
+ * array for every row. An entry is rebuilt when the model holds another array or the array
+ * changed length; `filterRowNodes` rebuilds it once per call, so a value replaced in place
+ * is seen too.
+ */
+const setLookups = new WeakMap<
+  SetFilterModel,
+  { values: readonly unknown[]; length: number; set: ReadonlySet<unknown> }
+>();
+
+function setLookup(model: SetFilterModel, fresh = false): ReadonlySet<unknown> {
+  const values: readonly unknown[] = model.values;
+  const hit = setLookups.get(model);
+  if (!fresh && hit && hit.values === values && hit.length === values.length) return hit.set;
+  const set = new Set(values);
+  setLookups.set(model, { values, length: values.length, set });
+  return set;
+}
+
 function matchesSetFilter(value: unknown, formatted: string, model: SetFilterModel): boolean {
-  return model.values.includes(setFilterKey(value, formatted));
+  return setLookup(model).has(setFilterKey(value, formatted));
 }
 
 export function matchesColumnFilter<TData>(
@@ -371,7 +424,8 @@ export function matchesColumnFilter<TData>(
     return (colDef.filter as CustomFilterDef<TData>).predicate!(raw, model, node);
   }
 
-  const formatted = getFormattedCellValue(node, colDef, raw, api);
+  // Set-filter keys and text filters read the raw number, so saved filter models stay valid
+  const formatted = getFormattedCellValue(node, colDef, raw, api, { implicitFormat: false });
   const matchOne = (m: ColumnFilterModel): boolean => {
     switch (m.filterType) {
       case 'text':
@@ -380,8 +434,11 @@ export function matchesColumnFilter<TData>(
         return matchesNumberFilter(raw, m);
       case 'date':
         return matchesDateFilter(raw, m);
-      case 'set':
-        return matchesSetFilter(raw, formatted, m);
+      case 'set': {
+        // A language-independent key where the column has one (booleanColumn)
+        const codec = getSetKeyCodec(colDef.valueFormatter);
+        return matchesSetFilter(raw, codec ? codec.key(raw) : formatted, m);
+      }
       default:
         return true;
     }
@@ -405,8 +462,12 @@ export function filterRowNodes<TData>(
   searchSyntax = true,
   /** The app's own filter (`doesExternalFilterPass`), applied with the others. */
   externalFilter?: ((node: RowNode<TData>) => boolean) | null,
+  /** The grid's `locale`: how numbers typed in the search read (`1,500` or `1.500`). */
+  locale?: string,
+  /** The grid's cache of each row's quick-filter text (internal); without one it is rebuilt. */
+  quickFilterCache?: QuickFilterCache<TData> | null,
 ): RowNode<TData>[] {
-  const { words: tokens, terms } = parseSearchQuery(quickFilterText, columns, searchSyntax);
+  const { words: tokens, terms } = parseSearchQuery(quickFilterText, columns, searchSyntax, locale);
   const activeFilterEntries: Array<{
     colDef: ResolvedColDef<TData, unknown>;
     model: ColumnFilterModel;
@@ -416,8 +477,11 @@ export function filterRowNodes<TData>(
     const colDef = columns.find((c) => c.colId === colId);
     if (colDef && model) {
       activeFilterEntries.push({ colDef, model });
+      // One lookup per run, rebuilt so values changed in place since the last run count
+      if (model.filterType === 'set' && Array.isArray(model.values)) setLookup(model, true);
     }
   }
+  if (tokens.length > 0) quickFilterCache?.prepare(columns, locale);
 
   if (
     tokens.length === 0 &&
@@ -443,7 +507,9 @@ export function filterRowNodes<TData>(
     }
 
     if (tokens.length > 0) {
-      const haystack = buildQuickFilterHaystack(node, columns, api);
+      const haystack = quickFilterCache
+        ? quickFilterCache.get(node, columns, api)
+        : buildQuickFilterHaystack(node, columns, api);
       for (const token of tokens) {
         if (!haystack.includes(token)) {
           return false;

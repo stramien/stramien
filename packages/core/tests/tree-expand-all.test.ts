@@ -1,10 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import {
-  createGrid,
-  type GridOptions,
-  type TreeExpansionChangedEvent,
-  type TreeNodeToggledEvent,
-} from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import type { GridOptions, TreeExpansionChangedEvent, TreeNodeToggledEvent } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 interface Item {
   id: string;
@@ -22,20 +18,10 @@ const DATA: Item[] = [
   { id: 'f', name: 'Foxtrot', path: ['e', 'f'] },
 ];
 
-let hosts: HTMLElement[] = [];
-
-afterEach(() => {
-  for (const h of hosts) h.remove();
-  hosts = [];
-});
-
 function setup(options: Partial<GridOptions<Item>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
   const events: TreeExpansionChangedEvent<Item>[] = [];
   const toggled: TreeNodeToggledEvent<Item>[] = [];
-  const api = createGrid<Item>(el, {
+  const { el, api } = mountGrid<Item>({
     rowData: DATA,
     columnDefs: [
       { field: 'name', headerName: 'Name', sortable: true, filter: 'text' },
@@ -220,11 +206,13 @@ describe('tree expand/collapse-all control', () => {
     expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
   });
 
-  it('keyboard focus on the tree column header still lands on the sort button', () => {
+  it('keyboard focus on the tree column header lands on the header cell, not the chevron', () => {
     const { el } = setup({ treeExpandAllControl: 'header' });
     const cell = el.querySelector<HTMLElement>('[data-st-row-index="0"][data-st-col-index="0"]')!;
     cell.focus();
     cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
-    expect(document.activeElement?.classList.contains('st-header-sort-btn')).toBe(true);
+    const header = el.querySelector<HTMLElement>('.st-header-cell[data-st-col-id="name"]')!;
+    expect(document.activeElement).toBe(header);
+    expect(header.querySelector<HTMLButtonElement>('.st-tree-expand-all-btn')!.tabIndex).toBe(-1);
   });
 });

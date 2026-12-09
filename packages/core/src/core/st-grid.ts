@@ -1,675 +1,380 @@
-import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
 import type {
-  AggFunc,
-  CellEditorType,
-  CellRange,
-  CellRangeParams,
-  CellRangeSummary,
-  CellValueChangedEvent,
   ColumnDefItem,
-  ColumnFilterModel,
   ColumnInsights,
-  ContextMenuBuiltInItem,
-  ContextMenuItemDef,
-  ContextMenuParams,
-  CsvExportParams,
-  CursorDatasource,
-  ExcelExportParams,
-  FillHandleOptions,
-  FillOperationParams,
   FilterModel,
-  FindChangedEvent,
-  FindMatch,
-  GlobalSearchConfig,
   GridApi,
   GridDensity,
   GridEventMap,
+  GridEventSource,
   GridLayout,
   GridOptions,
-  GridPlugin,
-  GridPluginHost,
-  GridPluginInstance,
-  GridPluginToolbarItem,
-  GridState,
   GridThemeMode,
-  PinnedDirection,
-  PinnedSummaryConfig,
-  PivotChangedEvent,
-  RefreshCellsParams,
-  ResolvedColDef,
-  RowDataTransaction,
-  RowDataTransactionResult,
   RowNode,
-  ScrollAlign,
-  ServerSideDatasource,
   SortModelItem,
-  TreeExpansionChangedEvent,
-  TreeExpansionChangeSource,
-  VirtualizationConfig,
 } from '../api/types.js';
-import { spanOwnerIndex } from '../columns/col-span.js';
-import { ColumnController } from '../columns/column-controller.js';
-import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
-import { normalizeEditorOptions, resolveCellEditor } from '../editing/cell-editors.js';
-import { parseClipboardTable, parsePastedNumber } from '../editing/clipboard.js';
-import { fillSeries } from '../editing/fill-series.js';
-import { type CellEditRecord, UndoRedoStack } from '../editing/undo-redo-stack.js';
-import {
-  buildCsvString,
-  buildHtmlTable,
-  downloadBlob,
-  downloadCsvFile,
-} from '../export/csv-exporter.js';
-import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
+import { spanCoverage } from '../columns/col-span.js';
+import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
+import { isUtilityColumn } from '../columns/utility-columns.js';
+import { UndoRedoStack } from '../editing/undo-redo-stack.js';
+import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import {
-  BLANK_SET_KEY,
-  filterRowNodes,
-  getFormattedCellValue,
-  getRawCellValue,
-  matchesColumnFilter,
-  normalizeFilterModel,
-  parseLocalDate,
-  resolveColumnFilterType,
-  sameCellValue,
-  setFilterKey,
-} from '../pipeline/filter-engine.js';
-import { buildPivotColumns, PIVOT_GROUP_COL_ID, type PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
-import { normalizeForSearch } from '../pipeline/search-query.js';
-import type { TreeBuildConfig } from '../pipeline/tree-model.js';
 import {
-  ALL_ROWS_CHANGED,
   type CellChangePatch,
-  type CellFlashDirection,
   DomRenderer,
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
-import { countMatches, type FindActive, type FindCell, findIndexOf, findMatchAt } from './find.js';
-
-function shallowEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
-  const keysA = Object.keys(a as Record<string, unknown>);
-  const keysB = Object.keys(b as Record<string, unknown>);
-  if (keysA.length !== keysB.length) return false;
-  for (const k of keysA) {
-    if (
-      !Object.hasOwn(b, k) ||
-      !Object.is((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function setFieldValue(target: Record<string, unknown>, field: string, value: unknown): void {
-  if (!field.includes('.')) {
-    target[field] = value;
-    return;
-  }
-  const parts = field.split('.');
-  let current: Record<string, unknown> = target;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const key = parts[i]!;
-    if (typeof current[key] !== 'object' || current[key] === null) {
-      current[key] = {};
-    }
-    current = current[key] as Record<string, unknown>;
-  }
-  current[parts[parts.length - 1]!] = value;
-}
-
-/**
- * Numeric values for the built-in aggregations. Blank cells (null, undefined, empty or
- * whitespace-only strings) and non-numeric values are skipped rather than coerced to 0.
- */
-function toAggregatableNumbers(values: unknown[]): number[] {
-  const out: number[] = [];
-  for (const v of values) {
-    if (typeof v === 'number') {
-      if (Number.isFinite(v)) out.push(v);
-    } else if (typeof v === 'string' && v.trim() !== '') {
-      const n = Number(v);
-      if (Number.isFinite(n)) out.push(n);
-    }
-  }
-  return out;
-}
-
-/**
- * Options the renderer reads lazily on every render. Changing one through updateOptions
- * needs a re-render but no data recomputation.
- */
-/** A copy of a filter model with every column filter normalised (see normalizeFilterModel). */
-function normalizeFilters(model: FilterModel): FilterModel {
-  const out: FilterModel = {};
-  for (const [colId, m] of Object.entries(model)) if (m) out[colId] = normalizeFilterModel(m);
-  return out;
-}
-
-const RENDER_ONLY_OPTION_KEYS = [
-  'getRowHeight',
-  'getRowHref',
-  'globalSearch',
-  'columnChooser',
-  'csvExport',
-  'excelExport',
-  'virtualization',
-  'detailRowHeight',
-  'detailCellRenderer',
-  'isRowMaster',
-  'expandOnRowClick',
-  'noRowsMessage',
-  'noMatchingRowsMessage',
-  'paginationPageSizeSelector',
-  'treeShowChildCount',
-  'treeIndentPx',
-  'treeExpandAllControl',
-  'localeText',
-  'find',
-  'rowGroupPanelShow',
-  'pivotPanelShow',
-] as const satisfies readonly (keyof GridOptions)[];
-
-/** A fill value as text, for a column of another type (dates as `YYYY-MM-DD`). */
-function fillValueText(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (value instanceof Date) {
-    if (!Number.isFinite(value.getTime())) return '';
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
-  }
-  return String(value);
-}
-
-/** Cell values and data objects of all rows, captured before a data update. */
-interface CellSnapshot<TData> {
-  /** Column ids, in the order of each row's `values`. */
-  colIds: string[];
-  rows: Map<string, { data: TData; values: unknown[] }>;
-}
-
-/**
- * A data update that changes more cells than this stops comparing and refreshes every
- * rendered cell instead, without change flashes. Listing every change of a large data set
- * costs far more than redrawing the rows on screen. Rows that are only new objects (a refetch)
- * do not count, so a refetch that changes a few values still flashes them.
- */
-export const MAX_DIFFED_CHANGES = 20_000;
-
-function normalizeVirtualization(
-  input?: boolean | VirtualizationConfig,
-): Required<VirtualizationConfig> {
-  if (input === false) {
-    return { enabled: false, overscan: 8, threshold: 60, columns: false };
-  }
-  if (input === true || input === undefined) {
-    return { enabled: true, overscan: 8, threshold: 60, columns: true };
-  }
-  return {
-    enabled: input.enabled ?? true,
-    overscan: Math.max(1, input.overscan ?? 8),
-    threshold: Math.max(0, input.threshold ?? 60),
-    columns: input.columns ?? true,
-  };
-}
-
-import { isUtilityColumn } from '../columns/utility-columns.js';
 import {
+  type HeaderCheckboxState,
   normalizeSelectionConfig,
+  type PatchedRows,
   SelectionController,
 } from '../selection/selection-controller.js';
 import { EventBus } from '../state/event-bus.js';
+import { normalizeStateWithWarning } from '../state/normalize-state.js';
+import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { appearanceApi } from './api/appearance-api.js';
+import { columnsApi } from './api/columns-api.js';
+import { editingApi } from './api/editing-api.js';
+import { expansionApi } from './api/expansion-api.js';
+import { exportApi } from './api/export-api.js';
+import { groupingApi } from './api/grouping-api.js';
+import { guardApi } from './api/guard-api.js';
+import { lifecycleApi } from './api/lifecycle-api.js';
+import { rowsApi } from './api/rows-api.js';
+import { selectionApi } from './api/selection-api.js';
+import { sortFilterApi } from './api/sort-filter-api.js';
+import { stateApi } from './api/state-api.js';
+import { viewApi } from './api/view-api.js';
+import { markRowChanged } from './cell-diff.js';
+import type { CellRangePort } from './cell-range-port.js';
+import {
+  browserClipboard,
+  ClipboardController,
+  type ClipboardHost,
+} from './clipboard-controller.js';
+import { computeColumnInsights } from './column-facets.js';
+import { copyPlain, normalizeFilters } from './copy-plain.js';
+import { EditController, type EditHost } from './edit-controller.js';
+import { ExportController, type ExportHost } from './export-controller.js';
+import type { FindPort } from './find-port.js';
+import type { GridCoreInternals } from './grid-core-internals.js';
+import {
+  type AfterRecomputeStage,
+  type ColumnInferencePort,
+  type GridModule,
+  ModuleRegistry,
+} from './grid-module.js';
+import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
+import {
+  dropMissingOptions,
+  fillMissingFeatures,
+  type ModuleMethodName,
+  missingColumnInference,
+  missingColumnOptionModule,
+  missingOptionModule,
+  missingOptionValueModule,
+  restoredLayout,
+  warnMissingState,
+} from './missing-features.js';
+import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
+import { reflattenExpansion, runPipeline } from './pipeline.js';
+import { PivotState, type PivotStateHost } from './pivot-state.js';
+import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
+import { buildRendererCallbacks } from './renderer-callbacks.js';
+import { RowsNearEnd, type RowsNearEndHost } from './rows-near-end.js';
+import type { ServerSidePort } from './server-side-port.js';
+import { type TransactionHost, TransactionQueue } from './transactions.js';
+import { KNOWN_OPTION_KEYS } from './update-options.js';
+import {
+  optionValidationEnabled,
+  validateColumnIds,
+  validateGridOptions,
+} from './validate-options.js';
 
-function normalizeGlobalSearch(
-  input: boolean | GlobalSearchConfig | undefined,
-  t: Translate,
-): Required<GlobalSearchConfig> | null {
-  if (!input) return null;
-  const config = input === true ? {} : input;
-  return {
-    enabled: config.enabled ?? true,
-    placeholder: config.placeholder ?? t('searchPlaceholder'),
-    debounceMs: config.debounceMs ?? 150,
-    showResultCount: config.showResultCount ?? true,
-    ariaLabel: config.ariaLabel ?? t('searchLabel'),
-  };
-}
+/** Kept here for code that imports them from the grid. */
+export { MAX_DIFFED_CHANGES } from './cell-diff.js';
+export { OPTION_EFFECT, type OptionEffect } from './update-options.js';
 
-/** A cell value about to be written. */
-interface PendingCellChange<TData> {
-  node: RowNode<TData>;
-  colDef: ResolvedColDef<TData, unknown>;
-  oldValue: unknown;
-  newValue: unknown;
-}
+/**
+ * The `GridOptions` handler that goes with each grid event. Typed so that a new event without
+ * its `on*` option (or with a misspelled one) does not compile.
+ */
+const EVENT_OPTION = {
+  gridReady: 'onGridReady',
+  modelUpdated: 'onModelUpdated',
+  themeChanged: 'onThemeChanged',
+  localeTextChanged: 'onLocaleTextChanged',
+  rowClicked: 'onRowClicked',
+  cellClicked: 'onCellClicked',
+  cellContextMenu: 'onCellContextMenu',
+  rowDragEnd: 'onRowDragEnd',
+  selectionChanged: 'onSelectionChanged',
+  sortChanged: 'onSortChanged',
+  filterChanged: 'onFilterChanged',
+  columnResized: 'onColumnResized',
+  columnMoved: 'onColumnMoved',
+  columnPinned: 'onColumnPinned',
+  columnVisibilityChanged: 'onColumnVisibilityChanged',
+  paginationChanged: 'onPaginationChanged',
+  cellValueChanged: 'onCellValueChanged',
+  stateChanged: 'onStateChanged',
+  rowDetailToggled: 'onRowDetailToggled',
+  treeNodeToggled: 'onTreeNodeToggled',
+  cellSelectionChanged: 'onCellSelectionChanged',
+  treeExpansionChanged: 'onTreeExpansionChanged',
+  pivotChanged: 'onPivotChanged',
+  findChanged: 'onFindChanged',
+  rowsNearEnd: 'onRowsNearEnd',
+} as const satisfies {
+  [K in keyof GridEventMap]: `on${Capitalize<K>}` & keyof GridOptions;
+};
 
-export class StramienGridCore<TData = Record<string, unknown>> {
-  private options: GridOptions<TData>;
-  private readonly eventBus = new EventBus<GridEventMap<TData>>();
-  /** Selected block of body cells (`cellSelection`): fixed corner and moving corner. */
-  /** Columns picked from the data (no `columnDefs`), with their signature. */
-  /** `layout`, or the user's choice from `layoutToggle`. */
-  private layout: GridLayout = 'table';
-  private inferredColumns: { signature: string; defs: ColumnDefItem<TData>[] } | null = null;
-  private cellRange: { anchor: GridFocusPosition; focus: GridFocusPosition } | null = null;
-  /** Built-in text, with the `localeText` overrides. */
-  private readonly t: Translate = createTranslator(() => this.options.localeText);
-  private readonly columnController = new ColumnController<TData>();
-  private readonly rowModel = new RowModel<TData>();
-  private readonly selectionController = new SelectionController<TData>();
-  private readonly undoRedoStack: UndoRedoStack;
-  private readonly renderer: DomRenderer<TData>;
+/**
+ * The grid core: options, state, the row and column models, the renderer and the public api.
+ * It runs the optional features it is given as modules (see grid-module.ts) and imports none
+ * of them itself. `createGrid` builds it with every module there is (core/create-grid.ts).
+ */
+export class GridCore<TData = Record<string, unknown>> implements GridCoreInternals<TData> {
+  /** @internal */
+  options: GridOptions<TData>;
+  /** @internal */
+  readonly eventBus = new EventBus<GridEventMap<TData>>();
+  /** @internal `layout`, or the user's choice from `layoutToggle`. */
+  layout: GridLayout = 'table';
+  /**
+   * Columns picked from the data (no `columnDefs`): the column inference module
+   * (features/infer-columns.ts) gives them. Without it, such a grid shows no columns and warns
+   * once (see missingColumnInference). Set once the modules' core halves are set up.
+   */
+  private readonly columnInference: ColumnInferencePort<TData>;
+  /** @internal Built-in text, with the `localeText` overrides. */
+  readonly t: Translate = createTranslator(() => this.options.localeText);
+  /** @internal */
+  readonly columnController = new ColumnController<TData>();
+  /** @internal */
+  readonly rowModel = new RowModel<TData>();
+  /** @internal */
+  readonly selectionController = new SelectionController<TData>();
+  /** @internal */
+  readonly undoRedoStack: UndoRedoStack;
+  /** @internal The cell value pipeline and the undo/redo steps (constructed with the stack). */
+  readonly edit: EditController<TData>;
+  /**
+   * Copy and paste (constructed with the cell value pipeline a paste writes through).
+   * @internal
+   */
+  readonly clipboard: ClipboardController<TData>;
+  /** @internal */
+  readonly renderer: DomRenderer<TData>;
 
-  private sortModel: SortModelItem[] = [];
-  private filterModel: FilterModel = {};
-  private quickFilterText = '';
-  private theme: GridThemeMode = 'auto';
-  private density: GridDensity = 'default';
-  private loading = false;
-  private errorMessage: string | null = null;
-  private serverDatasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null = null;
-  /** Cursor datasource: where the next page starts, and its loading state. */
-  private cursorNext: string | null = null;
-  private cursorHasMore = false;
-  private cursorLoadingMore = false;
-  private cursorMoreController: AbortController | null = null;
-  private activeAbortController: AbortController | null = null;
-  private serverRequestSeq = 0;
-  private expandedRowIds = new Set<string>();
-  private treeExpandedOverrides = new Map<string, boolean>();
-  private treeExpandAllMode: 'all' | 'none' | null = null;
-  private treeFilterCollapsedIds = new Set<string>();
-  /** The group columns the tree expansion state belongs to (see syncRowGroupState). */
-  private rowGroupKey = '';
-  /** Reasons already warned about for ignored row grouping (once per grid). */
-  private readonly rowGroupWarnings = new Set<'treeData' | 'serverSide'>();
-  /** The pivot columns of the last build, kept while their signature holds. */
-  private pivotBuild: PivotBuild<TData> | null = null;
-  /** Set when a recompute generated different pivot columns: the header must render again. */
-  private pivotColumnsChanged = false;
-  private pivotDropWarned = false;
-  /** The column objects the pivot build used: new definitions replace them. */
-  private pivotSources: ResolvedColDef<TData, unknown>[] = [];
-  private pinnedTopRows: TData[] = [];
-  private pinnedBottomRows: TData[] = [];
-  private destroyed = false;
-  /** `initialState.pagination.currentPage` of client-side rows, applied in the first render. */
-  private pendingInitialPage: number | undefined;
+  /** @internal */
+  sortModel: SortModelItem[] = [];
+  /** @internal */
+  filterModel: FilterModel = {};
+  /** @internal The `source` of the sort, filter and column events fired now (see withSource). */
+  changeSource: GridEventSource = 'api';
+  /** @internal */
+  quickFilterText = '';
+  /** @internal */
+  theme: GridThemeMode = 'auto';
+  /** @internal */
+  density: GridDensity = 'default';
+  /** @internal */
+  loading = false;
+  /** @internal */
+  errorMessage: string | null = null;
+  /**
+   * @internal Master rows whose detail panel is open. The master-detail module reads and
+   * changes them; the core keeps them, and forgets the rows that left the data
+   * (syncSelectionAndExpansion).
+   */
+  expandedRowIds = new Set<string>();
+  /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
+  private unsafeRowHrefWarned = false;
+  /** @internal */
+  pinnedTopRows: TData[] = [];
+  /** @internal */
+  pinnedBottomRows: TData[] = [];
+  /** @internal */
+  destroyed = false;
+  /**
+   * @internal Set when `destroy()` has finished: from then on API calls other than reads are
+   * no-ops.
+   */
+  apiClosed = false;
+  /**
+   * True until the constructor has fired `gridReady`. Events raised while the grid is being
+   * built wait in `heldEvents` and fire right after `gridReady`, so that event comes first.
+   */
+  private constructing = true;
+  private heldEvents: (() => void)[] = [];
+  /** @internal The `gridReady` payload once it is fired, for `api.on('gridReady')` added later. */
+  readyPayload: GridEventMap<TData>['gridReady'] | null = null;
+  /**
+   * A restored page of client-side rows (`initialState` or `applyState`), applied after the
+   * rows are next filtered and sorted. It waits while the grid has no rows, so a page restored
+   * before the data loads is not lost; changing the page or the filters drops it.
+   * @internal
+   */
+  pendingPage: number | undefined;
+  /** @internal Warnings about invalid restored state given so far, so each is given once. */
+  readonly stateWarnings = new Set<string>();
   /** `ColDef.refreshInterval` timers: interval → column ids, and their timer handles. */
   private refreshColumns = new Map<number, Set<string>>();
   private refreshTimers: ReturnType<typeof setInterval>[] = [];
   private refreshSignature = '';
-  private pluginEntries = new Map<
-    string,
-    {
-      plugin: GridPlugin<TData>;
-      instance: GridPluginInstance<TData>;
-      imperative: boolean;
-      /** The `registerPlugin` call that owns the entry; its unregister function checks it. */
-      registration: object | null;
-    }
-  >();
-  /** `applyTransactionAsync` queue, and the timer that applies it. */
-  private asyncQueue: Array<{
-    tx: RowDataTransaction<TData>;
-    callback?: (result: RowDataTransactionResult<TData>) => void;
-  }> = [];
-  private asyncTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Row count `onRowsNearEnd` last fired for (-1: not fired since the data was set). */
-  private rowsNearEndFiredCount = -1;
-  private readonly onAsyncVisibilityChange = () => {
-    if (document.visibilityState === 'visible') this.flushAsyncTransactions();
-  };
   private readonly onVisibilityChange = () => {
     if (document.visibilityState !== 'visible' || this.refreshColumns.size === 0) return;
     // Catch up on the ticks skipped while hidden
     const all = new Set<string>();
     for (const ids of this.refreshColumns.values()) for (const id of ids) all.add(id);
-    this.renderer.refreshCells(undefined, all);
+    this.refreshTickingColumns(all);
   };
+
+  /**
+   * Re-renders `refreshInterval` columns whose cells read the clock, after dropping every
+   * per-row text cache those cells feed: the quick filter, the set filter values and the
+   * find counts. The interval tick and the catch-up after a hidden page both go through here.
+   */
+  private refreshTickingColumns(ids: ReadonlySet<string>): void {
+    // A ticking formatter (a countdown, "5 minutes ago") changes the searched text too
+    this.rowModel.quickFilterCache.clear();
+    this.rowModel.invalidateDistinctValues(ids);
+    // The cells read the clock: cached find counts are stale
+    this.find?.invalidateCache();
+    this.renderer.refreshCells(undefined, ids);
+  }
 
   readonly api: GridApi<TData>;
 
-  constructor(container: HTMLElement, options: GridOptions<TData>) {
-    this.options = { ...options };
-    this.pivotModeOption = options.pivotMode;
+  /** @internal The grid's modules (set up in the constructor, in a fixed order). */
+  readonly modules: ModuleRegistry<TData>;
+
+  /** @internal The absent module that owns option `key`, if any (see missing-features.ts). */
+  readonly missingModule = (key: string): string | undefined =>
+    missingOptionModule(key, (id) => this.modules.has(id));
+
+  /** @internal The absent module that owns column key `key`, if any (see missing-features.ts). */
+  readonly missingColumnModule = (key: string): string | undefined =>
+    missingColumnOptionModule(key, (id) => this.modules.has(id));
+
+  /**
+   * @internal The absent module that owns value `value` of option `key`, if any (see
+   * missing-features.ts).
+   */
+  readonly missingValueModule = (key: string, value: unknown): string | undefined =>
+    missingOptionValueModule(key, value, (id) => this.modules.has(id));
+
+  /**
+   * @param modules The optional features this grid runs (see grid-module.ts), set up in this
+   *   order except that a module comes after the modules it requires.
+   */
+  constructor(
+    container: HTMLElement,
+    options: GridOptions<TData>,
+    modules: readonly GridModule<TData>[],
+  ) {
+    this.modules = new ModuleRegistry<TData>(modules);
+    // Development only: warns about misconfigurations TypeScript would catch
+    validateGridOptions(
+      options,
+      options,
+      KNOWN_OPTION_KEYS,
+      this.missingModule,
+      this.missingColumnModule,
+      this.missingValueModule,
+    );
+    // An option of an absent module is ignored: the grid's copy leaves it out
+    this.options = dropMissingOptions({ ...options }, this.missingModule);
+    this.pivot.modeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
-    this.sortModel = options.initialState?.sortModel
-      ? [...options.initialState.sortModel]
-      : options.initialSortModel
-        ? [...options.initialSortModel]
-        : [];
-    this.filterModel = options.initialState?.filterModel
-      ? normalizeFilters(options.initialState.filterModel)
+    this.edit = new EditController<TData>(this.createEditHost());
+    this.clipboard = new ClipboardController<TData>(this.createClipboardHost());
+    // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
+    const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
+    this.sortModel = copyPlain(initialState.sortModel ?? options.initialSortModel ?? []);
+    this.filterModel = initialState.filterModel
+      ? normalizeFilters(initialState.filterModel)
       : options.initialFilterModel
         ? normalizeFilters(options.initialFilterModel)
         : {};
-    this.quickFilterText = options.initialState?.quickFilterText ?? options.quickFilterText ?? '';
-    this.layout = options.initialState?.layout ?? options.layout ?? 'table';
+    this.quickFilterText = initialState.quickFilterText ?? options.quickFilterText ?? '';
+    // Without the card layout module the grid's copy has no `layout`: the rows are a table
+    this.layout =
+      restoredLayout('initialState', initialState.layout, this.missingModule, this.stateWarnings) ??
+      this.options.layout ??
+      'table';
     this.theme = options.theme ?? 'auto';
     this.density = options.density ?? 'default';
     this.loading = options.loading ?? false;
-    this.serverDatasource = options.serverSideDatasource ?? null;
     this.pinnedTopRows = options.pinnedTopRowData ? [...options.pinnedTopRowData] : [];
     this.pinnedBottomRows = options.pinnedBottomRowData ? [...options.pinnedBottomRowData] : [];
 
+    // Before the api is built: the modules' core halves read it only when their hooks run
+    this.modules.setupCore(this);
+    this.cellRange = this.modules.cellRange();
+    this.find = this.modules.find();
+    this.serverSide = this.modules.serverSide();
+    this.columnInference = this.modules.columnInference() ?? missingColumnInference<TData>();
+    this.afterRecomputeStages = this.modules.afterRecomputeStages();
     this.api = this.createApi();
 
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
     this.columnController.setResponsivePinning(options.responsivePinning);
     this.columnController.setFitColumns(Boolean(options.fitColumns));
+    this.hierarchy.syncAutoGroupConfig();
     this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       this.resolveColumnDefs(),
       options.defaultColDef,
       this.selectionController.getConfig(),
-      Boolean(options.masterDetail),
+      Boolean(this.options.masterDetail),
       options.columnTypes,
     );
-    if (options.initialState?.columns) {
-      this.columnController.applyColumnState(options.initialState.columns);
+    if (initialState.columns) {
+      this.columnController.applyColumnState(initialState.columns);
     }
 
-    if (options.initialState?.rowGroupColumns) {
-      this.columnController.setRowGroupColumns(options.initialState.rowGroupColumns);
+    if (initialState.rowGroupColumns) {
+      this.columnController.setRowGroupColumns(initialState.rowGroupColumns);
     }
-    if (options.initialState?.pivot) {
-      this.options.pivotMode = Boolean(options.initialState.pivot.mode);
-      this.columnController.setPivotColumns(options.initialState.pivot.columns ?? []);
+    const pivotModule = this.missingModule('pivotMode');
+    if (initialState.pivot && pivotModule) {
+      // Without the pivot module the pivot state is dropped; pivot columns alone change nothing
+      if (initialState.pivot.mode) {
+        warnMissingState('initialState', 'pivot', pivotModule, this.stateWarnings);
+      }
+    } else if (initialState.pivot) {
+      this.options.pivotMode = Boolean(initialState.pivot.mode);
+      this.columnController.setPivotColumns(initialState.pivot.columns ?? []);
     }
 
     this.rowModel.setMode(options.rowModelType ?? 'clientSide');
     this.rowModel.setSearchSyntax(options.searchSyntax !== false);
-    this.syncRowGroupEnv();
+    this.rowModel.setLocale(options.locale);
+    this.hierarchy.syncRowGroupEnv();
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
-      Boolean(options.pagination) && !this.isCursorSource(),
-      options.initialState?.pagination?.pageSize ?? options.paginationPageSize ?? 25,
+      Boolean(options.pagination) && !this.serverSide?.isCursorSource(),
+      initialState.pagination?.pageSize ?? options.paginationPageSize ?? 25,
     );
-    const initialPage = options.initialState?.pagination?.currentPage;
+    const initialPage = initialState.pagination?.currentPage;
     if (initialPage) {
-      // Client-side rows are paged once they are filtered and sorted, in the first render
-      if (this.rowModel.getMode() === 'clientSide') this.pendingInitialPage = initialPage;
+      // Client-side rows are paged once they are filtered and sorted (see pendingPage)
+      if (this.rowModel.getMode() === 'clientSide') this.pendingPage = initialPage;
       else this.rowModel.setCurrentPage(initialPage);
     }
     if (this.rowModel.getMode() === 'clientSide') {
       this.rowModel.setRowData(
-        options.rowData,
+        options.rowData ?? [],
         options.getRowId,
         this.selectionController.getSelectedIds(),
       );
     }
 
-    this.renderer = new DomRenderer<TData>(container, {
-      getApi: () => this.api,
-      translate: this.t,
-      getColumnsByZone: () => this.columnController.getDisplayedColumnsByZone(),
-      getHeaderGroupRows: () => this.columnController.getHeaderGroupRows(),
-      getDisplayedColumnsFlat: () => this.columnController.getDisplayedColumnsFlat(),
-      getAllColumns: () => this.columnController.getAllColumns(),
-      hasAutoHeightColumns: () => this.columnController.hasAutoHeightColumns(),
-      getDisplayedRows: () => this.rowModel.getDisplayedNodes(),
-      getPinnedTopRows: () => this.buildPinnedTopRenderRows(),
-      getPinnedBottomRows: () => this.buildPinnedBottomRenderRows(),
-      getFilteredRowCount: () => this.rowModel.getFilteredCount(),
-      getVisibleRowCount: () => this.rowModel.getVisibleRowCount(),
-      getTotalRowCount: () => this.rowModel.getTotalCount(),
-      isTreeDataEnabled: () => this.isHierarchyActive(),
-      isRowGroupingActive: () => this.isRowGroupingActive(),
-      canRowGroup: () => !this.options.treeData && this.rowModel.getMode() === 'clientSide',
-      getRowGroupColumnIds: () => this.columnController.getRowGroupColumnIds(),
-      isColumnGroupHidden: (colId) => this.columnController.isGroupHidden(colId),
-      onSetRowGroupColumns: (colIds) => this.api.setRowGroupColumns(colIds),
-      isPivotMode: () => Boolean(this.options.pivotMode),
-      getPivotColumnIds: () => this.columnController.getPivotColumnIds(),
-      onSetPivotColumns: (colIds) => this.api.setPivotColumns(colIds),
-      onSetPivotMode: (pivotMode) => this.api.setPivotMode(pivotMode),
-      getGroupBar: () => {
-        if (this.options.treeData || this.rowModel.getMode() !== 'clientSide') return null;
-        const rowsShow = this.options.rowGroupPanelShow ?? 'never';
-        const pivotShow = this.options.pivotPanelShow ?? 'never';
-        const pivot =
-          pivotShow === 'always' || (pivotShow === 'onlyWhenPivoting' && !!this.options.pivotMode);
-        const rows =
-          pivot ||
-          rowsShow === 'always' ||
-          (rowsShow === 'onlyWhenGrouping' &&
-            this.columnController.getRowGroupColumnIds().length > 0);
-        return rows ? { rows, pivot } : null;
-      },
-      onSetColumnAggFunc: (colId, aggFunc) => this.api.setColumnAggFunc(colId, aggFunc),
-      getTreeColumnId: () => this.resolveTreeColumnId(),
-      getTreeShowChildCount: () => this.options.treeShowChildCount !== false,
-      getTreeIndentPx: () => this.options.treeIndentPx ?? 22,
-      getTreeToggleLabel: () => this.options.treeToggleLabel,
-      isSingleClickEdit: (col) => col.singleClickEdit ?? this.options.singleClickEdit ?? false,
-      onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
-      getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
-      isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
-      beforeRender: () => this.syncFindIfStale(),
-      getFillHandleDirection: () => {
-        const cfg = this.fillHandleConfig();
-        return cfg ? (cfg.direction ?? 'xy') : null;
-      },
-      onFillRange: (source, target, alt) => this.applyFill(source, target, alt),
-      getFindSearchValue: () => this.findQuery,
-      getFindBarConfig: () => {
-        const cfg = this.options.find;
-        return cfg ? (typeof cfg === 'object' ? cfg : {}) : null;
-      },
-      onFindInput: (text) => this.setFindQuery(text),
-      onFindNext: () => this.stepFind(1),
-      onFindPrevious: () => this.stepFind(-1),
-      hasColSpanColumns: () =>
-        this.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
-      isRowNumberCellSelection: () => {
-        const cfg = this.options.rowNumbers;
-        return Boolean(cfg) && !(typeof cfg === 'object' && cfg.suppressCellSelectionIntegration);
-      },
-      getCellRangeBounds: () => this.getCellRangeBounds(),
-      onSetCellRange: (anchor, focus) => this.setCellRangeInternal(anchor, focus),
-      onClearCellRange: () => this.setCellRangeInternal(null),
-      onPasteCells: (text, focused) => this.handlePaste(text, focused),
-      getTreeExpandAllState: () => this.getTreeExpandAllState(),
-      onExpandAllTreeNodes: () => this.api.expandAllTreeNodes(),
-      onCollapseAllTreeNodes: () => this.api.collapseAllTreeNodes(),
-      onSetTreeNodeExpanded: (rowId, expanded) => this.api.setTreeNodeExpanded(rowId, expanded),
-      getSortModel: () => this.sortModel,
-      getFilterModel: () => this.filterModel,
-      getQuickFilterText: () => this.quickFilterText,
-      getGlobalSearchConfig: () => normalizeGlobalSearch(this.options.globalSearch, this.t),
-      getColumnChooserEnabled: () => Boolean(this.options.columnChooser),
-      getCsvExportEnabled: () => Boolean(this.options.csvExport),
-      getExcelExportEnabled: () => Boolean(this.options.excelExport),
-      getVirtualizationConfig: () => normalizeVirtualization(this.options.virtualization),
-      getRowHeight: (node) => {
-        const fn = this.options.getRowHeight;
-        if (!fn || node.isGroupRow) return undefined;
-        const h = fn({ data: node.data, node, api: this.api });
-        return typeof h === 'number' && Number.isFinite(h) && h > 0 ? Math.round(h) : undefined;
-      },
-      hasRowHeightCallback: () => Boolean(this.options.getRowHeight),
-      getRowHref: (node) => this.rowHref(node),
-      getRowLinkColumnId: () => this.rowLinkColumnId(),
-      onOpenRowInNewTab: (node) => {
-        const href = this.rowHref(node);
-        if (href) this.openInNewTab(href);
-      },
-      getRowHeightPx: () =>
-        this.options.rowHeight ??
-        (this.density === 'compact' ? 30 : this.density === 'comfortable' ? 44 : 40),
-      getDetailRowHeight: () => this.options.detailRowHeight,
-      getDetailCellRenderer: () => this.options.detailCellRenderer,
-      isExpandOnRowClick: () => Boolean(this.options.masterDetail && this.options.expandOnRowClick),
-      isRowMaster: (node) => this.isMasterRow(node),
-      isRowExpanded: (rowId) => this.expandedRowIds.has(rowId),
-      hasExpandedRows: () => this.expandedRowIds.size > 0,
-      onToggleRowExpanded: (rowId) => this.api.toggleRowExpanded(rowId),
-      getSelectionConfig: () => this.selectionController.getConfig(),
-      getHeaderCheckboxState: () =>
-        this.selectionController.getHeaderCheckboxState(this.getSelectionScopeNodes()),
-      getPaginationState: () => this.rowModel.getPaginationState(),
-      getPageSizeSelector: () =>
-        this.options.paginationPageSizeSelector !== undefined
-          ? this.options.paginationPageSizeSelector
-          : [10, 25, 50, 100],
-      getDistinctValues: (colId) => {
-        const col = this.columnController.getColumn(colId);
-        if (!col) return [];
-        const fv = col.filterValues;
-        if (Array.isArray(fv)) return [...fv];
-        const values = this.rowModel.getDistinctValues(
-          col,
-          this.api,
-          Boolean(this.options.treeData),
-        );
-        return typeof fv === 'function' ? fv({ values, colDef: col, api: this.api }) : values;
-      },
-      getMountAdapter: () => this.options.componentMountAdapter,
-      getLoading: () => this.loading,
-      getErrorMessage: () => this.errorMessage,
-      getNoRowsMessage: () => this.options.noRowsMessage ?? this.t('noRows'),
-      getNoMatchingRowsMessage: () =>
-        this.options.noMatchingRowsMessage ?? this.t('noMatchingRows'),
-      isCellEditable: (node, colDef) => this.isCellEditable(node, colDef),
-      onQuickFilterInput: (text) => this.api.setQuickFilter(text),
-      onToggleSort: (colId, multiSort) => this.api.toggleColumnSort(colId, multiSort),
-      onColumnFilterChange: (colId, model) => this.api.setColumnFilter(colId, model),
-      onClearAllFilters: () => this.api.clearAllFilters(),
-      onExportCsv: () => {
-        const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
-        this.api.exportDataAsCsv(cfg);
-      },
-      onExportExcel: () => {
-        const cfg =
-          typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
-        this.api.exportDataAsExcel(cfg);
-      },
-      onResetState: () => this.api.resetState(),
-      onRetryServerSide: () => this.api.refreshServerSide(),
-      onCommitCellEdit: (rowId, colId, value, textEditorType) =>
-        this.handleCommitCellEdit(rowId, colId, value, textEditorType),
-      resolveCellEditor: (node, colDef) =>
-        resolveCellEditor(node, colDef, {
-          api: this.api,
-          registry: this.options.cellEditors,
-          mountAdapter: this.options.componentMountAdapter,
-        }),
-      onCopy: (rowIndex, colIndex) => this.handleCopy(rowIndex, colIndex),
-      onContextMenuCopy: (rowIndex, colIndex, withHeaders) =>
-        this.handleCopy(rowIndex, colIndex, { fromMenu: true, withHeaders }),
-      getPluginToolbarItems: () => this.collectPluginToolbarItems(),
-      getRowClasses: (node, rowIndex) => this.resolveRowClasses(node, rowIndex),
-      isLoadingSkeleton: () => this.options.loadingSkeleton !== false,
-      isAnimateRows: () => this.options.animateRows !== false,
-      getRowDragBlockedReason: () => this.rowDragBlockedReason(),
-      getViewLayout: () => {
-        const c = this.options.cardLayout;
-        const card = typeof c === 'object' ? c : {};
-        const g = this.options.galleryLayout ?? {};
-        return {
-          mode: this.layout,
-          breakpoint: c ? Math.max(0, card.breakpoint ?? 600) : null,
-          fields: Math.max(0, Math.floor(card.fields ?? 5)),
-          galleryFields: Math.max(0, Math.floor(g.fields ?? 3)),
-          minCardWidth: Math.max(120, g.minCardWidth ?? 220),
-          imageHeight: Math.max(40, g.imageHeight ?? 150),
-          hierarchical: Boolean(this.options.treeData) || this.isRowGroupingActive(),
-        };
-      },
-      getFilterPanelConfig: () => {
-        const f = this.options.filterPanel;
-        if (!f) return null;
-        const cfg = typeof f === 'object' ? f : {};
-        return { position: cfg.position ?? 'left', open: cfg.open ?? true };
-      },
-      getFilterPanelColumns: () => this.filterPanelColumns(),
-      getFacetValues: (colIds) => this.computeFacetValues(colIds),
-      getLayoutToggle: () => {
-        const t = this.options.layoutToggle;
-        if (!t) return null;
-        return Array.isArray(t) ? t : ['table', 'gallery'];
-      },
-      getLayout: () => this.layout,
-      onSetLayout: (layout) => this.api.setLayout(layout),
-      onCardLayoutChange: (on) => {
-        this.columnController.setForcePinningCollapsed(on);
-      },
-      onSetSortModel: (model) => this.api.setSortModel(model),
-      onRowDragEnd: (rowId, fromIndex, toIndex) => this.handleRowDragEnd(rowId, fromIndex, toIndex),
-      getCellRangeSummary: () =>
-        this.options.cellSelectionSummary === false ? null : this.computeCellRangeSummary(),
-      getColumnInsights: (colId) =>
-        this.options.columnMenuInsights === false ? null : this.computeColumnInsights(colId),
-      isTruncatedTextTooltipEnabled: () => this.options.truncatedTextTooltip !== false,
-      getContextMenuItems: (node, colDef, rowIndex) =>
-        this.resolveContextMenuItems(node, colDef, rowIndex),
-      onCellContextMenu: (node, colDef, rowIndex, event) => {
-        const payload = {
-          api: this.api,
-          node,
-          data: node.data,
-          colDef,
-          value: getRawCellValue(node, colDef, this.api),
-          rowIndex,
-          event,
-        };
-        this.options.onCellContextMenu?.(payload);
-        this.eventBus.emit('cellContextMenu', payload);
-      },
-      onUndo: () => this.api.undoCellEditing(),
-      onRedo: () => this.api.redoCellEditing(),
-      onRowClick: (node, event) => this.handleRowClick(node, event),
-      onCellClick: (node, colDef, value, event) => {
-        const payload = {
-          api: this.api,
-          node,
-          data: node.data,
-          colDef,
-          value,
-          rowIndex: node.rowIndex,
-          event,
-        };
-        this.options.onCellClicked?.(payload);
-        this.eventBus.emit('cellClicked', payload);
-      },
-      onToggleRowSelection: (node, shiftKey) => this.handleToggleRowSelection(node, shiftKey),
-      onToggleHeaderCheckbox: () => this.handleToggleHeaderCheckbox(),
-      onResizeColumn: (colId, width, finished) => this.api.setColumnWidth(colId, width, finished),
-      onAutoSizeColumn: (colId) => this.api.autoSizeColumn(colId),
-      onMoveColumn: (colId, toIndex, pinned) => this.api.moveColumn(colId, toIndex, pinned),
-      previewColumnMove: (colId, toIndex, pinned) =>
-        this.columnController.previewMove(colId, toIndex, pinned),
-      isPinningCollapsed: () => this.columnController.isPinningCollapsed(),
-      onPinColumn: (colId, pinned) => this.api.setColumnPinned(colId, pinned),
-      onSetColumnVisible: (colId, visible) => this.api.setColumnVisible(colId, visible),
-      onSizeColumnsToFit: () => this.api.sizeColumnsToFit(),
-      onGoToPage: (page) => this.api.goToPage(page),
-      onSetPageSize: (size) => this.api.setPageSize(size),
-      onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
-        this.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
-      wantsVisibleRowsEnd: () =>
-        !this.destroyed &&
-        (this.isCursorSource() ||
-          (!this.options.pagination &&
-            this.rowModel.getMode() === 'clientSide' &&
-            (Boolean(this.options.onRowsNearEnd) || this.eventBus.hasListeners('rowsNearEnd')))),
-      onRetryLoadMore: () => void this.fetchCursorPage(false),
-      onViewportResize: () => {
-        // The width columns can fill: without the pinned zones' borders and a scrollbar
-        const width = this.renderer.getColumnFitWidth();
-        const { widthsChanged, zonesChanged } = this.columnController.setViewportWidth(width);
-        if (zonesChanged) {
-          this.renderer.renderAll();
-        } else if (widthsChanged) {
-          this.renderer.updateColumnWidthsOnly();
-        }
-      },
-    });
+    this.renderer = new DomRenderer<TData>(container, buildRendererCallbacks(this), this.modules);
 
     this.applyAppearance();
 
@@ -679,22 +384,63 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
 
     this.recomputeAndRender();
-    if (options.findSearchValue) this.setFindQuery(options.findSearchValue);
+    if (options.findSearchValue) this.find?.setQuery(options.findSearchValue);
 
     if (options.plugins && options.plugins.length > 0) {
-      this.syncOptionPlugins(options.plugins);
+      this.plugins.syncOptionPlugins(options.plugins);
     }
 
-    if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
-      void this.fetchServerSideRows();
+    if (this.rowModel.getMode() === 'serverSide' && this.serverSide?.datasource) {
+      void this.serverSide.fetchServerSideRows();
     }
 
-    const readyPayload = { api: this.api };
-    this.options.onGridReady?.(readyPayload);
-    this.eventBus.emit('gridReady', readyPayload);
+    const initialSource = options.initialState
+      ? 'initialState'
+      : options.initialSortModel
+        ? 'initialSortModel'
+        : 'initialFilterModel';
+    this.validateModelColumnIds(initialSource, initialState.columns);
+
+    // gridReady comes first; then the events raised while building (such as modelUpdated and
+    // the findChanged of findSearchValue), so listeners added in onGridReady hear them too
+    this.readyPayload = { api: this.api };
+    this.emit('gridReady', this.readyPayload);
+    this.constructing = false;
+    const held = this.heldEvents;
+    this.heldEvents = [];
+    for (const fire of held) {
+      if (this.destroyed) break;
+      fire();
+    }
   }
 
-  private applyAppearance(): void {
+  /**
+   * Development only: warns about column ids in the sort model, the filter model and restored
+   * column state that no column has. Skipped while there are no data columns yet (columns
+   * inferred from rows still to come) and in pivot mode, where ids name generated columns.
+   * @internal
+   */
+  validateModelColumnIds(
+    source: string,
+    stateColumns: readonly { colId: string }[] | undefined,
+    sort = true,
+    filter = true,
+  ): void {
+    if (!optionValidationEnabled()) return;
+    if (this.columnController.getDataColumns().length === 0) return;
+    if (this.columnController.isPivotActive() || this.options.pivotMode) return;
+    const ids: string[] = [];
+    // The automatic group column's width waits for the column when it is not there yet
+    if (stateColumns) {
+      for (const c of stateColumns) if (c.colId !== AUTO_GROUP_COL_ID) ids.push(c.colId);
+    }
+    if (sort) for (const s of this.sortModel) ids.push(s.colId);
+    if (filter) ids.push(...Object.keys(this.filterModel));
+    validateColumnIds(ids, source, (colId) => this.columnController.getColumn(colId) !== undefined);
+  }
+
+  /** @internal */
+  applyAppearance(): void {
     this.renderer.applyAppearance({
       theme: this.theme,
       density: this.density,
@@ -707,416 +453,215 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     });
   }
 
-  private isTreeDataActive(): boolean {
-    return Boolean(
-      this.options.treeData &&
-        typeof this.options.getDataPath === 'function' &&
-        this.rowModel.getMode() === 'clientSide',
-    );
+  /** @internal Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
+  isPivotActive(): boolean {
+    return this.pivot.isPivotActive();
   }
 
-  /** Whether a row can show a detail panel. Group rows built for row grouping / tree data
-   * have no data row to show details of. */
-  private isMasterRow(node: RowNode<TData>): boolean {
-    if (node.isGroupRow) return false;
-    return this.options.isRowMaster ? this.options.isRowMaster(node.data, node) : true;
+  // ---------------------------------------------------------------- Export
+
+  /** @internal */
+  readonly exporter = new ExportController<TData>(this.createExportHost());
+
+  private createExportHost(): ExportHost<TData> {
+    return {
+      getApi: () => this.api,
+      rows: () => this.rowModel,
+      columns: () => this.columnController,
+      isRowGroupingActive: () => this.hierarchy.isRowGroupingActive(),
+      downloadBlob: (blob, fileName) => downloadBlob(blob, fileName),
+    };
   }
 
-  /**
-   * The columns exports choose from, in on-screen order: all of them (hidden ones are left out
-   * unless asked for), or in pivot mode the pivot table's columns.
-   */
-  private getExportColumns(): ResolvedColDef<TData, unknown>[] {
-    return this.columnController.isPivotActive()
-      ? this.columnController.getDisplayedColumnsFlat()
-      : this.columnController.getAllColumnsInDisplayOrder();
-  }
+  // ---------------------------------------------------------------- Pivot
 
   /**
-   * The rows CSV and Excel export write: with row grouping the data rows in group order,
-   * collapsed groups included, and no group rows (the grouped columns, exported even while
-   * hidden by grouping, carry the keys); with server-side rows the loaded ones.
+   * @internal Whether pivot mode is in effect; the pivot module (features/pivot.ts) generates
+   * the pivot columns.
    */
-  private getExportRows(): RowNode<TData>[] {
-    if (this.rowModel.getMode() === 'serverSide') return this.rowModel.getDisplayedNodes();
-    // Pivot mode: the pivot table, every group row in order (the data rows are not in it)
-    if (this.columnController.isPivotActive()) return this.rowModel.getTreeOrderedNodes();
-    if (this.isRowGroupingActive()) {
-      return this.rowModel.getTreeOrderedNodes().filter((n) => !n.isGroupRow);
-    }
-    return this.rowModel.getSortedNodes();
-  }
+  readonly pivot = new PivotState<TData>(this.createPivotHost());
 
   /**
-   * Rows grouped by the grid: group columns set, or pivot mode (which groups without them
-   * too), with client-side rows and no tree data.
+   * @internal The pivot columns of the last build (null after destroy, or without the pivot
+   * module).
    */
-  private isRowGroupingActive(): boolean {
-    return (
-      this.columnController.getActiveRowGroupColumnIds().length > 0 ||
-      this.columnController.isPivotActive()
-    );
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
+  private get pivotBuild(): unknown {
+    return this.pivot.build;
   }
 
-  /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
-  private isPivotActive(): boolean {
-    return (
-      Boolean(this.options.pivotMode) &&
-      !this.options.treeData &&
-      this.rowModel.getMode() === 'clientSide'
-    );
+  private createPivotHost(): PivotStateHost<TData> {
+    return {
+      options: () => this.options,
+      columns: () => this.columnController,
+      rows: () => this.rowModel,
+      getApi: () => this.api,
+      stage: () => this.modules.resolveColumnsStage(),
+      emitPivotChanged: (payload) => this.emit('pivotChanged', payload),
+    };
   }
+
+  // ---------------------------------------------------------------- Row grouping and tree data
 
   /**
-   * Generates the pivot columns from the filtered rows, during the tree build. The old columns
-   * stay when the new ones would be the same (only their row keys change), so widths, sort and
-   * the header survive data updates.
+   * @internal Row grouping, tree data and the automatic group column (after `pivot`, which it
+   * uses).
    */
-  private resolvePivotColumns(rows: RowNode<TData>[]): ResolvedColDef<TData, unknown>[] {
-    const cc = this.columnController;
-    const byId = (ids: string[]) =>
-      ids
-        .map((id) => cc.getColumn(id))
-        .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-    const groupColumns = byId(cc.getActiveRowGroupColumnIds());
-    const pivotColumns = byId(cc.getPivotColumnIds());
-    const valueColumns = cc
-      .getAllColumns()
-      .filter(
-        (c) =>
-          Boolean(c.aggFunc) &&
-          c.pivotRole === undefined &&
-          !isUtilityColumn(c) &&
-          !pivotColumns.includes(c) &&
-          !groupColumns.includes(c),
-      );
-    const aggName = (col: ResolvedColDef<TData, unknown>) =>
-      typeof col.aggFunc === 'string'
-        ? this.t(
-            (
-              {
-                sum: 'pivotAggSum',
-                avg: 'pivotAggAvg',
-                min: 'pivotAggMin',
-                max: 'pivotAggMax',
-                count: 'pivotAggCount',
-              } as const
-            )[col.aggFunc],
-          )
-        : '';
-    const build = buildPivotColumns({
-      rows,
-      pivotColumns,
-      valueColumns,
-      groupColumns,
-      api: this.api,
-      rowTotals: this.options.pivotRowTotals,
-      maxColumns: this.options.pivotMaxColumns ?? 200,
-      text: {
-        blank: this.t('blankValue'),
-        count: this.t('pivotAggCount'),
-        total: this.t('pivotTotal'),
-        valueHeader: (col) => {
-          const agg = aggName(col);
-          return agg ? this.t('pivotValueHeader', { agg, column: col.headerName }) : col.headerName;
-        },
-        totalHeader: (header, single) =>
-          single ? this.t('pivotTotal') : this.t('pivotTotalOf', { column: header }),
+  readonly hierarchy = new HierarchyController<TData>(this.createHierarchyHost());
+
+  private createHierarchyHost(): HierarchyHost<TData> {
+    return {
+      options: () => this.options,
+      columnController: this.columnController,
+      rowModel: this.rowModel,
+      pivot: this.pivot,
+      getApi: () => this.api,
+      t: this.t,
+      emitTreeExpansionChanged: (payload) => this.emit('treeExpansionChanged', payload),
+      warn: (message) => console.warn(message),
+    };
+  }
+
+  // ---------------------------------------------------------------- Transactions
+
+  /** @internal */
+  readonly transactions = new TransactionQueue<TData>(this.createTransactionHost());
+
+  private createTransactionHost(): TransactionHost<TData> {
+    return {
+      rows: () => this.rowModel,
+      columns: () => this.columnController,
+      options: () => this.options,
+      getApi: () => this.api,
+      isDestroyed: () => this.destroyed,
+      selectedIds: () => this.selectionController.getSelectedIds(),
+      markFindDirty: (ids) => {
+        for (const stage of this.afterRecomputeStages) stage.markDirty(ids);
       },
-    });
-    if (build.droppedColumns > 0 && !this.pivotDropWarned) {
-      this.pivotDropWarned = true;
-      console.warn(
-        `Stramien: pivot mode left out ${build.droppedColumns} columns past pivotMaxColumns (${this.options.pivotMaxColumns ?? 200}).`,
-      );
-    }
-    const prev = this.pivotBuild;
-    const sources = [...groupColumns, ...pivotColumns, ...valueColumns];
-    const sameSources =
-      sources.length === this.pivotSources.length &&
-      sources.every((c, i) => c === this.pivotSources[i]);
-    if (prev && sameSources && prev.signature === build.signature) {
-      prev.keys.keyOf = build.keys.keyOf;
-    } else {
-      this.pivotBuild = build;
-      this.pivotSources = sources;
-      cc.setPivotGeneratedColumns(build.columns);
-      this.pivotColumnsChanged = true;
-    }
-    return cc.getAllColumns();
+      settleFindDirty: () => {
+        for (const stage of this.afterRecomputeStages) stage.settleDirty();
+      },
+      recomputeDataOnly: (changes, patchedRows) =>
+        this.recomputeDataOnly(changes, undefined, patchedRows),
+    };
   }
 
   // ---------------------------------------------------------------- Find
 
-  private findQuery = '';
-  private findCells: FindCell[] = [];
-  private findTotal = 0;
-  private findActive: FindActive | null = null;
-  /** Total and active match the last findChanged reported. */
-  private findReported = '';
-  /** The rows and the columns the matches were counted over. */
-  private findRowsRef: readonly RowNode<TData>[] | null = null;
-  private findColsKey = '';
-
-  private findRows(): readonly RowNode<TData>[] {
-    return this.rowModel.getMode() === 'clientSide'
-      ? this.rowModel.getSortedNodes()
-      : this.rowModel.getDisplayedNodes();
-  }
-
-  private findColumnsKey(): string {
-    return this.columnController
-      .getDisplayedColumnsFlat()
-      .map((c) => c.colId)
-      .join('\u0001');
-  }
-
-  /** Counts again when the rows or columns changed without a recompute. */
-  private syncFindIfStale(): void {
-    if (!this.findQuery.trim()) return;
-    if (this.findRowsRef === this.findRows() && this.findColsKey === this.findColumnsKey()) return;
-    this.refreshFind('data');
-  }
-
-  /** The text a cell shows, as find matches it. */
-  private findCellText(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>): string {
-    if (
-      node.isGroupRow &&
-      this.isHierarchyActive() &&
-      this.isRowGroupingActive() &&
-      col.colId === this.resolveTreeColumnId()
-    ) {
-      const key = node.treeGroupKey;
-      return key === undefined ? '' : key === BLANK_SET_KEY ? this.t('blankValue') : key;
-    }
-    return getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api);
-  }
-
-  /** Finds the matches again: every displayed cell over all pages, in display order. */
-  private computeFind(): void {
-    const q = normalizeForSearch(this.findQuery.trim());
-    this.findCells = [];
-    this.findTotal = 0;
-    if (!q) return;
-    const nodes = this.findRows();
-    this.findRowsRef = nodes;
-    this.findColsKey = this.findColumnsKey();
-    const flat = this.columnController.getDisplayedColumnsFlat();
-    const cols = flat
-      .map((col, index) => ({ col, index }))
-      .filter(({ col }) => !isUtilityColumn(col));
-    const byZone = cols.some(({ col }) => col.colSpan !== undefined)
-      ? this.columnController.getDisplayedColumnsByZone()
-      : null;
-    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
-    for (const node of nodes) {
-      for (const { col, index } of cols) {
-        // A covered cell (colSpan) is not shown
-        if (zones && spanOwnerIndex(node, zones, index, this.api) !== index) continue;
-        const count = countMatches(this.findCellText(node, col), q);
-        if (count === 0) continue;
-        this.findCells.push({ rowId: node.id, colId: col.colId, count });
-        this.findTotal += count;
-      }
-    }
-  }
+  /**
+   * @internal Find (`find`, `findSearchValue`): the find module (features/find.ts) gives it;
+   * null without it. Set once the modules' core halves are set up.
+   */
+  readonly find: FindPort | null;
 
   /**
-   * After the find text (`'query'`: the first match becomes active) or the rows and columns
-   * changed (`'data'`: the active match stays when it still exists).
+   * @internal The modules' stages that run after each recompute (find's recount, see
+   * runPipeline), in setup order. Set once the modules' core halves are set up.
    */
-  private refreshFind(reason: 'query' | 'data'): void {
-    if (!this.findQuery.trim() && this.findTotal === 0 && !this.findActive) {
-      this.renderer?.setFindState(null);
-      return;
-    }
-    this.computeFind();
-    if (reason === 'query') {
-      this.findActive = findMatchAt(this.findCells, 0);
-    } else if (this.findActive && findIndexOf(this.findCells, this.findActive) === -1) {
-      this.findActive = null;
-    }
-    this.pushFindState();
+  readonly afterRecomputeStages: readonly AfterRecomputeStage[];
+
+  /** @internal The rows find last counted over (null after destroy, or without the find module). */
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
+  private get findRowsRef(): readonly unknown[] | null {
+    return this.find?.countedRows ?? null;
   }
 
-  private pushFindState(): void {
-    if (!this.renderer) return;
-    const query = this.findQuery.trim();
-    if (!query) {
-      this.renderer.setFindState(null);
-    } else {
-      const counts = new Map<string, number>();
-      for (const cell of this.findCells) counts.set(`${cell.rowId}\u0001${cell.colId}`, cell.count);
-      this.renderer.setFindState({
-        query,
-        counts,
-        active: this.findActive,
-        total: this.findTotal,
-        activeNumber: this.findActive ? findIndexOf(this.findCells, this.findActive) + 1 : 0,
-      });
-    }
-    this.emitFindChanged();
+  // ---------------------------------------------------------------- Cell range
+
+  /**
+   * @internal The selected block of cells (`cellSelection`): the cell selection module
+   * (features/cell-selection.ts) gives it, with the fill handle's module on top; null without
+   * it. Set once the modules' core halves are set up.
+   */
+  readonly cellRange: CellRangePort | null;
+
+  /** Which cells a column span covers, for paste (see spanCoverage in col-span). */
+  private spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean {
+    return spanCoverage(this.columnController, () => this.api);
   }
 
-  private setFindQuery(text: string): void {
-    if (text === this.findQuery) return;
-    this.findQuery = text;
-    this.refreshFind('query');
-    this.revealFindMatch();
-  }
+  // ---------------------------------------------------------------- Copy and paste
 
-  /** Makes the match at `index` (0-based, wrapping) active and scrolls to it. */
-  private goToFindMatch(index: number): void {
-    if (this.findTotal === 0) return;
-    const wrapped = ((index % this.findTotal) + this.findTotal) % this.findTotal;
-    this.findActive = findMatchAt(this.findCells, wrapped);
-    this.pushFindState();
-    this.revealFindMatch();
-  }
-
-  private stepFind(delta: 1 | -1): void {
-    if (this.findTotal === 0) return;
-    const current = this.findActive ? findIndexOf(this.findCells, this.findActive) : -1;
-    this.goToFindMatch(current === -1 ? (delta > 0 ? 0 : this.findTotal - 1) : current + delta);
-  }
-
-  private revealFindMatch(): void {
-    const active = this.findActive;
-    if (!active || !this.renderer) return;
-    if (this.api.ensureRowVisible(active.rowId)) {
-      this.renderer.scrollCellIntoView(active.rowId, active.colId);
-    }
-  }
-
-  private buildFindMatch(): FindMatch<TData> | undefined {
-    const active = this.findActive;
-    if (!active) return undefined;
-    const node = this.rowModel.getNodeById(active.rowId);
-    if (!node) return undefined;
+  private createClipboardHost(): ClipboardHost<TData> {
     return {
-      node,
-      colId: active.colId,
-      numInMatch: active.occurrence + 1,
-      matchNumber: findIndexOf(this.findCells, active) + 1,
+      options: () => this.options,
+      getApi: () => this.api,
+      getView: () => this.renderer,
+      t: this.t,
+      range: () => this.cellRange,
+      spanCoverage: () => this.spanCoverage(),
+      selection: {
+        selectedNodes: () => this.selectionController.getSelectedNodes(this.rowModel.getAllNodes()),
+      },
+      rows: this.rowModel,
+      getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
+      isRowGroupingActive: () => this.hierarchy.isRowGroupingActive(),
+      resolveTreeColumnId: () => this.hierarchy.resolveTreeColumnId(),
+      groupRowLabel: (node) => this.hierarchy.groupRowLabel(node),
+      edits: this.edit,
+      clipboard: browserClipboard,
     };
   }
 
-  private emitFindChanged(): void {
-    const match = this.buildFindMatch();
-    const key = `${this.findQuery}\u0002${this.findTotal}\u0002${match ? `${match.node.id}\u0001${match.colId}\u0001${match.matchNumber}` : ''}`;
-    if (key === this.findReported) return;
-    this.findReported = key;
-    const payload: FindChangedEvent<TData> = {
-      api: this.api,
-      findSearchValue: this.findQuery,
-      activeMatch: match,
-      totalMatches: this.findTotal,
-    };
-    this.options.onFindChanged?.(payload);
-    this.eventBus.emit('findChanged', payload);
-  }
+  // ---------------------------------------------------------------- Cell editing
 
-  /** The `pivotMode` option as last passed in; the mode in effect is `options.pivotMode`. */
-  private pivotModeOption: boolean | undefined;
-
-  private emitPivotChanged(): void {
-    const payload: PivotChangedEvent<TData> = {
-      api: this.api,
-      pivotMode: Boolean(this.options.pivotMode),
-      pivotColumns: this.columnController.getPivotColumnIds(),
-    };
-    this.options.onPivotChanged?.(payload);
-    this.eventBus.emit('pivotChanged', payload);
-  }
-
-  /** Tree data or row grouping: rows form a hierarchy built by the tree model. */
-  private isHierarchyActive(): boolean {
-    return this.isTreeDataActive() || this.isRowGroupingActive();
-  }
-
-  /**
-   * Tells the column controller whether grouping can apply (not with tree data or the
-   * server-side row model) and whether grouped columns hide. Returns true when the displayed
-   * columns changed.
-   */
-  private syncRowGroupEnv(): boolean {
-    const groupsChanged = this.columnController.setRowGroupEnv(
-      !this.options.treeData && this.rowModel.getMode() === 'clientSide',
-      this.options.groupHideGroupedColumns !== false,
-    );
-    const pivot = this.isPivotActive();
-    const pivotChanged = this.columnController.setPivotActive(pivot);
-    if (pivotChanged) {
-      // A new pivot starts from fresh columns and expansion
-      this.pivotBuild = null;
-      this.treeExpandedOverrides.clear();
-      this.treeExpandAllMode = null;
-    }
-    return groupsChanged || pivotChanged;
-  }
-
-  /**
-   * Before a recompute: forgets tree expansion state that belonged to other group columns
-   * (group row ids only encode the group keys), and warns once when configured grouping is
-   * ignored.
-   */
-  private syncRowGroupState(): void {
-    const key = this.columnController.getActiveRowGroupColumnIds().join('\u0001');
-    if (key !== this.rowGroupKey) {
-      this.rowGroupKey = key;
-      this.treeExpandedOverrides.clear();
-      this.treeExpandAllMode = null;
-      this.treeFilterCollapsedIds.clear();
-    }
-    if (this.columnController.getRowGroupColumnIds().length === 0) return;
-    const reason = this.options.treeData
-      ? 'treeData'
-      : this.rowModel.getMode() === 'serverSide'
-        ? 'serverSide'
-        : null;
-    if (!reason || this.rowGroupWarnings.has(reason)) return;
-    this.rowGroupWarnings.add(reason);
-    console.warn(
-      reason === 'treeData'
-        ? 'Stramien: row grouping (ColDef.rowGroup) is ignored while treeData is on.'
-        : 'Stramien: row grouping (ColDef.rowGroup) needs the client-side row model; it is ignored with rowModelType "serverSide".',
-    );
-  }
-
-  /** Where the expand/collapse-all control shows, or `null` when it is off or not a tree. */
-  private resolveTreeExpandAllControl(): { header: boolean; toolbar: boolean } | null {
-    const opt = this.options.treeExpandAllControl;
-    if (!opt || !this.isHierarchyActive()) return null;
+  private createEditHost(): EditHost<TData> {
     return {
-      header: opt === true || opt === 'header' || opt === 'both',
-      toolbar: opt === 'toolbar' || opt === 'both',
+      options: () => this.options,
+      getApi: () => this.api,
+      getRowNode: (id) => this.rowModel.getNodeById(id),
+      getColumn: (id) => this.columnController.getColumn(id),
+      undoRedoStack: this.undoRedoStack,
+      rowCaches: () => this.rowModel,
+      markRowChanged,
+      recomputeDataOnly: (changes) => this.recomputeDataOnly(changes),
+      emitCellValueChanged: (payload) => this.emit('cellValueChanged', payload),
+      parsePastedValue: (node, col, oldValue, text, plain) =>
+        this.clipboard.parsePastedValue(node, col, oldValue, text, plain),
     };
   }
 
-  /** Whether any tree node can be expanded, and whether all of them are. */
-  private getTreeExpandAllState(): { expandable: boolean; allExpanded: boolean } {
-    const expandable = this.rowModel.getExpandableTreeNodeIds().length;
-    const expanded = this.rowModel.getExpandedTreeNodeIds().length;
-    return { expandable: expandable > 0, allExpanded: expandable > 0 && expanded >= expandable };
-  }
+  // ---------------------------------------------------------------- Plugins
 
-  private emitTreeExpansionChanged(
-    source: TreeExpansionChangeSource,
-    expanded: boolean,
-    node?: RowNode<TData>,
-  ): void {
-    const payload: TreeExpansionChangedEvent<TData> = {
-      api: this.api,
-      source,
-      node,
-      expanded,
-      expandedIds: this.rowModel.getExpandedTreeNodeIds(),
+  /** @internal */
+  readonly plugins = new PluginHostController<TData>(this.createPluginHostDeps());
+
+  private createPluginHostDeps(): PluginHostDeps<TData> {
+    return {
+      getApi: () => this.api,
+      getView: () => this.renderer,
+      hasModule: (id) => this.modules.has(id),
+      isDestroyed: () => this.destroyed,
     };
-    this.options.onTreeExpansionChanged?.(payload);
-    this.eventBus.emit('treeExpansionChanged', payload);
   }
 
-  private hasActiveFilter(): boolean {
+  // ---------------------------------------------------------------- Server-side rows
+
+  /**
+   * @internal The server-side rows (`rowModelType: 'serverSide'`, `serverSideDatasource`): the
+   * server-side module (features/server-side.ts) gives them; null without it, when the
+   * server-side row model loads no rows. Set once the modules' core halves are set up.
+   */
+  readonly serverSide: ServerSidePort | null;
+
+  /** @internal Loads more server rows near the end, or fires `rowsNearEnd` for client-side rows. */
+  readonly rowsNearEnd = new RowsNearEnd<TData>(this.createRowsNearEndHost());
+
+  private createRowsNearEndHost(): RowsNearEndHost<TData> {
+    return {
+      options: () => this.options,
+      getMode: () => this.rowModel.getMode(),
+      serverSide: () => this.serverSide,
+      emitRowsNearEnd: (lastVisibleRowIndex, rowCount) => {
+        const payload = { api: this.api, lastVisibleRowIndex, rowCount };
+        this.emit('rowsNearEnd', payload);
+      },
+      isDestroyed: () => this.destroyed,
+    };
+  }
+
+  /** @internal */
+  hasActiveFilter(): boolean {
     return (
       Object.keys(this.filterModel).length > 0 ||
       this.quickFilterText.trim().length > 0 ||
@@ -1124,17 +669,18 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
   }
 
-  /** Whether the last filtering applied the external filter. */
-  private externalFilterOn = false;
+  /** @internal Whether the last filtering applied the external filter. */
+  externalFilterOn = false;
 
-  private applyExternalFilter(): void {
+  /** @internal Applies the app's external filter to the next filtering. */
+  applyExternalFilter(): void {
     const external = this.getExternalFilter();
     this.externalFilterOn = external !== null;
     this.rowModel.setExternalFilter(external);
   }
 
-  /** The app's external filter while it says it is present, for the next filtering. */
-  private getExternalFilter(): ((node: RowNode<TData>) => boolean) | null {
+  /** @internal The app's external filter while it says it is present, for the next filtering. */
+  getExternalFilter(): ((node: RowNode<TData>) => boolean) | null {
     const { isExternalFilterPresent, doesExternalFilterPass } = this.options;
     // Server-side rows are filtered by the server
     if (this.rowModel.getMode() === 'serverSide') return null;
@@ -1142,1074 +688,34 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return (node) => doesExternalFilterPass(node);
   }
 
-  /**
-   * The column that shows the hierarchy: `treeColumnId` when it is displayed, otherwise the
-   * first displayed data column (with row grouping, the first one that is not grouped).
-   */
-  private resolveTreeColumnId(): string | null {
-    if (!this.isHierarchyActive()) return null;
-    if (this.columnController.isPivotActive()) return PIVOT_GROUP_COL_ID;
-    const displayed = this.columnController
-      .getDisplayedColumnsFlat()
-      .filter((c) => !isUtilityColumn(c));
-    if (this.options.treeColumnId) {
-      const explicit = displayed.find((c) => c.colId === this.options.treeColumnId);
-      if (explicit) return explicit.colId;
-    }
-    const groupIds = this.columnController.getActiveRowGroupColumnIds();
-    const first = displayed.find((c) => !groupIds.includes(c.colId)) ?? displayed[0];
-    return first?.colId ?? null;
+  /** @internal */
+  buildPinnedTopRenderRows(): PinnedRenderRow<TData>[] {
+    return buildPinnedTopRenderRows(this.pinnedTopRows);
   }
 
-  private buildTreeConfig(): TreeBuildConfig<TData> | null {
-    if (!this.isHierarchyActive()) return null;
-    const treeColId = this.resolveTreeColumnId();
-    const treeColDef = treeColId ? this.columnController.getColumn(treeColId) : undefined;
-    let getPath: TreeBuildConfig<TData>['getPath'];
-    let fillGroupData: TreeBuildConfig<TData>['fillGroupData'];
-    if (this.isTreeDataActive()) {
-      const getDataPath = this.options.getDataPath!;
-      getPath = (node) => getDataPath(node.data);
-    } else {
-      // Row grouping: one path segment per group column (its displayed text, `(Blank)` for
-      // empty values, as in set filters) plus the row id. Group row ids derive from the
-      // length-prefixed group keys, so they are unique and stay stable across data updates.
-      const groupCols = this.columnController
-        .getActiveRowGroupColumnIds()
-        .map((id) => this.columnController.getColumn(id))
-        .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-      const pivot = this.columnController.isPivotActive();
-      // Pivot mode without group columns: every row in one Total group
-      const totalKey = pivot && groupCols.length === 0 ? this.t('pivotTotal') : null;
-      getPath = (node) => {
-        const path: string[] = totalKey === null ? [] : [totalKey];
-        for (const col of groupCols) {
-          const raw = getRawCellValue(node, col, this.api);
-          path.push(setFilterKey(raw, getFormattedCellValue(node, col, raw, this.api)));
-        }
-        path.push(node.id);
-        return path;
-      };
-      // Group rows carry their (and their ancestors') grouped values, so sorting by a grouped
-      // column orders the groups and a visible grouped column shows its value
-      fillGroupData = (data, level, descendants) => {
-        const first = descendants[0];
-        if (!first) return;
-        for (let i = 0; i <= level && i < groupCols.length; i++) {
-          const col = groupCols[i]!;
-          if (col.field) setFieldValue(data, col.field, getRawCellValue(first, col, this.api));
-        }
-        if (pivot) {
-          // The pivot group column's value: this level's key, which it sorts by
-          const col = groupCols[level];
-          const raw = col ? getRawCellValue(first, col, this.api) : undefined;
-          (data as Record<string, unknown>)[PIVOT_GROUP_COL_ID] = col
-            ? setFilterKey(raw, getFormattedCellValue(first, col, raw, this.api))
-            : totalKey;
-        }
-      };
-    }
-    const pivotActive = this.columnController.isPivotActive();
-    return {
-      getPath,
-      fillGroupData,
-      treeColDef: pivotActive ? undefined : treeColDef,
-      hideLeafRows: pivotActive,
-      resolveColumns: pivotActive ? (rows) => this.resolvePivotColumns(rows) : undefined,
-      groupDefaultExpanded: this.options.groupDefaultExpanded ?? 0,
-      expandAllMode: this.treeExpandAllMode,
-      expandedOverrides: this.treeExpandedOverrides,
-      filterCollapsedIds: this.treeFilterCollapsedIds,
-    };
-  }
-
-  private isCellEditable(node: RowNode<TData>, colDef: ResolvedColDef<TData, unknown>): boolean {
-    if (node.isGroupRow) return false;
-    if (isUtilityColumn(colDef) || !colDef.editable) return false;
-    if (typeof colDef.editable === 'function') {
-      return colDef.editable({ data: node.data, node, colDef, api: this.api });
-    }
-    return true;
-  }
-
-  private buildPinnedTopRenderRows(): PinnedRenderRow<TData>[] {
-    return this.pinnedTopRows.map((data, idx) => ({
-      id: `__st_pinned_top_${idx}`,
-      data,
-    }));
-  }
-
-  private buildPinnedBottomRenderRows(): PinnedRenderRow<TData>[] {
-    const out: PinnedRenderRow<TData>[] = this.pinnedBottomRows.map((data, idx) => ({
-      id: `__st_pinned_bottom_${idx}`,
-      data,
-    }));
-
-    const summaryCfg = this.normalizePinnedSummary(this.options.pinnedBottomSummary);
-    if (summaryCfg) {
-      out.push(this.computeAutoSummaryRow(summaryCfg));
-    }
-    return out;
-  }
-
-  private normalizePinnedSummary(
-    input?: boolean | PinnedSummaryConfig,
-  ): Required<PinnedSummaryConfig> | null {
-    if (!input) return null;
-    if (input === true) {
-      return { enabled: true, label: this.t('summaryLabel'), labelColId: '', scope: 'filtered' };
-    }
-    if (input.enabled === false) return null;
-    return {
-      enabled: true,
-      label: input.label ?? this.t('summaryLabel'),
-      labelColId: input.labelColId ?? '',
-      scope: input.scope ?? 'filtered',
-    };
-  }
-
-  private computeAutoSummaryRow(cfg: Required<PinnedSummaryConfig>): PinnedRenderRow<TData> {
-    const nodes =
-      cfg.scope === 'all'
-        ? this.rowModel.getAllNodes()
-        : cfg.scope === 'displayed'
-          ? this.rowModel.getDisplayedNodes().filter((n) => !n.isGroupRow)
-          : this.rowModel.getRealFilteredNodes();
-
-    const cols = this.columnController.getDataColumns();
-    const visibleCols = this.columnController
-      .getDisplayedColumnsFlat()
-      .filter((c) => !isUtilityColumn(c));
-    const labelColId = cfg.labelColId || visibleCols[0]?.colId || '';
-    const formattedCells: Record<string, string> = {};
-
-    if (labelColId) {
-      formattedCells[labelColId] = cfg.label;
-    }
-
-    const dummyNode: RowNode<TData> = {
-      id: '__st_auto_summary__',
-      data: {} as TData,
-      sourceIndex: -1,
-      rowIndex: -1,
-      selected: false,
-    };
-
-    for (const col of cols) {
-      if (!col.aggFunc) continue;
-      const values = nodes.map((n) => getRawCellValue(n, col, this.api));
-      let aggValue: unknown;
-
-      if (typeof col.aggFunc === 'function') {
-        aggValue = col.aggFunc({ values, nodes, colDef: col, api: this.api });
-      } else {
-        const nums = toAggregatableNumbers(values);
-        switch (col.aggFunc) {
-          case 'count':
-            aggValue = values.filter((v) => v !== null && v !== undefined && v !== '').length;
-            break;
-          case 'sum':
-            aggValue = nums.reduce((acc, n) => acc + n, 0);
-            break;
-          case 'avg':
-            // 0 for an empty set, as in 0.1.0, so existing formatters never receive null
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
-            break;
-          case 'min':
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => Math.min(a, b)) : null;
-            break;
-          case 'max':
-            aggValue = nums.length > 0 ? nums.reduce((a, b) => Math.max(a, b)) : null;
-            break;
-        }
-      }
-
-      if (col.summaryFormatter) {
-        formattedCells[col.colId] = col.summaryFormatter({
-          value: aggValue,
-          colDef: col,
-          api: this.api,
-        });
-      } else if (col.aggFunc === 'count') {
-        formattedCells[col.colId] = String(aggValue ?? 0);
-      } else if (col.aggFunc === 'avg' && typeof aggValue === 'number' && !col.valueFormatter) {
-        // Without a formatter, show averages with at most two decimals instead of 0.333333…
-        formattedCells[col.colId] = String(Math.round(aggValue * 100) / 100);
-      } else {
-        formattedCells[col.colId] = getFormattedCellValue(dummyNode, col, aggValue, this.api);
-      }
-    }
-
-    return {
-      id: '__st_auto_summary__',
-      formattedCells,
-    };
-  }
-
-  /** Parses text typed into a built-in text, number, date or select editor. */
-  private parseCellValue(
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    oldValue: unknown,
-    rawInputValue: string,
-    editorType: CellEditorType,
-  ): unknown {
-    if (colDef.valueParser) {
-      return colDef.valueParser({
-        oldValue,
-        newValue: rawInputValue,
-        data: node.data,
-        node,
-        colDef,
-        api: this.api,
-      });
-    }
-    if (colDef.dataType === 'number' || editorType === 'number') {
-      if (rawInputValue.trim() === '') return null;
-      const num = Number(rawInputValue);
-      return Number.isNaN(num) ? rawInputValue : num;
-    }
-    if (colDef.dataType === 'date' || editorType === 'date') {
-      if (rawInputValue.trim() === '') return null;
-      // Keep Date-typed data as Date objects instead of replacing them with strings
-      if (oldValue instanceof Date) return parseLocalDate(rawInputValue) ?? rawInputValue;
-      return rawInputValue;
-    }
-    return rawInputValue;
-  }
-
-  /**
-   * Commits an edited value. `textEditorType` is set when `value` is text from a built-in
-   * editor that still needs parsing; other values (checkbox booleans, typed select options,
-   * custom editors) are committed as they are.
-   */
-  private handleCommitCellEdit(
-    rowId: string,
-    colId: string,
-    value: unknown,
-    textEditorType?: CellEditorType,
-  ): { ok: true } | { ok: false; error: string } {
-    const node = this.rowModel.getNodeById(rowId);
-    const colDef = this.columnController.getColumn(colId);
-    if (!node || !colDef) return { ok: true };
-
-    const oldValue = getRawCellValue(node, colDef, this.api);
-    const newValue =
-      textEditorType && typeof value === 'string'
-        ? this.parseCellValue(node, colDef, oldValue, value, textEditorType)
-        : value;
-
-    if (colDef.validator) {
-      const error = colDef.validator({
-        value: newValue,
-        oldValue,
-        data: node.data,
-        node,
-        colDef,
-        api: this.api,
-      });
-      if (error) {
-        return { ok: false, error };
-      }
-    }
-
-    if (sameCellValue(oldValue, newValue)) {
-      return { ok: true };
-    }
-
-    const applied = this.applyCellValueChange(node, colDef, oldValue, newValue, 'edit');
-    if (applied && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push({ rowId, colId, oldValue, newValue });
-    }
-    return { ok: true };
-  }
-
-  private applyCellValueChange(
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    oldValue: unknown,
-    newValue: unknown,
-    source: CellValueChangedEvent['source'],
-  ): boolean {
-    return this.applyCellValueChanges([{ node, colDef, oldValue, newValue }], source).length > 0;
-  }
-
-  /**
-   * Writes several cell values, re-renders once and then fires `cellValueChanged` for each.
-   * Returns the changes that were applied (a `valueSetter` can refuse one).
-   */
-  private applyCellValueChanges(
-    list: PendingCellChange<TData>[],
-    source: CellValueChangedEvent['source'],
-  ): PendingCellChange<TData>[] {
-    const applied: PendingCellChange<TData>[] = [];
-    const changes = new Map<string, CellChangePatch>();
-    for (const change of list) {
-      const { node, colDef, oldValue, newValue } = change;
-      if (colDef.valueSetter) {
-        const ok = colDef.valueSetter({
-          oldValue,
-          newValue,
-          data: node.data,
-          node,
-          colDef,
-          api: this.api,
-        });
-        if (!ok) continue;
-      } else if (colDef.field) {
-        setFieldValue(node.data as Record<string, unknown>, colDef.field, newValue);
-      } else {
-        continue;
-      }
-      applied.push(change);
-
-      const flashEnabled =
-        colDef.enableCellChangeFlash ?? this.options.enableCellChangeFlash ?? false;
-      let flash: CellFlashDirection | undefined;
-      if (flashEnabled) {
-        flash = 'change';
-        if (typeof oldValue === 'number' && typeof newValue === 'number') {
-          flash = newValue > oldValue ? 'up' : 'down';
-        }
-      }
-      changes.set(`${node.id}\u0001${colDef.colId}`, { flash });
-      this.markRowChanged(changes, node);
-    }
-    if (applied.length === 0) return applied;
-
-    this.recomputeDataOnly(changes);
-
-    for (const { node, colDef, oldValue, newValue } of applied) {
-      const payload: CellValueChangedEvent<TData, unknown> = {
-        api: this.api,
-        node,
-        data: node.data,
-        colDef,
-        colId: colDef.colId,
-        oldValue,
-        newValue,
-        source,
-      };
-      this.options.onCellValueChanged?.(payload);
-      this.eventBus.emit('cellValueChanged', payload);
-    }
-    return applied;
-  }
-
-  /** Undo (old values back) or redo one step of edits. */
-  private applyEditStep(step: CellEditRecord[], source: 'undo' | 'redo'): boolean {
-    const list: PendingCellChange<TData>[] = [];
-    for (const rec of step) {
-      const node = this.rowModel.getNodeById(rec.rowId);
-      const colDef = this.columnController.getColumn(rec.colId);
-      if (!node || !colDef) continue;
-      list.push(
-        source === 'undo'
-          ? { node, colDef, oldValue: rec.newValue, newValue: rec.oldValue }
-          : { node, colDef, oldValue: rec.oldValue, newValue: rec.newValue },
-      );
-    }
-    return this.applyCellValueChanges(list, source).length > 0;
-  }
-
-  /** The selected block as inclusive display indices, or `null`. */
-  private getCellRangeBounds(): {
-    top: number;
-    bottom: number;
-    left: number;
-    right: number;
-    anchor: GridFocusPosition;
-  } | null {
-    const r = this.cellRange;
-    if (!r || !this.options.cellSelection) return null;
-    return {
-      top: Math.min(r.anchor.rowIndex, r.focus.rowIndex),
-      bottom: Math.max(r.anchor.rowIndex, r.focus.rowIndex),
-      left: Math.min(r.anchor.colIndex, r.focus.colIndex),
-      right: Math.max(r.anchor.colIndex, r.focus.colIndex),
-      anchor: r.anchor,
-    };
-  }
-
-  /** Totals of the selected block of cells (two or more), for the summary bar and the API. */
-  private computeCellRangeSummary(): CellRangeSummary | null {
-    const b = this.getCellRangeBounds();
-    if (!b || (b.bottom === b.top && b.right === b.left)) return null;
-    const rows = this.rowModel.getDisplayedNodes().slice(b.top, b.bottom + 1);
-    const cols = this.columnController
-      .getDisplayedColumnsFlat()
-      .slice(b.left, b.right + 1)
-      .filter((c) => !isUtilityColumn(c));
-    let count = 0;
-    let numberCount = 0;
-    let sum = 0;
-    let min = Number.POSITIVE_INFINITY;
-    let max = Number.NEGATIVE_INFINITY;
-    const numberCols = new Set<ResolvedColDef<TData, unknown>>();
-    for (const node of rows) {
-      if (node.isGroupRow) continue;
-      for (const col of cols) {
-        const raw = getRawCellValue(node, col, this.api);
-        if (raw === null || raw === undefined || raw === '') continue;
-        count++;
-        const n =
-          typeof raw === 'number'
-            ? raw
-            : col.dataType === 'number' && typeof raw === 'string'
-              ? Number(raw)
-              : Number.NaN;
-        if (!Number.isFinite(n)) continue;
-        numberCount++;
-        sum += n;
-        if (n < min) min = n;
-        if (n > max) max = n;
-        numberCols.add(col);
-      }
-    }
-    const out: CellRangeSummary = { count, numberCount, formatted: {} };
-    if (numberCount === 0) return out;
-    out.sum = sum;
-    out.avg = sum / numberCount;
-    out.min = min;
-    out.max = max;
-    // One column, or columns sharing a formatter: format the totals like their cells
-    const formatters = new Set([...numberCols].map((c) => c.valueFormatter));
-    const col = formatters.size === 1 ? [...numberCols][0]! : null;
-    const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
-    const dummyNode: RowNode<TData> = {
-      id: '__st_range_summary__',
-      data: {} as TData,
-      sourceIndex: -1,
-      rowIndex: -1,
-      selected: false,
-    };
-    const format = (value: number) => {
-      if (col?.valueFormatter) {
-        try {
-          return getFormattedCellValue(dummyNode, col, value, this.api);
-        } catch {
-          // fall through
-        }
-      }
-      return plain.format(value);
-    };
-    // A formatter gets the average rounded to two decimals, not 133.33333333333334
-    const avg = Math.round(out.avg * 100) / 100;
-    out.formatted = { sum: format(sum), avg: format(avg), min: format(min), max: format(max) };
-    return out;
-  }
-
-  private getCellRange(): CellRange | null {
-    const b = this.getCellRangeBounds();
-    if (!b) return null;
-    const flat = this.columnController.getDisplayedColumnsFlat();
-    return {
-      startRowIndex: b.top,
-      endRowIndex: b.bottom,
-      colIds: flat.slice(b.left, b.right + 1).map((c) => c.colId),
-    };
-  }
-
-  /**
-   * Sets the selected block (`focus` defaults to `anchor`) or clears it with `null`.
-   * Returns whether there was a block before.
-   */
-  private setCellRangeInternal(
-    anchor: GridFocusPosition | null,
-    focus: GridFocusPosition = anchor ?? { rowIndex: 0, colIndex: 0 },
-    render = true,
-  ): boolean {
-    const had = this.cellRange !== null;
-    const prev = this.getCellRange();
-    this.cellRange = anchor && this.options.cellSelection ? { anchor, focus } : null;
-    const next = this.getCellRange();
-    if (render) this.renderer.syncCellRange();
-    const same =
-      prev === next ||
-      (prev !== null &&
-        next !== null &&
-        prev.startRowIndex === next.startRowIndex &&
-        prev.endRowIndex === next.endRowIndex &&
-        prev.colIds.join('\u0001') === next.colIds.join('\u0001'));
-    if (!same) {
-      if (next && (next.endRowIndex > next.startRowIndex || next.colIds.length > 1)) {
-        this.renderer.announce(
-          this.t('cellsSelected', {
-            rows: next.endRowIndex - next.startRowIndex + 1,
-            columns: next.colIds.length,
-          }),
-        );
-      }
-      const payload = { api: this.api, range: next };
-      this.options.onCellSelectionChanged?.(payload);
-      this.eventBus.emit('cellSelectionChanged', payload);
-    }
-    return had;
-  }
-
-  /**
-   * Pastes clipboard text into the editable cells from the top-left cell of the selected
-   * block (or the focused cell). A single value fills the whole block. One undo step.
-   */
-  private handlePaste(text: string, focused: GridFocusPosition | null): void {
-    const cfg = this.options.cellSelection;
-    if (!cfg || (typeof cfg === 'object' && cfg.paste === false)) return;
-    const table = parseClipboardTable(text);
-    if (table.length === 0) return;
-    const bounds =
-      this.getCellRangeBounds() ??
-      (focused
-        ? {
-            top: focused.rowIndex,
-            bottom: focused.rowIndex,
-            left: focused.colIndex,
-            right: focused.colIndex,
-          }
-        : null);
-    if (!bounds) return;
-
-    const rows = this.rowModel.getDisplayedNodes();
-    const cols = this.columnController.getDisplayedColumnsFlat();
-    const fill =
-      table.length === 1 &&
-      table[0]!.length === 1 &&
-      (bounds.bottom > bounds.top || bounds.right > bounds.left);
-    const height = fill ? bounds.bottom - bounds.top + 1 : table.length;
-    const width = fill ? bounds.right - bounds.left + 1 : Math.max(...table.map((r) => r.length));
-
-    const list: PendingCellChange<TData>[] = [];
-    let skipped = 0;
-    let lastRow = bounds.top;
-    let lastCol = bounds.left;
-    for (let r = 0; r < height; r++) {
-      const node = rows[bounds.top + r];
-      if (!node) break;
-      for (let c = 0; c < width; c++) {
-        const col = cols[bounds.left + c];
-        if (!col) break;
-        const cellText = fill ? table[0]![0]! : table[r]?.[c];
-        if (cellText === undefined) continue;
-        lastRow = Math.max(lastRow, bounds.top + r);
-        lastCol = Math.max(lastCol, bounds.left + c);
-        const change = this.checkedCellChange(node, col, { text: cellText });
-        if (change === 'skip') skipped++;
-        else if (change) list.push(change);
-      }
-    }
-
-    const applied = this.applyCellValueChanges(list, 'paste');
-    skipped += list.length - applied.length;
-    if (applied.length > 0 && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue }) => ({
-          rowId: node.id,
-          colId: colDef.colId,
-          oldValue,
-          newValue,
-        })),
-      );
-    }
-    // Select what was pasted, so it can be checked or copied again
-    this.setCellRangeInternal(
-      { rowIndex: bounds.top, colIndex: bounds.left },
-      { rowIndex: lastRow, colIndex: lastCol },
-    );
-    this.renderer.announce(
-      skipped > 0
-        ? this.t('pastedCellsSkipped', { count: applied.length, skipped })
-        : this.t('pastedCells', { count: applied.length }),
-    );
-  }
-
-  /**
-   * A paste or fill writing one cell: `'skip'` when the cell can't take it (a group row, a
-   * utility column, not editable, unparsable text, refused by the validator), `null` when
-   * the value doesn't change. Text is parsed as the column's editor would; a value is used
-   * as it is.
-   */
-  private checkedCellChange(
-    node: RowNode<TData>,
-    col: ResolvedColDef<TData, unknown>,
-    next: { text: string } | { value: unknown },
-  ): PendingCellChange<TData> | 'skip' | null {
-    if (node.isGroupRow || isUtilityColumn(col) || !this.isCellEditable(node, col)) return 'skip';
-    const oldValue = getRawCellValue(node, col, this.api);
-    let value: unknown;
-    if ('text' in next) {
-      const parsed = this.parsePastedValue(node, col, oldValue, next.text);
-      if (!parsed.ok) return 'skip';
-      value = parsed.value;
-    } else {
-      value = next.value;
-    }
-    if (col.validator) {
-      const error = col.validator({
-        value,
-        oldValue,
-        data: node.data,
-        node,
-        colDef: col,
-        api: this.api,
-      });
-      if (error) return 'skip';
-    }
-    if (sameCellValue(oldValue, value)) return null;
-    return { node, colDef: col, oldValue, newValue: value };
-  }
-
-  /** The fill handle's settings (`cellSelection.handle`), or null when there is none. */
-  private fillHandleConfig(): FillHandleOptions<TData> | null {
-    const cfg = this.options.cellSelection;
-    if (!cfg || typeof cfg !== 'object' || cfg.handle?.mode !== 'fill') return null;
-    return cfg.handle;
-  }
-
-  /**
-   * The fill handle was dropped: `target` is the selection it was dragged to, sharing one
-   * corner with `source`. Bigger: the new cells are filled from the selected ones, per column
-   * (up / down) or per row (sideways). Smaller: the cells left behind are cleared, unless
-   * `suppressClearOnFillReduction`. One undo step.
-   */
-  private applyFill(
-    source: { top: number; bottom: number; left: number; right: number },
-    target: { top: number; bottom: number; left: number; right: number },
-    alt: boolean,
-  ): void {
-    const cfg = this.fillHandleConfig();
-    if (!cfg) return;
-    const rows = this.rowModel.getDisplayedNodes();
-    const cols = this.columnController.getDisplayedColumnsFlat();
-    const list: PendingCellChange<TData>[] = [];
-    let skipped = 0;
-    const take = (change: PendingCellChange<TData> | 'skip' | null) => {
-      if (change === 'skip') skipped++;
-      else if (change) list.push(change);
-    };
-    const fillable = (col: ResolvedColDef<TData, unknown> | undefined) =>
-      Boolean(col && !col.suppressFillHandle && !isUtilityColumn(col));
-    // Cells a span covers are not shown, so they are not filled either
-    const byZone = cols.some((c) => c.colSpan !== undefined)
-      ? this.columnController.getDisplayedColumnsByZone()
-      : null;
-    const zones = byZone ? [byZone.left, byZone.center, byZone.right] : null;
-    const covered = (node: RowNode<TData>, c: number) =>
-      zones !== null && spanOwnerIndex(node, zones, c, this.api) !== c;
-
-    const vertical = target.top !== source.top || target.bottom !== source.bottom;
-    const grows = vertical
-      ? target.bottom - target.top > source.bottom - source.top
-      : target.right - target.left > source.right - source.left;
-
-    if (!grows) {
-      // Shrunk: clear the cells between the new and the old edge
-      if (!cfg.suppressClearOnFillReduction) {
-        for (let r = source.top; r <= source.bottom; r++) {
-          for (let c = source.left; c <= source.right; c++) {
-            if (r >= target.top && r <= target.bottom && c >= target.left && c <= target.right) {
-              continue;
-            }
-            const node = rows[r];
-            const col = cols[c];
-            if (!node || !col || !fillable(col) || covered(node, c)) continue;
-            take(this.checkedCellChange(node, col, { text: '' }));
-          }
-        }
-      }
-    } else if (vertical) {
-      const down = target.bottom > source.bottom;
-      const count = down ? target.bottom - source.bottom : source.top - target.top;
-      for (let c = source.left; c <= source.right; c++) {
-        const col = cols[c];
-        if (!col || !fillable(col)) continue;
-        const initial: unknown[] = [];
-        for (let r = source.top; r <= source.bottom; r++) {
-          const node = rows[r];
-          if (node) initial.push(getRawCellValue(node, col, this.api));
-        }
-        if (!down) initial.reverse();
-        const values = fillSeries(initial, count, { alt });
-        for (let i = 0; i < count; i++) {
-          const node = rows[down ? source.bottom + 1 + i : source.top - 1 - i];
-          if (!node) break;
-          if (covered(node, c)) continue;
-          const value = this.customFillValue(cfg, {
-            initial,
-            index: i,
-            value: values[i],
-            direction: down ? 'down' : 'up',
-            node,
-            col,
-          });
-          take(this.checkedCellChange(node, col, { value }));
-        }
-      }
-    } else {
-      const right = target.right > source.right;
-      const count = right ? target.right - source.right : source.left - target.left;
-      for (let r = source.top; r <= source.bottom; r++) {
-        const node = rows[r];
-        if (!node) continue;
-        const initial: unknown[] = [];
-        for (let c = source.left; c <= source.right; c++) {
-          const col = cols[c];
-          if (col && !isUtilityColumn(col)) initial.push(getRawCellValue(node, col, this.api));
-        }
-        if (!right) initial.reverse();
-        const values = fillSeries(initial, count, { alt });
-        for (let i = 0; i < count; i++) {
-          const c = right ? source.right + 1 + i : source.left - 1 - i;
-          const col = cols[c];
-          if (!col) break;
-          if (!fillable(col) || covered(node, c)) continue;
-          const value = this.customFillValue(cfg, {
-            initial,
-            index: i,
-            value: values[i],
-            direction: right ? 'right' : 'left',
-            node,
-            col,
-          });
-          // Another column: through text, so it gets that column's type
-          take(this.checkedCellChange(node, col, { text: fillValueText(value) }));
-        }
-      }
-    }
-
-    const applied = this.applyCellValueChanges(list, 'fill');
-    skipped += list.length - applied.length;
-    if (applied.length > 0 && (this.options.undoRedoCellEditing ?? true)) {
-      this.undoRedoStack.push(
-        applied.map(({ node, colDef, oldValue, newValue }) => ({
-          rowId: node.id,
-          colId: colDef.colId,
-          oldValue,
-          newValue,
-        })),
-      );
-    }
-    // Select the result; the focus end is where the fill went, so that end is in view
-    const upOrLeft = target.top < source.top || target.left < source.left;
-    this.setCellRangeInternal(
-      upOrLeft
-        ? { rowIndex: target.bottom, colIndex: target.right }
-        : { rowIndex: target.top, colIndex: target.left },
-      upOrLeft
-        ? { rowIndex: target.top, colIndex: target.left }
-        : { rowIndex: target.bottom, colIndex: target.right },
-    );
-    this.renderer.announce(
-      skipped > 0
-        ? this.t('filledCellsSkipped', { count: applied.length, skipped })
-        : this.t('filledCells', { count: applied.length }),
-    );
-  }
-
-  private customFillValue(
-    cfg: FillHandleOptions<TData>,
-    p: {
-      initial: unknown[];
-      index: number;
-      value: unknown;
-      direction: FillOperationParams<TData>['direction'];
-      node: RowNode<TData>;
-      col: ResolvedColDef<TData, unknown>;
-    },
-  ): unknown {
-    if (!cfg.setFillValue) return p.value;
-    const custom = cfg.setFillValue({
-      initialValues: [...p.initial],
-      currentIndex: p.index,
-      currentCellValue: getRawCellValue(p.node, p.col, this.api),
-      direction: p.direction,
-      value: p.value,
-      node: p.node,
-      data: p.node.data,
-      colDef: p.col,
+  /** @internal */
+  buildPinnedBottomRenderRows(): PinnedRenderRow<TData>[] {
+    return buildPinnedBottomRenderRows(this.pinnedBottomRows, this.options.pinnedBottomSummary, {
+      rowModel: this.rowModel,
+      columns: this.columnController,
       api: this.api,
+      t: this.t,
     });
-    return custom === false ? p.value : custom;
   }
 
-  /** Converts pasted text to the column's value type, as its built-in editor would. */
-  private parsePastedValue(
-    node: RowNode<TData>,
-    col: ResolvedColDef<TData, unknown>,
-    oldValue: unknown,
-    text: string,
-  ): { ok: true; value: unknown } | { ok: false } {
-    if (col.valueParser) {
-      return { ok: true, value: this.parseCellValue(node, col, oldValue, text, 'text') };
-    }
-    const editor = resolveCellEditor(node, col, {
-      api: this.api,
-      registry: this.options.cellEditors,
-      mountAdapter: this.options.componentMountAdapter,
-    });
-    const type: CellEditorType =
-      editor.kind === 'builtin'
-        ? editor.type
-        : col.dataType === 'number' || col.dataType === 'date'
-          ? col.dataType
-          : 'text';
-    const trimmed = text.trim();
-    if (type === 'number' || col.dataType === 'number') {
-      if (trimmed === '') return { ok: true, value: null };
-      const num = parsePastedNumber(trimmed);
-      return num === null ? { ok: false } : { ok: true, value: num };
-    }
-    if (type === 'checkbox' || col.dataType === 'boolean') {
-      const lower = trimmed.toLowerCase();
-      if (['true', 'yes', '1', 'x', '✓'].includes(lower)) return { ok: true, value: true };
-      if (['false', 'no', '0', ''].includes(lower)) return { ok: true, value: false };
-      return { ok: false };
-    }
-    if (type === 'select' && editor.params.values) {
-      const options = normalizeEditorOptions(editor.params.values);
-      const match =
-        options.find((o) => String(o.value) === trimmed) ??
-        options.find((o) => o.label.toLowerCase() === trimmed.toLowerCase());
-      return match ? { ok: true, value: match.value } : { ok: false };
-    }
-    return { ok: true, value: this.parseCellValue(node, col, oldValue, text, type) };
-  }
-
-  /** `filterPanel`: the columns with a section, and the kind of control each gets. */
-  private filterPanelColumns(): Array<{
-    col: ResolvedColDef<TData, unknown>;
-    kind: 'set' | 'number' | 'date' | 'text';
-  }> {
-    const f = this.options.filterPanel;
-    const listed = typeof f === 'object' && f.columns ? f.columns : null;
-    const all = this.columnController.getAllColumns();
-    const pick = listed
-      ? listed
-          .map((id) => all.find((c) => c.colId === id))
-          .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c))
-      : all;
-    const out: Array<{
-      col: ResolvedColDef<TData, unknown>;
-      kind: 'set' | 'number' | 'date' | 'text';
-    }> = [];
-    for (const col of pick) {
-      if (isUtilityColumn(col)) continue;
-      const type = resolveColumnFilterType(col);
-      if (!type) continue;
-      if (type === 'text' && !listed) continue;
-      out.push({
-        col,
-        kind: type === 'set' || type === 'number' || type === 'date' ? type : 'text',
-      });
-    }
-    return out;
-  }
-
-  /**
-   * `filterPanel` checkboxes: each value of these columns with the number of rows that pass
-   * the search and every other column's filter (a column's own filter doesn't narrow its own
-   * counts). One pass over the rows: a row failing no filter counts for every column, a row
-   * failing only one column's filter counts for that column. Server-side rows give the
-   * known values without counts.
-   */
-  private computeFacetValues(
-    colIds: string[],
-  ): Record<string, Array<{ key: string; count: number | null }>> {
-    const cols = colIds
-      .map((id) => this.columnController.getAllColumns().find((c) => c.colId === id))
-      .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-    const out: Record<string, Array<{ key: string; count: number | null }>> = {};
-    if (this.rowModel.getMode() !== 'clientSide') {
-      for (const col of cols) {
-        out[col.colId] = this.renderer
-          ? this.rowModel
-              .getDistinctValues(col, this.api, false)
-              .map((key) => ({ key, count: null }))
-          : [];
-      }
-      return out;
-    }
-    const allCols = this.columnController.getAllColumns();
-    const external = this.getExternalFilter();
-    const nodes = this.rowModel
-      .getAllNodes()
-      .filter((n) => !n.isGroupRow && (!external || external(n)));
-    const searched = this.quickFilterText.trim()
-      ? filterRowNodes(
-          nodes,
-          allCols,
-          {},
-          this.quickFilterText,
-          this.api,
-          this.options.searchSyntax !== false,
-        )
-      : nodes;
-    const active = Object.entries(this.filterModel)
-      .map(([colId, model]) => ({ colId, col: allCols.find((c) => c.colId === colId), model }))
-      .filter(
-        (
-          e,
-        ): e is { colId: string; col: ResolvedColDef<TData, unknown>; model: ColumnFilterModel } =>
-          Boolean(e.col && e.model),
-      );
-    const counts = new Map<string, Map<string, number>>(cols.map((c) => [c.colId, new Map()]));
-    const keyOf = (node: RowNode<TData>, col: ResolvedColDef<TData, unknown>) => {
-      const raw = getRawCellValue(node, col, this.api);
-      return setFilterKey(raw, getFormattedCellValue(node, col, raw, this.api));
-    };
-    for (const node of searched) {
-      let failedCol: string | null = null;
-      let failures = 0;
-      for (const { colId, col, model } of active) {
-        if (!matchesColumnFilter(node, col, model, this.api)) {
-          failures++;
-          failedCol = colId;
-          if (failures > 1) break;
-        }
-      }
-      if (failures > 1) continue;
-      for (const col of cols) {
-        if (failures === 1 && failedCol !== col.colId) continue;
-        const key = keyOf(node, col);
-        const m = counts.get(col.colId)!;
-        m.set(key, (m.get(key) ?? 0) + 1);
-      }
-    }
-    for (const col of cols) {
-      const m = counts.get(col.colId)!;
-      // Values the set filter offers (filterValues) show too, with 0 when no row has them
-      const fv = col.filterValues;
-      const offered = Array.isArray(fv)
-        ? fv
-        : typeof fv === 'function'
-          ? fv({ values: [...m.keys()], colDef: col, api: this.api })
-          : [];
-      for (const v of offered) if (!m.has(v)) m.set(v, 0);
-      out[col.colId] = [...m.entries()].map(([key, count]) => ({ key, count }));
-    }
-    return out;
-  }
-
-  /** `api.getColumnInsights` and the column menu's summary. */
-  private computeColumnInsights(colId: string): ColumnInsights | null {
-    if (this.rowModel.getMode() !== 'clientSide') return null;
-    const col = this.columnController.getAllColumns().find((c) => c.colId === colId);
-    if (!col || isUtilityColumn(col)) return null;
-    const nodes = this.rowModel.getRealFilteredNodes().filter((n) => !n.isGroupRow);
-    const distinct = new Set<string>();
-    let empty = 0;
-    let numCount = 0;
-    let sum = 0;
-    let min: { key: number; raw: unknown } | null = null;
-    let max: { key: number; raw: unknown } | null = null;
-    const isDate = col.dataType === 'date';
-    const toKey = (raw: unknown): number | null => {
-      if (isDate) {
-        if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
-        if (typeof raw === 'number') return raw;
-        if (typeof raw === 'string') {
-          const d = parseLocalDate(raw) ?? new Date(raw);
-          return Number.isNaN(d.getTime()) ? null : d.getTime();
-        }
-        return null;
-      }
-      if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
-      if (col.dataType === 'number' && typeof raw === 'string' && raw.trim() !== '') {
-        const n = Number(raw);
-        return Number.isFinite(n) ? n : null;
-      }
-      return null;
-    };
-    for (const node of nodes) {
-      const raw = getRawCellValue(node, col, this.api);
-      if (raw === null || raw === undefined || raw === '' || (Array.isArray(raw) && !raw.length)) {
-        empty++;
-        continue;
-      }
-      distinct.add(
-        raw instanceof Date
-          ? String(raw.getTime())
-          : typeof raw === 'object'
-            ? JSON.stringify(raw)
-            : String(raw),
-      );
-      const key = toKey(raw);
-      if (key === null) continue;
-      numCount++;
-      sum += key;
-      if (!min || key < min.key) min = { key, raw };
-      if (!max || key > max.key) max = { key, raw };
-    }
-    const filtered = Object.keys(this.filterModel).length > 0 || this.quickFilterText.trim() !== '';
-    const out: ColumnInsights = {
-      rowCount: nodes.length,
-      emptyCount: empty,
-      distinctCount: distinct.size,
-      filtered,
-    };
-    // Numbers and dates only when (nearly) all values are: a text column with one number
-    // in it is not a number column
-    const nonEmpty = nodes.length - empty;
-    if (min && max && numCount >= Math.max(1, nonEmpty * 0.9)) {
-      const dummyNode: RowNode<TData> = {
-        id: '__st_insights__',
-        data: {} as TData,
-        sourceIndex: -1,
-        rowIndex: -1,
-        selected: false,
-      };
-      const format = (raw: unknown) => {
-        try {
-          return getFormattedCellValue(dummyNode, col, raw, this.api);
-        } catch {
-          return String(raw);
-        }
-      };
-      out.min = format(min.raw);
-      out.max = format(max.raw);
-      if (!isDate) {
-        const avg = sum / numCount;
-        out.avg = col.valueFormatter ? format(avg) : String(Math.round(avg * 100) / 100);
-      }
-    }
-    return out;
-  }
-
-  /**
-   * `rowDragManaged`: rows can only be moved where the order on screen is their own order.
-   * Without it the app decides, so dragging is always on.
-   */
-  private rowDragBlockedReason(): string | null {
-    if (!this.options.rowDragManaged) return null;
-    const blocked =
-      this.rowModel.getMode() !== 'clientSide' ||
-      this.sortModel.length > 0 ||
-      Object.keys(this.filterModel).length > 0 ||
-      this.quickFilterText.trim() !== '' ||
-      Boolean(this.options.pagination) ||
-      Boolean(this.options.treeData) ||
-      this.isRowGroupingActive();
-    return blocked ? this.t('rowDragBlocked') : null;
-  }
-
-  private handleRowDragEnd(rowId: string, fromIndex: number, toIndex: number): void {
-    const node = this.rowModel.getNodeById(rowId);
-    if (!node || fromIndex === toIndex) return;
-    if (this.options.rowDragManaged) {
-      if (this.rowDragBlockedReason()) return;
-      if (this.rowModel.moveRow(rowId, toIndex)) this.recomputeAndRender();
-    }
-    this.renderer.announce(
-      this.t('rowMoved', {
-        position: toIndex + 1,
-        count: this.rowModel.getDisplayedNodes().length,
-      }),
+  /** @internal `api.getColumnInsights` and the column menu's summary. */
+  computeColumnInsights(colId: string): ColumnInsights | null {
+    return computeColumnInsights(
+      colId,
+      this.columnController.getAllColumns(),
+      this.rowModel.getMode() === 'clientSide' ? this.rowModel.getRealFilteredNodes() : null,
+      () => this.hasActiveFilter(),
+      this.api,
     );
-    const payload = { api: this.api, node, data: node.data, fromIndex, toIndex };
-    this.options.onRowDragEnd?.(payload);
-    this.eventBus.emit('rowDragEnd', payload);
   }
 
-  /** Classes from `getRowClass` and `rowClassRules` for a body row. */
-  private resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[] {
+  /** @internal Classes from `getRowClass` and `rowClassRules` for a body row. */
+  resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[] {
     const { getRowClass, rowClassRules } = this.options;
     if (!getRowClass && !rowClassRules) return [];
     const params = { data: node.data, node, rowIndex, api: this.api };
@@ -2229,461 +735,68 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return out;
   }
 
-  private createPluginHost(): GridPluginHost<TData> {
-    return {
-      api: this.api,
-      rootEl: this.renderer.getRootElement(),
-      mainEl: this.renderer.getMainElement(),
-      refreshToolbar: () => {
-        if (!this.destroyed) this.renderer.refreshToolbar();
-      },
-    };
-  }
-
-  private collectPluginToolbarItems(): GridPluginToolbarItem[] {
-    if (this.pluginEntries.size === 0) return [];
-    const items: GridPluginToolbarItem[] = [];
-    for (const entry of this.pluginEntries.values()) {
-      const contributed = this.callPlugin(entry.plugin, 'getToolbarItems', () =>
-        entry.instance.getToolbarItems?.(),
-      );
-      if (contributed && contributed.length > 0) items.push(...contributed);
+  /**
+   * Fires a grid event: first the `on*` handler from the options, then the `api.on`
+   * listeners. A handler that throws is reported with `console.error` and the others still
+   * run, so an app bug cannot cut the grid's own work short. While the constructor runs, events
+   * other than `gridReady` are held and fire right after it.
+   * @internal
+   */
+  emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void {
+    if (this.constructing && event !== 'gridReady') {
+      this.heldEvents.push(() => this.emit(event, payload));
+      return;
     }
-    return items;
-  }
-
-  private collectPluginContextMenuItems(
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    rowIndex: number,
-  ): ContextMenuItemDef<TData>[] {
-    if (this.pluginEntries.size === 0) return [];
-    const params: ContextMenuParams<TData> = {
-      api: this.api,
-      node,
-      data: node.data,
-      colDef,
-      value: getRawCellValue(node, colDef, this.api),
-      rowIndex,
-    };
-    const items: ContextMenuItemDef<TData>[] = [];
-    for (const entry of this.pluginEntries.values()) {
-      const contributed = this.callPlugin(entry.plugin, 'getContextMenuItems', () =>
-        entry.instance.getContextMenuItems?.(params),
-      );
-      if (contributed && contributed.length > 0) items.push(...contributed);
-    }
-    return items;
-  }
-
-  private syncOptionPlugins(nextPlugins: GridPlugin<TData>[] = []): void {
-    // A late update from a framework after destroy must not set plugins up again
-    if (this.destroyed) return;
-    const nextById = new Map<string, GridPlugin<TData>>();
-    for (const plugin of nextPlugins) {
-      if (plugin) nextById.set(plugin.id, plugin);
-    }
-    let toolbarMayHaveChanged = false;
-    for (const [id, entry] of [...this.pluginEntries]) {
-      if (entry.imperative) continue;
-      if (!nextById.has(id)) {
-        this.pluginEntries.delete(id);
-        this.callPlugin(entry.plugin, 'destroy', () => entry.instance.destroy?.());
-        toolbarMayHaveChanged = true;
+    const handler = this.options[EVENT_OPTION[event]] as
+      | ((payload: GridEventMap<TData>[K]) => void)
+      | undefined;
+    // What a listener changes through the API is its own change, not the user's
+    this.withSource('api', () => {
+      if (handler) {
+        try {
+          handler.call(this.options, payload);
+        } catch (err) {
+          console.error(`[stramien] ${event} listener failed.`, err);
+        }
       }
-    }
-    const host = this.createPluginHost();
-    for (const [id, plugin] of nextById) {
-      const existing = this.pluginEntries.get(id);
-      if (existing) {
-        existing.plugin = plugin;
-        this.callPlugin(plugin, 'update', () => existing.instance.update?.(plugin));
-        toolbarMayHaveChanged = true;
-        continue;
-      }
-      const instance = this.setupPlugin(plugin, host);
-      if (!instance) continue;
-      this.pluginEntries.set(id, { plugin, instance, imperative: false, registration: null });
-      toolbarMayHaveChanged = true;
-    }
-    if (toolbarMayHaveChanged && !this.destroyed) {
-      this.renderer.refreshToolbar();
-    }
+      this.eventBus.emit(event, payload);
+    });
   }
 
   /**
-   * Runs a hook of a plugin. A plugin that throws is reported, and the grid goes on without
-   * what the hook would have given.
+   * Runs `run` with `source` as the `source` of the sort, filter and column events it fires.
+   * The grid's own controls change the grid through the API, inside `withSource('ui', …)`.
+   * @internal
    */
-  private callPlugin<R>(plugin: GridPlugin<TData>, hook: string, run: () => R): R | undefined {
+  withSource<R>(source: GridEventSource, run: () => R): R {
+    const previous = this.changeSource;
+    this.changeSource = source;
     try {
       return run();
-    } catch (err) {
-      console.error(`[stramien] plugin "${plugin.id}" failed in ${hook}.`, err);
-      return undefined;
+    } finally {
+      this.changeSource = previous;
     }
   }
 
-  /**
-   * Runs `plugin.setup`. A plugin that throws is reported and left out, so that it cannot
-   * take the grid down with it.
-   */
-  private setupPlugin(
-    plugin: GridPlugin<TData>,
-    host: GridPluginHost<TData>,
-  ): GridPluginInstance<TData> | null {
-    try {
-      return plugin.setup(host) ?? {};
-    } catch (err) {
-      console.error(`[stramien] plugin "${plugin.id}" failed in setup and was skipped.`, err);
-      return null;
-    }
-  }
-
-  private registerPluginInternal(plugin: GridPlugin<TData>): () => void {
-    if (this.destroyed) return () => {};
-    // The unregister function below removes the entry only while this call still owns it:
-    // a later `registerPlugin` with the same id takes it over, an option sync does not
-    const registration = {};
-    const existing = this.pluginEntries.get(plugin.id);
-    if (existing) {
-      existing.plugin = plugin;
-      existing.imperative = true;
-      existing.registration = registration;
-      this.callPlugin(plugin, 'update', () => existing.instance.update?.(plugin));
-      this.renderer.refreshToolbar();
-    } else {
-      const instance = this.setupPlugin(plugin, this.createPluginHost());
-      if (!instance) return () => {};
-      this.pluginEntries.set(plugin.id, { plugin, instance, imperative: true, registration });
-      this.renderer.refreshToolbar();
-    }
-    return () => {
-      const current = this.pluginEntries.get(plugin.id);
-      if (!current || current.registration !== registration) return;
-      this.pluginEntries.delete(plugin.id);
-      this.callPlugin(current.plugin, 'destroy', () => current.instance.destroy?.());
-      if (!this.destroyed) this.renderer.refreshToolbar();
-    };
-  }
-
-  /** Items of the context menu for a cell, or `null` for the browser's own menu. */
-  private resolveContextMenuItems(
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    rowIndex: number,
-  ): ContextMenuItemDef<TData>[] | null {
-    const { contextMenu, getContextMenuItems } = this.options;
-    const pluginItems =
-      contextMenu === false ? [] : this.collectPluginContextMenuItems(node, colDef, rowIndex);
-    if (
-      contextMenu === false ||
-      (!contextMenu && !getContextMenuItems && pluginItems.length === 0)
-    ) {
-      return null;
-    }
-    const defaultItems: ContextMenuBuiltInItem[] = ['copy', 'copyWithHeaders', 'separator'];
-    if (this.rowModel.getMode() === 'clientSide' || this.options.csvExport) {
-      defaultItems.push('exportCsv');
-    }
-    if (this.options.excelExport) defaultItems.push('exportExcel');
-    const items: ContextMenuItemDef<TData>[] | null | undefined = getContextMenuItems
-      ? getContextMenuItems({
-          api: this.api,
-          node,
-          data: node.data,
-          colDef,
-          value: getRawCellValue(node, colDef, this.api),
-          rowIndex,
-          defaultItems: [...defaultItems],
-        })
-      : defaultItems;
-    // A handler that returns no items asks for no menu on this cell: plugins don't add one
-    if (!items || items.length === 0) return null;
-    if (pluginItems.length === 0) return items;
-    // Plugin items come last, whatever the handler did with `defaultItems`
-    return items.at(-1) === 'separator'
-      ? [...items, ...pluginItems]
-      : [...items, 'separator', ...pluginItems];
-  }
-
-  /**
-   * Copies cells as tab-separated text. Ctrl/Cmd+C copies the selected block of cells, else
-   * the selected rows, else the focused cell. From the context menu: the block or the
-   * selected rows only when the clicked cell is part of them, else just that cell.
-   */
-  private handleCopy(
-    rowIndex: number,
-    colIndex: number,
-    { fromMenu = false, withHeaders = false } = {},
-  ): void {
-    const selectedNodes = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
-    const range = this.getCellRangeBounds();
-    const displayedCols = this.columnController.getDisplayedColumnsFlat();
-    const clickedNode = this.rowModel.getDisplayedNodes()[rowIndex];
-    const inRange =
-      range &&
-      rowIndex >= range.top &&
-      rowIndex <= range.bottom &&
-      colIndex >= range.left &&
-      colIndex <= range.right;
-    // The block to copy: formatted cell text by row and column, and its columns
-    let block: { rows: RowNode<TData>[]; cols: ResolvedColDef<TData, unknown>[] } | null = null;
-    let single: { col: ResolvedColDef<TData, unknown>; text: string } | null = null;
-    if (range && (range.bottom > range.top || range.right > range.left) && (!fromMenu || inRange)) {
-      block = {
-        rows: this.rowModel.getDisplayedNodes().slice(range.top, range.bottom + 1),
-        cols: displayedCols.slice(range.left, range.right + 1),
-      };
-    } else if (
-      selectedNodes.length > 0 &&
-      (!fromMenu || (clickedNode?.selected && selectedNodes.length > 1))
-    ) {
-      block = { rows: selectedNodes, cols: displayedCols };
-    } else {
-      const node = clickedNode;
-      const col = displayedCols[colIndex];
-      if (!node || !col || isUtilityColumn(col)) return;
-      if (
-        node.isGroupRow &&
-        this.isRowGroupingActive() &&
-        col.colId === this.resolveTreeColumnId()
-      ) {
-        // The hierarchy cell of a group row shows (and copies) the group key
-        const key = node.treeGroupKey ?? '';
-        single = { col, text: key === BLANK_SET_KEY ? this.t('blankValue') : key };
-      } else {
-        const raw = getRawCellValue(node, col, this.api);
-        single = { col, text: getFormattedCellValue(node, col, raw, this.api) };
-      }
-    }
-
-    const tsvCell = (text: string) => text.replace(/[\t\r\n]+/g, ' ');
-    let text: string;
-    let html: string | null = null;
-    if (block) {
-      const cols = block.cols.filter((c) => !isUtilityColumn(c) && !c.hide);
-      const body = block.rows.map((node) =>
-        cols.map((col) =>
-          getFormattedCellValue(node, col, getRawCellValue(node, col, this.api), this.api),
-        ),
-      );
-      const header = withHeaders ? cols.map((c) => c.headerName) : null;
-      text = [...(header ? [header] : []), ...body]
-        .map((r) => r.map(tsvCell).join('\t'))
-        .join('\n');
-      if (this.options.copyHtml !== false) {
-        html = buildHtmlTable(
-          header,
-          body,
-          cols.map((c) => c.align === 'right' || c.dataType === 'number'),
-        );
-      }
-    } else if (single) {
-      text = withHeaders
-        ? `${tsvCell(single.col.headerName)}\n${tsvCell(single.text)}`
-        : single.text;
-    } else {
-      return;
-    }
-    if (!text) return;
-    this.writeClipboard(text, html);
-  }
-
-  /**
-   * Puts text on the clipboard, with an HTML version next to it when given (pasting into a
-   * document or chat app then keeps the table). Falls back to text only where the browser
-   * can't write HTML.
-   */
-  private writeClipboard(text: string, html: string | null): void {
-    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
-    const done = () => this.renderer.announce(this.t('copied'));
-    const failed = () => this.renderer.announce(this.t('copyFailed'));
-    const writeText = () => {
-      if (!navigator.clipboard.writeText) return failed();
-      navigator.clipboard.writeText(text).then(done, failed);
-    };
-    if (html && typeof ClipboardItem !== 'undefined' && navigator.clipboard.write) {
-      const item = new ClipboardItem({
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-        'text/html': new Blob([html], { type: 'text/html' }),
-      });
-      navigator.clipboard.write([item]).then(done, writeText);
-      return;
-    }
-    writeText();
-  }
-
-  private emitStateChanged(): void {
+  /** @internal */
+  emitStateChanged(): void {
     const payload = { api: this.api, state: this.api.getState() };
-    this.options.onStateChanged?.(payload);
-    this.eventBus.emit('stateChanged', payload);
-  }
-
-  /** Whether the rows come from a cursor datasource (`getRowsAfter`). */
-  private isCursorSource(): boolean {
-    return (
-      this.rowModel.getMode() === 'serverSide' &&
-      this.serverDatasource !== null &&
-      'getRowsAfter' in this.serverDatasource
-    );
+    this.emit('stateChanged', payload);
   }
 
   /**
-   * Cursor datasource: loads the first page (`reset`, after a sort, filter or search change)
-   * or the next one. A failed first page shows the error overlay; a failed later page keeps
-   * the loaded rows and offers to try again. Responses for an older query are dropped.
+   * The page size to keep when pagination is configured again: the current one (from
+   * initialState or picked by the user), unless `paginationPageSize` itself changed.
+   * @internal
    */
-  private async fetchCursorPage(reset: boolean): Promise<void> {
-    const ds = this.serverDatasource as CursorDatasource<TData> | null;
-    if (this.destroyed || !ds || !this.isCursorSource()) return;
-    if (!reset && (this.cursorLoadingMore || !this.cursorHasMore || this.loading)) return;
-
-    if (reset) {
-      this.activeAbortController?.abort();
-      this.cursorMoreController?.abort();
-      this.cursorMoreController = null;
-      this.cursorLoadingMore = false;
-    }
-    const controller = new AbortController();
-    if (reset) this.activeAbortController = controller;
-    else this.cursorMoreController = controller;
-    const seq = reset ? ++this.serverRequestSeq : this.serverRequestSeq;
-    const cursor = reset ? null : this.cursorNext;
-
-    if (reset) {
-      this.loading = true;
-      this.errorMessage = null;
-      this.renderer.setLoadMoreError(null);
-      this.renderer.setLoadingState(true);
-    } else {
-      this.cursorLoadingMore = true;
-      this.renderer.setLoadMoreError(null);
-      this.renderer.setLoadingMore(true);
-    }
-
-    const stale = () =>
-      this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted;
-    try {
-      const res = await ds.getRowsAfter({
-        cursor,
-        pageSize: Math.max(1, this.options.paginationPageSize ?? 50),
-        sortModel: [...this.sortModel],
-        filterModel: { ...this.filterModel },
-        quickFilterText: this.quickFilterText,
-        signal: controller.signal,
-      });
-      if (stale()) return;
-      this.cursorNext = res.nextCursor ?? null;
-      this.cursorHasMore = res.hasMore ?? (res.nextCursor !== null && res.nextCursor !== undefined);
-      // An empty page ends the list, even if the server says there is more (no endless loop)
-      if (res.rows.length === 0) this.cursorHasMore = false;
-      if (reset) {
-        this.loading = false;
-        // New results start at the top, not where the previous ones were scrolled to
-        this.renderer.resetBodyScroll();
-        this.rowModel.setServerPageData(
-          res.rows,
-          res.rows.length,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-          res.distinctValues,
-        );
-      } else {
-        this.cursorLoadingMore = false;
-        this.renderer.setLoadingMore(false);
-        this.rowModel.appendServerRows(
-          res.rows,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-          res.distinctValues,
-        );
-      }
-      this.syncSelectionAndExpansion();
-      if (this.syncInferredColumns()) this.renderer.renderAll();
-      else this.renderer.renderDataUpdate();
-      // A page shorter than the viewport: check again whether the end is still in view
-      this.rowsNearEndFiredCount = -1;
-      this.renderer.scheduleVisibleEndCheck();
-      this.emitModelUpdated();
-    } catch (err) {
-      if (stale()) return;
-      const message = err instanceof Error ? err.message : this.t('loadError');
-      if (reset) {
-        this.loading = false;
-        this.errorMessage = message;
-        this.renderer.renderBody();
-      } else {
-        this.cursorLoadingMore = false;
-        this.renderer.setLoadingMore(false);
-        this.renderer.setLoadMoreError(message);
-      }
-    }
+  currentPageSize(pageSizeOptionChanged = false): number {
+    return pageSizeOptionChanged
+      ? (this.options.paginationPageSize ?? 25)
+      : this.rowModel.getPaginationState().pageSize;
   }
 
-  private async fetchServerSideRows(): Promise<void> {
-    if (this.destroyed || this.rowModel.getMode() !== 'serverSide' || !this.serverDatasource) {
-      return;
-    }
-    if ('getRowsAfter' in this.serverDatasource) {
-      await this.fetchCursorPage(true);
-      return;
-    }
-
-    this.activeAbortController?.abort();
-    const controller = new AbortController();
-    this.activeAbortController = controller;
-    const seq = ++this.serverRequestSeq;
-
-    const pagination = this.rowModel.getPaginationState();
-    const pageSize = pagination.enabled ? pagination.pageSize : Math.max(50, pagination.pageSize);
-    const startRow = pagination.enabled ? pagination.currentPage * pageSize : 0;
-    const endRow = startRow + pageSize;
-
-    this.loading = true;
-    this.errorMessage = null;
-    this.renderer.setLoadingState(true);
-
-    try {
-      const res = await (this.serverDatasource as ServerSideDatasource<TData>).getRows({
-        startRow,
-        endRow,
-        page: pagination.currentPage,
-        pageSize,
-        sortModel: [...this.sortModel],
-        filterModel: { ...this.filterModel },
-        quickFilterText: this.quickFilterText,
-        signal: controller.signal,
-      });
-
-      if (this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted) {
-        return;
-      }
-
-      this.loading = false;
-      this.errorMessage = null;
-      this.rowModel.setServerPageData(
-        res.rows,
-        res.totalRows,
-        this.options.getRowId,
-        this.selectionController.getSelectedIds(),
-        res.distinctValues,
-      );
-      this.syncSelectionAndExpansion();
-      if (this.syncInferredColumns()) this.renderer.renderAll();
-      else this.renderer.renderDataUpdate();
-      this.emitModelUpdated();
-    } catch (err) {
-      if (this.destroyed || seq !== this.serverRequestSeq || controller.signal.aborted) {
-        return;
-      }
-      this.loading = false;
-      this.errorMessage = err instanceof Error ? err.message : this.t('loadError');
-      this.renderer.renderBody();
-    }
-  }
-
-  private getSelectionScopeNodes(): RowNode<TData>[] {
+  /** @internal */
+  getSelectionScopeNodes(): RowNode<TData>[] {
     const scope = this.selectionController.getConfig()?.selectAll ?? 'filtered';
     if (scope === 'all') return this.rowModel.getAllNodes();
     if (scope === 'currentPage') {
@@ -2693,37 +806,49 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
-   * The column definitions in use: `columnDefs`, or columns picked from the data when it is
-   * left out. Inferred columns keep their objects while the data has the same fields and
-   * types, so the user's widths and order stay.
+   * The header checkbox state of the `selectAll` scope, from the counts the selection
+   * controller keeps: the scope's rows are listed again only after they changed.
+   * @internal
    */
-  private resolveColumnDefs(): ColumnDefItem<TData>[] {
+  headerCheckboxState(): HeaderCheckboxState {
+    const scope = this.selectionController.getConfig()?.selectAll ?? 'filtered';
+    // The row model replaces these arrays whenever their rows change
+    const scopeKey =
+      scope === 'all'
+        ? this.rowModel.getAllNodes()
+        : scope === 'currentPage'
+          ? this.rowModel.getDisplayedNodes()
+          : this.rowModel.getRealFilteredNodes();
+    return this.selectionController.getHeaderCheckboxState(
+      () => this.getSelectionScopeNodes(),
+      scopeKey,
+    );
+  }
+
+  /**
+   * The column definitions in use: `columnDefs`, or columns picked from the data when it is
+   * left out (see ColumnInferencePort; without the column inference module, no columns).
+   * @internal
+   */
+  resolveColumnDefs(): ColumnDefItem<TData>[] {
     if (this.options.columnDefs !== undefined) {
-      this.inferredColumns = null;
+      this.columnInference.reset();
       return this.options.columnDefs;
     }
-    // Only a sample is looked at: no need to map every row on each recompute
-    const nodes = this.rowModel.getAllNodes();
-    const sample =
-      nodes.length > 0
-        ? nodes.slice(0, 100).map((n) => n.data)
-        : (this.options.rowData ?? []).slice(0, 100);
-    const defs = inferColumnDefs<TData>(sample);
-    const signature = inferredColumnsSignature(defs as ColumnDefItem<unknown>[]);
-    if (this.inferredColumns?.signature === signature) return this.inferredColumns.defs;
-    this.inferredColumns = { signature, defs };
-    return defs;
+    return this.columnInference.resolve();
   }
 
   /**
    * Without `columnDefs`: picks columns again from the current data, and applies them when
    * the fields or their types changed. Returns whether the columns changed.
+   * @internal
    */
-  private syncInferredColumns(): boolean {
+  syncInferredColumns(): boolean {
     if (this.options.columnDefs !== undefined) return false;
-    const before = this.inferredColumns?.signature;
+    const before = this.columnInference.current;
     const defs = this.resolveColumnDefs();
-    if (this.inferredColumns?.signature === before) return false;
+    // The same fields and types give the same definitions (see ColumnInferencePort.resolve)
+    if (defs === before) return false;
     this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       defs,
@@ -2737,36 +862,30 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return true;
   }
 
-  private recomputeAndRender(): void {
-    if (this.destroyed) return;
-    this.syncInferredColumns();
-    this.syncRowGroupState();
-    this.applyExternalFilter();
-    this.rowModel.recompute(
-      this.columnController.getAllColumns(),
-      this.filterModel,
-      this.quickFilterText,
-      this.sortModel,
-      this.api,
-      this.buildTreeConfig(),
-    );
-    if (this.pendingInitialPage !== undefined) {
-      this.rowModel.setCurrentPage(this.pendingInitialPage);
-      this.pendingInitialPage = undefined;
-    }
-    this.syncRefreshTimers();
-    const selectionPruned = this.syncSelectionAndExpansion();
-    // Sorting, filtering or new columns move the cells: drop the selected block
-    if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
-    this.syncRowNumberWidth();
-    this.refreshFind('data');
-    this.renderer.renderAll();
-    if (selectionPruned) this.emitSelectionChanged();
-    this.emitModelUpdated();
+  /** @internal A restored page waits (see pendingPage) until the grid has rows. */
+  hasPendingPageToApply(): boolean {
+    return this.pendingPage !== undefined && this.rowModel.getTotalCount() > 0;
   }
 
-  /** The row number column grows with the digits of the row count. */
-  private syncRowNumberWidth(): boolean {
+  /** @internal Back to the first page, dropping a restored page that is still waiting for rows. */
+  resetPage(): void {
+    this.pendingPage = undefined;
+    this.rowModel.resetPage();
+  }
+
+  /**
+   * Recomputes the rows and renders everything again. `keepRows` (sort and filter changes,
+   * a managed row drag, applyState without column changes): rows that stay displayed keep
+   * their DOM and mounted cell renderers and are only re-indexed, unless the columns change
+   * on the way (see runPipeline).
+   * @internal
+   */
+  recomputeAndRender(keepRows = false): void {
+    runPipeline(this, { mode: 'full', keepRows });
+  }
+
+  /** @internal The row number column grows with the digits of the row count. */
+  syncRowNumberWidth(): boolean {
     if (!this.options.rowNumbers) return false;
     const total = this.rowModel.getPaginationState().totalRows;
     return this.columnController.setRowNumberDigits(String(Math.max(1, total)).length);
@@ -2776,8 +895,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * Starts one timer per distinct `ColDef.refreshInterval` that renders those columns' cells
    * on screen again, and stops timers no column needs any more. Runs on every full recompute,
    * so it compares a signature first.
+   * @internal
    */
-  private syncRefreshTimers(): void {
+  syncRefreshTimers(): void {
     const byInterval = new Map<number, Set<string>>();
     for (const col of this.columnController.getAllColumns()) {
       const ms = col.refreshInterval;
@@ -2799,7 +919,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.refreshTimers.push(
         setInterval(() => {
           if (this.destroyed || document.visibilityState === 'hidden') return;
-          this.renderer.refreshCells(undefined, ids);
+          this.refreshTickingColumns(ids);
         }, interval),
       );
     }
@@ -2808,7 +928,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  private stopRefreshTimers(): void {
+  /** @internal */
+  stopRefreshTimers(): void {
     for (const timer of this.refreshTimers) clearInterval(timer);
     this.refreshTimers = [];
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
@@ -2817,10 +938,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /**
    * Re-applies selection flags to the current nodes and forgets expanded rows that no longer
    * exist. Returns true when selected rows were dropped because they left the data set.
+   * `patchedRows`: after a transaction patched the rows in place, only the rows that can
+   * change are synced.
+   * @internal
    */
-  private syncSelectionAndExpansion(): boolean {
+  syncSelectionAndExpansion(patchedRows?: PatchedRows<TData>): boolean {
     const allNodes = this.rowModel.getAllNodes();
-    const pruned = this.selectionController.syncNodes(allNodes);
+    const pruned = patchedRows
+      ? this.selectionController.syncPatchedNodes(
+          allNodes,
+          patchedRows,
+          this.rowModel.dataNodeLookup(),
+        )
+      : this.selectionController.syncNodes(allNodes);
     if (this.rowModel.getMode() === 'clientSide' && this.expandedRowIds.size > 0) {
       for (const id of [...this.expandedRowIds]) {
         if (!this.rowModel.getNodeById(id)) this.expandedRowIds.delete(id);
@@ -2829,170 +959,29 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return pruned;
   }
 
-  private snapshotCellValues(): CellSnapshot<TData> {
-    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
-    const rows = new Map<string, { data: TData; values: unknown[] }>();
-    for (const node of this.rowModel.getAllNodes()) {
-      const values = new Array<unknown>(dataCols.length);
-      for (let i = 0; i < dataCols.length; i++) {
-        values[i] = getRawCellValue(node, dataCols[i]!, this.api);
-      }
-      rows.set(node.id, { data: node.data, values });
-    }
-    return { colIds: dataCols.map((c) => c.colId), rows };
-  }
-
   /**
-   * Adds a row-level entry (empty column id) for a row whose data changed. The renderer then
-   * re-renders that row's cells that can read other fields of the row (see `dependsOnRowData`
-   * in the renderer) and its open detail panel. Only rendered rows are expanded to cells, so a
-   * full data replacement stays cheap.
+   * Recomputes the rows for a data change and patches the rendered cells (see runPipeline).
+   * @internal
    */
-  private markRowChanged(changes: Map<string, CellChangePatch>, node: RowNode<TData>): void {
-    const key = `${node.id}\u0001`;
-    if (!changes.has(key)) changes.set(key, {});
-  }
-
-  /**
-   * The cells (and rows) whose values differ from the snapshot. Past `MAX_DIFFED_CHANGES` it
-   * stops and returns only `ALL_ROWS_CHANGED`: the renderer then refreshes every rendered cell.
-   */
-  private computeCellChanges(prevSnapshot: CellSnapshot<TData>): Map<string, CellChangePatch> {
-    const changes = new Map<string, CellChangePatch>();
-    if (prevSnapshot.rows.size === 0) return changes;
-
-    const dataCols = this.columnController.getAllColumns().filter((c) => !isUtilityColumn(c));
-    // The columns are the ones of the snapshot, unless they changed in between
-    const sameCols =
-      dataCols.length === prevSnapshot.colIds.length &&
-      dataCols.every((c, i) => c.colId === prevSnapshot.colIds[i]);
-    const prevIndexById = sameCols
-      ? null
-      : new Map(prevSnapshot.colIds.map((id, i) => [id, i] as const));
-    const flashEnabled = dataCols.map(
-      (col) => col.enableCellChangeFlash ?? this.options.enableCellChangeFlash ?? false,
-    );
-
-    let changedCells = 0;
-    for (const node of this.rowModel.getAllNodes()) {
-      const prev = prevSnapshot.rows.get(node.id);
-      if (!prev) continue;
-      let rowChanged = prev.data !== node.data;
-      for (let i = 0; i < dataCols.length; i++) {
-        const col = dataCols[i]!;
-        const prevIdx = prevIndexById ? prevIndexById.get(col.colId) : i;
-        if (prevIdx === undefined) continue;
-        const prevVal = prev.values[prevIdx];
-        const nextVal = getRawCellValue(node, col, this.api);
-        if (sameCellValue(prevVal, nextVal)) continue;
-        let flash: CellFlashDirection | undefined;
-        if (flashEnabled[i]) {
-          flash = 'change';
-          const [a, b] = [prevVal, nextVal].map((v) => (v instanceof Date ? v.getTime() : v));
-          if (typeof a === 'number' && typeof b === 'number') {
-            flash = b > a ? 'up' : 'down';
-          }
-        }
-        changes.set(`${node.id}\u0001${col.colId}`, { flash });
-        changedCells++;
-        rowChanged = true;
-      }
-      if (rowChanged) this.markRowChanged(changes, node);
-      if (changedCells > MAX_DIFFED_CHANGES) return new Map([[ALL_ROWS_CHANGED, {}]]);
-    }
-    return changes;
-  }
-
-  private recomputeDataOnly(
+  recomputeDataOnly(
     cellChanges?: Map<string, CellChangePatch>,
     bodyMode?: RenderBodyMode,
+    patchedRows?: PatchedRows<TData>,
   ): void {
-    if (this.destroyed) return;
-    if (this.syncInferredColumns()) {
-      this.recomputeAndRender();
-      return;
-    }
-    this.syncRowGroupState();
-    const aggBefore = cellChanges ? this.snapshotTreeAggregates() : null;
-    this.pivotColumnsChanged = false;
-    this.applyExternalFilter();
-    this.rowModel.recompute(
-      this.columnController.getAllColumns(),
-      this.filterModel,
-      this.quickFilterText,
-      this.sortModel,
-      this.api,
-      this.buildTreeConfig(),
-    );
-    const selectionPruned = this.syncSelectionAndExpansion();
-    if (this.pivotColumnsChanged) {
-      // New pivot keys (data or filter changed them): the columns and header change
-      this.pivotColumnsChanged = false;
-      if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
-      this.renderer.renderAll();
-      if (selectionPruned) this.emitSelectionChanged();
-      this.emitModelUpdated();
-      return;
-    }
-    if (cellChanges && aggBefore) this.addTreeAggregateChanges(cellChanges, aggBefore);
-    this.refreshFind('data');
-    if (this.syncRowNumberWidth()) {
-      // A digit more: the column widens, so everything moves
-      this.renderer.renderAll();
-      if (selectionPruned) this.emitSelectionChanged();
-      this.emitModelUpdated();
-      return;
-    }
-    this.renderer.renderDataUpdate(cellChanges, bodyMode);
-    if (selectionPruned) this.emitSelectionChanged();
-    this.emitModelUpdated();
+    runPipeline(this, { mode: 'data', cellChanges, bodyMode, patchedRows });
   }
 
   /**
-   * Tree data / row grouping: aggregated values of the displayed rows with children, by row
-   * and column.
-   * Group rows are rebuilt with the same ids when their descendants change, so a patch that
-   * only follows changed leaves would leave their aggregates stale.
+   * Tree data / row grouping, after the expansion state changed: flattens the tree the last
+   * recompute built again, or falls back to the data pipeline (see reflattenExpansion).
+   * @internal
    */
-  private snapshotTreeAggregates(): Map<string, unknown[]> | null {
-    if (!this.isHierarchyActive()) return null;
-    const aggCols = this.columnController.getAllColumns().filter((c) => c.aggFunc);
-    if (aggCols.length === 0) return null;
-    const out = new Map<string, unknown[]>();
-    for (const node of this.rowModel.getDisplayedNodes()) {
-      if (!node.isGroupRow && !node.hasChildren) continue;
-      out.set(
-        node.id,
-        aggCols.map((c) => getRawCellValue(node, c, this.api)),
-      );
-    }
-    return out;
+  recomputeExpansion(): void {
+    reflattenExpansion(this);
   }
 
-  /** Marks the aggregate cells (and rows) whose values differ from the snapshot. */
-  private addTreeAggregateChanges(
-    cellChanges: Map<string, CellChangePatch>,
-    before: Map<string, unknown[]>,
-  ): void {
-    const aggCols = this.columnController.getAllColumns().filter((c) => c.aggFunc);
-    for (const node of this.rowModel.getDisplayedNodes()) {
-      if (!node.isGroupRow && !node.hasChildren) continue;
-      const prev = before.get(node.id);
-      let rowChanged = !prev;
-      aggCols.forEach((col, i) => {
-        const value = getRawCellValue(node, col, this.api);
-        if (prev && sameCellValue(prev[i], value)) return;
-        rowChanged = true;
-        const key = `${node.id}\u0001${col.colId}`;
-        if (!cellChanges.has(key)) cellChanges.set(key, {});
-      });
-      if (rowChanged && !cellChanges.has(`${node.id}\u0001`)) {
-        cellChanges.set(`${node.id}\u0001`, {});
-      }
-    }
-  }
-
-  private handleRowClick(node: RowNode<TData>, event: MouseEvent): void {
+  /** @internal */
+  handleRowClick(node: RowNode<TData>, event: MouseEvent): void {
     const payload = {
       api: this.api,
       node,
@@ -3000,8 +989,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       rowIndex: node.rowIndex,
       event,
     };
-    this.options.onRowClicked?.(payload);
-    this.eventBus.emit('rowClicked', payload);
+    this.emit('rowClicked', payload);
 
     const target = event.target as HTMLElement | null;
     if (target?.closest('button, a, input, select, textarea, .st-cell-editing')) return;
@@ -3029,127 +1017,65 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  /** `getRowHref` of a row; group rows the grid builds have none. */
-  private rowHref(node: RowNode<TData>): string | undefined {
+  /**
+   * `getRowHref` of a row; group rows the grid builds have none. A URL with a scheme other
+   * than http(s), mailto, tel or one in `allowedUrlSchemes` (a `javascript:` URL from row
+   * data) is ignored, so neither the link nor `window.open` gets it.
+   * @internal
+   */
+  rowHref(node: RowNode<TData>): string | undefined {
     const fn = this.options.getRowHref;
     if (!fn || node.isGroupRow) return undefined;
     const href = fn({ data: node.data, node, api: this.api });
-    return typeof href === 'string' && href !== '' ? href : undefined;
+    if (typeof href !== 'string' || href === '') return undefined;
+    if (isSafeNavigationUrl(href, this.options.allowedUrlSchemes)) return href;
+    if (!this.unsafeRowHrefWarned) {
+      this.unsafeRowHrefWarned = true;
+      console.warn(
+        `Stramien: ignored a getRowHref URL with an unsafe scheme (row ${node.id}). Links may be relative or use http(s), mailto or tel; list other schemes in allowedUrlSchemes.`,
+      );
+    }
+    return undefined;
   }
 
-  private openInNewTab(href: string): void {
+  /** @internal */
+  openInNewTab(href: string): void {
     window.open(href, '_blank', 'noopener');
   }
 
-  /** The column whose cells show the row link: the hierarchy column, else the first one. */
-  private rowLinkColumnId(): string | undefined {
+  /**
+   * The column whose cells show the row link: the hierarchy column, else the first one. The
+   * automatic group column is blank on data rows, so with it they link in the first other one.
+   * @internal
+   */
+  rowLinkColumnId(): string | undefined {
     if (!this.options.getRowHref) return undefined;
-    if (this.isHierarchyActive()) return this.resolveTreeColumnId() ?? undefined;
+    if (this.hierarchy.isHierarchyActive()) {
+      const treeColId = this.hierarchy.resolveTreeColumnId();
+      if (treeColId !== AUTO_GROUP_COL_ID) return treeColId ?? undefined;
+    }
     // The first column with text: not a picture (imageColumn) or buttons (actionsColumn)
     return this.columnController
       .getDisplayedColumnsFlat()
-      .find((c) => !isUtilityColumn(c) && c.cardRole !== 'image' && c.cardRole !== 'actions')
-      ?.colId;
+      .find(
+        (c) =>
+          !isUtilityColumn(c) &&
+          c.pivotRole === undefined &&
+          c.cardRole !== 'image' &&
+          c.cardRole !== 'actions',
+      )?.colId;
   }
 
-  /**
-   * Merges queued transactions into one: per row id, the last change wins (an add then a
-   * remove cancel out). Null when they cannot merge: without `getRowId`, or with `addIndex`.
-   */
-  private mergeTransactions(txs: RowDataTransaction<TData>[]): RowDataTransaction<TData> | null {
-    const getRowId = this.options.getRowId;
-    if (!getRowId || txs.some((t) => t.addIndex !== undefined)) return null;
-    type Op = { kind: 'add' | 'update' | 'remove'; data: TData };
-    const ops = new Map<string, Op>();
-    const idOf = (data: TData, index: number) => String(getRowId({ data, index }));
-    for (const tx of txs) {
-      // The order applyTransaction applies a transaction in
-      (tx.remove ?? []).forEach((data, i) => {
-        const id = idOf(data, i);
-        if (ops.get(id)?.kind === 'add') ops.delete(id);
-        else ops.set(id, { kind: 'remove', data });
-      });
-      (tx.update ?? []).forEach((data, i) => {
-        const id = idOf(data, i);
-        const prev = ops.get(id)?.kind;
-        if (prev === 'remove') return;
-        ops.set(id, { kind: prev === 'add' ? 'add' : 'update', data });
-      });
-      (tx.add ?? []).forEach((data, i) => {
-        const id = idOf(data, i);
-        const prev = ops.get(id)?.kind;
-        // Removed and added again: the row is replaced
-        ops.set(id, { kind: prev === 'remove' || prev === 'update' ? 'update' : 'add', data });
-      });
-    }
-    const pick = (kind: Op['kind']) =>
-      [...ops.values()].filter((op) => op.kind === kind).map((op) => op.data);
-    return { add: pick('add'), update: pick('update'), remove: pick('remove') };
-  }
-
-  private scheduleAsyncFlush(): void {
-    if (this.asyncTimer !== null) return;
-    const wait = Math.max(0, this.options.asyncTransactionWaitMillis ?? 50);
-    this.asyncTimer = setTimeout(() => {
-      this.asyncTimer = null;
-      if (document.visibilityState === 'hidden') {
-        // Hold the queue while nobody sees it; apply it when the page shows again
-        document.addEventListener('visibilitychange', this.onAsyncVisibilityChange);
-        return;
-      }
-      this.flushAsyncTransactions();
-    }, wait);
-  }
-
-  private handleVisibleRowsEnd(lastVisibleRowIndex: number, rowCount: number): void {
-    if (this.destroyed) return;
-    const threshold = Math.max(0, Math.floor(this.options.rowsNearEndThreshold ?? 10));
-    if (this.isCursorSource()) {
-      if (lastVisibleRowIndex >= rowCount - 1 - threshold) void this.fetchCursorPage(false);
-      return;
-    }
-    if (this.options.pagination || this.rowModel.getMode() !== 'clientSide') return;
-    if (lastVisibleRowIndex < rowCount - 1 - threshold) {
-      // Scrolled away from the end: coming back fires again (say, after a failed load)
-      this.rowsNearEndFiredCount = -1;
-      return;
-    }
-    if (rowCount === this.rowsNearEndFiredCount) return;
-    this.rowsNearEndFiredCount = rowCount;
-    const payload = { api: this.api, lastVisibleRowIndex, rowCount };
-    this.options.onRowsNearEnd?.(payload);
-    this.eventBus.emit('rowsNearEnd', payload);
-  }
-
-  private clearAsyncQueue(): void {
-    if (this.asyncTimer !== null) clearTimeout(this.asyncTimer);
-    this.asyncTimer = null;
-    this.asyncQueue = [];
-    document.removeEventListener('visibilitychange', this.onAsyncVisibilityChange);
-  }
-
-  private flushAsyncTransactions(): void {
-    const queue = this.asyncQueue;
-    this.clearAsyncQueue();
-    if (this.destroyed || queue.length === 0) return;
-    const merged = this.mergeTransactions(queue.map((q) => q.tx));
-    if (merged) {
-      const result = this.api.applyTransaction(merged);
-      for (const q of queue) q.callback?.(result);
-      return;
-    }
-    for (const q of queue) {
-      const result = this.api.applyTransaction(q.tx);
-      q.callback?.(result);
-    }
-  }
-
-  private handleToggleRowSelection(node: RowNode<TData>, shiftKey: boolean): void {
-    if (node.isGroupRow) return;
+  /** @internal */
+  handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void {
+    // The model's current node for the row: group and pinned rows are not selectable
+    const node = clicked.isGroupRow ? undefined : this.rowModel.getNodeById(clicked.id);
+    if (!node || node.isGroupRow) return;
+    // selectRangeTo skips the group rows between the ends
     const changed = shiftKey
       ? this.selectionController.selectRangeTo(
           node,
-          this.rowModel.getDisplayedNodes().filter((n) => !n.isGroupRow),
+          this.rowModel.getDisplayedNodes(),
           this.rowModel.getAllNodes(),
         )
       : this.selectionController.selectRow(node, this.rowModel.getAllNodes());
@@ -3160,9 +1086,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  private handleToggleHeaderCheckbox(): void {
+  /** @internal */
+  handleToggleHeaderCheckbox(): void {
+    const state = this.headerCheckboxState();
     const scopeNodes = this.getSelectionScopeNodes();
-    const state = this.selectionController.getHeaderCheckboxState(scopeNodes);
     const changed =
       state === 'checked'
         ? this.selectionController.deselectNodes(scopeNodes, this.rowModel.getAllNodes())
@@ -3174,46 +1101,64 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     }
   }
 
-  private emitModelUpdated(): void {
+  /** @internal */
+  emitModelUpdated(): void {
     const payload = { api: this.api };
-    this.options.onModelUpdated?.(payload);
-    this.eventBus.emit('modelUpdated', payload);
+    this.emit('modelUpdated', payload);
   }
 
-  private emitThemeChanged(theme: GridThemeMode): void {
+  /** @internal */
+  emitThemeChanged(theme: GridThemeMode): void {
     const payload = { api: this.api, theme };
-    this.options.onThemeChanged?.(payload);
-    this.eventBus.emit('themeChanged', payload);
+    this.emit('themeChanged', payload);
   }
 
-  private emitLocaleTextChanged(): void {
+  /** @internal */
+  emitLocaleTextChanged(): void {
     const payload = { api: this.api, localeText: this.options.localeText };
-    this.options.onLocaleTextChanged?.(payload);
-    this.eventBus.emit('localeTextChanged', payload);
+    this.emit('localeTextChanged', payload);
   }
 
-  private emitSelectionChanged(): void {
-    const selectedNodes = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
+  /** @internal */
+  emitSelectionChanged(): void {
+    // Listed now, not when a listener reads them: the payload is a snapshot of this change,
+    // also when read later or after another listener changed the selection. A few selected
+    // rows are found by id, not by a scan of every row (at 100k rows, most of a click's cost).
+    const selectedNodes = this.selectionController.getSelectedNodes(
+      this.rowModel.getAllNodes(),
+      (ids) => this.rowModel.findNodesInOrder(ids),
+    );
     const payload = {
       api: this.api,
       selectedNodes,
       selectedRows: selectedNodes.map((n) => n.data),
     };
-    this.options.onSelectionChanged?.(payload);
-    this.eventBus.emit('selectionChanged', payload);
+    this.emit('selectionChanged', payload);
   }
 
-  private emitFilterChanged(): void {
+  /** @internal */
+  emitFilterChanged(): void {
     const payload = {
       api: this.api,
-      filterModel: { ...this.filterModel },
+      filterModel: copyPlain(this.filterModel),
       quickFilterText: this.quickFilterText,
+      source: this.changeSource,
     };
-    this.options.onFilterChanged?.(payload);
-    this.eventBus.emit('filterChanged', payload);
+    this.emit('filterChanged', payload);
   }
 
-  private emitPaginationChanged(): void {
+  /** @internal */
+  emitSortChanged(): void {
+    const payload = {
+      api: this.api,
+      sortModel: copyPlain(this.sortModel),
+      source: this.changeSource,
+    };
+    this.emit('sortChanged', payload);
+  }
+
+  /** @internal */
+  emitPaginationChanged(): void {
     const state = this.rowModel.getPaginationState();
     const payload = {
       api: this.api,
@@ -3222,1312 +1167,34 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       totalRows: state.totalRows,
       totalPages: state.totalPages,
     };
-    this.options.onPaginationChanged?.(payload);
-    this.eventBus.emit('paginationChanged', payload);
+    this.emit('paginationChanged', payload);
   }
 
+  /**
+   * The public api: the members of every api builder (`core/api/`), wrapped by guardApi so
+   * that calls other than reads do nothing once the grid is destroyed.
+   */
   private createApi(): GridApi<TData> {
-    return {
-      setRowData: (rowData: TData[]) => {
-        // The new data replaces what queued transactions would change
-        this.clearAsyncQueue();
-        this.rowsNearEndFiredCount = -1;
-        this.renderer.scheduleVisibleEndCheck();
-        const prevSnapshot = this.snapshotCellValues();
-        this.options.rowData = rowData;
-        this.rowModel.setRowData(
-          rowData,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-        );
-        const changes = this.computeCellChanges(prevSnapshot);
-        this.recomputeDataOnly(changes);
-      },
-
-      applyTransactionAsync: (
-        tx: RowDataTransaction<TData>,
-        callback?: (result: RowDataTransactionResult<TData>) => void,
-      ) => {
-        if (this.destroyed) return;
-        this.asyncQueue.push({ tx, callback });
-        this.scheduleAsyncFlush();
-      },
-
-      flushAsyncTransactions: () => this.flushAsyncTransactions(),
-
-      applyTransaction: (tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> => {
-        const prevSnapshot = this.snapshotCellValues();
-        const getRowId = this.options.getRowId;
-        const resolveId = (data: TData, fallbackIdx: number): string | null =>
-          getRowId ? String(getRowId({ data, index: fallbackIdx })) : null;
-
-        const currentNodes = this.rowModel.getAllNodes();
-        let nextRows = currentNodes.map((n) => n.data);
-        const idToIndex = new Map<string, number>();
-        currentNodes.forEach((node, idx) => {
-          idToIndex.set(node.id, idx);
-        });
-
-        const removedNodes: RowNode<TData>[] = [];
-        const updatedIds = new Set<string>();
-        const addedData = tx.add ?? [];
-
-        // 1. Remove
-        if (tx.remove && tx.remove.length > 0) {
-          const removeIndices = new Set<number>();
-          tx.remove.forEach((item, i) => {
-            const id = resolveId(item, i);
-            const idx = id !== null ? idToIndex.get(id) : nextRows.indexOf(item);
-            if (idx !== undefined && idx >= 0) {
-              removeIndices.add(idx);
-              removedNodes.push(currentNodes[idx]!);
-            }
-          });
-          if (removeIndices.size > 0) {
-            nextRows = nextRows.filter((_, idx) => !removeIndices.has(idx));
-          }
-        }
-
-        // Rebuild index lookup after removals
-        const lookupAfterRemove = new Map<string, number>();
-        if (getRowId) {
-          nextRows.forEach((row, idx) => {
-            lookupAfterRemove.set(String(getRowId({ data: row, index: idx })), idx);
-          });
-        }
-
-        // 2. Update
-        if (tx.update && tx.update.length > 0) {
-          tx.update.forEach((item, i) => {
-            const id = resolveId(item, i);
-            const idx = id !== null ? lookupAfterRemove.get(id) : nextRows.indexOf(item);
-            if (idx !== undefined && idx >= 0) {
-              nextRows[idx] = item;
-              if (id !== null) updatedIds.add(id);
-            }
-          });
-        }
-
-        // 3. Add
-        if (addedData.length > 0) {
-          const insertIdx =
-            tx.addIndex !== undefined
-              ? Math.max(0, Math.min(nextRows.length, tx.addIndex))
-              : nextRows.length;
-          // Avoid spreading large arrays into call arguments (stack overflow on big batches)
-          nextRows = [...nextRows.slice(0, insertIdx), ...addedData, ...nextRows.slice(insertIdx)];
-        }
-
-        this.options.rowData = nextRows;
-        this.rowModel.setRowData(
-          nextRows,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-        );
-
-        const changes = this.computeCellChanges(prevSnapshot);
-        this.recomputeDataOnly(changes);
-
-        const addedSet = new Set(addedData);
-        const allAfter = this.rowModel.getAllNodes();
-        return {
-          add: allAfter.filter((n) => addedSet.has(n.data)),
-          update: allAfter.filter((n) => updatedIds.has(n.id)),
-          remove: removedNodes,
-        };
-      },
-
-      setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
-        this.options.columnDefs = columnDefs;
-        this.columnController.setRowNumbers(this.options.rowNumbers);
-        this.columnController.setColumnDefs(
-          columnDefs,
-          this.options.defaultColDef,
-          this.selectionController.getConfig(),
-          Boolean(this.options.masterDetail),
-          this.options.columnTypes,
-        );
-        const w = this.renderer.getColumnFitWidth();
-        if (w > 0) this.columnController.setViewportWidth(w);
-        this.recomputeAndRender();
-      },
-
-      updateOptions: (partial: Partial<GridOptions<TData>>) => {
-        const prevRowData = this.options.rowData;
-        const prevColDefs = this.options.columnDefs;
-        const prevDefaultColDef = this.options.defaultColDef;
-        const prevColumnTypes = this.options.columnTypes;
-        const prevSelection = this.options.rowSelection;
-        const prevMasterDetail = this.options.masterDetail;
-        const prevPagination = this.options.pagination;
-        const prevPageSize = this.options.paginationPageSize;
-        const prevQuickFilter = this.quickFilterText;
-        const prevTheme = this.theme;
-        const prevDensity = this.density;
-        const prevRowHeight = this.options.rowHeight;
-        const prevFitColumns = Boolean(this.options.fitColumns);
-        const prevLoading = this.loading;
-        const prevRowModelType = this.rowModel.getMode();
-        const prevDatasource = this.serverDatasource;
-        const prevPinnedTop = this.options.pinnedTopRowData;
-        const prevPinnedBottom = this.options.pinnedBottomRowData;
-        const prevPinnedSummary = this.options.pinnedBottomSummary;
-        const prevResponsivePinning = this.options.responsivePinning;
-        const prevGetRowId = this.options.getRowId;
-        const prevTreeData = this.options.treeData;
-        const prevGetDataPath = this.options.getDataPath;
-        const prevTreeColumnId = this.options.treeColumnId;
-        const prevGroupDefaultExpanded = this.options.groupDefaultExpanded;
-        const prevGroupHide = this.options.groupHideGroupedColumns;
-        const prevPivotTotals = this.options.pivotRowTotals;
-        const prevPivotMax = this.options.pivotMaxColumns;
-        const prevRowNumbers = this.options.rowNumbers;
-        const prevFindSearchValue = this.options.findSearchValue;
-        // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
-        // switched in the grid; only a new value applies
-        const keepPivotMode =
-          'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivotModeOption);
-        const currentPivotMode = this.options.pivotMode;
-        if ('pivotMode' in partial) this.pivotModeOption = partial.pivotMode;
-        const prevExternal = [
-          this.options.isExternalFilterPresent,
-          this.options.doesExternalFilterPass,
-        ] as const;
-        const prevRenderOnly = RENDER_ONLY_OPTION_KEYS.map((key) => this.options[key]);
-        const prevLayout = [
-          this.options.heightMode,
-          this.options.maxHeight,
-          this.options.stickyHeader,
-        ] as const;
-
-        const prevSnapshot =
-          this.rowModel.getMode() === 'clientSide' &&
-          partial.rowData !== undefined &&
-          partial.rowData !== prevRowData
-            ? this.snapshotCellValues()
-            : null;
-
-        this.options = { ...this.options, ...partial };
-        if (keepPivotMode) this.options.pivotMode = currentPivotMode;
-        if ('getRowClass' in partial || 'rowClassRules' in partial) {
-          this.renderer.refreshRowClasses();
-        }
-        if (
-          'onRowsNearEnd' in partial ||
-          'rowsNearEndThreshold' in partial ||
-          'pagination' in partial
-        ) {
-          this.renderer.scheduleVisibleEndCheck();
-        }
-
-        let structuralChange = false;
-        let needsServerFetch = false;
-        let pinnedChanged = false;
-
-        if (partial.pinnedTopRowData !== undefined && partial.pinnedTopRowData !== prevPinnedTop) {
-          this.pinnedTopRows = [...partial.pinnedTopRowData];
-          pinnedChanged = true;
-        }
-        if (
-          partial.pinnedBottomRowData !== undefined &&
-          partial.pinnedBottomRowData !== prevPinnedBottom
-        ) {
-          this.pinnedBottomRows = [...partial.pinnedBottomRowData];
-          pinnedChanged = true;
-        }
-        if (
-          partial.pinnedBottomSummary !== undefined &&
-          !shallowEqual(partial.pinnedBottomSummary, prevPinnedSummary)
-        ) {
-          pinnedChanged = true;
-        }
-
-        if (
-          'responsivePinning' in partial &&
-          !shallowEqual(partial.responsivePinning, prevResponsivePinning)
-        ) {
-          if (this.columnController.setResponsivePinning(this.options.responsivePinning)) {
-            structuralChange = true;
-          }
-        }
-
-        if ('fitColumns' in partial && Boolean(partial.fitColumns) !== prevFitColumns) {
-          this.columnController.setFitColumns(Boolean(partial.fitColumns));
-          this.columnController.applyFlexWidths(this.renderer.getColumnFitWidth());
-          structuralChange = true;
-        }
-
-        if (partial.undoRedoCellEditingLimit !== undefined) {
-          this.undoRedoStack.setLimit(partial.undoRedoCellEditingLimit);
-        }
-
-        if (partial.rowModelType !== undefined && partial.rowModelType !== prevRowModelType) {
-          this.rowModel.setMode(partial.rowModelType);
-          this.selectionController.setRetainMissing(partial.rowModelType === 'serverSide');
-          this.rowModel.resetPage();
-          this.errorMessage = null;
-          structuralChange = true;
-          if (partial.rowModelType === 'serverSide') {
-            needsServerFetch = true;
-          }
-        }
-
-        if (
-          partial.serverSideDatasource !== undefined &&
-          partial.serverSideDatasource !== prevDatasource
-        ) {
-          this.serverDatasource = partial.serverSideDatasource;
-          this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
-          );
-          this.rowModel.resetPage();
-          this.errorMessage = null;
-          if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
-            needsServerFetch = true;
-          }
-        }
-
-        if (
-          partial.rowSelection !== undefined &&
-          !shallowEqual(partial.rowSelection, prevSelection)
-        ) {
-          this.selectionController.setConfig(normalizeSelectionConfig(partial.rowSelection));
-          structuralChange = true;
-        }
-
-        if (
-          (partial.columnDefs !== undefined && partial.columnDefs !== prevColDefs) ||
-          (partial.defaultColDef !== undefined &&
-            !shallowEqual(partial.defaultColDef, prevDefaultColDef)) ||
-          (partial.columnTypes !== undefined &&
-            !shallowEqual(partial.columnTypes, prevColumnTypes)) ||
-          (partial.rowSelection !== undefined &&
-            !shallowEqual(partial.rowSelection, prevSelection)) ||
-          (partial.masterDetail !== undefined && partial.masterDetail !== prevMasterDetail) ||
-          ('rowNumbers' in partial && !shallowEqual(partial.rowNumbers, prevRowNumbers))
-        ) {
-          this.columnController.setRowNumbers(this.options.rowNumbers);
-          this.columnController.setColumnDefs(
-            this.resolveColumnDefs(),
-            this.options.defaultColDef,
-            this.selectionController.getConfig(),
-            Boolean(this.options.masterDetail),
-            this.options.columnTypes,
-          );
-          const w = this.renderer.getColumnFitWidth();
-          if (w > 0) this.columnController.setViewportWidth(w);
-          structuralChange = true;
-        }
-
-        if (
-          (partial.pagination !== undefined && partial.pagination !== prevPagination) ||
-          (partial.paginationPageSize !== undefined && partial.paginationPageSize !== prevPageSize)
-        ) {
-          this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
-          );
-          structuralChange = true;
-          if (this.rowModel.getMode() === 'serverSide') {
-            needsServerFetch = true;
-          }
-        }
-
-        if (partial.layout !== undefined && partial.layout !== this.layout) {
-          this.layout = partial.layout;
-          structuralChange = true;
-        }
-        if ('galleryLayout' in partial || 'cardLayout' in partial) structuralChange = true;
-        if ('searchSyntax' in partial) {
-          const next = partial.searchSyntax !== false;
-          this.rowModel.setSearchSyntax(next);
-          if (this.quickFilterText.trim()) structuralChange = true;
-        }
-        // A new external filter function filters again while one is (or was) on, so React and
-        // Vue props that close over the app's state need no api.onFilterChanged(). Inline
-        // functions change on every render, so this is the cheap data-only pass that live
-        // updates use: it keeps open groups, an open editor and the scroll position.
-        let externalFilterChanged = false;
-        let queueFindValue: string | null = null;
-        if (
-          (('isExternalFilterPresent' in partial &&
-            partial.isExternalFilterPresent !== prevExternal[0]) ||
-            ('doesExternalFilterPass' in partial &&
-              partial.doesExternalFilterPass !== prevExternal[1])) &&
-          (this.externalFilterOn || this.getExternalFilter() !== null)
-        ) {
-          externalFilterChanged = true;
-        }
-        // Only a changed option: adapters pass every option on each update, and an unchanged
-        // one must not undo what was typed in the find box. Applied after the rest of the
-        // update, so the matches see the new rows and columns.
-        if ('findSearchValue' in partial && partial.findSearchValue !== prevFindSearchValue) {
-          queueFindValue = partial.findSearchValue ?? '';
-        }
-        if (partial.quickFilterText !== undefined && partial.quickFilterText !== prevQuickFilter) {
-          this.quickFilterText = partial.quickFilterText;
-          this.treeFilterCollapsedIds.clear();
-          this.rowModel.resetPage();
-          structuralChange = true;
-          if (this.rowModel.getMode() === 'serverSide') {
-            needsServerFetch = true;
-          }
-        }
-
-        if (
-          ('treeData' in partial && Boolean(partial.treeData) !== Boolean(prevTreeData)) ||
-          ('groupDefaultExpanded' in partial &&
-            partial.groupDefaultExpanded !== prevGroupDefaultExpanded)
-        ) {
-          this.treeExpandedOverrides.clear();
-          this.treeExpandAllMode = null;
-          this.treeFilterCollapsedIds.clear();
-          structuralChange = true;
-        } else if (
-          ('getDataPath' in partial && partial.getDataPath !== prevGetDataPath) ||
-          ('treeColumnId' in partial && partial.treeColumnId !== prevTreeColumnId)
-        ) {
-          if (this.isHierarchyActive()) {
-            structuralChange = true;
-          }
-        }
-
-        // treeData, the row model type and groupHideGroupedColumns decide whether row grouping
-        // applies and which columns it hides
-        if (this.syncRowGroupEnv()) structuralChange = true;
-        if (
-          'groupHideGroupedColumns' in partial &&
-          partial.groupHideGroupedColumns !== prevGroupHide &&
-          this.isRowGroupingActive()
-        ) {
-          structuralChange = true;
-        }
-        if (
-          this.isPivotActive() &&
-          (('pivotRowTotals' in partial && partial.pivotRowTotals !== prevPivotTotals) ||
-            ('pivotMaxColumns' in partial && partial.pivotMaxColumns !== prevPivotMax))
-        ) {
-          structuralChange = true;
-        }
-
-        if (partial.theme !== undefined) this.theme = partial.theme;
-        if (partial.density !== undefined) this.density = partial.density;
-        if (partial.loading !== undefined) this.loading = partial.loading;
-
-        const getRowIdChanged = 'getRowId' in partial && partial.getRowId !== prevGetRowId;
-        const rowDataChanged =
-          this.rowModel.getMode() === 'clientSide' &&
-          ((partial.rowData !== undefined &&
-            (partial.rowData !== prevRowData || prevRowModelType !== 'clientSide')) ||
-            getRowIdChanged);
-        if (rowDataChanged) {
-          if (partial.rowData !== undefined) {
-            this.clearAsyncQueue();
-            this.rowsNearEndFiredCount = -1;
-            this.renderer.scheduleVisibleEndCheck();
-          }
-          this.rowModel.setRowData(
-            this.options.rowData ?? [],
-            this.options.getRowId,
-            this.selectionController.getSelectedIds(),
-          );
-        }
-
-        const renderOnlyChanged = RENDER_ONLY_OPTION_KEYS.some(
-          (key, i) => key in partial && !shallowEqual(this.options[key], prevRenderOnly[i]),
-        );
-
-        const localeChanged =
-          'localeText' in partial &&
-          !shallowEqual(
-            this.options.localeText,
-            prevRenderOnly[RENDER_ONLY_OPTION_KEYS.indexOf('localeText')],
-          );
-        // The toolbar and pagination are built once; rebuild them with the new text
-        if (localeChanged) this.renderer.resetStaticChrome();
-
-        const rowSizingChanged =
-          this.density !== prevDensity ||
-          ('rowHeight' in partial && partial.rowHeight !== prevRowHeight);
-        const layoutChanged =
-          ('heightMode' in partial && partial.heightMode !== prevLayout[0]) ||
-          ('maxHeight' in partial && partial.maxHeight !== prevLayout[1]) ||
-          ('stickyHeader' in partial && !shallowEqual(partial.stickyHeader, prevLayout[2]));
-        if (
-          this.theme !== prevTheme ||
-          rowSizingChanged ||
-          layoutChanged ||
-          partial.headerHeight !== undefined ||
-          partial.ariaLabel !== undefined ||
-          localeChanged
-        ) {
-          this.applyAppearance();
-        }
-        // Another layout means another visible row range
-        if (layoutChanged && !structuralChange && !needsServerFetch) this.renderer.renderBody();
-
-        if (needsServerFetch) {
-          this.renderer.renderAll();
-          void this.fetchServerSideRows();
-        } else if (structuralChange) {
-          this.recomputeAndRender();
-        } else {
-          if (rowDataChanged) {
-            const changes = prevSnapshot ? this.computeCellChanges(prevSnapshot) : undefined;
-            this.recomputeDataOnly(changes);
-          } else if (externalFilterChanged) {
-            this.recomputeDataOnly();
-          }
-          if (renderOnlyChanged) {
-            this.renderer.renderAll();
-          } else {
-            if (pinnedChanged && !rowDataChanged) this.renderer.renderPinnedRows();
-            // The virtual window depends on the row height, so re-window the body
-            if (rowSizingChanged && !rowDataChanged) this.renderer.renderBody();
-          }
-          if (this.loading !== prevLoading) {
-            this.renderer.setLoadingState(this.loading);
-          }
-        }
-
-        if (this.theme !== prevTheme) this.emitThemeChanged(this.theme);
-        if (localeChanged) this.emitLocaleTextChanged();
-        if ('plugins' in partial) {
-          this.syncOptionPlugins(partial.plugins ?? []);
-        }
-        if (queueFindValue !== null) this.setFindQuery(queueFindValue);
-      },
-
-      getRowNode: (id: string) => this.rowModel.getNodeById(id),
-      getDisplayedRows: () => [...this.rowModel.getDisplayedNodes()],
-      getFilteredRows: () => [...this.rowModel.getRealFilteredNodes()],
-      getAllRows: () => [...this.rowModel.getAllNodes()],
-      getFilteredRowCount: () => this.rowModel.getFilteredCount(),
-      getTotalRowCount: () => this.rowModel.getTotalCount(),
-      hasMoreRows: () => {
-        if (this.rowModel.getMode() !== 'serverSide') return false;
-        if (this.isCursorSource()) return this.cursorHasMore;
-        return this.rowModel.getFilteredCount() > this.rowModel.getRealFilteredNodes().length;
-      },
-
-      setQuickFilter: (text: string) => {
-        if (text === this.quickFilterText) return;
-        this.quickFilterText = text;
-        this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderToolbar();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-          const count = this.rowModel.getFilteredCount();
-          this.renderer.announce(
-            text.trim()
-              ? this.t('searchMatched', { query: text.trim(), count })
-              : this.t('searchCleared', { count }),
-          );
-        }
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      getQuickFilter: () => this.quickFilterText,
-
-      setFilterModel: (model: FilterModel) => {
-        this.filterModel = normalizeFilters(model);
-        this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          this.renderer.renderFloatingFilters();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-        }
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      getFilterModel: () => ({ ...this.filterModel }),
-
-      setColumnFilter: (colId: string, model: ColumnFilterModel | null) => {
-        const next = { ...this.filterModel };
-        if (model === null) {
-          delete next[colId];
-        } else {
-          next[colId] = normalizeFilterModel(model);
-        }
-        this.filterModel = next;
-        this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          this.renderer.renderFloatingFilters();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-          this.renderer.announce(
-            this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
-          );
-        }
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      onFilterChanged: () => {
-        if (this.rowModel.getMode() === 'serverSide') return;
-        this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
-        this.recomputeAndRender();
-        this.renderer.announce(
-          this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
-        );
-        this.emitFilterChanged();
-      },
-
-      findNext: () => this.stepFind(1),
-      findPrevious: () => this.stepFind(-1),
-      findGoTo: (matchNumber: number) => {
-        if (Number.isFinite(matchNumber)) this.goToFindMatch(Math.floor(matchNumber) - 1);
-      },
-      findClearActive: () => {
-        if (!this.findActive) return;
-        this.findActive = null;
-        this.pushFindState();
-      },
-      findGetTotalMatches: () => this.findTotal,
-      findGetActiveMatch: () => this.buildFindMatch(),
-
-      doesRowPassExternalFilter: (node: RowNode<TData>) => {
-        const external = this.getExternalFilter();
-        return !external || external(node);
-      },
-
-      clearAllFilters: () => {
-        const hadFilters =
-          Object.keys(this.filterModel).length > 0 || this.quickFilterText.length > 0;
-        if (!hadFilters) return;
-        this.filterModel = {};
-        this.quickFilterText = '';
-        this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderAll();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-          this.renderer.announce(
-            this.t('filtersCleared', { count: this.rowModel.getFilteredCount() }),
-          );
-        }
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      setSortModel: (model: SortModelItem[]) => {
-        this.sortModel = [...model];
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-        }
-        const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.options.onSortChanged?.(payload);
-        this.eventBus.emit('sortChanged', payload);
-        this.emitStateChanged();
-      },
-
-      getSortModel: () => [...this.sortModel],
-
-      toggleColumnSort: (colId: string, multiSort = false) => {
-        const col = this.columnController.getColumn(colId);
-        if (!col?.sortable) return;
-
-        const existingIdx = this.sortModel.findIndex((s) => s.colId === colId);
-        const existing = existingIdx >= 0 ? this.sortModel[existingIdx] : undefined;
-
-        let nextSort: 'asc' | 'desc' | null;
-        if (!existing) nextSort = 'asc';
-        else if (existing.sort === 'asc') nextSort = 'desc';
-        else nextSort = null;
-
-        let nextModel: SortModelItem[];
-        if (multiSort) {
-          nextModel = [...this.sortModel];
-          if (existingIdx >= 0) {
-            if (nextSort === null) {
-              nextModel.splice(existingIdx, 1);
-            } else {
-              nextModel[existingIdx] = { colId, sort: nextSort };
-            }
-          } else if (nextSort !== null) {
-            nextModel.push({ colId, sort: nextSort });
-          }
-        } else {
-          nextModel = nextSort ? [{ colId, sort: nextSort }] : [];
-        }
-
-        this.sortModel = nextModel;
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-          const rowCount = this.rowModel.getFilteredCount();
-          this.renderer.announce(
-            nextSort
-              ? this.t('sortedBy', {
-                  column: col.headerName,
-                  direction: this.t(nextSort === 'asc' ? 'sortAscending' : 'sortDescending'),
-                  count: rowCount,
-                })
-              : this.t('sortCleared', { column: col.headerName }),
-          );
-        }
-        const payload = { api: this.api, sortModel: [...this.sortModel] };
-        this.options.onSortChanged?.(payload);
-        this.eventBus.emit('sortChanged', payload);
-        this.emitStateChanged();
-      },
-
-      ensureRowVisible: (rowId: string, align?: ScrollAlign) => {
-        const node = this.rowModel.getNodeById(String(rowId));
-        const index = node ? this.rowModel.getSortedNodes().indexOf(node) : -1;
-        return index >= 0 && this.api.ensureIndexVisible(index, align);
-      },
-
-      ensureIndexVisible: (index: number, align?: ScrollAlign) => {
-        if (this.destroyed || !Number.isInteger(index) || index < 0) return false;
-        let pageIndex = index;
-        const paging = this.rowModel.getPaginationState();
-        // Client-side pages are slices of the sorted rows; server-side, only the loaded page
-        if (paging.enabled && this.rowModel.getMode() === 'clientSide') {
-          if (index >= this.rowModel.getSortedNodes().length) return false;
-          const page = Math.floor(index / paging.pageSize);
-          if (page !== paging.currentPage) this.api.goToPage(page);
-          pageIndex = index - page * paging.pageSize;
-        }
-        return this.renderer.scrollRowIntoView(pageIndex, align ?? 'auto');
-      },
-
-      getScrollPosition: () => this.renderer.getScrollPosition(),
-
-      setScrollPosition: (position: { top?: number; left?: number }) => {
-        if (this.destroyed) return;
-        this.renderer.setScrollPosition(position);
-      },
-
-      goToPage: (pageIndex: number) => {
-        if (!this.rowModel.setCurrentPage(pageIndex)) return;
-        if (this.cellRange) this.setCellRangeInternal(null, undefined, false);
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderPagination();
-          void this.fetchServerSideRows();
-        } else {
-          this.renderer.updateHeaderCheckboxState();
-          this.renderer.renderBody();
-          this.renderer.renderPagination();
-        }
-        const state = this.rowModel.getPaginationState();
-        this.renderer.announce(
-          this.t('pageOf', { page: state.currentPage + 1, total: state.totalPages }),
-        );
-        this.emitPaginationChanged();
-        this.emitStateChanged();
-      },
-
-      goToNextPage: () => {
-        const state = this.rowModel.getPaginationState();
-        this.api.goToPage(state.currentPage + 1);
-      },
-
-      goToPreviousPage: () => {
-        const state = this.rowModel.getPaginationState();
-        this.api.goToPage(state.currentPage - 1);
-      },
-
-      goToFirstPage: () => this.api.goToPage(0),
-
-      goToLastPage: () => {
-        const state = this.rowModel.getPaginationState();
-        this.api.goToPage(Math.max(0, state.totalPages - 1));
-      },
-
-      setPageSize: (pageSize: number) => {
-        if (!this.rowModel.setPageSize(pageSize)) return;
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderPagination();
-          void this.fetchServerSideRows();
-        } else {
-          this.renderer.updateHeaderCheckboxState();
-          this.renderer.renderBody();
-          this.renderer.renderPagination();
-        }
-        this.emitPaginationChanged();
-        this.emitStateChanged();
-      },
-
-      getPaginationState: () => this.rowModel.getPaginationState(),
-
-      getColumns: () => [...this.columnController.getAllColumns()],
-
-      setColumnWidth: (colId: string, width: number, finished = true) => {
-        const clamped = this.columnController.setColumnWidth(colId, width);
-        if (clamped === null) return;
-        if (finished && this.columnController.updatePinningCollapse()) {
-          this.renderer.renderAll();
-        } else {
-          this.renderer.updateColumnWidthsOnly(finished);
-        }
-        const payload = { api: this.api, colId, width: clamped, finished };
-        this.options.onColumnResized?.(payload);
-        this.eventBus.emit('columnResized', payload);
-        if (finished) this.emitStateChanged();
-      },
-
-      setColumnPinned: (colId: string, pinned: PinnedDirection) => {
-        if (!this.columnController.setColumnPinned(colId, pinned)) return;
-        this.renderer.renderAll();
-        const payload = { api: this.api, colId, pinned };
-        this.options.onColumnPinned?.(payload);
-        this.eventBus.emit('columnPinned', payload);
-        this.emitStateChanged();
-      },
-
-      moveColumn: (colId: string, toIndex: number, targetPinned?: PinnedDirection) => {
-        if (!this.columnController.moveColumn(colId, toIndex, targetPinned)) return;
-        const col = this.columnController.getColumn(colId)!;
-        this.renderer.renderAll();
-        const payload = { api: this.api, colId, toIndex, pinned: col.pinned };
-        this.options.onColumnMoved?.(payload);
-        this.eventBus.emit('columnMoved', payload);
-        this.emitStateChanged();
-      },
-
-      setColumnVisible: (colId: string, visible: boolean) => {
-        if (!this.columnController.setColumnVisible(colId, visible)) return;
-        this.renderer.renderAll();
-        const payload = { api: this.api, colId, visible };
-        this.options.onColumnVisibilityChanged?.(payload);
-        this.eventBus.emit('columnVisibilityChanged', payload);
-        this.emitStateChanged();
-      },
-
-      sizeColumnsToFit: () => {
-        const width = this.renderer.getColumnFitWidth();
-        const wasCollapsed = this.columnController.isPinningCollapsed();
-        if (this.columnController.sizeColumnsToFit(width)) {
-          if (this.columnController.isPinningCollapsed() !== wasCollapsed) {
-            this.renderer.renderAll();
-          } else {
-            this.renderer.updateColumnWidthsOnly();
-          }
-        }
-      },
-
-      getColumnInsights: (colId: string) => this.computeColumnInsights(colId),
-      autoSizeColumn: (colId: string) => {
-        const col = this.columnController.getColumn(colId);
-        if (!col?.resizable) return;
-        const measured = this.renderer.measureColumnContentWidth(colId);
-        if (measured > 0) {
-          this.api.setColumnWidth(colId, measured, true);
-        }
-      },
-
-      autoSizeAllColumns: () => {
-        // Measure every column's cells, also those outside the rendered column window
-        this.renderer.withAllColumnsRendered(() => {
-          for (const col of this.columnController.getVisibleColumns()) {
-            if (col.resizable && !isUtilityColumn(col)) {
-              this.api.autoSizeColumn(col.colId);
-            }
-          }
-        });
-      },
-
-      selectRow: (rowId: string, selected?: boolean) => {
-        const node = this.rowModel.getNodeById(rowId);
-        if (!node) return;
-        if (this.selectionController.selectRow(node, this.rowModel.getAllNodes(), selected)) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      selectAll: (scope?: 'all' | 'filtered' | 'currentPage') => {
-        const resolvedScope =
-          scope ?? this.selectionController.getConfig()?.selectAll ?? 'filtered';
-        const targets =
-          resolvedScope === 'all'
-            ? this.rowModel.getAllNodes()
-            : resolvedScope === 'currentPage'
-              ? this.rowModel.getDisplayedNodes().filter((n) => !n.isGroupRow)
-              : this.rowModel.getRealFilteredNodes();
-
-        if (this.selectionController.selectAll(targets, this.rowModel.getAllNodes())) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      deselectAll: () => {
-        if (this.selectionController.deselectAll(this.rowModel.getAllNodes())) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      setSelectedRows: (rowIds: string[]) => {
-        const nodes: RowNode<TData>[] = [];
-        for (const id of rowIds) {
-          const node = this.rowModel.getNodeById(id);
-          if (node) nodes.push(node);
-        }
-        if (this.selectionController.setSelection(nodes, this.rowModel.getAllNodes())) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      getSelectedNodes: () =>
-        this.selectionController.getSelectedNodes(this.rowModel.getAllNodes()),
-      getSelectedRows: () =>
-        this.selectionController.getSelectedNodes(this.rowModel.getAllNodes()).map((n) => n.data),
-
-      startEditingCell: ({ rowId, colId }) => {
-        this.renderer.startEditingCell(rowId, colId);
-      },
-
-      stopEditing: (cancel = false) => {
-        this.renderer.stopEditing(cancel);
-      },
-
-      undoCellEditing: () => {
-        const step = this.undoRedoStack.popUndo();
-        if (!step) return false;
-        return this.applyEditStep(step, 'undo');
-      },
-
-      redoCellEditing: () => {
-        const step = this.undoRedoStack.popRedo();
-        if (!step) return false;
-        return this.applyEditStep(step, 'redo');
-      },
-
-      getCellRange: () => this.getCellRange(),
-      getCellRangeSummary: () => this.computeCellRangeSummary(),
-      getLayout: () => this.layout,
-      setLayout: (layout: GridLayout) => {
-        if (layout === this.layout) return;
-        this.layout = layout;
-        this.renderer.renderAll();
-        this.emitStateChanged();
-      },
-
-      setCellRange: (range: CellRangeParams | null) => {
-        if (!range) {
-          this.setCellRangeInternal(null);
-          return;
-        }
-        const flat = this.columnController.getDisplayedColumnsFlat();
-        const startCol = flat.findIndex((c) => c.colId === range.startColId);
-        const endCol = flat.findIndex((c) => c.colId === range.endColId);
-        const rowCount = this.rowModel.getDisplayedNodes().length;
-        if (startCol === -1 || endCol === -1 || rowCount === 0) return;
-        const clampRow = (r: number) => Math.max(0, Math.min(rowCount - 1, r));
-        this.setCellRangeInternal(
-          { rowIndex: clampRow(range.startRowIndex), colIndex: startCol },
-          { rowIndex: clampRow(range.endRowIndex), colIndex: endCol },
-        );
-      },
-
-      canUndo: () => this.undoRedoStack.canUndo(),
-      canRedo: () => this.undoRedoStack.canRedo(),
-
-      getState: (): GridState => {
-        const pag = this.rowModel.getPaginationState();
-        return {
-          columns: this.columnController.getColumnState(),
-          rowGroupColumns: this.columnController.getRowGroupColumnIds(),
-          pivot: {
-            mode: Boolean(this.options.pivotMode),
-            columns: this.columnController.getPivotColumnIds(),
-          },
-          ...(this.options.layoutToggle ? { layout: this.layout } : {}),
-          sortModel: [...this.sortModel],
-          filterModel: { ...this.filterModel },
-          quickFilterText: this.quickFilterText,
-          pagination: pag.enabled
-            ? { currentPage: pag.currentPage, pageSize: pag.pageSize }
-            : undefined,
-        };
-      },
-
-      applyState: (state: Partial<GridState>) => {
-        if (state.layout) this.layout = state.layout;
-        if (state.columns) {
-          this.columnController.applyColumnState(state.columns);
-        }
-        if (Array.isArray(state.rowGroupColumns)) {
-          this.columnController.setRowGroupColumns(state.rowGroupColumns);
-        }
-        // Before the sort: a sort can name generated pivot columns
-        let pivotChanged = false;
-        if (state.pivot) {
-          const columnsBefore = this.columnController.getPivotColumnIds().join('\u0001');
-          const modeBefore = Boolean(this.options.pivotMode);
-          this.options.pivotMode = Boolean(state.pivot.mode);
-          if (Array.isArray(state.pivot.columns)) {
-            this.columnController.setPivotColumns(state.pivot.columns);
-          }
-          this.syncRowGroupEnv();
-          pivotChanged =
-            modeBefore !== this.options.pivotMode ||
-            columnsBefore !== this.columnController.getPivotColumnIds().join('\u0001');
-        }
-        if (state.sortModel !== undefined) {
-          this.sortModel = [...state.sortModel];
-        }
-        if (state.filterModel !== undefined) {
-          this.filterModel = normalizeFilters(state.filterModel);
-        }
-        if (state.quickFilterText !== undefined) {
-          this.quickFilterText = state.quickFilterText;
-        }
-        if (state.pagination) {
-          if (state.pagination.pageSize) {
-            this.rowModel.setPageSize(state.pagination.pageSize);
-          }
-          if (state.pagination.currentPage !== undefined) {
-            this.rowModel.setCurrentPage(state.pagination.currentPage);
-          }
-        }
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderAll();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-        }
-        if (pivotChanged) this.emitPivotChanged();
-        this.emitStateChanged();
-      },
-
-      resetState: () => {
-        this.layout = this.options.layout ?? 'table';
-        this.columnController.resetUserState();
-        this.columnController.setRowNumbers(this.options.rowNumbers);
-        this.columnController.setColumnDefs(
-          this.resolveColumnDefs(),
-          this.options.defaultColDef,
-          this.selectionController.getConfig(),
-          Boolean(this.options.masterDetail),
-          this.options.columnTypes,
-        );
-        const w = this.renderer.getColumnFitWidth();
-        if (w > 0) this.columnController.setViewportWidth(w);
-        this.sortModel = [];
-        this.filterModel = {};
-        this.quickFilterText = '';
-        this.treeFilterCollapsedIds.clear();
-        this.rowModel.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderAll();
-          void this.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-        }
-        this.emitStateChanged();
-      },
-
-      getDataAsCsv: (params?: CsvExportParams) =>
-        buildCsvString(this.getExportRows(), this.getExportColumns(), this.api, params),
-
-      exportDataAsCsv: (params?: CsvExportParams) => {
-        const csv = this.api.getDataAsCsv(params);
-        downloadCsvFile(csv, params?.fileName ?? 'export.csv');
-      },
-
-      getDataAsExcel: (params?: ExcelExportParams) => {
-        const bytes = buildExcelFile(
-          this.getExportRows(),
-          this.getExportColumns(),
-          this.api,
-          params,
-        );
-        return new Blob([bytes as BlobPart], { type: XLSX_MIME });
-      },
-
-      exportDataAsExcel: (params?: ExcelExportParams) => {
-        if (typeof Blob === 'undefined') return;
-        const name = params?.fileName ?? 'export.xlsx';
-        const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
-        // The rows as they are now; the deflating that follows runs in the background
-        buildExcelFileCompressed(
-          this.getExportRows(),
-          this.getExportColumns(),
-          this.api,
-          params,
-        ).then((bytes) => {
-          downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
-        });
-      },
-
-      setServerSideDatasource: (
-        datasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null,
-      ) => {
-        this.serverDatasource = datasource;
-        this.options.serverSideDatasource = datasource;
-        this.errorMessage = null;
-        this.rowModel.resetPage();
-        if (datasource) {
-          this.rowModel.setMode('serverSide');
-          this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.isCursorSource(),
-            this.options.paginationPageSize ?? 25,
-          );
-          this.selectionController.setRetainMissing(true);
-          this.options.rowModelType = 'serverSide';
-          const columnsChanged = this.syncRowGroupEnv();
-          this.syncRowGroupState();
-          if (columnsChanged) this.renderer.renderAll();
-          void this.fetchServerSideRows();
-        }
-      },
-
-      refreshServerSide: () => {
-        if (this.rowModel.getMode() === 'serverSide' && this.serverDatasource) {
-          void this.fetchServerSideRows();
-        }
-      },
-
-      setRowExpanded: (rowId: string, expanded: boolean) => {
-        const node = this.rowModel.getNodeById(rowId);
-        if (!node) return;
-        const already = this.expandedRowIds.has(rowId);
-        if (already === expanded) return;
-        if (expanded) {
-          if (!this.isMasterRow(node)) return;
-          this.expandedRowIds.add(rowId);
-        } else {
-          this.expandedRowIds.delete(rowId);
-        }
-        this.renderer.renderBody(undefined, 'expand');
-        const payload = { api: this.api, node, data: node.data, expanded };
-        this.options.onRowDetailToggled?.(payload);
-        this.eventBus.emit('rowDetailToggled', payload);
-      },
-
-      toggleRowExpanded: (rowId: string) => {
-        this.api.setRowExpanded(rowId, !this.expandedRowIds.has(rowId));
-      },
-
-      expandAllRows: () => {
-        let changed = false;
-        for (const node of this.rowModel.getDisplayedNodes()) {
-          if (!this.isMasterRow(node)) continue;
-          if (!this.expandedRowIds.has(node.id)) {
-            this.expandedRowIds.add(node.id);
-            changed = true;
-          }
-        }
-        if (changed) this.renderer.renderBody(undefined, 'expand');
-      },
-
-      collapseAllRows: () => {
-        if (this.expandedRowIds.size === 0) return;
-        this.expandedRowIds.clear();
-        this.renderer.renderBody(undefined, 'expand');
-      },
-
-      getExpandedRowIds: () => [...this.expandedRowIds],
-
-      setTreeNodeExpanded: (rowId: string, expanded: boolean) => {
-        if (!this.isHierarchyActive()) return;
-        const node = this.rowModel.getNodeById(rowId);
-        if (!node?.hasChildren) return;
-        if (Boolean(node.expanded) === expanded) return;
-        if (this.hasActiveFilter()) {
-          if (expanded) {
-            this.treeFilterCollapsedIds.delete(rowId);
-            this.treeExpandedOverrides.set(rowId, true);
-          } else {
-            this.treeFilterCollapsedIds.add(rowId);
-            this.treeExpandedOverrides.set(rowId, false);
-          }
-        } else {
-          this.treeExpandedOverrides.set(rowId, expanded);
-        }
-        this.recomputeDataOnly(undefined, 'expand');
-        const updated = this.rowModel.getNodeById(rowId) ?? node;
-        const label = updated.treeGroupKey ?? updated.id;
-        this.renderer.announce(this.t(expanded ? 'nodeExpanded' : 'nodeCollapsed', { label }));
-        const payload = { api: this.api, node: updated, data: updated.data, expanded };
-        this.options.onTreeNodeToggled?.(payload);
-        this.eventBus.emit('treeNodeToggled', payload);
-        this.emitTreeExpansionChanged('node', expanded, updated);
-      },
-
-      toggleTreeNodeExpanded: (rowId: string) => {
-        if (!this.isHierarchyActive()) return;
-        const node = this.rowModel.getNodeById(rowId);
-        if (!node?.hasChildren) return;
-        this.api.setTreeNodeExpanded(rowId, !node.expanded);
-      },
-
-      expandAllTreeNodes: () => {
-        if (!this.isHierarchyActive()) return;
-        this.treeExpandAllMode = 'all';
-        this.treeExpandedOverrides.clear();
-        this.treeFilterCollapsedIds.clear();
-        this.recomputeDataOnly(undefined, 'expand');
-        this.renderer.announce(this.t('expandedAll'));
-        this.emitTreeExpansionChanged('expandAll', true);
-      },
-
-      collapseAllTreeNodes: () => {
-        if (!this.isHierarchyActive()) return;
-        this.treeExpandAllMode = 'none';
-        this.treeExpandedOverrides.clear();
-        this.treeFilterCollapsedIds.clear();
-        if (this.hasActiveFilter()) {
-          for (const id of this.rowModel.getExpandableTreeNodeIds()) {
-            this.treeFilterCollapsedIds.add(id);
-          }
-        }
-        this.recomputeDataOnly(undefined, 'expand');
-        this.renderer.announce(this.t('collapsedAll'));
-        this.emitTreeExpansionChanged('collapseAll', false);
-      },
-
-      getExpandedTreeNodeIds: () => this.rowModel.getExpandedTreeNodeIds(),
-
-      setRowGroupColumns: (colIds: string[]) => {
-        if (!this.columnController.setRowGroupColumns(colIds)) return;
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.syncRowGroupState();
-          this.renderer.renderAll();
-        } else {
-          this.recomputeAndRender();
-        }
-        this.emitStateChanged();
-      },
-
-      getRowGroupColumns: () => this.columnController.getRowGroupColumnIds(),
-
-      setPivotMode: (pivotMode: boolean) => {
-        if (Boolean(this.options.pivotMode) === pivotMode) return;
-        this.options.pivotMode = pivotMode;
-        this.syncRowGroupEnv();
-        this.recomputeAndRender();
-        this.emitPivotChanged();
-        this.emitStateChanged();
-      },
-
-      isPivotMode: () => Boolean(this.options.pivotMode),
-
-      setPivotColumns: (colIds: string[]) => {
-        if (!this.columnController.setPivotColumns(colIds)) return;
-        if (this.columnController.isPivotActive()) this.recomputeAndRender();
-        this.emitPivotChanged();
-        this.emitStateChanged();
-      },
-
-      getPivotColumns: () => this.columnController.getPivotColumnIds(),
-
-      setColumnAggFunc: (colId: string, aggFunc: AggFunc<TData> | null) => {
-        if (!this.columnController.setColumnAggFunc(colId, aggFunc)) return;
-        if (this.rowModel.getMode() === 'serverSide') this.renderer.renderAll();
-        else this.recomputeAndRender();
-        this.emitStateChanged();
-      },
-
-      getValueColumns: () => this.columnController.getValueColumnIds(),
-
-      getPivotResultColumns: () =>
-        this.columnController.isPivotActive()
-          ? [...this.columnController.getPivotGeneratedColumns()]
-          : [],
-
-      setPinnedTopRowData: (rows: TData[]) => {
-        this.pinnedTopRows = [...rows];
-        this.options.pinnedTopRowData = this.pinnedTopRows;
-        this.renderer.renderPinnedRows();
-      },
-
-      setPinnedBottomRowData: (rows: TData[]) => {
-        this.pinnedBottomRows = [...rows];
-        this.options.pinnedBottomRowData = this.pinnedBottomRows;
-        this.renderer.renderPinnedRows();
-      },
-
-      setTheme: (theme: GridThemeMode) => {
-        const prev = this.theme;
-        this.theme = theme;
-        this.options.theme = theme;
-        this.applyAppearance();
-        if (prev !== theme) this.emitThemeChanged(theme);
-      },
-
-      getTheme: () => this.theme,
-
-      setDensity: (density: GridDensity) => {
-        if (density === this.density) return;
-        this.density = density;
-        this.options.density = density;
-        this.applyAppearance();
-        this.renderer.renderBody();
-      },
-
-      setLoading: (loading: boolean) => {
-        this.loading = loading;
-        this.options.loading = loading;
-        this.renderer.setLoadingState(loading);
-      },
-
-      getRootElement: () => this.renderer.getRootElement(),
-
-      getLocaleText: () => this.options.localeText,
-
-      registerPlugin: (plugin: GridPlugin<TData>) => this.registerPluginInternal(plugin),
-
-      refreshCells: (params?: RefreshCellsParams) => {
-        if (this.destroyed) return;
-        this.renderer.refreshCells(
-          params?.rowIds ? new Set(params.rowIds.map(String)) : undefined,
-          params?.columns ? new Set(params.columns) : undefined,
-        );
-      },
-
-      on: (event, listener) => {
-        const off = this.eventBus.on(event, listener);
-        if (event === 'rowsNearEnd') this.renderer.scheduleVisibleEndCheck();
-        return off;
-      },
-
-      destroy: () => {
-        if (this.destroyed) return;
-        this.destroyed = true;
-        for (const entry of this.pluginEntries.values()) {
-          this.callPlugin(entry.plugin, 'destroy', () => entry.instance.destroy?.());
-        }
-        this.pluginEntries.clear();
-        this.stopRefreshTimers();
-        this.clearAsyncQueue();
-        this.activeAbortController?.abort();
-        this.eventBus.clear();
-        this.renderer.destroy();
-      },
+    // Typed as the whole api but the module-owned methods, so that a member no builder
+    // builds does not compile
+    const api: Omit<GridApi<TData>, ModuleMethodName> = {
+      ...rowsApi(this),
+      ...sortFilterApi(this),
+      ...viewApi(this),
+      ...columnsApi(this),
+      ...selectionApi(this),
+      ...editingApi(this),
+      ...stateApi(this),
+      ...exportApi(this),
+      ...expansionApi(this),
+      ...groupingApi(this),
+      ...appearanceApi(this),
+      ...lifecycleApi(this),
     };
+    // The methods the modules build; those of absent modules answer with a stub
+    // (missing-features.ts). Both are guarded like the rest
+    Object.assign(api, this.modules.apiMethods());
+    fillMissingFeatures(api, (id) => this.modules.has(id));
+    return guardApi(this, api as GridApi<TData>);
   }
-}
-
-export function createGrid<TData = Record<string, unknown>>(
-  container: HTMLElement,
-  options: GridOptions<TData>,
-): GridApi<TData> {
-  const instance = new StramienGridCore<TData>(container, options);
-  return instance.api;
 }

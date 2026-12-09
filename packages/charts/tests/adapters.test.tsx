@@ -21,7 +21,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const STABLE_DATA = [
+/** The rows the charts in this file plot. */
+interface Point {
+  label: string;
+  total: number;
+}
+
+const STABLE_DATA: Point[] = [
   { label: 'Alpha', total: 100 },
   { label: 'Beta', total: 200 },
 ];
@@ -40,14 +46,14 @@ function mountReact(node: React.ReactNode): { host: HTMLElement; root: Root } {
 }
 
 const refProbe: {
-  seen: Array<ChartInstance | null>;
-  state: ChartInstance | null;
+  seen: Array<ChartInstance<Point> | null>;
+  state: ChartInstance<Point> | null;
   rerender?: () => void;
 } = { seen: [], state: null };
 
 /** The common way to keep a chart in state: an inline callback ref that sets it. */
 function ReactRefDemo() {
-  const [chart, setChart] = useState<ChartInstance | null>(null);
+  const [chart, setChart] = useState<ChartInstance<Point> | null>(null);
   const [, setTick] = useState(0);
   refProbe.state = chart;
   refProbe.rerender = () => setTick((t) => t + 1);
@@ -86,7 +92,7 @@ function ReactTitleDemo() {
 
 const reactProbe: { setVal?: (next: number) => void } = {};
 
-function ReactChartDemo({ onClick }: { onClick: (e: ChartDatumClickEvent) => void }) {
+function ReactChartDemo({ onClick }: { onClick: (e: ChartDatumClickEvent<Point>) => void }) {
   const [val, setV] = useState(100);
   reactProbe.setVal = setV;
   return (
@@ -118,7 +124,7 @@ describe('React StramienChart wrapper', () => {
     act(() =>
       root.render(
         <ReactChartDemo
-          onClick={(e: ChartDatumClickEvent) =>
+          onClick={(e: ChartDatumClickEvent<Point>) =>
             clicked.push(`${e.datum.category}:${e.datum.value}`)
           }
         />,
@@ -174,7 +180,7 @@ describe('React StramienChart wrapper: chart lifetime and updates', () => {
   });
 
   it('fills an object ref and empties it on unmount', () => {
-    const chartRef: { current: ChartInstance | null } = { current: null };
+    const chartRef: { current: ChartInstance<Point> | null } = { current: null };
     const { root } = mountReact(
       <ReactChart data={STABLE_DATA} category="label" values={STABLE_VALUES} chartRef={chartRef} />,
     );
@@ -243,7 +249,7 @@ describe('Vue StramienChart wrapper: clickable points', () => {
 
     const clicked: string[] = [];
     const listening = mountVue({
-      onDatumClick: (e: ChartDatumClickEvent) => clicked.push(e.datum.category),
+      onDatumClick: (e: ChartDatumClickEvent<Point>) => clicked.push(e.datum.category),
     });
     const points = listening.querySelectorAll('.st-chart-datum-clickable');
     expect(points).toHaveLength(2);
@@ -271,7 +277,7 @@ describe('Vue StramienChart wrapper', () => {
             type: 'pie',
             category: 'label',
             values: ['total'],
-            onDatumClick: (e: ChartDatumClickEvent) =>
+            onDatumClick: (e: ChartDatumClickEvent<Point>) =>
               clicked.push(`${e.datum.category}:${e.datum.value}`),
           });
       },

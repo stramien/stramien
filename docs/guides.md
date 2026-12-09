@@ -41,9 +41,9 @@ const columnDefs: ColumnDefItem<Employee>[] = [
 - Double-click a cell (or press `Enter` / `F2`) to edit.
 - Press `Tab` / `Shift+Tab` to commit and jump to the next/previous editable cell.
 - Return a non-empty string from `validator` to block invalid commits and display an inline error banner.
-- `cellEditor: 'largeText'` is for notes and descriptions: it opens a text box over the cell, at least 320px wide. `Enter` saves, `Shift+Enter` starts a new line, and `Escape` cancels. `cellEditorParams: { maxLength: 500, rows: 8 }` caps the length and sets the height. Add `wrapText: true` and `autoHeight: true` to show every line in the cell.
+- `cellEditor: 'largeText'` is for notes and descriptions: it opens a text box over the cell, at least 320px wide (narrower only in a grid narrower than that). `Enter` saves, `Shift+Enter` starts a new line, and `Escape` cancels; a footer under the text box says so (`largeTextEditorHint` in `localeText`). `cellEditorParams: { maxLength: 500, rows: 8 }` caps the length and sets the height, and with `maxLength` the footer counts characters (`largeTextEditorCounter`, `{count} / {max}`). The box stays inside the grid: near the grid's right edge it lines up with the cell's right edge, and near the bottom it opens upward. Add `wrapText: true` and `autoHeight: true` to show every line in the cell.
 - Cells whose editor is `'checkbox'` (including editable `dataType: 'boolean'` columns) toggle in place: click the checkbox, or press `Space`, `Enter` or `F2` on the cell.
-- Undo/Redo is enabled by default (`Cmd/Ctrl+Z` and `Cmd/Ctrl+Shift+Z` / `Ctrl+Y`). Listen to `cellValueChanged` (or `onCellValueChanged`) to persist edits to your backend; `event.source` distinguishes `'edit'`, `'undo'`, and `'redo'`.
+- Undo/Redo is enabled by default (`Cmd/Ctrl+Z` and `Cmd/Ctrl+Shift+Z` / `Ctrl+Y`). Listen to `cellValueChanged` (or `onCellValueChanged`) to persist edits to your backend; `event.source` distinguishes `'edit'`, `'undo'`, and `'redo'`. Undo and redo leave a cell alone when its value changed since the edit (a transaction or live update wrote a newer one). New `rowData` or `setRowData()` keeps the history of rows that come back with the same ID and value, so copying rows into state in `onCellValueChanged` (React, Vue, Angular) does not break `Ctrl+Z`. A server-side load of fresh rows clears the history.
 ### Per-row editors
 
 `cellEditor` and `cellEditorParams` also take a function of the row, so one column can mix editors. Group rows of tree data are never editable.
@@ -66,12 +66,14 @@ const columnDefs: ColumnDefItem<Employee>[] = [
 
 Edited values keep their type: number editors commit numbers, checkboxes booleans, and `select` options given as numbers, booleans or `{ value, label }` commit those values. `onCellValueChanged`, `validator`, `valueSetter` and undo/redo apply to every editor.
 
+An emptied number editor commits `null`. Text the browser cannot read as a number (`-`, `1e`, or `12,5` in browsers that expect a decimal point) is not saved: the editor stays open and says so (`editorInvalidNumber` in `localeText`). A `select` editor commits as soon as an option is picked with the mouse or by touch. From the keyboard, arrow keys and typing only move through the options; `Enter`, `Tab` or leaving the cell commits.
+
 ### Custom cell editors
 
 Register an editor by name in the `cellEditors` option (or give it directly as `cellEditor: { component: MyEditor }`). It receives `CellEditorComponentParams`: `value`, `data`, `node`, `colDef`, `api`, `editorParams` (the resolved `cellEditorParams`), `editorName`, `eGridCell`, plus:
 
 - `setValue(value)`: the value to commit, kept as is (no `valueParser`);
-- `stopEditing(cancel?)`: commits (returns `false` if the validator rejected the value) or cancels.
+- `stopEditing(cancel?)`: commits (returns `false` if the validator rejected the value) or cancels. Called while the editor is still being built, it ends the edit right after the editor has mounted.
 
 The grid keeps the keyboard: `Enter` commits, `Escape` cancels, `Tab` commits and moves to the next editable cell, and focus leaving the cell commits. An editor that needs one of those keys itself (e.g. `Enter` to add a tag) calls `event.stopPropagation()` on it. The first focusable element of the editor gets focus when it opens.
 
@@ -142,7 +144,7 @@ const rows = await fetch('/api/employees').then((r) => r.json());
 api.setRowData(rows);
 ```
 
-**Send only what changed.** When you already know the changes, for example from a WebSocket feed, `api.applyTransaction(...)` skips the search for them:
+**Send only what changed.** When you already know the changes, for example from a WebSocket feed, `api.applyTransaction(...)` skips the search for them. It reads only the rows it names: their cells for change flashes, and their cells again for the matches of an open find bar. Filtering, sorting and grouping still run over all rows. Cells in other rows are not compared, so a `valueGetter` that reads other rows (a share of a total, say) is not refreshed by it: call `api.refreshCells()` for those, or pass new data with `setRowData`.
 
 ```ts
 api.applyTransaction({
@@ -169,9 +171,11 @@ A cell counts as changed when its raw value (from `field` or `valueGetter`) is a
 socket.onmessage = (msg) => api.applyTransactionAsync({ update: [JSON.parse(msg.data)] });
 ```
 
-With `getRowId`, the queued changes of one row merge into one: the last update wins, and a row added and removed again within the wait never shows. While the page is hidden the queue is held and applied in one go when it shows again, so a background tab does no rendering. `api.flushAsyncTransactions()` applies the queue now. New `rowData` or `setRowData` drops the queue, as it replaces the data. An optional callback gets the result of the batch its transaction was applied in.
+With `getRowId`, the queued changes of one row merge into one: the last update wins, a row added and removed again within the wait never shows, and a row removed or updated and then added again is replaced when the grid has it and added when it does not (as applying the transactions one by one would). While the page is hidden the queue is held and applied in one go when it shows again, so a background tab does no rendering. `api.flushAsyncTransactions()` applies the queue now. New `rowData` or `setRowData` drops the queue, as it replaces the data. An optional callback gets the result of the batch its transaction was applied in.
 
 When any field of a row changes (or the row is replaced by a new object), cells that can depend on other fields are rendered again too, even if their own value did not change: columns without a `field`, and columns with a `valueGetter`, `valueFormatter`, `cellRenderer`, or a function `cellClass` / `editable`. An open detail panel of that row is rendered again as well. React and Angular cell components and detail panels receive the new params in place and keep their local state; adapters can support this through the optional `update(params)` method of the handle their `mount` returns.
+
+Sorting and filtering (client-side) keep the rendered rows that stay on screen: their DOM nodes, mounted cell components and open detail panels are moved to their new place instead of being created again, so component state survives a sort click. Only rows that come into view are rendered, and only rows that leave are unmounted. A column change (showing, hiding, moving or pinning a column) still renders the rows from scratch. Pinned rows and the `pinnedBottomSummary` row keep their cells too and only update the texts that changed.
 
 ### Values that change without new data
 
@@ -208,7 +212,7 @@ const serverDatasource: ServerSideDatasource<Employee> = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ startRow, endRow, sortModel, filterModel, quickFilterText }),
-      signal, // automatically aborted if a newer sort/filter/page request starts
+      signal, // aborted when a newer request starts, the datasource or rowModelType changes, or the grid is destroyed
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -224,6 +228,10 @@ const serverDatasource: ServerSideDatasource<Employee> = {
 - Stale in-flight requests are automatically aborted via `AbortSignal`.
 - While loading, a non-disruptive top progress bar is shown without hiding headers or filters.
 - On error, a retryable error overlay is rendered inside the grid body; call `api.refreshServerSide()` to trigger a manual refresh.
+
+**With `pagination: true`** the grid asks for one page at a time (`startRow = page × paginationPageSize`) and the pager moves between them.
+
+**Without pagination** the grid loads rows as the user scrolls. It asks for blocks of `max(50, paginationPageSize)` rows: first `startRow: 0`, then, when the user scrolls within `rowsNearEndThreshold` rows (default 10) of the last loaded row, the block that starts where the previous one ended (`startRow: 50, endRow: 100`, and so on). New rows are added below the loaded ones. A block that leaves the end in view loads the next one straight away. Loading stops when `totalRows` rows are loaded, or when a block has fewer rows than asked (or none). The total then becomes the number of rows loaded, so the grid never counts rows it cannot reach. A sort, filter or search change, or `api.refreshServerSide()`, aborts the running request and starts over from the first block, at the top when more than one block was loaded. When a later block fails, the loaded rows stay and a bar offers to try again. `api.hasMoreRows()` says whether another block follows. The grid needs a height (a fixed height, or `heightMode: 'content'` with the page scrolling); a grid that grows with every row it gets never has rows out of view and keeps loading blocks until the end.
 
 ### Loading more rows as the user scrolls
 
@@ -261,7 +269,7 @@ Sorting and filtering stay client-side, over the rows loaded so far. When the AP
 
 ## 4. Master–Detail Rows
 
-Enable `masterDetail: true` to add a pinned-left expand chevron column and full-width collapsible detail panels.
+Enable `masterDetail: true` to add a pinned-left expand chevron column and full-width collapsible detail panels. The chevron is not a Tab stop: with the keyboard, Enter or Space on its cell opens and closes the panel.
 
 ### Angular (`<ng-template stDetail>`)
 
@@ -416,9 +424,17 @@ const initialState = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') ?? 
 }
 ```
 
+In pivot mode the column chooser shows "Not available in pivot mode" instead of the column list (the grid then shows only the pivot result columns, so hiding a source column would change nothing on screen), and column menus leave out **Show hidden columns**.
+
 Reset back to defaults at any time with `api.resetState()`, or trigger programmatic CSV exports with `api.exportDataAsCsv({ onlySelected: true })`.
 
-`initialState` is applied while the grid is created, before `gridReady`, and does not fire `stateChanged`. Neither do new `columnDefs` or `rowData`, nor columns resizing with the grid. `stateChanged` fires when the user changes the state (sorting, filtering, searching, resizing or moving a column, changing page) and when you call an API method that changes it, `applyState` and `resetState` included. Saving the state in `onStateChanged` from the start is therefore safe: it never writes back the state the grid was restored from.
+An export from the toolbar or the context menu is confirmed: screen readers hear "Exported 120 rows to employees.csv" (`exportDone` in `localeText`), and the toolbar shows the same text for a few seconds. While an Excel workbook is being built, the **Export Excel** button has `aria-busy="true"` and ignores further clicks. When the Excel file can't be built, screen readers hear "Export failed" (`exportFailed`) and the toolbar shows it; the error is logged with `console.error`. Exports through the API are not announced.
+
+`initialState` is applied while the grid is created, before `gridReady`, and does not fire `stateChanged`. Neither do new `columnDefs` or `rowData`, nor columns resizing with the grid. `stateChanged` fires when the user changes the state (sorting, filtering, searching, resizing or moving a column, changing page) and when you call an API method that changes it, `applyState` and `resetState` included. Saving the state in `onStateChanged` from the start is therefore safe: it never writes back the state the grid was restored from. `sortChanged` and `filterChanged` (and the column events) carry a `source`: `'ui'` when the user made the change, `'api'` for an API call and `'state'` for `applyState`, which fires them only for a sort or filter that actually changed. `setSortModel` and `setFilterModel` with the model the grid already has fire nothing, so an app that keeps the sort in the URL can call `setSortModel` on every route change and push a history entry only for `source === 'ui'`.
+
+The grid checks restored state (`initialState` and `applyState`) field by field, because it usually comes from storage or a URL that someone may have edited. Anything with the wrong type is dropped and the rest is still applied: a sort entry without `'asc'` or `'desc'`, a filter that is not an object, a `layout` that does not exist, a pin side other than `'left'` or `'right'`, a page size below 1. The grid logs a console warning that lists what it dropped, once per grid for the same problem. A number filter value saved as a numeric string (`'5'`, as a URL gives it) is read as a number. Column ids the grid does not know are ignored. Nothing in restored state makes the grid throw, but `JSON.parse` itself still throws on text that is not JSON, so wrap it in a `try` if the storage may be corrupt.
+
+With client-side rows, the saved page is applied after the restored filters, search and sort, so it counts the pages of the restored rows. When the grid has no rows yet (rows that load after the grid is created), the page waits for the first rows. Changing the page, page size or filters before they arrive drops it.
 
 ---
 
@@ -447,7 +463,7 @@ Make sure no ancestor between the grid and the scrolling element has `overflow: 
 
 ## 9. Tree Data Details
 
-- `treeExpandAllControl: 'header'` adds an expand/collapse-all chevron in front of the tree column's header text, styled like the row chevrons. While any node is collapsed a click expands all levels; otherwise it collapses all. Its name and tooltip follow the action (**Expand all** / **Collapse all**) and `aria-expanded` is `true` when everything is expanded. Clicking it does not sort. Use `'toolbar'` for **Expand all** / **Collapse all** toolbar buttons instead, or `'both'`.
+- `treeExpandAllControl: 'header'` adds an expand/collapse-all chevron in front of the tree column's header text, styled like the row chevrons. While any node is collapsed a click expands all levels; otherwise it collapses all. Its name and tooltip follow the action (**Expand all** / **Collapse all**) and `aria-expanded` is `true` when everything is expanded. Clicking it does not sort. The chevron is not a Tab stop; with the keyboard, the tree column's menu (Alt+↓ on its header cell) has the same **Expand all** / **Collapse all** item. Use `'toolbar'` for **Expand all** / **Collapse all** toolbar buttons instead, or `'both'`.
 - To remember the expanded nodes (e.g. when the user comes back to the page), listen to `treeExpansionChanged`, which fires for single toggles and for expand/collapse all, and store its `expandedIds`.
 - The expand/collapse button of a tree row is named `Toggle <displayed value of the tree cell>` (the path segment for group rows). `treeToggleLabel: ({ node, data, label, expanded, api }) => string` changes it.
 - Set filters skip empty values of parent rows in tree data: parents stay visible while a descendant matches, so a blank choice for them would filter nothing.
@@ -490,6 +506,7 @@ createGrid(el, { localeText: pt /* ... */ });
 - `DEFAULT_LOCALE_TEXT` lists every key with its English text; the comments in its type name the placeholders each key gets.
 - Counts are passed already formatted for the user's locale (`1,234`), so a function value receives them as strings.
 - `blankValue` only changes the label of the empty-value choice in set filters. The filter model keeps `(Blank)`, so saved filters keep working in every language.
+- `booleanTrue` and `booleanFalse` work the same way for `booleanColumn()`: the cells, set filter lists and group rows show the translated text, but the filter model and the row group keys keep `Yes` and `No` (or the column's own `trueLabel` / `falseLabel`). A saved filter `{ filterType: 'set', values: ['Yes'] }` works in every language, and expanded groups stay open when the language changes.
 - Options that set a text themselves still win: `noRowsMessage`, `noMatchingRowsMessage`, `ariaLabel`, `globalSearch.placeholder` / `ariaLabel`, `pinnedBottomSummary.label`, `treeToggleLabel`.
 - `api.updateOptions({ localeText })` (or the `localeText` input/prop in the adapters) switches language at runtime.
 
@@ -503,11 +520,16 @@ createGrid(el, {
 });
 ```
 
-- **Select:** drag across cells, Shift+click to extend from the first cell, or Shift+arrow keys. A plain click or arrow key starts over; Escape clears. Sorting, filtering, changing page or changing columns clears the block too.
-- **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell, as before.
+- **Select:** drag across cells, Shift+click to extend from the first cell, or Shift+arrow keys. A plain click or arrow key starts over; Escape clears. Sorting, filtering, changing page or changing columns clears the block too, and so does switching `cellSelection` off with `updateOptions` (with a `cellSelectionChanged` event whose `range` is `null`).
+- **Copy:** Ctrl/Cmd+C copies the block as tab-separated text (displayed values), ready for a spreadsheet. Without a block it copies the selected rows or the focused cell. Selected rows are copied in the order on screen (with grouping or tree data, in the tree's order, rows in collapsed groups included); selected rows that a filter or the search hides are left out. With server-side rows, the selected rows of other pages are copied too, in the order they were selected.
 - **Paste:** Ctrl/Cmd+V pastes a block copied from a spreadsheet (or the grid) from the top-left cell of the block, or the focused cell. A single value fills the whole selected block.
-  - Only editable cells change. Group rows, read-only cells, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
-  - Values are parsed like the column's editor: numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), checkboxes from `true`/`yes`/`1`/`x`, select columns by option value or label, and a column's `valueParser` when it has one.
+  - Pasted columns go to data columns only: the selection checkbox and row-number columns are passed over, just as copy leaves them out, so a block copied with the checkbox column in the range pastes back into the same columns.
+  - Only editable cells change. Group rows, read-only cells, cells a `colSpan` covers, values the column's `validator` rejects and text that does not fit the column (e.g. `lots` in a number column) are skipped; the screen reader announcement says how many.
+  - Values are read the way the column shows them, so the grid's own copied cells paste back as the same values:
+    - Numbers also when formatted (`$1,250.50`, `(1,250)`, `1.250,75`), with the separators of the grid's `locale`. A lone `.` or `,` that is not the locale's decimal separator groups thousands only after 1 to 3 digits (not starting with 0) and before exactly three: `1.500` is 1500 in `de-DE`, but `1234.567` and `0.500` are fractions. The grid's own copies paste back exactly: a number column without a `valueFormatter` copies the raw number (`1.234`), and pasting that copy reads it as written, so it stays 1.234 in a `de-DE` grid, where `1.234` from anywhere else, or from a text cell, is 1234. `currencyColumn()`, `percentColumn()`, `numberColumn()`, `ratingColumn()` and `barColumn()` read their own format, in their own `locale`: `1.234 €` from `currencyColumn({ locale: 'de-DE', currency: 'EUR' })` is 1234 in any grid, `50%` in `percentColumn({ scale: 'unit' })` is 0.5 (plain `0.5` stays 0.5), a compact `$1.4M` is 1,400,000, and a rating copied as `4.6 (1,284)` is 4.6.
+    - Dates as `YYYY-MM-DD`, an ISO date-time, or the text the column shows for a date (`31/12/2024` in a column whose `valueFormatter` shows `en-GB` dates). The cell keeps its kind of value: a `Date` stays a `Date`, a timestamp a number, text stays text. Text that is not a date, and days that do not exist (`2024-02-31`), are skipped.
+    - Checkboxes and boolean columns from the column's own labels (`booleanColumn`'s `trueLabel`/`falseLabel`, or the localized `Yes`/`No`) and from `true`/`yes`/`on`/`1`/`x`.
+    - Select columns by option value or label, and a column's `valueParser` when it has one.
   - The whole paste is one undo step, and `cellValueChanged` fires for each cell with `source: 'paste'`.
   - The pasted area stays selected.
 - A drag across cells does not also select or expand the row it ends on; Shift+click extends the cell block instead of selecting a range of rows (use the row checkboxes for that).
@@ -529,11 +551,11 @@ groupDefaultExpanded: 1,          // departments open, teams closed
 treeExpandAllControl: 'header',
 ```
 
-The rows are now grouped by department, then team. Group rows are built on the tree data model, so what works for tree data works for them: aggregates from `aggFunc`, the child count badge, `groupDefaultExpanded`, the expand/collapse APIs and `treeExpandAllControl`, the `treeExpansionChanged` event, `ArrowRight` / `ArrowLeft` and the `treegrid` ARIA roles. Filtering keeps the groups that contain matches and opens them while the filter is active. Sorting orders the groups among themselves and the rows within each group: sorting by an `aggFunc` column orders groups by their aggregate, and sorting by the hierarchy column or a grouped column orders them by key. Without a sort, groups appear in the order of their first row.
+The rows are now grouped by department, then team. Group rows are built on the tree data model, so what works for tree data works for them: aggregates from `aggFunc`, the child count badge, `groupDefaultExpanded`, the expand/collapse APIs and `treeExpandAllControl`, the `treeExpansionChanged` event, `ArrowRight` / `ArrowLeft` and the `treegrid` ARIA roles. Filtering keeps the groups that contain matches and opens them while the filter is active. Sorting orders the groups among themselves and the rows within each group: sorting by an `aggFunc` column orders groups by their aggregate, and sorting by a grouped column orders them by its values, and sorting by the group column orders each level by its own grouped column in the same way (numbers as numbers, `(Blank)` last). Without a sort, groups appear in the order of their first row. A group row only holds the values of the grouped columns, the group column and the aggregates, so a column's `valueGetter` is never called for it: a computed column with an `aggFunc` shows its aggregate there (and sorts the groups by it), and one without an `aggFunc` stays empty. The same goes for the group rows tree data makes for path segments without a row of their own. Each group row has the values by column id in `node.aggData` and `node.groupData`.
 
 - **Order:** columns with a `rowGroupIndex` come first (lowest outermost), then the other `rowGroup: true` columns in definition order. `rowGroupIndex` on its own also groups by the column.
-- **Keys:** rows are grouped by the grouped column's displayed text (after its `valueFormatter`). Empty values (`null`, `undefined`, `''`) form one `(Blank)` group, as in set filters; a real value `"(Blank)"` would join it. Group row ids are built from the group keys, so expanded groups stay expanded when `rowData` is replaced or changed with `applyTransaction`.
-- **Columns:** the grouped columns are hidden, as their values show in the group rows (`groupHideGroupedColumns: false` keeps them, and group rows then show their value in them). If every visible column is grouped, they all stay visible so the grid never ends up without columns. The group key, child count and toggle go in `treeColumnId`, or else in the first visible column that is not grouped. That column's `valueFormatter` does not apply to the group key. In the column chooser, a column hidden by grouping is shown unchecked and disabled.
+- **Keys:** rows are grouped by the grouped column's displayed text (after its `valueFormatter`). A `dataType: 'number'` column without a `valueFormatter` groups by the raw number (`12345.678`), and its group rows show that number in the grid's `locale`, as its cells do (`12,345.68`, or `12.345,68` in `'de-DE'`); copying a group row's group cell copies that text. Empty values (`null`, `undefined`, `''`) form one `(Blank)` group, as in set filters; a real value `"(Blank)"` would join it. Group row ids are built from the group keys, so expanded groups stay expanded when `rowData` is replaced or changed with `applyTransaction`.
+- **Columns:** the grouped columns are hidden, as their values show in the group rows (`groupHideGroupedColumns: false` keeps them, and group rows then show their value in them). If every visible column is grouped, they all stay visible so the grid never ends up without columns. The group key, child count and toggle go in an automatic group column, placed first and pinned left. Its header joins the grouped columns' headers (`Department › Team`), its width is estimated from the longest key (at most 400px; a width the user drags stays, and is saved in `getState()`) when the grouping changes, and data rows leave it blank. It follows the grouping as it changes, so the keys never show under another column's header, also when users regroup in the group bar or leave pivot mode. A `treeColumnId` that is displayed and not grouped holds the keys instead. `autoGroupColumn: { headerName: 'Group', width: 240 }` sets the header and a fixed width; `autoGroupColumn: false` puts the keys in `treeColumnId`, or else in the first visible column that is not grouped, whose `valueFormatter` then does not apply to the group key. In the column chooser, a column hidden by grouping is shown unchecked and disabled.
 - **Changing the grouping:** `api.setRowGroupColumns(['department'])` / `api.getRowGroupColumns()`, the column menu items **Group by &lt;column&gt;** / **Ungroup &lt;column&gt;** on columns with `enableRowGroup`, or the group bar: `rowGroupPanelShow: 'always'` (or `'onlyWhenGrouping'`) shows the group columns above the header as chips, with **×** to remove one and **+** to add a column with `enableRowGroup`. The grouping is part of `getState()` (`rowGroupColumns`), so `initialState` and `applyState` restore it and `resetState()` goes back to the column definitions. Passing new `columnDefs` with the same `rowGroup` settings keeps a grouping set through the API or menu; definitions that change their grouping replace it. Changing the group columns collapses the groups again.
 - **Edits:** editing a grouped value (with `groupHideGroupedColumns: false`) moves the row to its new group and updates the aggregates of both groups. Undo moves it back.
 - **CSV export** writes the data rows in group order, collapsed groups included, with the grouped columns even while they are hidden. Group rows are not exported. (Tree data exports the displayed rows instead.)
@@ -564,6 +586,12 @@ api.setScrollPosition(position);
 
 These move to the row's page first when the grid is paginated, and return `false` when the row is not displayed: filtered out, inside a collapsed group, or (server-side) not on the loaded page. In page-scroll mode (`heightMode: 'content'`) they scroll the page or the scrolling ancestor, and keep the row clear of the sticky header. `top` is then how far the page has scrolled past the top of the grid's rows.
 
+### Very many rows
+
+Browsers cap how tall an element can be (about 17.9 million px in Firefox, 33.5 million px in Chrome and Safari), so a body as tall as all its rows would stop scrolling somewhere around half a million rows. When the rows add up to more than 15 million px (375,000 rows at 40 px), the grid caps the body's height at 15 million px and stretches the scroll: the scrollbar's whole range covers all the rows, and the last scroll position shows the last row. The first and last 10,000 px scroll at the normal speed. In between, a pixel of scrolling moves more than a pixel of rows, so a mouse wheel goes through rows faster. The arrow keys, Ctrl+End and the scroll methods still move to exact rows. `getScrollPosition().top` and `setScrollPosition` keep counting in row pixels, so a saved position works whatever the row count.
+
+Stretching needs the grid to scroll its own body, so it does not apply in page-scroll mode (`heightMode: 'content'` without `maxHeight`). There the browser's limit applies: give a grid with that many rows a height, or page the rows.
+
 For your own event handling, body rows carry `data-st-row-id` (the row id, for `api.getRowNode(id)`) and `data-st-row-index` (the displayed position on the page, from 0). Cells carry `data-st-row-index`, `data-st-col-id` and `data-st-col-index`.
 
 ## 14. Row Links
@@ -574,10 +602,11 @@ When every row opens a page of its own, `getRowHref` makes the rows links:
 getRowHref: ({ data }) => `/devices/${data.id}`,
 ```
 
-- The row's first column (with tree data or row grouping, the hierarchy column) shows its text as a real `<a href>`. Clicking it, middle-clicking, Ctrl/Cmd-clicking, the browser's "Open link in new tab" and screen readers all treat it as the link it is.
+- The row's first column with text (with tree data or row grouping, the group column, the one with the expand buttons) shows its text as a real `<a href>`. The automatic group column is blank on data rows, so while it shows the groups, the link goes in the first column after it. Clicking the link, middle-clicking, Ctrl/Cmd-clicking, the browser's "Open link in new tab" and screen readers all treat it as the link it is.
 - Middle-click or Ctrl/Cmd-click anywhere else on the row opens the link in a new tab too. A plain click elsewhere does what it did before: select, expand, or nothing.
 - With the keyboard, Enter on the link cell follows the link, and Ctrl/Cmd+Enter opens it in a new tab. If that cell is editable, Enter edits it as usual.
 - Return nothing for rows without a page. Group rows the grid builds have no link.
+- Only relative, `http(s)`, `mailto` and `tel` URLs make links. The grid sets the link itself, out of reach of your framework's URL sanitizer, so it checks the scheme: any other URL (say, a `javascript:` URL taken from user content) gives the row no link and opens no tab, and the grid warns once in the console. For a custom app protocol, list its scheme: `allowedUrlSchemes: ['myapp']`.
 
 In a single-page app, keep the client-side router in charge of plain clicks: call `event.preventDefault()` in `onCellClicked` (or `onRowClicked`) and navigate yourself. Middle-click and Ctrl/Cmd-click still open a new tab.
 
@@ -593,11 +622,13 @@ onCellClicked: ({ event, data, colDef }) => {
 
 Columns are as wide as their `width` (default 160px), and the grid scrolls sideways when they don't fit. Three ways to make them fill the grid instead:
 
-- **`fitColumns: true`** keeps every column filling the width exactly, in proportion to its `width`: on first display, when the grid resizes, and when columns are shown, hidden or pinned. A column the user resizes keeps that width, and the others fit around it. `getState()` saves only the widths the user chose, and `resetState()` makes all columns fit again. Columns never shrink below their `minWidth`; when they can't all fit, the grid scrolls sideways as usual.
+- **`fitColumns: true`** grows the columns to fill the width, in proportion to their `width`: on first display, when the grid resizes, and when columns are shown, hidden or pinned. It only adds space: no column gets narrower than its `width` (a column without a `width` can shrink to its `minWidth`), so on a phone the grid scrolls sideways instead of cutting every value short. A row-drag grip column keeps its width. A column the user resizes keeps that width, and the others fit around it. `getState()` saves only the widths the user chose, and `resetState()` makes all columns fit again.
 - **`flex`** on some columns: those take the width the others leave (`flex: 2` gets twice the share of `flex: 1`) and follow the grid's width, while the other columns keep theirs.
 - **`api.sizeColumnsToFit()`**, or "Fit all columns" in a column menu, fits the columns once, at the current width.
 
-Leave all three off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar.
+Leave `flex` and `sizeColumnsToFit()` off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar; `fitColumns` is safe there, as it never makes a column narrower than its `width`.
+
+To resize a column without a pointer, focus its header cell and press Alt+→ to make it 10px wider or Alt+← to make it 10px narrower (50px with Shift). The width stays within the column's `minWidth` and `maxWidth`, screen readers hear the new width ("Name is now 170 pixels wide"), and `columnResized` fires as it does after a drag. Columns with `resizable: false` keep their width.
 
 ## 16. Row Styles from Data
 
@@ -629,7 +660,7 @@ Set the row background through the row tokens, so hover and selection keep their
 
 ## 17. Tooltips
 
-When text doesn't fit, a cell or header ends in "…". Resting the pointer on it shows the full text. Turn this off with `truncatedTextTooltip: false`.
+When text doesn't fit, a cell, header or badge ends in "…". Resting the pointer on it shows the full text. Turn this off with `truncatedTextTooltip: false`.
 
 For a tooltip of your own, set `tooltip` on the column:
 
@@ -642,7 +673,7 @@ A function that returns nothing gives that cell no tooltip of its own (cut-off t
 
 ## 18. Context Menu
 
-`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export CSV** (Export CSV not with server-side rows, unless `csvExport` is set), and **Export Excel** with `excelExport`. Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
+`contextMenu: true` opens the grid's own menu when a body cell is right-clicked, or with the context menu key or Shift+F10 on the focused cell. It has **Copy**, **Copy with headers** and **Export all rows as CSV** (not with server-side rows, unless `csvExport` is set), and **Export all rows to Excel** with `excelExport`. The export items act on the whole grid (the rows that pass the filters), not on the selected cells. When `csvExport` or `excelExport` is `{ onlySelected: true }`, that item exports only the selected rows and reads **Export selected rows as CSV** or **Export selected rows to Excel** (`contextMenuExportSelectedCsv` / `contextMenuExportSelectedExcel` in `localeText`). Arrow keys, Home and End move through it, Enter chooses, and Escape closes it and returns focus to the cell.
 
 To add your own items, use `getContextMenuItems`. It gets the cell (`data`, `node`, `colDef`, `value`, `rowIndex`, `api`) and the default items, and turns the menu on by itself:
 
@@ -691,13 +722,13 @@ For thresholds and signs, `toneColumn()` writes the function for you:
 
 ## 20. Totals of Selected Cells
 
-With `cellSelection`, selecting two or more cells shows a small bar at the bottom right with their **Sum**, **Avg**, **Min**, **Max** and **Count**, as in a spreadsheet. Sum, average and the extremes count number cells only; Count counts every cell with a value. When the numbers come from one column (or columns with the same `valueFormatter`), the totals are formatted like its cells, so a currency column sums to `€1,830,577`.
+With `cellSelection`, selecting two or more cells shows, in a status strip below the rows, their **Sum**, **Avg**, **Min**, **Max** and **Count**, as in a spreadsheet. Sum, average and the extremes count number cells only, by the same rule as the built-in `aggFunc`s: a number, or text that is a number such as `'12'` (blank text is not 0). Count counts every cell with a value. When the numbers come from one column (or columns with the same `valueFormatter`), the totals are formatted like its cells, so a currency column sums to `€1,830,577`.
 
-`api.getCellRangeSummary()` returns the same numbers (and their formatted text) for your own status bar. `cellSelectionSummary: false` hides the bar.
+`api.getCellRangeSummary()` returns the same numbers (and their formatted text) for your own status bar. The strip stays in place while cell selection is on, so the rows don't move when a block is selected and the totals never cover a cell. `cellSelectionSummary: false` removes the strip.
 
 ## 21. Column Summaries in the Column Menu
 
-The column menu (⋮ in a header) starts with what the column holds: how many values, how many distinct and how many empty, and for number and date columns the lowest, highest and (numbers) average value, formatted like the column. It counts the rows that pass the filters and the search, and says so when they limit it. `api.getColumnInsights(colId)` returns it as data; `columnMenuInsights: false` leaves it out. Server-side rows have no summary, as the grid only sees one page.
+The column menu (⋮ in a header) starts with what the column holds: how many values, how many distinct and how many empty, and for number and date columns the lowest, highest and (numbers) average value, formatted like the column. A column counts as numbers when at least 90% of its values are numbers or text that is a number (`'12'`), by the same rule as the built-in `aggFunc`s, whatever its `dataType`. It counts the rows that pass the filters and the search, and says so when they limit it. `api.getColumnInsights(colId)` returns it as data; `columnMenuInsights: false` leaves it out. Server-side rows have no summary, as the grid only sees one page.
 
 ## 22. Animated Rows
 
@@ -712,12 +743,16 @@ The global search understands column terms next to plain words:
 | `status:active` | Status contains "active" (for number columns: equals) |
 | `status=done`, `status="on hold"` | Status is exactly that (ignoring case) |
 | `battery<20`, `amount>=1000`, `amount!=0` | the number compares so |
-| `hired>2024-01-01`, `due<2025-06` | the date compares so |
+| `hired>2024-01-01`, `due<2025-06` | the date compares so, by calendar day |
 | `city:"new york"` | quotes keep spaces in a value |
 | `-status:done` | excludes those rows |
 | `"door sensor"` | the exact phrase appears anywhere |
 
 A term names a column by its id, field or header name, ignoring case and spaces (`unitprice:` finds "Unit price"). Text with a colon that isn't a column, such as `10:30` or a URL, is searched as typed, and so is a plain `-500`. The terms work with tree data and grouping too. They apply to client-side rows; a server-side datasource gets the text as typed in `quickFilterText`. `searchSyntax: false` treats every word as plain text again.
+
+Numbers read in the grid's `locale` (default: the browser's language): `price>1,000` is a thousand in English and `price>1.000` in German, while `1,5` stays one and a half. A date without a time compares calendar days as the date filter does, so a row hired at 14:00 on 31 January matches `hired<=2024-01-31`; a date with a time (`hired>2024-01-31T12:00`) compares the moment.
+
+The grid keeps the text it searches for each row (plain words read every searchable cell, formatted, with its subtitle), so typing another query doesn't read and format every cell again. New row data, a transaction, a cell edit, other `columnDefs`, any `updateOptions` call (such as a new `locale`) and `api.refreshCells()` make it read rows again. If a `valueGetter`, `valueFormatter`, `cellSubtitle` or `getQuickFilterText` reads something outside the row and that changes, call `api.refreshCells()` so the next search sees it.
 
 ## 24. Moving Rows by Dragging
 
@@ -733,9 +768,9 @@ rowDragManaged: true,
 onRowDragEnd: ({ data, fromIndex, toIndex }) => saveOrder(data.id, toIndex),
 ```
 
-Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
+A grip-only column like this one (no `field` or `valueGetter`) keeps its 44px with `fitColumns` and with `sizeColumnsToFit()` (or "Fit all columns"), has no column menu, and isn't sortable unless the column itself sets `sortable: true` (a `sortable: true` in `defaultColDef` or a column type doesn't reach it). Drag a row by its grip: a label follows the pointer, a line shows where it lands, the body scrolls near its edges, and Escape cancels. With the keyboard, Alt+↑ and Alt+↓ move the focused row one place (from any cell of a row with a grip). Screen readers hear "Row moved to position 3 of 12".
 
-- **`rowDragManaged: true`**: the grid moves the row itself. Dragging is then off (the grip says why) while the rows are sorted, filtered, searched, grouped, paged or server-side, as the order on screen isn't the rows' own order then.
+- **`rowDragManaged: true`**: the grid moves the row itself. Dragging is then off (the grip says why) while the rows are sorted, filtered (by a column filter or the external filter), searched, grouped, paged or server-side, as the order on screen isn't the rows' own order then.
 - **Without it**: the grid only reports the drop in `onRowDragEnd` (`rowDragEnd` in Vue and Angular); you reorder `rowData` and the grid shows it.
 
 Either way, store the new order from `onRowDragEnd`: a new `rowData` (a prop update, `setRowData`) replaces the order the grid holds.
@@ -758,6 +793,8 @@ While the first rows load (`loading`, or a server-side or cursor datasource) the
 
 Copying more than one cell (Ctrl/Cmd+C, or Copy in the context menu) puts an HTML table on the clipboard next to the tab-separated text. Pasting into a document, an email or a chat app then gives a table, and spreadsheets still get one value per cell (a line break in a cell stays in that cell); plain text fields get the tab-separated text as before. Cell text is escaped and number columns are right aligned. `copyHtml: false` copies text only.
 
+In the tab-separated text, a cell that contains a tab or a line break, or starts with a double quote, is wrapped in double quotes (inner quotes doubled), the way spreadsheets write it, so a multi-line cell pastes back as one cell, into the grid or a spreadsheet. Text a spreadsheet would run as a formula (starting with `=`, `+`, `-`, `@`, tab or carriage return, such as `=HYPERLINK(...)`) gets a leading `'` in the text and the HTML table, by the same rule as CSV export's `sanitizeFormulas`; numbers such as `-5` are left alone. Text that already starts with `'` before one of those characters gets one more (`'=x` copies as `''=x`). Pasting into the grid removes one such `'` again, so copying within the grid round-trips, including `'=x`. Text pasted from elsewhere that starts with an apostrophe before one of those characters loses it too (`'abc` keeps it). `clipboardSanitizeFormulas: false` copies and pastes text unchanged. `buildTsvString(rows, columns, api, { sanitizeFormulas })` writes the same text.
+
 ## 28. A Grid Without Column Definitions
 
 Leave `columnDefs` out (not `[]`) and the grid picks the columns from the data, one per field:
@@ -768,7 +805,7 @@ createGrid(el, { rowData: await fetch('/api/devices').then((r) => r.json()) });
 
 | Values | Column |
 | --- | --- |
-| numbers | right aligned, number filter |
+| numbers | right aligned, number filter, `12,345` in the grid's `locale`; `id`, `…Id` and `…_id` fields as written |
 | `true` / `false` | a check mark, set filter |
 | `YYYY-MM-DD` | date filter |
 | date-times, `Date` | "5 minutes ago" (`relativeTimeColumn`) |
@@ -778,7 +815,7 @@ createGrid(el, { rowData: await fetch('/api/devices').then((r) => r.json()) });
 | a few distinct texts | set filter; other text: text filter |
 | nested objects | one column per field, `maker.name` |
 
-The columns follow the data: rows with new fields add columns, and the user's widths and order stay while the fields and types stay the same. `inferColumnDefs(rows)` returns the same column definitions, to start from and adjust.
+The columns follow the data: rows with new fields add columns, and the user's widths and order stay while the fields and types stay the same. `inferColumnDefs(rows)` returns the same column definitions, to start from and adjust. Keys named `__proto__`, `constructor` or `prototype` never become columns: the grid does not read or write field paths with those names, so untrusted JSON cannot use them to change `Object.prototype`.
 
 ## 29. Cursor Pagination (Infinite Scroll from a Server)
 
@@ -813,7 +850,7 @@ columnDefs: [
 
 **`imageColumn({ width, height, shape, fit, alt, src })`** shows the column's value (or `src(data)`) as a lazily loaded image of a fixed size (48 × 48 by default; give rows room with `rowHeight`), with a neutral placeholder while it loads, for a missing URL and when it fails to load. `shape` is `'rounded'`, `'circle'` (avatars) or `'square'`. Without `alt` the image is decorative, which suits a thumbnail next to the name; pass `alt: (data) => data.name` when the picture says something the row doesn't. Only http(s), relative and `data:image` URLs load. The column isn't sorted, filtered or searched; CSV export keeps the URL.
 
-**`ratingColumn({ max, count, showValue, locale })`** draws the value as stars, partly filled for 4.6, with the number before them and the review count after: **4.6 ★★★★★ (1,284)**. Screen readers hear "4.6 out of 5, 1,284 reviews". It sorts and filters as a number; search, copy and CSV use "4.6 (1,284)", so `rating>=4.5` works in the search box.
+**`ratingColumn({ max, count, showValue, locale })`** draws the value as stars, partly filled for 4.6, with the number before them and the review count after: **4.6 ★★★★★ (1,284)**. Screen readers hear "4.6 out of 5, 1,284 reviews" (`localeText.ratingLabel` and `ratingLabelWithReviews`, or the `ariaLabel` option). It sorts and filters as a number; search, copy and CSV use "4.6 (1,284)", so `rating>=4.5` works in the search box.
 
 In cards (`cardLayout`), an image column becomes the card's picture on the left and an `actionsColumn` its buttons at the bottom (`ColDef.cardRole: 'image' | 'actions' | 'title'` sets this for any column).
 
@@ -840,7 +877,7 @@ filterPanel: { columns: ['category', 'brand', 'price', 'rating'], position: 'lef
 - **Min – max** for number columns, **from – to** for date columns, and a **Contains…** field for text columns you list.
 - It uses the ordinary column filters: column menus, floating filters, Clear filters, `setFilterModel` and `getState` stay in step with it. A filter the panel can't show (say "not equal" from a column menu) is named, with a Clear button.
 
-Without `columns`, every column with a set, number or date filter gets a section, hidden columns too. A **Filters** button in the toolbar (with the number of active filters) shows and hides the panel; on a grid narrower than 760px the panel opens as a drawer over the rows instead, which Escape and × close. With server-side rows the checkboxes list the known values without counts.
+Without `columns`, every column with a set, number or date filter gets a section, hidden columns too. A **Filters** button in the toolbar (with the number of active filters) shows and hides the panel; on a grid narrower than 760px the panel opens as a drawer over the rows instead. The drawer is a modal dialog: a scrim (`.st-filter-scrim`) dims the rest of the grid, which is inert while it is open, and Tab stays inside it. Escape, ×, a tap on the scrim and the footer's **Show N rows** button close it and put focus back on the Filters button; a tap outside the grid closes it too. The footer (`.st-filter-panel-footer`) also has **Clear all**. With server-side rows the checkboxes list the known values without counts.
 
 ## 33. Moving Columns
 
@@ -848,17 +885,21 @@ Drag a column's header to move it. The drag starts once the pointer has moved a 
 
 Dropping a column among pinned columns pins it on that side; dropping a pinned column among the others unpins it. When the grid is too narrow to show pinned zones, a drag only reorders and keeps the column's pin.
 
-Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column's menu button and tell screen readers the new position. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
+The column menu also has **Sort Ascending**, **Sort Descending** and **Clear Sort** (on a multi-sort it changes or removes only this column), **Filter…**, which opens the column's filter, and **Clear Filter** while one is active, so everything the header's own buttons do can be done from the menu.
+
+Without a pointer, the column menu has **Move Left** and **Move Right**: they move the column one place within its zone, keep focus on the column and tell screen readers the new position.
+
+The header row is one stop in the Tab order and the body is another; the buttons in header cells are not Tab stops. Arrow keys move between header cells (↓ goes on into the body). Enter or Space on a header cell sorts the column (with Shift it adds the column to the sort), Enter or Space on the selection column's header toggles select-all, Alt+← and Alt+→ make the column narrower or wider (see [Column widths](#15-column-widths)), and Alt+↓ opens the column menu with focus on its first item. Arrow keys, Home and End move through the menu, and Escape or Tab closes it and returns focus to the header cell. When a click on the menu button opened it, focus returns to that button instead. The filter popover works the same way: it opens with focus in its first value box (from the funnel, or from **Filter…** in the column menu), and Escape, Apply and Clear return focus to where it was opened from. In the body, row checkboxes, detail chevrons and action buttons are not Tab stops either: Space on a cell selects its row, and Tab into the body (or the header) returns to the cell that last had focus there. Set `movable: false` on a column to keep it in place; listen to `columnMoved` (`onColumnMoved`) to save the order, or use the grid state, which holds it.
 
 ## 34. Excel Export
 
-`excelExport: true` adds an **Export Excel** button to the toolbar and an **Export Excel** item to the context menu. Both download an .xlsx file of the rows that pass the filters, in the grid's sort order, with the columns in on-screen order:
+`excelExport: true` adds an **Export Excel** button to the toolbar and an **Export all rows to Excel** item to the context menu. Both download an .xlsx file of the rows that pass the filters, in the grid's sort order, with the columns in on-screen order:
 
 ```ts
 excelExport: { fileName: 'orders', sheetName: 'Orders' },
 ```
 
-Or export from your own button with `api.exportDataAsExcel(params)`. `api.getDataAsExcel(params)` returns the file as a `Blob`, to upload or attach.
+Or export from your own button with `api.exportDataAsExcel(params)`. It returns a promise that resolves once the download has started and rejects (after a `console.error`) when the file can't be built. `api.getDataAsExcel(params)` returns the file as a `Blob`, to upload or attach.
 
 In the file:
 
@@ -867,7 +908,7 @@ In the file:
 - **Layout:** column group headers become merged cells above the column headers, the header rows stay in view while scrolling, the headers get filter buttons, and the columns keep their grid widths. `columnGroups: false`, `freezeHeader: false` and `autoFilter: false` turn these off.
 - **The same rows as CSV:** `onlySelected`, `columnIds`, `includeHiddenColumns` and `skipHeader` work as in `CsvExportParams`. With row grouping, the data rows in group order (no group rows); columns with `suppressCsvExport` (such as `actionsColumn()`) are left out.
 
-The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet.
+The download is compressed, about a tenth of the size of `getDataAsExcel`'s uncompressed file. There are no other styles (colors, borders, cell classes), formulas or more than one sheet. A sheet holds at most 1,048,576 rows, Excel's limit, header rows included: past it the remaining rows are left out and a `console.warn` says how many rows there were. Columns are not cut off: an export of more than 16,384 columns, Excel's column limit, fails with an error instead. Narrow it with `columnIds`, or leave the hidden columns out.
 
 ## 35. Pivoting
 
@@ -890,10 +931,10 @@ pinnedBottomSummary: { label: 'Total' },
 Each quarter becomes a column group with a Sum of Revenue and a Sum of Profit column under it. With one value column, the quarters are the columns themselves.
 
 - **Rows:** one row per group; the data rows are left out, so the deepest groups (countries here) have no toggle. Group rows open and close as with row grouping. Without row group columns there is one Total row.
-- **Columns:** a pinned column on the left shows the group keys, under a header made of the grouped columns' names (Region › Country). The pivot keys are the pivot column's displayed text, in the order of their values: numbers by size, dates by date, text alphabetically, and `(Blank)` last; a `comparator` on the pivot column decides instead. With more pivot columns, every combination that occurs becomes a column, nested in that order. Without value columns, each key gets a Count column.
+- **Columns:** a pinned column on the left shows the group keys, under a header made of the grouped columns' names (Region › Country). The pivot keys are the pivot column's displayed text (the raw number of a `dataType: 'number'` column without a `valueFormatter`, whose headers, group cells and CSV export show it in the grid's `locale`), in the order of their values: numbers by size, dates by date, text alphabetically, and `(Blank)` last; a `comparator` on the pivot column decides instead. With more pivot columns, every combination that occurs becomes a column, nested in that order. Without value columns, each key gets a Count column.
 - **Values:** each cell aggregates only the rows of its group and key, with the value column's `aggFunc` and formatting (so `currencyColumn` cells keep their currency). A group without rows for a key shows an empty cell. `pivotRowTotals: 'before' | 'after'` adds a total column per value column; `pinnedBottomSummary` gives the grand total of every column.
-- **Sorting:** click a pivot column's header to order the groups by it (within each parent). The group column sorts by the keys.
-- **The group bar:** `pivotPanelShow: 'always'` puts a bar above the header with a **Pivot** switch and, in pivot mode, the **Rows**, **Columns** and **Values** as chips. **+** adds a column (to Rows with `enableRowGroup`, to Columns with `enablePivot`, to Values with `enableValue`, using its `defaultAggFunc`), **×** removes one, and clicking a value (Sum of Revenue) picks another aggFunc from `allowedAggFuncs`. With no values left, each cell counts rows. `'onlyWhenPivoting'` shows the bar in pivot mode only. While the bar shows, column menus keep to their own column. Values changed here also change the group totals and the summary row outside pivot mode; from code, `api.setColumnAggFunc('revenue', 'avg')` and `api.getValueColumns()`.
+- **Sorting:** click a pivot column's header to order the groups by it (within each parent). The group column sorts each level by its grouped column, as sorting by that column would (numbers as numbers, `(Blank)` last).
+- **The group bar:** `pivotPanelShow: 'always'` puts a bar above the header with a **Pivot** switch and, in pivot mode, the **Rows**, **Columns** and **Values** as chips. **+** adds a column (to Rows, **Group rows by…**, with `enableRowGroup`; to Columns, **Split columns by…**, with `enablePivot`, where each value of the column becomes a column; to Values with `enableValue`, using its `defaultAggFunc`), **×** removes one, and clicking a value (Sum of Revenue) picks another aggFunc from `allowedAggFuncs`. With no values left, each cell counts rows. `'onlyWhenPivoting'` shows the bar in pivot mode only. While the bar shows, column menus keep to their own column. Values changed here also change the group totals and the summary row outside pivot mode; from code, `api.setColumnAggFunc('revenue', 'avg')` and `api.getValueColumns()`.
 - **Changing it without the bar:** columns with `enablePivot` get **Pivot by &lt;column&gt;** in their menu, which also turns pivot mode on. In pivot mode the source columns are not shown, so every column menu offers **Pivot by &lt;column&gt;** for each column with `enablePivot` that isn't pivoted yet (it adds a pivot level), **Stop pivoting by &lt;column&gt;**, **Ungroup &lt;column&gt;** (with `enableRowGroup`) and **Leave pivot mode**. From code: `api.setPivotMode(true)`, `api.setPivotColumns(['product'])`, `api.getPivotResultColumns()`. Pivot mode and the pivot columns are part of `getState()` (`pivot: { mode, columns }`) and fire `pivotChanged`.
 - **Live data and filters:** the pivot keys come from the rows that pass the filters and the search, so filtering out a quarter removes its columns. Updates refresh the values in place; a new key adds its column.
 - **Look:** the deepest groups look like ordinary striped rows, the subtotal rows above them get a tint (`--st-pivot-subtotal-bg`) and bold text, and the total columns a see-through tint (`--st-pivot-total-bg`) and bold text. The classes are `st-row-pivot-subtotal`, `st-row-pivot-leaf` and `st-cell-pivot-total`.
@@ -919,7 +960,7 @@ ageInput.addEventListener('change', () => {
 });
 ```
 
-The grid asks `isExternalFilterPresent()` every time it filters; while it returns `true`, a row must pass `doesExternalFilterPass(node)` as well as the column filters and the search. After your filter changes, call `api.onFilterChanged()`: it filters again, goes back to the first page and fires `filterChanged`. With row grouping and tree data, groups without passing rows are left out, as with column filters; the filter panel counts and chart cross-filtering take it into account. "Clear filters" leaves it alone, as it is yours. With server-side rows, filter on the server instead.
+The grid asks `isExternalFilterPresent()` every time it filters; while it returns `true`, a row must pass `doesExternalFilterPass(node)` as well as the column filters and the search. After your filter changes, call `api.onFilterChanged()`: it filters again, goes back to the first page and fires `filterChanged`. With row grouping and tree data, groups without passing rows are left out, as with column filters; the toolbar row count ("Showing 2 of 3 rows"), the filter panel counts and chart cross-filtering take it into account. "Clear filters" leaves it alone, as it is yours. With server-side rows, filter on the server instead.
 
 In React, Vue and Angular, pass the two functions as props. When a prop gets a new function while the external filter is on (or turns it on or off), the grid filters again by itself, so a function that reads your state needs no `api.onFilterChanged()`. Such a refilter does not fire `filterChanged`. In React, wrap the functions in `useCallback` with your filter state as dependency, so other renders don't filter again:
 
@@ -989,7 +1030,7 @@ columnDefs: [
 
 - The spanning cell is as wide as the columns it covers together, also after resizing them, and the covered cells are not shown. Spans are worked out again when the row's data changes, and when columns move, are hidden or are pinned.
 - A span stops at the edge of the column's zone: a column pinned left never covers center columns. A number below 2, or a callback that throws, spans nothing.
-- Keyboard: moving down or up into a covered cell lands on the spanning cell, and moving right from the spanning cell jumps past the span. Covered cells are never edited; Tab while editing skips them.
+- Keyboard: moving down or up into a covered cell lands on the spanning cell, and moving right from the spanning cell jumps past the span. Covered cells are never edited: Tab while editing skips them, and paste and the fill handle leave them as they are.
 - Screen readers hear the span (`aria-colspan`). Auto-sizing a column ignores cells that span it.
 - The data is unchanged: CSV and Excel export, copying a cell range, filters and the search still see every cell, covered ones included.
 - Grids with a `colSpan` column render all columns rather than only those in view, so a span can start left of the visible area. Spans apply to body rows; pinned and summary rows don't span.
@@ -1012,7 +1053,7 @@ api.findGetActiveMatch(); // { node, colId, numInMatch: 1, matchNumber: 2 }
 ```
 
 - Matching ignores case and accents ("arhus" finds "Århus") and looks at the text a cell shows, formatted values and group names included. Row numbers, the selection column and cells hidden by a column span are skipped.
-- Every row that is displayed counts, over all pages; rows under a collapsed group don't. Moving to a match changes the page when needed and scrolls the row and column into view.
+- Every row that passes the filters counts, over all pages and inside collapsed groups (row grouping, pivot mode and tree data). Moving to a match expands the groups it is in, changes the page when needed and scrolls the row and column into view. Typing only counts and marks: when the first match sits in a collapsed group, the next `findNext()` / `findPrevious()` (or Enter) opens it before moving on.
 - The matches follow the data: sorting, filtering, editing and new rows count them again, and the active match stays where it is while it still exists.
 - `findChanged` (`onFindChanged`) fires with `{ findSearchValue, activeMatch, totalMatches }`, so you can build your own find box.
 - In the toolbar box, Enter goes to the next match, Shift+Enter to the previous one, and Escape clears it. Ctrl/Cmd+F inside the grid jumps to the box instead of the browser's own find.
@@ -1039,3 +1080,39 @@ cellSelection: {
 - `setFillValue({ initialValues, currentIndex, currentCellValue, direction, value, node, data, colDef, api })` returns your own value for a new cell, or `false` for the built-in `value`.
 - While you drag, the cells to be filled get `st-fill-preview` (a dashed outline) and the cells to be cleared `st-fill-clear`. The grid doesn't scroll by itself when you drag past its edge, so make the target rows visible first.
 
+## 42. Number Formats
+
+A `dataType: 'number'` column without a `valueFormatter` shows its numbers in the grid's `locale`: at most two decimals, and thousands separators from five digits on, so `12345` shows as `12,345` (`12.345` in German) and the year `2024` stays `2024`. CSV export, copy and set-filter values keep the raw `12345`, and search and find match both spellings. `numberColumn()` fixes the decimals, the locale or the grouping:
+
+```ts
+{ field: 'units', dataType: 'number' },                          // 12,345 · 3.14 · 2024
+{ field: 'weight', ...numberColumn({ decimals: 2 }) },            // 12,345.00
+{ field: 'year', ...numberColumn({ grouping: false }) },          // 12345
+{ field: 'score', ...numberColumn({ locale: 'de-DE', grouping: true }) }, // 2.024
+```
+
+Like any `valueFormatter`, `numberColumn()` (and `currencyColumn()`, `percentColumn()`) also formats what CSV export and copy produce. Averages in the summary row, the selected-cells summary and column insights reach these presets unrounded, so `numberColumn({ decimals: 4 })` averages to `0.0012`, not `0.0000`; columns without a formatter round averages to two decimals.
+
+## 43. Smaller Bundles
+
+`createGrid` and the components of `@stramien/react`, `@stramien/vue` and `@stramien/angular` include every feature. Each package also has a `/modular` entry that includes only the feature modules you pass, so your bundler leaves the rest out. Without modules the grid still renders, sorts, resizes and moves columns, selects and groups rows, filters through the quick filter and `setFilterModel`, copies, pastes and exports CSV.
+
+```ts
+// Vanilla
+import { cellEditingModule, createGridCore, paginationModule } from '@stramien/core/modular';
+createGridCore(el, options, [cellEditingModule, paginationModule]);
+```
+
+```tsx
+// React and Vue: the same StramienGrid, with a modules prop
+import { cellEditingModule, paginationModule, StramienGrid } from '@stramien/react/modular';
+const modules = [cellEditingModule, paginationModule];
+<StramienGrid rowData={rows} columnDefs={columns} pagination modules={modules} />;
+```
+
+```html
+<!-- Angular: StramienGridComponent and the directives from @stramien/angular/modular -->
+<stramien-grid [rowData]="rows" [columnDefs]="columns" [pagination]="true" [modules]="modules" />
+```
+
+`modules` is read once, when the grid is created; to switch modules, create the component again (a new `key` in React and Vue, `@if` in Angular). An option or api method of a module the grid was created without does nothing and, in development, warns once with the module's name. The core README's [Smaller bundles](../packages/core/README.md#smaller-bundles) section lists the 18 modules. Without modules, the modular entries are about a third smaller than the full ones.

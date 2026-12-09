@@ -10,3 +10,9 @@ coverage/
 .env
 .env.*
 !.env.example
+.vitest-browser/
+
+# Ad-hoc screenshots (docs/ images stay tracked)
+/*.png
+/apps/*/*.png
+!/docs/**/*.png
