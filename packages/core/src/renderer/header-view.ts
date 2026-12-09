@@ -36,6 +36,15 @@ export function setHeaderCellWidth(cell: HTMLElement, width: number): void {
   cell.classList.toggle('st-header-narrow', width < HEADER_NARROW_PX);
 }
 
+/** A displayed column's header cell, kept across renderHeader calls (see renderHeader). */
+interface HeaderCellEntry<TData> {
+  cell: HTMLDivElement;
+  /** The column as last rendered. */
+  col: ResolvedColDef<TData, unknown>;
+  /** Whether a pointer drag from the cell moves the column (`ColDef.movable`, as last rendered). */
+  movable: boolean;
+}
+
 /** What the header needs from the grid. */
 export interface HeaderViewDeps<TData>
   extends Pick<
@@ -58,7 +67,7 @@ export interface HeaderViewDeps<TData>
   surfaceEl: HTMLElement;
   /** The header group rows, rebuilt by renderHeaderGroups. */
   headerGroupsRootEl: HTMLElement;
-  /** The header row and its three zones; the cells are rebuilt by renderHeader. */
+  /** The header row and its three zones; the cells are filled again by renderHeader. */
   headerRootEl: HTMLElement;
   headerLeftEl: HTMLElement;
   headerCenterInnerEl: HTMLElement;
@@ -109,6 +118,8 @@ export class HeaderView<TData> {
   private headerTabStopColId: string | null = null;
   /** Set from a Tab keydown until the focus move it causes is done (see the constructor). */
   private tabbing = false;
+  /** The header cell of each displayed column, by column id (see renderHeader). */
+  private headerCells = new Map<string, HeaderCellEntry<TData>>();
 
   constructor(
     private readonly ctx: Pick<
@@ -249,28 +260,51 @@ export class HeaderView<TData> {
 
     this.deps.surfaceEl.setAttribute('aria-colcount', String(flatCols.length));
 
-    // The header is built from scratch, which destroys the focused button (a sort from the
-    // keyboard, app code changing the sort or filters): focus goes to the new one afterwards
+    // Each column keeps its header cell, as the body keeps its rows: a focused cell keeps focus
+    // and the row keeps its tab stop. The controls in the cell are built again, which destroys
+    // a focused button (a sort from the keyboard, app code changing the sort or filters), and
+    // a cell that moves (a column moved or pinned) loses focus: focus goes to the same control
+    // afterwards
     const active = document.activeElement;
     const focusedControl =
       active && this.deps.headerRootEl.contains(active) ? this.headerControlOf(active) : null;
 
-    this.deps.headerLeftEl.replaceChildren();
-    this.deps.headerCenterInnerEl.replaceChildren();
-    this.deps.headerRightEl.replaceChildren();
-
+    const cells = new Map<string, HeaderCellEntry<TData>>();
     let flatIdx = 0;
     const renderZone = (cols: ResolvedColDef<TData, unknown>[], container: HTMLElement) => {
+      const colIds = new Set(cols.map((col) => col.colId));
+      let at = container.firstElementChild;
+      // The cells of columns no longer displayed in this zone go (here, so the cells after them
+      // stay where they are, and after the last column)
+      const dropStale = () => {
+        while (at && !(at instanceof HTMLElement && colIds.has(at.dataset.stColId ?? ''))) {
+          const next: Element | null = at.nextElementSibling;
+          at.remove();
+          at = next;
+        }
+      };
       for (const col of cols) {
-        const cell = this.createHeaderCell(col, flatIdx, sortModel, filterModel);
-        container.appendChild(cell);
+        const entry = this.headerCells.get(col.colId) ?? this.createHeaderCell(col);
+        entry.col = col;
+        cells.set(col.colId, entry);
+        this.fillHeaderCell(entry, flatIdx, sortModel, filterModel);
+        dropStale();
+        // Only a cell out of place moves: a move takes focus from it
+        if (entry.cell === at) at = at.nextElementSibling;
+        else container.insertBefore(entry.cell, at);
         flatIdx++;
+      }
+      while (at) {
+        const next: Element | null = at.nextElementSibling;
+        at.remove();
+        at = next;
       }
     };
 
     renderZone(zones.left, this.deps.headerLeftEl);
     renderZone(zones.center, this.deps.headerCenterInnerEl);
     renderZone(zones.right, this.deps.headerRightEl);
+    this.headerCells = cells;
 
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     this.deps.headerCenterInnerEl.style.width = `${centerWidth}px`;
@@ -345,20 +379,45 @@ export class HeaderView<TData> {
     this.deps.popoverHost.moveTo(next);
   }
 
-  private createHeaderCell(
-    col: ResolvedColDef<TData, unknown>,
+  /**
+   * A new header cell for a column, with what stays the same while the column is displayed;
+   * fillHeaderCell gives it the rest.
+   */
+  private createHeaderCell(col: ResolvedColDef<TData, unknown>): HeaderCellEntry<TData> {
+    const cell = document.createElement('div');
+    cell.setAttribute('role', 'columnheader');
+    cell.dataset.stColId = col.colId;
+    cell.dataset.stRowIndex = '-1';
+    cell.tabIndex = -1;
+    const entry: HeaderCellEntry<TData> = { cell, col, movable: false };
+    // Column reordering: a pointer drag from the header (see ColumnDragController)
+    cell.addEventListener('pointerdown', (e) => {
+      if (entry.movable) this.deps.columnDrag.startColumnDrag(entry.col.colId, e);
+    });
+    return entry;
+  }
+
+  /**
+   * Fills a column's header cell for this render: the cell's own state is set from scratch and
+   * its content (buttons, label, resize handle) is built again.
+   */
+  private fillHeaderCell(
+    entry: HeaderCellEntry<TData>,
     flatIndex: number,
     sortModel: SortModelItem[],
     filterModel: FilterModel,
-  ): HTMLDivElement {
-    const cell = document.createElement('div');
+  ): void {
+    const { cell, col } = entry;
+    // What an earlier render of the column left on the kept cell (its tab stop stays)
     cell.className = 'st-header-cell';
-    cell.setAttribute('role', 'columnheader');
+    cell.removeAttribute('aria-label');
+    cell.removeAttribute('aria-sort');
+    cell.style.removeProperty('justify-content');
+    cell.replaceChildren();
+    entry.movable = false;
+
     cell.setAttribute('aria-colindex', String(flatIndex + 1));
-    cell.dataset.stColId = col.colId;
-    cell.dataset.stRowIndex = '-1';
     cell.dataset.stColIndex = String(flatIndex);
-    cell.tabIndex = -1;
     setHeaderCellWidth(cell, col.width);
 
     if (col.align === 'right') cell.classList.add('st-header-align-right');
@@ -387,17 +446,17 @@ export class HeaderView<TData> {
         cell.style.justifyContent = 'center';
         cell.appendChild(cb);
       }
-      return cell;
+      return;
     }
 
     if (col.isRowNumberColumn) {
       cell.classList.add('st-header-row-number');
       cell.setAttribute('aria-label', this.ctx.t('rowNumberHeader'));
-      return cell;
+      return;
     }
 
     if (col.isDetailColumn) {
-      return cell;
+      return;
     }
 
     // The header's name is the column name alone: without this it is built from all of its
@@ -502,12 +561,11 @@ export class HeaderView<TData> {
 
     cell.appendChild(actions);
 
-    // Column reordering: a pointer drag from the header (see ColumnDragController)
+    // Column reordering: a pointer drag from the header (the cell's pointerdown, see
+    // createHeaderCell)
     if (col.movable) {
       cell.classList.add('st-header-movable');
-      cell.addEventListener('pointerdown', (e) =>
-        this.deps.columnDrag.startColumnDrag(col.colId, e),
-      );
+      entry.movable = true;
       // The header renders again during a drag (auto-scroll, data): keep the source marked
       if (this.deps.columnDrag.draggingColId === col.colId) cell.classList.add('st-dragging');
     }
@@ -584,8 +642,6 @@ export class HeaderView<TData> {
       });
       cell.appendChild(handle);
     }
-
-    return cell;
   }
 
   updateHeaderCheckboxState(): void {
@@ -653,7 +709,7 @@ export class HeaderView<TData> {
     }
     if (cell.querySelector(HEADER_CONTROL_SELECTORS.sort)) {
       event.preventDefault();
-      // The header is built again; focus comes back to this cell (renderHeader)
+      // The header renders again; this cell keeps focus (renderHeader)
       this.deps.onToggleSort(colId, event.shiftKey);
       return true;
     }
