@@ -2,7 +2,6 @@ import type {
   AggFunc,
   CellRangeParams,
   ColumnDefItem,
-  ColumnFilterModel,
   ColumnInsights,
   CsvExportParams,
   CursorDatasource,
@@ -32,7 +31,6 @@ import { fillSeries } from '../editing/fill-series.js';
 import { sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import { normalizeFilterModel } from '../pipeline/filter-engine.js';
 import type { PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
 import {
@@ -49,6 +47,7 @@ import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
+import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
 import { markRowChanged } from './cell-diff.js';
 import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
 import {
@@ -64,6 +63,7 @@ import {
   type FilterPanelColumn,
   filterPanelColumns,
 } from './column-facets.js';
+import { copyPlain, normalizeFilters } from './copy-plain.js';
 import { EditController, type EditHost } from './edit-controller.js';
 import { exportExcel, getDataAsExcel } from './excel-export.js';
 import { ExportController, type ExportHost } from './export-controller.js';
@@ -81,39 +81,9 @@ import { applyOptionsUpdate, KNOWN_OPTION_KEYS } from './update-options.js';
 import {
   optionValidationEnabled,
   validateColumnDefs,
-  validateColumnFilter,
   validateColumnIds,
-  validateFilterModel,
   validateGridOptions,
-  validateSortModel,
 } from './validate-options.js';
-
-/**
- * A copy of plain objects and arrays, nested ones too; other values (dates, class instances)
- * are kept as they are. The grid copies sort and filter models it takes and hands out, so that
- * an app changing its copy in place cannot change the grid's model behind its back.
- */
-function copyPlain<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(copyPlain) as T;
-  if (value && typeof value === 'object') {
-    const proto = Object.getPrototypeOf(value);
-    if (proto === Object.prototype || proto === null) {
-      const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value)) out[k] = copyPlain(v);
-      return out as T;
-    }
-  }
-  return value;
-}
-
-/** A copy of a filter model with every column filter normalised (see normalizeFilterModel). */
-function normalizeFilters(model: FilterModel): FilterModel {
-  const out: FilterModel = {};
-  for (const [colId, m] of Object.entries(model)) {
-    if (m) out[colId] = normalizeFilterModel(copyPlain(m));
-  }
-  return out;
-}
 
 /** Kept here for code that imports them from the grid. */
 export { MAX_DIFFED_CHANGES } from './cell-diff.js';
@@ -414,8 +384,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * Development only: warns about column ids in the sort model, the filter model and restored
    * column state that no column has. Skipped while there are no data columns yet (columns
    * inferred from rows still to come) and in pivot mode, where ids name generated columns.
+   * @internal
    */
-  private validateModelColumnIds(
+  validateModelColumnIds(
     source: string,
     stateColumns: readonly { colId: string }[] | undefined,
     sort = true,
@@ -911,7 +882,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     }
   }
 
-  private emitStateChanged(): void {
+  /** @internal */
+  emitStateChanged(): void {
     const payload = { api: this.api, state: this.api.getState() };
     this.emit('stateChanged', payload);
   }
@@ -1328,7 +1300,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.emit('selectionChanged', payload);
   }
 
-  private emitFilterChanged(): void {
+  /** @internal */
+  emitFilterChanged(): void {
     const payload = {
       api: this.api,
       filterModel: copyPlain(this.filterModel),
@@ -1338,7 +1311,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.emit('filterChanged', payload);
   }
 
-  private emitSortChanged(): void {
+  /** @internal */
+  emitSortChanged(): void {
     const payload = {
       api: this.api,
       sortModel: copyPlain(this.sortModel),
@@ -1360,7 +1334,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   }
 
   private createApi(): GridApi<TData> {
-    const rest: Omit<GridApi<TData>, RowsApiKey> = {
+    const rest: Omit<GridApi<TData>, RowsApiKey | SortFilterApiKey> = {
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
         validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
         this.options.columnDefs = columnDefs;
@@ -1379,86 +1353,6 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
 
-      setQuickFilter: (text: string) => {
-        if (text === this.quickFilterText) return;
-        this.quickFilterText = text;
-        this.hierarchy.clearFilterCollapsed();
-        this.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderToolbar();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender(true);
-          const count = this.rowModel.getFilteredCount();
-          this.renderer.announce(
-            text.trim()
-              ? this.t('searchMatched', { query: text.trim(), count })
-              : this.t('searchCleared', { count }),
-          );
-        }
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      getQuickFilter: () => this.quickFilterText,
-
-      setFilterModel: (model: FilterModel) => {
-        validateFilterModel(model, 'setFilterModel');
-        const next = normalizeFilters(model);
-        if (sameEditValue(next, this.filterModel)) return;
-        this.filterModel = next;
-        this.hierarchy.clearFilterCollapsed();
-        this.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          this.renderer.renderFloatingFilters();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender(true);
-        }
-        this.validateModelColumnIds('setFilterModel', undefined, false, true);
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      getFilterModel: () => copyPlain(this.filterModel),
-
-      setColumnFilter: (colId: string, model: ColumnFilterModel | null) => {
-        validateColumnFilter(colId, model, 'setColumnFilter');
-        const next = { ...this.filterModel };
-        if (model === null) {
-          delete next[colId];
-        } else {
-          next[colId] = normalizeFilterModel(copyPlain(model));
-        }
-        this.filterModel = next;
-        this.hierarchy.clearFilterCollapsed();
-        this.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          this.renderer.renderFloatingFilters();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender(true);
-          this.renderer.announce(
-            this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
-          );
-        }
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      onFilterChanged: () => {
-        if (this.rowModel.getMode() === 'serverSide') return;
-        this.hierarchy.clearFilterCollapsed();
-        this.resetPage();
-        this.recomputeAndRender(true);
-        this.renderer.announce(
-          this.t('filterUpdated', { count: this.rowModel.getFilteredCount() }),
-        );
-        this.emitFilterChanged();
-      },
-
       findNext: () => this.find.step(1),
       findPrevious: () => this.find.step(-1),
       findGoTo: (matchNumber: number) => {
@@ -1467,98 +1361,6 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       findClearActive: () => this.find.clearActive(),
       findGetTotalMatches: () => this.find.getTotal(),
       findGetActiveMatch: () => this.find.buildMatch(),
-
-      doesRowPassExternalFilter: (node: RowNode<TData>) => {
-        const external = this.getExternalFilter();
-        return !external || external(node);
-      },
-
-      clearAllFilters: () => {
-        const hadFilters =
-          Object.keys(this.filterModel).length > 0 || this.quickFilterText.length > 0;
-        if (!hadFilters) return;
-        this.filterModel = {};
-        this.quickFilterText = '';
-        this.hierarchy.clearFilterCollapsed();
-        this.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderAll();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender(true);
-          this.renderer.announce(
-            this.t('filtersCleared', { count: this.rowModel.getFilteredCount() }),
-          );
-        }
-        this.emitFilterChanged();
-        this.emitStateChanged();
-      },
-
-      setSortModel: (model: SortModelItem[]) => {
-        validateSortModel(model, 'setSortModel');
-        if (sameEditValue(model, this.sortModel)) return;
-        this.sortModel = copyPlain(model);
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender(true);
-        }
-        this.validateModelColumnIds('setSortModel', undefined, true, false);
-        this.emitSortChanged();
-        this.emitStateChanged();
-      },
-
-      getSortModel: () => copyPlain(this.sortModel),
-
-      toggleColumnSort: (colId: string, multiSort = false) => {
-        const col = this.columnController.getColumn(colId);
-        if (!col?.sortable) return;
-
-        const existingIdx = this.sortModel.findIndex((s) => s.colId === colId);
-        const existing = existingIdx >= 0 ? this.sortModel[existingIdx] : undefined;
-
-        let nextSort: 'asc' | 'desc' | null;
-        if (!existing) nextSort = 'asc';
-        else if (existing.sort === 'asc') nextSort = 'desc';
-        else nextSort = null;
-
-        let nextModel: SortModelItem[];
-        if (multiSort) {
-          nextModel = [...this.sortModel];
-          if (existingIdx >= 0) {
-            if (nextSort === null) {
-              nextModel.splice(existingIdx, 1);
-            } else {
-              nextModel[existingIdx] = { colId, sort: nextSort };
-            }
-          } else if (nextSort !== null) {
-            nextModel.push({ colId, sort: nextSort });
-          }
-        } else {
-          nextModel = nextSort ? [{ colId, sort: nextSort }] : [];
-        }
-
-        this.sortModel = nextModel;
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderHeader();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender(true);
-          const rowCount = this.rowModel.getFilteredCount();
-          this.renderer.announce(
-            nextSort
-              ? this.t('sortedBy', {
-                  column: col.headerName,
-                  direction: this.t(nextSort === 'asc' ? 'sortAscending' : 'sortDescending'),
-                  count: rowCount,
-                })
-              : this.t('sortCleared', { column: col.headerName }),
-          );
-        }
-        this.emitSortChanged();
-        this.emitStateChanged();
-      },
 
       ensureRowVisible: (rowId: string, align?: ScrollAlign) => {
         const node = this.rowModel.getNodeById(String(rowId));
@@ -2225,7 +2027,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
         this.apiClosed = true;
       },
     };
-    return this.guardApi({ ...rowsApi(this), ...rest });
+    return this.guardApi({ ...rowsApi(this), ...sortFilterApi(this), ...rest });
   }
 
   /**

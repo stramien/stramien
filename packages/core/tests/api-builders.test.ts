@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
+import { SORT_FILTER_API_KEYS, sortFilterApi } from '../src/core/api/sort-filter-api.js';
 import type { GridApi } from '../src/index.js';
 import { mountGrid } from './helpers.js';
 
@@ -39,6 +40,7 @@ interface Builder {
 
 const BUILDERS: Record<string, Builder> = {
   rowsApi: { keys: ROWS_API_KEYS, build: rowsApi },
+  sortFilterApi: { keys: SORT_FILTER_API_KEYS, build: sortFilterApi },
 };
 
 describe('api builders', () => {

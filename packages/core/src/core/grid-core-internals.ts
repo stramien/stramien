@@ -61,8 +61,8 @@ export interface GridCoreInternals<TData> {
   /** Whether the last filtering applied the external filter. */
   readonly externalFilterOn: boolean;
   readonly api: GridApi<TData>;
-  readonly sortModel: SortModelItem[];
-  readonly filterModel: FilterModel;
+  sortModel: SortModelItem[];
+  filterModel: FilterModel;
   /** Master rows whose detail panel is open. */
   readonly expandedRowIds: ReadonlySet<string>;
   /** Set when `destroy()` starts. */
@@ -110,6 +110,19 @@ export interface GridCoreInternals<TData> {
   recomputeDataOnly(cellChanges?: Map<string, CellChangePatch>, bodyMode?: RenderBodyMode): void;
   /** Fires a grid event to its option handler and the `api.on` listeners. */
   emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void;
+  emitFilterChanged(): void;
+  emitSortChanged(): void;
+  emitStateChanged(): void;
+  /**
+   * Development only: warns about column ids in the sort model, the filter model and restored
+   * column state that no column has.
+   */
+  validateModelColumnIds(
+    source: string,
+    stateColumns: readonly { colId: string }[] | undefined,
+    sort?: boolean,
+    filter?: boolean,
+  ): void;
   emitThemeChanged(theme: GridThemeMode): void;
   emitLocaleTextChanged(): void;
   /** Runs `run` with `source` as the `source` of the sort, filter and column events it fires. */
