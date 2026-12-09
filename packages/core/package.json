@@ -1,6 +1,6 @@
 {
   "name": "@stramien/core",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Zero-dependency framework-agnostic TypeScript data grid engine with virtualized DOM renderer and CSS-variable themes",
   "license": "MIT",
   "author": "Erik-Jan van Baaren <erikjan@gmail.com>",

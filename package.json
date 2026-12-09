@@ -1,7 +1,7 @@
 {
   "name": "stramien-monorepo",
   "private": true,
-  "version": "0.21.0",
+  "version": "0.21.1",
   "license": "MIT",
   "author": "Erik-Jan van Baaren <erikjan@gmail.com>",
   "homepage": "https://github.com/stramien/stramien#readme",

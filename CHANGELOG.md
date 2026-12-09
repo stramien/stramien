@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-09
+
 ### Changed
 - Development warnings for option names from other grids (such as `domLayout`, `filter: 'agTextColumnFilter'` and `rowSelection: { mode: 'multiRow' }`) now say "is not a Stramien …" and still name the Stramien replacement. The guide for those names is now [Coming from another grid](./docs/coming-from-another-grid.md).
 
