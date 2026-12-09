@@ -1,6 +1,6 @@
 {
   "name": "@stramien/charts",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Zero-dependency accessible SVG charting subpackage tightly integrated with Stramien",
   "license": "MIT",
   "author": "Erik-Jan van Baaren <erikjan@gmail.com>",

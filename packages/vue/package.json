@@ -1,6 +1,6 @@
 {
   "name": "@stramien/vue",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Vue 3 adapter for Stramien with Teleport-based scoped slots and component cell/detail renderers",
   "license": "MIT",
   "author": "Erik-Jan van Baaren <erikjan@gmail.com>",

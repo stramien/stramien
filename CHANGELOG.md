@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-09
+
+This release fixes the findings of a full review of 0.20.0. It has breaking changes: read them before you upgrade. The grid's optional features are now modules, and every package has a `/modular` entry for smaller bundles.
+
 ### Breaking changes
 - **`@stramien/core` is a peer dependency** of `@stramien/charts`, `@stramien/react`, `@stramien/vue` and `@stramien/angular`, with a caret range. Install it next to them (`pnpm add @stramien/react @stramien/core`). Your app's copy is then the only one, instead of a second, pinned core in the bundle.
 - **Framework peer ranges have an upper bound** instead of an open `>=` range: React `^18.0.0 || ^19.0.0` (`@stramien/react`, `@stramien/charts`), Vue `^3.3.0` (`@stramien/vue`, `@stramien/charts`) and Angular `>=18.0.0 <23.0.0`. The Angular adapter is now built with Angular 22 and ng-packagr 22; CI tests it on Angular 22 and builds an app with it on Angular 18. Its optional `@stramien/charts` peer is a caret range of the same version instead of `>=0.20.0`.
