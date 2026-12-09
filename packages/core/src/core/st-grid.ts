@@ -73,12 +73,14 @@ import { exportExcel, getDataAsExcel } from './excel-export.js';
 import { ExportController, type ExportHost } from './export-controller.js';
 import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
+import type { GridCoreInternals } from './grid-core-internals.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
 import { type TransactionHost, TransactionQueue } from './transactions.js';
+import { applyOptionsUpdate, KNOWN_OPTION_KEYS } from './update-options.js';
 import {
   optionValidationEnabled,
   validateColumnDefs,
@@ -88,23 +90,6 @@ import {
   validateGridOptions,
   validateSortModel,
 } from './validate-options.js';
-
-function shallowEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
-  const keysA = Object.keys(a as Record<string, unknown>);
-  const keysB = Object.keys(b as Record<string, unknown>);
-  if (keysA.length !== keysB.length) return false;
-  for (const k of keysA) {
-    if (
-      !Object.hasOwn(b, k) ||
-      !Object.is((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
 
 /**
  * A copy of plain objects and arrays, nested ones too; other values (dates, class instances)
@@ -133,241 +118,9 @@ function normalizeFilters(model: FilterModel): FilterModel {
   return out;
 }
 
-/**
- * What changing an option through updateOptions does, at least:
- * - `data`: the rows change (row data, row ids, pinned rows).
- * - `columns`: the column set is rebuilt.
- * - `recompute`: the row pipeline (filter, sort, group, page) runs again.
- * - `render`: the grid re-renders from the current rows, without recomputing them.
- * - `appearance`: attributes and CSS variables on the grid root change.
- * - `lazy`: read when it is used (an event, an edit, a menu); nothing to redo, or a
- *   targeted refresh in updateOptions.
- * - `initOnly`: read when the grid is created only.
- */
-export type OptionEffect =
-  | 'data'
-  | 'columns'
-  | 'recompute'
-  | 'render'
-  | 'appearance'
-  | 'lazy'
-  | 'initOnly';
-
-/**
- * The effect of every grid option (see OptionEffect). Exhaustive: a new GridOptions key
- * fails the typecheck until it is classified here. A `render` option needs nothing more:
- * updateOptions re-renders when one changes. A new `data`, `columns`, `recompute` or
- * `appearance` option also needs its handler in updateOptions, which applies it to the
- * controllers (often only when it matters, e.g. pivot options while pivoting). In
- * updateOptions `undefined` means the option goes back to its default.
- */
-export const OPTION_EFFECT = {
-  rowData: 'data',
-  getRowId: 'data',
-  pinnedTopRowData: 'data',
-  pinnedBottomRowData: 'data',
-  pinnedBottomSummary: 'data',
-
-  columnDefs: 'columns',
-  defaultColDef: 'columns',
-  columnTypes: 'columns',
-  rowSelection: 'columns',
-  masterDetail: 'columns',
-  rowNumbers: 'columns',
-  autoGroupColumn: 'columns',
-
-  rowModelType: 'recompute',
-  serverSideDatasource: 'recompute',
-  treeData: 'recompute',
-  getDataPath: 'recompute',
-  treeColumnId: 'recompute',
-  groupDefaultExpanded: 'recompute',
-  groupHideGroupedColumns: 'recompute',
-  isExternalFilterPresent: 'recompute',
-  doesExternalFilterPass: 'recompute',
-  pivotMode: 'recompute',
-  pivotRowTotals: 'recompute',
-  pivotMaxColumns: 'recompute',
-  quickFilterText: 'recompute',
-  searchSyntax: 'recompute',
-  // Numbers typed in the search read in the locale; cells show numbers in it
-  locale: 'recompute',
-  // The built-in texts are also cell text (booleanColumn labels, the blank group key), which
-  // the quick filter, find and grouping read
-  localeText: 'recompute',
-  findSearchValue: 'recompute',
-  pagination: 'recompute',
-  paginationPageSize: 'recompute',
-  responsivePinning: 'recompute',
-  fitColumns: 'recompute',
-  layout: 'recompute',
-  galleryLayout: 'recompute',
-  cardLayout: 'recompute',
-
-  getRowHeight: 'render',
-  getRowHref: 'render',
-  allowedUrlSchemes: 'render',
-  globalSearch: 'render',
-  columnChooser: 'render',
-  csvExport: 'render',
-  excelExport: 'render',
-  virtualization: 'render',
-  detailRowHeight: 'render',
-  detailCellRenderer: 'render',
-  isRowMaster: 'render',
-  expandOnRowClick: 'render',
-  noRowsMessage: 'render',
-  noMatchingRowsMessage: 'render',
-  paginationPageSizeSelector: 'render',
-  treeShowChildCount: 'render',
-  treeIndentPx: 'render',
-  treeExpandAllControl: 'render',
-  treeToggleLabel: 'render',
-  find: 'render',
-  rowGroupPanelShow: 'render',
-  pivotPanelShow: 'render',
-  filterPanel: 'render',
-  layoutToggle: 'render',
-  // Read while rendering: the drag grips are disabled while the order is not the rows' own,
-  // and the skeleton rows show while loading
-  rowDragManaged: 'render',
-  loadingSkeleton: 'render',
-
-  theme: 'appearance',
-  density: 'appearance',
-  loading: 'appearance',
-  rowHeight: 'appearance',
-  headerHeight: 'appearance',
-  ariaLabel: 'appearance',
-  heightMode: 'appearance',
-  maxHeight: 'appearance',
-  stickyHeader: 'appearance',
-
-  // getRowClass and rowClassRules refresh the row classes in place; plugins are synced;
-  // cellSelection re-renders when it is switched on or off (not for a new equal config)
-  getRowClass: 'lazy',
-  rowClassRules: 'lazy',
-  plugins: 'lazy',
-  asyncTransactionWaitMillis: 'lazy',
-  singleClickEdit: 'lazy',
-  cellEditors: 'lazy',
-  undoRedoCellEditing: 'lazy',
-  undoRedoCellEditingLimit: 'lazy',
-  cellSelection: 'lazy',
-  cellSelectionSummary: 'lazy',
-  columnMenuInsights: 'lazy',
-  truncatedTextTooltip: 'lazy',
-  copyHtml: 'lazy',
-  clipboardSanitizeFormulas: 'lazy',
-  contextMenu: 'lazy',
-  getContextMenuItems: 'lazy',
-  enableCellChangeFlash: 'lazy',
-  animateRows: 'lazy',
-  componentMountAdapter: 'lazy',
-  rowsNearEndThreshold: 'lazy',
-  onGridReady: 'lazy',
-  onRowClicked: 'lazy',
-  onCellClicked: 'lazy',
-  onRowDragEnd: 'lazy',
-  onCellContextMenu: 'lazy',
-  onCellValueChanged: 'lazy',
-  onSelectionChanged: 'lazy',
-  onSortChanged: 'lazy',
-  onFilterChanged: 'lazy',
-  onColumnResized: 'lazy',
-  onColumnMoved: 'lazy',
-  onColumnPinned: 'lazy',
-  onColumnVisibilityChanged: 'lazy',
-  onPaginationChanged: 'lazy',
-  onStateChanged: 'lazy',
-  onRowDetailToggled: 'lazy',
-  onTreeNodeToggled: 'lazy',
-  onTreeExpansionChanged: 'lazy',
-  onPivotChanged: 'lazy',
-  onFindChanged: 'lazy',
-  onCellSelectionChanged: 'lazy',
-  onModelUpdated: 'lazy',
-  onThemeChanged: 'lazy',
-  onLocaleTextChanged: 'lazy',
-  onRowsNearEnd: 'lazy',
-
-  initialState: 'initOnly',
-  initialSortModel: 'initOnly',
-  initialFilterModel: 'initOnly',
-} as const satisfies Record<keyof GridOptions, OptionEffect>;
-
-type OptionKey = keyof typeof OPTION_EFFECT;
-
-/** The options of one effect class, in table order. */
-function optionKeys<E extends OptionEffect>(
-  effect: E,
-): { [K in OptionKey]: (typeof OPTION_EFFECT)[K] extends E ? K : never }[OptionKey][] {
-  return (Object.keys(OPTION_EFFECT) as OptionKey[]).filter(
-    (key) => OPTION_EFFECT[key] === effect,
-  ) as never;
-}
-
-/** Options the renderer reads on every render: a change re-renders without recomputing. */
-const RENDER_OPTION_KEYS = optionKeys('render');
-
-/**
- * The `data` and `recompute` options that leave the text of every cell as it is: the pinned
- * rows (shown above and below the rows, never searched), the search input, the app's external
- * filter, paging and layout. They change which rows show, not what a row reads.
- */
-const KEEPS_CELL_TEXT: ReadonlySet<string> = new Set<OptionKey>([
-  'pinnedTopRowData',
-  'pinnedBottomRowData',
-  'pinnedBottomSummary',
-  'quickFilterText',
-  'findSearchValue',
-  'searchSyntax',
-  'isExternalFilterPresent',
-  'doesExternalFilterPass',
-  'groupDefaultExpanded',
-  'pagination',
-  'paginationPageSize',
-  'responsivePinning',
-  'fitColumns',
-  'layout',
-  'galleryLayout',
-  'cardLayout',
-]);
-
-/**
- * The config objects updateOptions compares by their contents, as their handlers do: a fresh
- * equal object (an inline prop) changes nothing. Other options compare by identity, so a new
- * rowData array of rows changed in place is still read again.
- */
-const COMPARED_BY_CONTENTS: ReadonlySet<string> = new Set<OptionKey>([
-  'defaultColDef',
-  'columnTypes',
-  'rowSelection',
-  'rowNumbers',
-  'autoGroupColumn',
-  'localeText',
-]);
-
-/**
- * Whether a new value of option `key` can change what cells read (data, columns, the locale
- * and its texts, grouping and pivoting), so each row's cached quick-filter text and the
- * columns' distinct values must be built again. `render`, `appearance` and `lazy` options
- * (row classes, theme, cellSelection, event handlers) never do.
- */
-function changesCellText(key: string, next: unknown, prev: unknown): boolean {
-  const effect: OptionEffect | undefined = (OPTION_EFFECT as Record<string, OptionEffect>)[key];
-  if (effect !== 'data' && effect !== 'columns' && effect !== 'recompute') return false;
-  if (KEEPS_CELL_TEXT.has(key) || Object.is(next, prev)) return false;
-  // false, null and undefined all mean "not set" (no selection, no row numbers)
-  if (COMPARED_BY_CONTENTS.has(key)) return !(!next && !prev) && !shallowEqual(next, prev);
-  return true;
-}
-
-/** Every option name, for the development-time check of unknown options. */
-const KNOWN_OPTION_KEYS: ReadonlySet<string> = new Set(Object.keys(OPTION_EFFECT));
-
-/** Kept here for code that imports it from the grid. */
+/** Kept here for code that imports them from the grid. */
 export { MAX_DIFFED_CHANGES } from './cell-diff.js';
+export { OPTION_EFFECT, type OptionEffect } from './update-options.js';
 
 function normalizeVirtualization(
   input?: boolean | VirtualizationConfig,
@@ -470,41 +223,54 @@ type ClosedApiResults<TData> = {
       : K]: () => ReturnType<GridApi<TData>[K]>;
 };
 
-export class StramienGridCore<TData = Record<string, unknown>> {
-  private options: GridOptions<TData>;
+export class StramienGridCore<TData = Record<string, unknown>> implements GridCoreInternals<TData> {
+  /** @internal */
+  options: GridOptions<TData>;
   private readonly eventBus = new EventBus<GridEventMap<TData>>();
   /** Columns picked from the data (no `columnDefs`), with their signature. */
-  /** `layout`, or the user's choice from `layoutToggle`. */
-  private layout: GridLayout = 'table';
+  /** @internal `layout`, or the user's choice from `layoutToggle`. */
+  layout: GridLayout = 'table';
   private inferredColumns: { signature: string; defs: ColumnDefItem<TData>[] } | null = null;
   /** Built-in text, with the `localeText` overrides. */
   private readonly t: Translate = createTranslator(() => this.options.localeText);
-  private readonly columnController = new ColumnController<TData>();
-  private readonly rowModel = new RowModel<TData>();
-  private readonly selectionController = new SelectionController<TData>();
-  private readonly undoRedoStack: UndoRedoStack;
-  /** The cell value pipeline and the undo/redo steps (constructed with the stack). */
-  private readonly edit: EditController<TData>;
+  /** @internal */
+  readonly columnController = new ColumnController<TData>();
+  /** @internal */
+  readonly rowModel = new RowModel<TData>();
+  /** @internal */
+  readonly selectionController = new SelectionController<TData>();
+  /** @internal */
+  readonly undoRedoStack: UndoRedoStack;
+  /** @internal The cell value pipeline and the undo/redo steps (constructed with the stack). */
+  readonly edit: EditController<TData>;
   /** The fill handle's fill (constructed with the cell value pipeline it writes through). */
   private readonly fill: FillController<TData>;
   /** Copy and paste (constructed with the cell value pipeline a paste writes through). */
   private readonly clipboard: ClipboardController<TData>;
-  private readonly renderer: DomRenderer<TData>;
+  /** @internal */
+  readonly renderer: DomRenderer<TData>;
 
   private sortModel: SortModelItem[] = [];
   private filterModel: FilterModel = {};
   /** The `source` of the sort, filter and column events fired now (see withSource). */
   private changeSource: GridEventSource = 'api';
-  private quickFilterText = '';
-  private theme: GridThemeMode = 'auto';
-  private density: GridDensity = 'default';
-  private loading = false;
-  private errorMessage: string | null = null;
+  /** @internal */
+  quickFilterText = '';
+  /** @internal */
+  theme: GridThemeMode = 'auto';
+  /** @internal */
+  density: GridDensity = 'default';
+  /** @internal */
+  loading = false;
+  /** @internal */
+  errorMessage: string | null = null;
   private expandedRowIds = new Set<string>();
   /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
   private unsafeRowHrefWarned = false;
-  private pinnedTopRows: TData[] = [];
-  private pinnedBottomRows: TData[] = [];
+  /** @internal */
+  pinnedTopRows: TData[] = [];
+  /** @internal */
+  pinnedBottomRows: TData[] = [];
   private destroyed = false;
   /** Set when `destroy()` has finished: from then on API calls other than reads are no-ops. */
   private apiClosed = false;
@@ -972,7 +738,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     validateColumnIds(ids, source, (colId) => this.columnController.getColumn(colId) !== undefined);
   }
 
-  private applyAppearance(): void {
+  /** @internal */
+  applyAppearance(): void {
     this.renderer.applyAppearance({
       theme: this.theme,
       density: this.density,
@@ -992,8 +759,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return this.options.isRowMaster ? this.options.isRowMaster(node.data, node) : true;
   }
 
-  /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
-  private isPivotActive(): boolean {
+  /** @internal Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
+  isPivotActive(): boolean {
     return this.pivot.isPivotActive();
   }
 
@@ -1013,7 +780,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Pivot
 
-  private readonly pivot = new PivotController<TData>(this.createPivotHost());
+  /** @internal */
+  readonly pivot = new PivotController<TData>(this.createPivotHost());
 
   /** @internal The pivot columns of the last build (null after destroy). */
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
@@ -1035,8 +803,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Row grouping and tree data
 
-  /** Row grouping, tree data and the automatic group column (after `pivot`, which it uses). */
-  private readonly hierarchy = new HierarchyController<TData>(this.createHierarchyHost());
+  /**
+   * @internal Row grouping, tree data and the automatic group column (after `pivot`, which it
+   * uses).
+   */
+  readonly hierarchy = new HierarchyController<TData>(this.createHierarchyHost());
 
   private createHierarchyHost(): HierarchyHost<TData> {
     return {
@@ -1053,7 +824,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Transactions
 
-  private readonly transactions = new TransactionQueue<TData>(this.createTransactionHost());
+  /** @internal */
+  readonly transactions = new TransactionQueue<TData>(this.createTransactionHost());
 
   private createTransactionHost(): TransactionHost<TData> {
     return {
@@ -1071,7 +843,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Find
 
-  private readonly find = new FindController<TData>(this.createFindHost());
+  /** @internal */
+  readonly find = new FindController<TData>(this.createFindHost());
 
   /** @internal The rows find last counted over (null after destroy). */
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
@@ -1108,7 +881,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Cell range and fill
 
-  private readonly cellRange = new CellRangeController<TData>(this.createCellRangeHost());
+  /** @internal */
+  readonly cellRange = new CellRangeController<TData>(this.createCellRangeHost());
 
   private createCellRangeHost(): CellRangeHost<TData> {
     return {
@@ -1179,7 +953,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Plugins
 
-  private readonly plugins = new PluginHostController<TData>(this.createPluginHostDeps());
+  /** @internal */
+  readonly plugins = new PluginHostController<TData>(this.createPluginHostDeps());
 
   private createPluginHostDeps(): PluginHostDeps<TData> {
     return {
@@ -1193,7 +968,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
   // ---------------------------------------------------------------- Server-side rows
 
-  private readonly serverSide = new ServerSideLoader<TData>(this.createServerSideHost());
+  /** @internal */
+  readonly serverSide = new ServerSideLoader<TData>(this.createServerSideHost());
 
   private createServerSideHost(): ServerSideHost<TData> {
     return {
@@ -1255,8 +1031,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     );
   }
 
-  /** Whether the last filtering applied the external filter. */
-  private externalFilterOn = false;
+  /** @internal Whether the last filtering applied the external filter. */
+  externalFilterOn = false;
 
   private applyExternalFilter(): void {
     const external = this.getExternalFilter();
@@ -1264,8 +1040,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.rowModel.setExternalFilter(external);
   }
 
-  /** The app's external filter while it says it is present, for the next filtering. */
-  private getExternalFilter(): ((node: RowNode<TData>) => boolean) | null {
+  /** @internal The app's external filter while it says it is present, for the next filtering. */
+  getExternalFilter(): ((node: RowNode<TData>) => boolean) | null {
     const { isExternalFilterPresent, doesExternalFilterPass } = this.options;
     // Server-side rows are filtered by the server
     if (this.rowModel.getMode() === 'serverSide') return null;
@@ -1393,11 +1169,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * listeners. A handler that throws is reported with `console.error` and the others still
    * run, so an app bug cannot cut the grid's own work short. While the constructor runs, events
    * other than `gridReady` are held and fire right after it.
+   * @internal
    */
-  private emit<K extends keyof GridEventMap<TData>>(
-    event: K,
-    payload: GridEventMap<TData>[K],
-  ): void {
+  emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void {
     if (this.constructing && event !== 'gridReady') {
       this.heldEvents.push(() => this.emit(event, payload));
       return;
@@ -1440,8 +1214,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /**
    * The page size to keep when pagination is configured again: the current one (from
    * initialState or picked by the user), unless `paginationPageSize` itself changed.
+   * @internal
    */
-  private currentPageSize(pageSizeOptionChanged = false): number {
+  currentPageSize(pageSizeOptionChanged = false): number {
     return pageSizeOptionChanged
       ? (this.options.paginationPageSize ?? 25)
       : this.rowModel.getPaginationState().pageSize;
@@ -1460,8 +1235,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * The column definitions in use: `columnDefs`, or columns picked from the data when it is
    * left out. Inferred columns keep their objects while the data has the same fields and
    * types, so the user's widths and order stay.
+   * @internal
    */
-  private resolveColumnDefs(): ColumnDefItem<TData>[] {
+  resolveColumnDefs(): ColumnDefItem<TData>[] {
     if (this.options.columnDefs !== undefined) {
       this.inferredColumns = null;
       return this.options.columnDefs;
@@ -1506,8 +1282,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return this.pendingPage !== undefined && this.rowModel.getTotalCount() > 0;
   }
 
-  /** Back to the first page, dropping a restored page that is still waiting for rows. */
-  private resetPage(): void {
+  /** @internal Back to the first page, dropping a restored page that is still waiting for rows. */
+  resetPage(): void {
     this.pendingPage = undefined;
     this.rowModel.resetPage();
   }
@@ -1517,8 +1293,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    * rows that stay displayed keep their DOM and mounted cell renderers and are only
    * re-indexed, unless the columns change on the way. Group rows are rebuilt, so their
    * changed aggregates are patched.
+   * @internal
    */
-  private recomputeAndRender(keepRows = false): void {
+  recomputeAndRender(keepRows = false): void {
     if (this.destroyed) return;
     const columnsChanged = this.syncInferredColumns();
     this.hierarchy.syncRowGroupState();
@@ -1622,10 +1399,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return pruned;
   }
 
-  private recomputeDataOnly(
-    cellChanges?: Map<string, CellChangePatch>,
-    bodyMode?: RenderBodyMode,
-  ): void {
+  /** @internal */
+  recomputeDataOnly(cellChanges?: Map<string, CellChangePatch>, bodyMode?: RenderBodyMode): void {
     if (this.destroyed) return;
     // New inferred columns, or the first rows for a restored page: everything re-renders
     if (this.syncInferredColumns() || this.hasPendingPageToApply()) {
@@ -1819,12 +1594,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.emit('modelUpdated', payload);
   }
 
-  private emitThemeChanged(theme: GridThemeMode): void {
+  /** @internal */
+  emitThemeChanged(theme: GridThemeMode): void {
     const payload = { api: this.api, theme };
     this.emit('themeChanged', payload);
   }
 
-  private emitLocaleTextChanged(): void {
+  /** @internal */
+  emitLocaleTextChanged(): void {
     const payload = { api: this.api, localeText: this.options.localeText };
     this.emit('localeTextChanged', payload);
   }
@@ -1918,361 +1695,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.recomputeAndRender();
       },
 
-      updateOptions: (partial: Partial<GridOptions<TData>>) => {
-        if (optionValidationEnabled()) {
-          validateGridOptions(partial, { ...this.options, ...partial }, KNOWN_OPTION_KEYS);
-        }
-        // Any option can change how cells read (formats, locale texts): the next transaction
-        // counts every find match again
-        this.find.invalidateCache();
-        // The options before this update (the merge below makes a new object). A key passed
-        // as undefined means "back to the default", but only when it was set before: an
-        // option that was never set must not undo what the api or the user changed.
-        const prev = this.options;
-        /** Whether `key` is passed and differs from its previous option value. */
-        const changed = <K extends keyof GridOptions<TData>>(
-          key: K,
-          same: (a: GridOptions<TData>[K], b: GridOptions<TData>[K]) => boolean = Object.is,
-        ): boolean => key in partial && !same(partial[key] as GridOptions<TData>[K], prev[key]);
-        /** Whether `key` is passed as undefined while it was set before. */
-        const unset = (key: keyof GridOptions<TData>): boolean =>
-          key in partial && partial[key] === undefined && prev[key] !== undefined;
-
-        // Locale, column types and the like change how cells read: search rows afresh. Options
-        // that do not (theme, row classes, cellSelection, event handlers, the search text) keep
-        // the cached text, as adapters pass every option whose identity changed on a re-render.
-        if (
-          (Object.keys(partial) as (keyof GridOptions<TData>)[]).some((key) =>
-            changesCellText(key, partial[key], prev[key]),
-          )
-        ) {
-          this.rowModel.quickFilterCache.clear();
-          this.rowModel.invalidateDistinctValues();
-        }
-
-        const prevRowData = prev.rowData;
-        const prevQuickFilter = this.quickFilterText;
-        const prevLocale = this.options.locale;
-        const prevTheme = this.theme;
-        const prevDensity = this.density;
-        const prevLoading = this.loading;
-        const prevRowModelType = this.rowModel.getMode();
-        const prevDatasource = this.serverSide.datasource;
-        // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
-        // switched in the grid; only a new value applies
-        const keepPivotMode =
-          'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(this.pivot.modeOption);
-        const currentPivotMode = this.options.pivotMode;
-        if ('pivotMode' in partial) this.pivot.modeOption = partial.pivotMode;
-        const prevSummaryStrip = this.cellRange.isSummaryEnabled();
-        const prevCellSelectionOn = Boolean(prev.cellSelection);
-        const prevCellRange = this.cellRange.getRange();
-
-        const prevSnapshot =
-          this.rowModel.getMode() === 'clientSide' &&
-          partial.rowData !== undefined &&
-          partial.rowData !== prevRowData
-            ? this.transactions.snapshotCells()
-            : null;
-
-        this.options = { ...this.options, ...partial };
-        if (keepPivotMode) this.options.pivotMode = currentPivotMode;
-        // cellSelection switched off drops the selected block, so switching it back on does
-        // not bring an old block back
-        const cellSelectionOn = Boolean(this.options.cellSelection);
-        const cellRangeCleared = !cellSelectionOn && this.cellRange.drop();
-        if ('getRowClass' in partial || 'rowClassRules' in partial) {
-          this.renderer.refreshRowClasses();
-        }
-        if (
-          'onRowsNearEnd' in partial ||
-          'rowsNearEndThreshold' in partial ||
-          'pagination' in partial
-        ) {
-          this.renderer.scheduleVisibleEndCheck();
-        }
-
-        let structuralChange = false;
-        let needsServerFetch = false;
-        let pinnedChanged = false;
-
-        if (changed('pinnedTopRowData')) {
-          this.pinnedTopRows = [...(partial.pinnedTopRowData ?? [])];
-          pinnedChanged = true;
-        }
-        if (changed('pinnedBottomRowData')) {
-          this.pinnedBottomRows = [...(partial.pinnedBottomRowData ?? [])];
-          pinnedChanged = true;
-        }
-        if (changed('pinnedBottomSummary', shallowEqual)) pinnedChanged = true;
-
-        if (changed('responsivePinning', shallowEqual)) {
-          if (this.columnController.setResponsivePinning(this.options.responsivePinning)) {
-            structuralChange = true;
-          }
-        }
-
-        if ('fitColumns' in partial && Boolean(partial.fitColumns) !== Boolean(prev.fitColumns)) {
-          this.columnController.setFitColumns(Boolean(partial.fitColumns));
-          this.columnController.applyFlexWidths(this.renderer.getColumnFitWidth());
-          structuralChange = true;
-        }
-
-        if (partial.undoRedoCellEditingLimit !== undefined) {
-          this.undoRedoStack.setLimit(partial.undoRedoCellEditingLimit);
-        } else if (unset('undoRedoCellEditingLimit')) {
-          this.undoRedoStack.setLimit(50);
-        }
-
-        const nextRowModelType = partial.rowModelType ?? 'clientSide';
-        if (
-          (partial.rowModelType !== undefined || unset('rowModelType')) &&
-          nextRowModelType !== prevRowModelType
-        ) {
-          // A response for the old row model must not replace the rows of the new one
-          this.serverSide.invalidateServerRequests();
-          this.rowModel.setMode(nextRowModelType);
-          this.selectionController.setRetainMissing(nextRowModelType === 'serverSide');
-          this.resetPage();
-          this.errorMessage = null;
-          structuralChange = true;
-          if (nextRowModelType === 'serverSide') {
-            needsServerFetch = true;
-          }
-        }
-
-        if (
-          (partial.serverSideDatasource !== undefined || unset('serverSideDatasource')) &&
-          (partial.serverSideDatasource ?? null) !== prevDatasource
-        ) {
-          this.serverSide.invalidateServerRequests();
-          this.serverSide.datasource = partial.serverSideDatasource ?? null;
-          this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.serverSide.isCursorSource(),
-            this.currentPageSize(changed('paginationPageSize')),
-          );
-          this.resetPage();
-          this.errorMessage = null;
-          if (this.rowModel.getMode() === 'serverSide' && this.serverSide.datasource) {
-            needsServerFetch = true;
-          }
-        }
-
-        // false and undefined both mean no selection
-        const selectionChanged = changed('rowSelection', (a, b) =>
-          !a && !b ? true : shallowEqual(a, b),
-        );
-        if (selectionChanged) {
-          this.selectionController.setConfig(normalizeSelectionConfig(this.options.rowSelection));
-        }
-
-        if (
-          (partial.columnDefs !== undefined && partial.columnDefs !== prev.columnDefs) ||
-          changed('defaultColDef', shallowEqual) ||
-          changed('columnTypes', shallowEqual) ||
-          selectionChanged ||
-          ('masterDetail' in partial &&
-            Boolean(partial.masterDetail) !== Boolean(prev.masterDetail)) ||
-          changed('rowNumbers', shallowEqual)
-        ) {
-          this.columnController.setRowNumbers(this.options.rowNumbers);
-          this.columnController.setColumnDefs(
-            this.resolveColumnDefs(),
-            this.options.defaultColDef,
-            this.selectionController.getConfig(),
-            Boolean(this.options.masterDetail),
-            this.options.columnTypes,
-          );
-          const w = this.renderer.getColumnFitWidth();
-          if (w > 0) this.columnController.setViewportWidth(w);
-          structuralChange = true;
-        }
-
-        if (
-          ('pagination' in partial && Boolean(partial.pagination) !== Boolean(prev.pagination)) ||
-          changed('paginationPageSize')
-        ) {
-          this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.serverSide.isCursorSource(),
-            this.currentPageSize(changed('paginationPageSize')),
-          );
-          structuralChange = true;
-          if (this.rowModel.getMode() === 'serverSide') {
-            needsServerFetch = true;
-          }
-        }
-
-        if (partial.layout !== undefined && partial.layout !== this.layout) {
-          this.layout = partial.layout;
-          structuralChange = true;
-        }
-        if ('galleryLayout' in partial || 'cardLayout' in partial) structuralChange = true;
-        if ('searchSyntax' in partial) {
-          const next = partial.searchSyntax !== false;
-          this.rowModel.setSearchSyntax(next);
-          if (this.quickFilterText.trim()) structuralChange = true;
-        }
-        // Numbers typed in the search read in the locale: filter again with the new one
-        if ('locale' in partial && partial.locale !== prevLocale) {
-          this.rowModel.setLocale(this.options.locale);
-          structuralChange = true;
-        }
-        // A new external filter function filters again while one is (or was) on, so React and
-        // Vue props that close over the app's state need no api.onFilterChanged(). Inline
-        // functions change on every render, so this is the cheap data-only pass that live
-        // updates use: it keeps open groups, an open editor and the scroll position.
-        let externalFilterChanged = false;
-        let queueFindValue: string | null = null;
-        if (
-          (changed('isExternalFilterPresent') || changed('doesExternalFilterPass')) &&
-          (this.externalFilterOn || this.getExternalFilter() !== null)
-        ) {
-          externalFilterChanged = true;
-        }
-        // Only a changed option: adapters pass every option on each update, and an unchanged
-        // one must not undo what was typed in the find box. Applied after the rest of the
-        // update, so the matches see the new rows and columns.
-        if (changed('findSearchValue')) {
-          queueFindValue = partial.findSearchValue ?? '';
-        }
-        if (
-          (partial.quickFilterText !== undefined || unset('quickFilterText')) &&
-          (partial.quickFilterText ?? '') !== prevQuickFilter
-        ) {
-          this.quickFilterText = partial.quickFilterText ?? '';
-          this.hierarchy.clearFilterCollapsed();
-          this.resetPage();
-          structuralChange = true;
-          if (this.rowModel.getMode() === 'serverSide') {
-            needsServerFetch = true;
-          }
-        }
-
-        if (
-          ('treeData' in partial && Boolean(partial.treeData) !== Boolean(prev.treeData)) ||
-          changed('groupDefaultExpanded')
-        ) {
-          this.hierarchy.resetExpansion();
-          structuralChange = true;
-        } else if (changed('getDataPath') || changed('treeColumnId')) {
-          if (this.hierarchy.isHierarchyActive()) {
-            structuralChange = true;
-          }
-        }
-        if (changed('treeColumnId') || changed('autoGroupColumn', shallowEqual)) {
-          this.hierarchy.syncAutoGroupConfig();
-          if (this.hierarchy.isRowGroupingActive()) structuralChange = true;
-        }
-
-        // treeData, the row model type and groupHideGroupedColumns decide whether row grouping
-        // applies and which columns it hides
-        if (this.hierarchy.syncRowGroupEnv()) structuralChange = true;
-        if (changed('groupHideGroupedColumns') && this.hierarchy.isRowGroupingActive()) {
-          structuralChange = true;
-        }
-        if (this.isPivotActive() && (changed('pivotRowTotals') || changed('pivotMaxColumns'))) {
-          structuralChange = true;
-        }
-
-        if (partial.theme !== undefined) this.theme = partial.theme;
-        else if (unset('theme')) this.theme = 'auto';
-        if (partial.density !== undefined) this.density = partial.density;
-        else if (unset('density')) this.density = 'default';
-        if (partial.loading !== undefined) this.loading = partial.loading;
-        else if (unset('loading')) this.loading = false;
-
-        const getRowIdChanged = changed('getRowId');
-        // Back to client-side rows: the row model takes the rows of the options again
-        const rowDataChanged =
-          this.rowModel.getMode() === 'clientSide' &&
-          ((partial.rowData !== undefined && partial.rowData !== prevRowData) ||
-            prevRowModelType !== 'clientSide' ||
-            getRowIdChanged);
-        if (rowDataChanged) {
-          if (partial.rowData !== undefined) {
-            this.transactions.clear();
-            this.serverSide.resetRowsNearEnd();
-            this.renderer.scheduleVisibleEndCheck();
-          }
-          // The history of server rows does not carry over to client-side rows
-          if (prevRowModelType !== 'clientSide') this.undoRedoStack.clear();
-          this.rowModel.setRowData(
-            this.options.rowData ?? [],
-            this.options.getRowId,
-            this.selectionController.getSelectedIds(),
-          );
-          // New rows (or new ids): keep only the steps whose cells still hold their value
-          this.edit.pruneEditHistory();
-        }
-
-        // The status strip below the rows and aria-multiselectable come and go with
-        // cellSelection(Summary); compared as flags, so a fresh cellSelection config object
-        // does not re-render everything
-        const renderOnlyChanged =
-          RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual)) ||
-          this.cellRange.isSummaryEnabled() !== prevSummaryStrip ||
-          cellSelectionOn !== prevCellSelectionOn;
-        const localeChanged = changed('localeText', shallowEqual);
-        // The toolbar and pagination are built once; rebuild them with the new text. The
-        // filter panel, its toolbar button and the layout buttons follow their options on
-        // every render, so filterPanel and layoutToggle need only the re-render.
-        if (localeChanged) this.renderer.resetStaticChrome();
-        // Cells show built-in texts too (booleanColumn labels, the blank group key): filter,
-        // group and count the find matches again on the new ones
-        if (localeChanged) structuralChange = true;
-
-        const rowSizingChanged = this.density !== prevDensity || changed('rowHeight');
-        const layoutChanged =
-          changed('heightMode') || changed('maxHeight') || changed('stickyHeader', shallowEqual);
-        if (
-          this.theme !== prevTheme ||
-          rowSizingChanged ||
-          layoutChanged ||
-          changed('headerHeight') ||
-          changed('ariaLabel') ||
-          localeChanged
-        ) {
-          this.applyAppearance();
-        }
-        // Another layout means another visible row range
-        if (layoutChanged && !structuralChange && !needsServerFetch) this.renderer.renderBody();
-
-        if (needsServerFetch) {
-          this.renderer.renderAll();
-          void this.serverSide.fetchServerSideRows();
-        } else if (structuralChange) {
-          this.recomputeAndRender();
-        } else {
-          if (rowDataChanged) {
-            const changes = prevSnapshot ? this.transactions.cellChanges(prevSnapshot) : undefined;
-            this.recomputeDataOnly(changes);
-          } else if (externalFilterChanged) {
-            this.recomputeDataOnly();
-          }
-          if (renderOnlyChanged) {
-            this.renderer.renderAll();
-          } else {
-            if (pinnedChanged && !rowDataChanged) this.renderer.renderPinnedRows();
-            // The virtual window depends on the row height, so re-window the body
-            if (rowSizingChanged && !rowDataChanged) this.renderer.renderBody();
-          }
-          if (this.loading !== prevLoading) {
-            this.renderer.setLoadingState(this.loading);
-          }
-        }
-
-        // The drawn block and its fill handle follow the new cellSelection config
-        if (changed('cellSelection')) this.renderer.syncCellRange();
-        if (this.theme !== prevTheme) this.emitThemeChanged(this.theme);
-        if (localeChanged) this.emitLocaleTextChanged();
-        if (cellRangeCleared && prevCellRange) {
-          this.emit('cellSelectionChanged', { api: this.api, range: null });
-        }
-        if ('plugins' in partial) {
-          this.plugins.syncOptionPlugins(partial.plugins ?? []);
-        }
-        if (queueFindValue !== null) this.find.setQuery(queueFindValue);
-      },
+      updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
 
       getRowNode: (id: string) => this.rowModel.getNodeById(id),
       getDisplayedRows: () => [...this.rowModel.getDisplayedNodes()],
