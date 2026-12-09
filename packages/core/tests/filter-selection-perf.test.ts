@@ -455,3 +455,188 @@ describe('row selection touches only the affected rows (C91)', () => {
     expect(changed).not.toHaveBeenCalled();
   });
 });
+
+describe('selection cost per click at 100k rows (S02b)', () => {
+  // A click at 100k rows used to scan every row several times (the header checkbox counts,
+  // a Map of all displayed rows, getSelectedNodes for the event, the shift-click filter):
+  // about 20 ms in jsdom. Now it touches the clicked rows and the rendered rows: under 0.5 ms.
+  // The budget leaves room for slower machines; the isRowSelectable count is the exact guard.
+  const CLICK_BUDGET_MS = 5;
+
+  function bigGrid(onSelectionChanged?: (e: unknown) => void) {
+    const isRowSelectable = vi.fn(() => true);
+    const ctx = setup({
+      rowData: makeRows(100_000),
+      rowSelection: { mode: 'multiple', isRowSelectable },
+      onSelectionChanged,
+    });
+    const rowBox = (id: string) =>
+      ctx.el.querySelector<HTMLInputElement>(`.st-row[data-st-row-id="${id}"] .st-checkbox`)!;
+    const header = () => ctx.el.querySelector<HTMLInputElement>('.st-header-root .st-checkbox')!;
+    return { ...ctx, isRowSelectable, rowBox, header };
+  }
+
+  it('row clicks and shift-clicks stay within a time budget and do not scan every row', () => {
+    const { api, rowBox, header, isRowSelectable } = bigGrid();
+    // The first header state after a recompute counts the scope once
+    rowBox('0').click();
+    rowBox('0').click();
+    isRowSelectable.mockClear();
+
+    // Ten clicks, then a shift-click that selects the ten rows after them
+    const clicks = 10;
+    const boxes = Array.from({ length: clicks }, (_, i) => rowBox(String(i + 1)));
+    const rangeEnd = rowBox('20');
+    const start = performance.now();
+    for (const box of boxes) box.click();
+    rangeEnd.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    const perClick = (performance.now() - start) / (clicks + 1);
+
+    expect(api.getSelectedRows().map((r) => r.id)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i + 1),
+    );
+    expect(header().indeterminate).toBe(true);
+    expect(isRowSelectable.mock.calls.length).toBeLessThan(1000);
+    expect(perClick).toBeLessThan(CLICK_BUDGET_MS);
+  });
+
+  it('the selectionChanged payload still lists the selected rows in row order', () => {
+    const events: number[][] = [];
+    const grid = bigGrid((e?: unknown) => {
+      events.push((e as { selectedRows: Row[] }).selectedRows.map((r) => r.id));
+    });
+    grid.rowBox('5').click();
+    grid.rowBox('2').click();
+    grid.rowBox('5').click();
+    expect(events).toEqual([[5], [2, 5], [2]]);
+    grid.header().dispatchEvent(new Event('change'));
+    expect(events.at(-1)).toHaveLength(100_000);
+    expect(grid.header().checked).toBe(true);
+    grid.header().dispatchEvent(new Event('change'));
+    expect(events.at(-1)).toEqual([]);
+    expect(grid.header().checked).toBe(false);
+    expect(grid.header().indeterminate).toBe(false);
+  });
+  describe('the header checkbox counts follow the scope', () => {
+    function grid(options: Partial<GridOptions<Row>> = {}) {
+      const ctx = setup({ rowData: makeRows(10), rowSelection: 'multiple', ...options });
+      const header = () => ctx.el.querySelector<HTMLInputElement>('.st-header-root .st-checkbox')!;
+      const state = () =>
+        header().indeterminate ? 'indeterminate' : header().checked ? 'checked' : 'unchecked';
+      return { ...ctx, header, state };
+    }
+
+    it('after a filter change', () => {
+      const { api, state } = grid();
+      api.selectRow('1');
+      expect(state()).toBe('indeterminate');
+      api.setQuickFilter('name 1');
+      // name 1 only: the one row in the filtered scope is selected
+      expect(state()).toBe('checked');
+      api.selectRow('3');
+      expect(state()).toBe('checked');
+      api.setQuickFilter('');
+      expect(state()).toBe('indeterminate');
+      api.selectRow('1', false);
+      api.selectRow('3', false);
+      expect(state()).toBe('unchecked');
+    });
+
+    it('after a page change with selectAll: currentPage', () => {
+      const { api, state, header } = grid({
+        pagination: true,
+        paginationPageSize: 4,
+        rowSelection: { mode: 'multiple', selectAll: 'currentPage' },
+      });
+      header().dispatchEvent(new Event('change'));
+      expect(api.getSelectedRows().map((r) => r.id)).toEqual([0, 1, 2, 3]);
+      expect(state()).toBe('checked');
+      api.goToPage(1);
+      expect(state()).toBe('unchecked');
+      api.selectRow('5');
+      expect(state()).toBe('indeterminate');
+      api.goToPage(0);
+      expect(state()).toBe('checked');
+    });
+
+    it('after a transaction removes a selected row', () => {
+      const { api, state } = grid({ rowData: makeRows(3) });
+      api.selectRow('0');
+      api.selectRow('1');
+      expect(state()).toBe('indeterminate');
+      api.applyTransaction({ remove: [{ id: 2, name: 'name 2', city: 'city 2' }] });
+      expect(state()).toBe('checked');
+      api.applyTransaction({ remove: [{ id: 1, name: 'name 1', city: 'city 1' }] });
+      expect(state()).toBe('checked');
+      expect(api.getSelectedRows().map((r) => r.id)).toEqual([0]);
+    });
+
+    it('with rows that cannot be selected, and after refreshCells', () => {
+      const { api, state, header } = grid({
+        rowData: makeRows(4),
+        rowSelection: { mode: 'multiple', isRowSelectable: (n) => n.data.name !== 'locked' },
+      });
+      api.getRowNode('3')!.data.name = 'locked';
+      api.refreshCells();
+      header().dispatchEvent(new Event('change'));
+      expect(api.getSelectedRows().map((r) => r.id)).toEqual([0, 1, 2]);
+      expect(state()).toBe('checked');
+      // Row 3 can be selected again: the scope has four selectable rows, three selected
+      api.getRowNode('3')!.data.name = 'name 3';
+      api.refreshCells();
+      api.selectRow('0', false);
+      expect(state()).toBe('indeterminate');
+      api.selectRow('0');
+      api.selectRow('3');
+      expect(state()).toBe('checked');
+    });
+
+    it('with selectAll: all, after a transaction update and a cell edit', () => {
+      // The scope is every row: an update or an edit keeps the row model's array, so the
+      // recompute it runs must count the scope again
+      const { api, el, state } = grid({
+        rowData: makeRows(4),
+        columnDefs: [{ field: 'name', editable: true }, { field: 'city' }],
+        rowSelection: {
+          mode: 'multiple',
+          selectAll: 'all',
+          isRowSelectable: (n) => n.data.name !== 'locked',
+        },
+      });
+      api.selectRow('0');
+      api.selectRow('1');
+      expect(state()).toBe('indeterminate');
+
+      api.applyTransaction({ update: [{ id: 3, name: 'locked', city: 'c' }] });
+      api.selectRow('0', false);
+      api.selectRow('0');
+      expect(state()).toBe('indeterminate');
+
+      api.startEditingCell({ rowId: '2', colId: 'name' });
+      const input = el.querySelector<HTMLInputElement>(
+        '.st-row[data-st-row-id="2"] [data-st-col-id="name"] input',
+      )!;
+      input.value = 'locked';
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(api.getRowNode('2')!.data.name).toBe('locked');
+      api.selectRow('0', false);
+      api.selectRow('0');
+      expect(state()).toBe('checked');
+    });
+
+    it('a shift-click range over tree group rows selects the data rows between', () => {
+      const { api, el } = grid({
+        treeData: true,
+        getDataPath: (d) => [d.id < 3 ? 'a' : 'b', d.name],
+        groupDefaultExpanded: -1,
+        rowData: makeRows(6),
+      });
+      const box = (id: string) =>
+        el.querySelector<HTMLInputElement>(`.st-row[data-st-row-id="${id}"] .st-checkbox`)!;
+      box('1').click();
+      box('4').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+      expect(api.getSelectedRows().map((r) => r.id)).toEqual([1, 2, 3, 4]);
+      expect(api.getDisplayedRows().filter((n) => n.isGroupRow && n.selected)).toEqual([]);
+    });
+  });
+});

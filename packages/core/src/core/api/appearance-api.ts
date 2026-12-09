@@ -33,6 +33,7 @@ export type AppearanceApiHost<TData> = Pick<
   | 'rowModel'
   | 'renderer'
   | 'find'
+  | 'selectionController'
   | 'applyAppearance'
   | 'emitThemeChanged'
 >;
@@ -90,6 +91,8 @@ export function appearanceApi<TData>(
       host.rowModel.invalidateDistinctValues();
       // The cells read something the grid does not see: cached find counts are stale
       host.find.invalidateCache();
+      // What isRowSelectable reads may have changed: the header checkbox counts again
+      host.selectionController.invalidateScope();
       host.renderer.refreshCells(
         params?.rowIds ? new Set(params.rowIds.map(String)) : undefined,
         params?.columns ? new Set(params.columns) : undefined,

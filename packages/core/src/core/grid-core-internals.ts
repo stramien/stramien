@@ -22,7 +22,10 @@ import type {
   PinnedRenderRow,
   RenderBodyMode,
 } from '../renderer/dom-renderer.js';
-import type { SelectionController } from '../selection/selection-controller.js';
+import type {
+  HeaderCheckboxState,
+  SelectionController,
+} from '../selection/selection-controller.js';
 import type { EventBus } from '../state/event-bus.js';
 import type { CellRangeController } from './cell-range-controller.js';
 import type { ClipboardController } from './clipboard-controller.js';
@@ -187,6 +190,8 @@ export interface GridCoreInternals<TData> {
   resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[];
   /** The rows the header checkbox selects (`selectAll` scope). */
   getSelectionScopeNodes(): RowNode<TData>[];
+  /** The header checkbox state of the `selectAll` scope, from the kept counts. */
+  headerCheckboxState(): HeaderCheckboxState;
   handleRowClick(node: RowNode<TData>, event: MouseEvent): void;
   handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void;
   handleToggleHeaderCheckbox(): void;

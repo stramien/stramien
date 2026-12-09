@@ -64,11 +64,11 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'filterModel'
   | 'filterPanelColumns'
   | 'find'
-  | 'getSelectionScopeNodes'
   | 'handleRowClick'
   | 'handleRowDragEnd'
   | 'handleToggleHeaderCheckbox'
   | 'handleToggleRowSelection'
+  | 'headerCheckboxState'
   | 'hierarchy'
   | 'isMasterRow'
   | 'layout'
@@ -205,8 +205,7 @@ export function buildRendererCallbacks<TData>(
     hasExpandedRows: () => host.expandedRowIds.size > 0,
     onToggleRowExpanded: (rowId) => host.api.toggleRowExpanded(rowId),
     getSelectionConfig: () => host.selectionController.getConfig(),
-    getHeaderCheckboxState: () =>
-      host.selectionController.getHeaderCheckboxState(host.getSelectionScopeNodes()),
+    getHeaderCheckboxState: () => host.headerCheckboxState(),
     getPaginationState: () => host.rowModel.getPaginationState(),
     getPageSizeSelector: () =>
       host.options.paginationPageSizeSelector !== undefined

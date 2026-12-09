@@ -10,6 +10,7 @@ import type {
   GridOptions,
   GridThemeMode,
   RowNode,
+  SelectionChangedEvent,
   SortModelItem,
 } from '../api/types.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
@@ -28,6 +29,7 @@ import {
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
 import {
+  type HeaderCheckboxState,
   normalizeSelectionConfig,
   SelectionController,
 } from '../selection/selection-controller.js';
@@ -881,6 +883,26 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   }
 
   /**
+   * The header checkbox state of the `selectAll` scope, from the counts the selection
+   * controller keeps: the scope's rows are listed again only after they changed.
+   * @internal
+   */
+  headerCheckboxState(): HeaderCheckboxState {
+    const scope = this.selectionController.getConfig()?.selectAll ?? 'filtered';
+    // The row model replaces these arrays whenever their rows change
+    const scopeKey =
+      scope === 'all'
+        ? this.rowModel.getAllNodes()
+        : scope === 'currentPage'
+          ? this.rowModel.getDisplayedNodes()
+          : this.rowModel.getRealFilteredNodes();
+    return this.selectionController.getHeaderCheckboxState(
+      () => this.getSelectionScopeNodes(),
+      scopeKey,
+    );
+  }
+
+  /**
    * The column definitions in use: `columnDefs`, or columns picked from the data when it is
    * left out. Inferred columns keep their objects while the data has the same fields and
    * types, so the user's widths and order stay.
@@ -1124,10 +1146,11 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     // The model's current node for the row: group and pinned rows are not selectable
     const node = clicked.isGroupRow ? undefined : this.rowModel.getNodeById(clicked.id);
     if (!node || node.isGroupRow) return;
+    // selectRangeTo skips the group rows between the ends
     const changed = shiftKey
       ? this.selectionController.selectRangeTo(
           node,
-          this.rowModel.getDisplayedNodes().filter((n) => !n.isGroupRow),
+          this.rowModel.getDisplayedNodes(),
           this.rowModel.getAllNodes(),
         )
       : this.selectionController.selectRow(node, this.rowModel.getAllNodes());
@@ -1140,8 +1163,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
 
   /** @internal */
   handleToggleHeaderCheckbox(): void {
+    const state = this.headerCheckboxState();
     const scopeNodes = this.getSelectionScopeNodes();
-    const state = this.selectionController.getHeaderCheckboxState(scopeNodes);
     const changed =
       state === 'checked'
         ? this.selectionController.deselectNodes(scopeNodes, this.rowModel.getAllNodes())
@@ -1173,12 +1196,31 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
 
   /** @internal */
   emitSelectionChanged(): void {
-    const selectedNodes = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
-    const payload = {
+    // The selected rows are listed when a listener first reads them, not on every click:
+    // at 100k rows that is a scan of every row, and adapters listen whether or not the app
+    // does. Held events (see emit) fire after the constructor: they are listed now.
+    const allNodes = this.rowModel.getAllNodes();
+    let selectedNodes: RowNode<TData>[] | undefined;
+    let selectedRows: TData[] | undefined;
+    const nodes = (): RowNode<TData>[] =>
+      (selectedNodes ??= this.selectionController.getSelectedNodes(allNodes));
+    const payload: SelectionChangedEvent<TData> = {
       api: this.api,
-      selectedNodes,
-      selectedRows: selectedNodes.map((n) => n.data),
+      get selectedNodes() {
+        return nodes();
+      },
+      set selectedNodes(value) {
+        selectedNodes = value;
+      },
+      get selectedRows() {
+        selectedRows ??= nodes().map((n) => n.data);
+        return selectedRows;
+      },
+      set selectedRows(value) {
+        selectedRows = value;
+      },
     };
+    if (this.constructing) nodes();
     this.emit('selectionChanged', payload);
   }
 

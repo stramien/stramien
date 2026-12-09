@@ -30,6 +30,8 @@ export class SelectionController<TData = Record<string, unknown>> {
   private config: RowSelectionConfig<TData> | null = null;
   private selectedIds = new Set<string>();
   private lastAnchorId: string | null = null;
+  /** The node of `lastAnchorId` when it became the anchor: its `rowIndex` (see selectRangeTo). */
+  private lastAnchorNode: RowNode<TData> | null = null;
   /**
    * When true (server-side row model), selected ids that are not part of the currently
    * loaded rows are kept, together with the last node seen for them, instead of being pruned.
@@ -41,18 +43,27 @@ export class SelectionController<TData = Record<string, unknown>> {
    * affects (filled by `syncNodes`, kept up to date by the targeted updates).
    */
   private readonly flaggedNodes = new Map<string, RowNode<TData>>();
+  /**
+   * The header checkbox counts of the select-all scope: the ids of its selectable rows and
+   * how many of them are selected, for the scope rows identified by `key`. Each selection
+   * change keeps `selected` up to date, so a click does not count the scope again; null until
+   * the next read after the scope's rows may have changed (see getHeaderCheckboxState).
+   */
+  private scope: { key: unknown; ids: Set<string>; selected: number } | null = null;
 
   setConfig(config: RowSelectionConfig<TData> | null): void {
     this.config = config;
+    // Another mode, select-all scope or isRowSelectable
+    this.invalidateScope();
     if (!config) {
-      this.selectedIds.clear();
+      this.clearSelected();
       this.retainedNodes.clear();
-      this.lastAnchorId = null;
+      this.setAnchor(null);
       this.unflagDeselected();
     } else if (config.mode === 'single' && this.selectedIds.size > 1) {
       const first = this.selectedIds.values().next().value;
-      this.selectedIds.clear();
-      if (first !== undefined) this.selectedIds.add(first);
+      this.clearSelected();
+      if (first !== undefined) this.addSelected(first);
       this.pruneRetained();
       this.unflagDeselected();
     }
@@ -62,6 +73,38 @@ export class SelectionController<TData = Record<string, unknown>> {
   setRetainMissing(retain: boolean): void {
     this.retainMissing = retain;
     if (!retain) this.retainedNodes.clear();
+  }
+
+  /** Adds an id that is not selected yet, counting it for the header checkbox. */
+  private addSelected(id: string): void {
+    this.selectedIds.add(id);
+    if (this.scope?.ids.has(id)) this.scope.selected++;
+  }
+
+  /** Removes a selected id, uncounting it for the header checkbox; false if it was not selected. */
+  private removeSelected(id: string): boolean {
+    if (!this.selectedIds.delete(id)) return false;
+    if (this.scope?.ids.has(id)) this.scope.selected--;
+    return true;
+  }
+
+  private clearSelected(): void {
+    this.selectedIds.clear();
+    if (this.scope) this.scope.selected = 0;
+  }
+
+  private setAnchor(node: RowNode<TData> | null): void {
+    this.lastAnchorId = node ? node.id : null;
+    this.lastAnchorNode = node;
+  }
+
+  /**
+   * Forgets the header checkbox counts, so the next getHeaderCheckboxState counts the scope
+   * again: for a change the scope key does not show, such as rows changed in place that
+   * `isRowSelectable` reads.
+   */
+  invalidateScope(): void {
+    this.scope = null;
   }
 
   private pruneRetained(): void {
@@ -88,6 +131,8 @@ export class SelectionController<TData = Record<string, unknown>> {
    * (unless missing rows are retained). Returns true when selected ids were dropped.
    */
   syncNodes(allNodes: RowNode<TData>[]): boolean {
+    // A recompute: the scope's rows, and what isRowSelectable reads, may have changed
+    this.invalidateScope();
     const validIds = new Set<string>();
     this.flaggedNodes.clear();
     for (const node of allNodes) {
@@ -105,7 +150,7 @@ export class SelectionController<TData = Record<string, unknown>> {
     let pruned = false;
     for (const id of [...this.selectedIds]) {
       if (!validIds.has(id)) {
-        this.selectedIds.delete(id);
+        this.removeSelected(id);
         pruned = true;
       }
     }
@@ -155,25 +200,30 @@ export class SelectionController<TData = Record<string, unknown>> {
         // A selected row the controller has no node for: fall back to rewriting them all
         else if (!this.retainMissing) fullSync = true;
       }
-      this.selectedIds.clear();
+      this.clearSelected();
       if (target) {
-        this.selectedIds.add(node.id);
+        this.addSelected(node.id);
       }
     } else {
       if (target) {
-        this.selectedIds.add(node.id);
+        this.addSelected(node.id);
       } else {
-        this.selectedIds.delete(node.id);
+        this.removeSelected(node.id);
       }
     }
 
-    this.lastAnchorId = node.id;
+    this.setAnchor(node);
     this.pruneRetained();
     this.flag(node, target);
     if (fullSync) this.syncNodes(allNodes);
     return true;
   }
 
+  /**
+   * Shift-click: selects the rows from the anchor (the row last selected or deselected with
+   * selectRow) to `targetNode`, in `displayedNodes` order. Group rows in `displayedNodes` are
+   * skipped. Both ends are found by their `rowIndex`, so a click does not scan every row.
+   */
   selectRangeTo(
     targetNode: RowNode<TData>,
     displayedNodes: RowNode<TData>[],
@@ -186,8 +236,8 @@ export class SelectionController<TData = Record<string, unknown>> {
       return this.selectRow(targetNode, allNodes, true);
     }
 
-    const anchorIdx = displayedNodes.findIndex((n) => n.id === this.lastAnchorId);
-    const targetIdx = displayedNodes.findIndex((n) => n.id === targetNode.id);
+    const anchorIdx = displayedIndexOf(this.lastAnchorId, this.lastAnchorNode, displayedNodes);
+    const targetIdx = displayedIndexOf(targetNode.id, targetNode, displayedNodes);
     if (anchorIdx === -1 || targetIdx === -1) {
       return this.selectRow(targetNode, allNodes, true);
     }
@@ -198,8 +248,9 @@ export class SelectionController<TData = Record<string, unknown>> {
 
     for (let i = lo; i <= hi; i++) {
       const node = displayedNodes[i]!;
+      if (node.isGroupRow) continue;
       if (this.isSelectable(node) && !this.selectedIds.has(node.id)) {
-        this.selectedIds.add(node.id);
+        this.addSelected(node.id);
         this.flag(node, true);
         changed = true;
       }
@@ -213,7 +264,7 @@ export class SelectionController<TData = Record<string, unknown>> {
     let changed = false;
     for (const node of targetNodes) {
       if (this.isSelectable(node) && !this.selectedIds.has(node.id)) {
-        this.selectedIds.add(node.id);
+        this.addSelected(node.id);
         this.flag(node, true);
         changed = true;
       }
@@ -226,7 +277,7 @@ export class SelectionController<TData = Record<string, unknown>> {
     if (!this.config) return false;
     let changed = false;
     for (const node of targetNodes) {
-      if (this.selectedIds.delete(node.id)) {
+      if (this.removeSelected(node.id)) {
         changed = true;
         this.flag(node, false);
       }
@@ -257,9 +308,9 @@ export class SelectionController<TData = Record<string, unknown>> {
       }
     }
     if (same) return false;
-    this.selectedIds.clear();
-    for (const id of next) this.selectedIds.add(id);
-    this.lastAnchorId = null;
+    this.clearSelected();
+    for (const id of next) this.addSelected(id);
+    this.setAnchor(null);
     this.pruneRetained();
     this.syncNodes(allNodes);
     return true;
@@ -267,22 +318,42 @@ export class SelectionController<TData = Record<string, unknown>> {
 
   deselectAll(allNodes: RowNode<TData>[]): boolean {
     if (this.selectedIds.size === 0) return false;
-    this.selectedIds.clear();
+    this.clearSelected();
     this.retainedNodes.clear();
-    this.lastAnchorId = null;
+    this.setAnchor(null);
     this.syncNodes(allNodes);
     return true;
   }
 
-  getHeaderCheckboxState(scopeNodes: RowNode<TData>[]): HeaderCheckboxState {
-    const selectable = scopeNodes.filter((n) => this.isSelectable(n));
-    if (selectable.length === 0) return 'unchecked';
-    let selectedCount = 0;
-    for (const node of selectable) {
-      if (this.selectedIds.has(node.id)) selectedCount++;
+  /**
+   * The header checkbox state of the select-all scope. `scopeNodes` gives the scope's rows (a
+   * function, so they are listed only when needed) and `scopeKey` identifies them: the row
+   * model's array they come from, which is replaced whenever its rows change; an array passed
+   * as `scopeNodes` is its own key. The scope is counted once per key: after that the counts
+   * the selection changes keep are read, until `syncNodes` (a recompute), a new config or
+   * `invalidateScope`.
+   */
+  getHeaderCheckboxState(
+    scopeNodes: readonly RowNode<TData>[] | (() => readonly RowNode<TData>[]),
+    scopeKey?: object,
+  ): HeaderCheckboxState {
+    const key = scopeKey ?? scopeNodes;
+    let scope = this.scope;
+    if (!scope || scope.key !== key) {
+      const nodes = typeof scopeNodes === 'function' ? scopeNodes() : scopeNodes;
+      const ids = new Set<string>();
+      for (const node of nodes) {
+        if (this.isSelectable(node)) ids.add(node.id);
+      }
+      let selected = 0;
+      for (const id of ids) {
+        if (this.selectedIds.has(id)) selected++;
+      }
+      scope = { key, ids, selected };
+      this.scope = scope;
     }
-    if (selectedCount === 0) return 'unchecked';
-    if (selectedCount === selectable.length) return 'checked';
+    if (scope.ids.size === 0 || scope.selected === 0) return 'unchecked';
+    if (scope.selected === scope.ids.size) return 'checked';
     return 'indeterminate';
   }
 
@@ -297,4 +368,22 @@ export class SelectionController<TData = Record<string, unknown>> {
     }
     return out;
   }
+}
+
+/**
+ * Where row `id` is among `displayedNodes`, group rows left out: its node's `rowIndex` when
+ * the row is there, else found by a scan (-1 when it is not displayed).
+ */
+function displayedIndexOf<TData>(
+  id: string | null,
+  node: RowNode<TData> | null,
+  displayedNodes: readonly RowNode<TData>[],
+): number {
+  if (id === null) return -1;
+  const hint = node?.rowIndex;
+  if (hint !== undefined && hint >= 0) {
+    const at = displayedNodes[hint];
+    if (at && at.id === id && !at.isGroupRow) return hint;
+  }
+  return displayedNodes.findIndex((n) => n.id === id && !n.isGroupRow);
 }

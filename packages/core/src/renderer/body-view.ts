@@ -465,24 +465,30 @@ export class BodyView<TData> {
    */
   updateSelectionVisuals(): void {
     const rows = this.deps.getDisplayedRows();
-    const byId = new Map<string, boolean>();
-    for (const node of rows) {
-      byId.set(node.id, node.selected);
-    }
-    for (const rowEl of this.deps.bodyViewportEl.querySelectorAll<HTMLElement>(
-      '.st-row[data-st-row-id]',
-    )) {
-      // A grid nested in a detail panel keeps its own selection
-      if (!this.ctx.ownsCell(rowEl)) continue;
-      const id = rowEl.dataset.stRowId!;
-      const selected = byId.get(id) ?? false;
-      rowEl.classList.toggle('st-row-selected', selected);
-      if (rowEl.getAttribute('role') === 'row') {
-        this.syncRowAriaSelected(rowEl, selected);
+    // Only the rendered rows (the pool holds this grid's rows, not those of a grid nested in
+    // a detail panel), each read from its displayed node: no lookup of every displayed row
+    let byId: Map<string, boolean> | null = null;
+    for (const entry of this.rowPool.values()) {
+      const node = rows[entry.rowIdx];
+      let selected: boolean;
+      if (node && node.id === entry.rowId) {
+        selected = node.selected;
+      } else {
+        if (!byId) {
+          byId = new Map<string, boolean>();
+          for (const row of rows) byId.set(row.id, row.selected);
+        }
+        selected = byId.get(entry.rowId) ?? false;
       }
-      const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
-      if (cb && cb.checked !== selected) {
-        cb.checked = selected;
+      for (const rowEl of entry.linkedRows) {
+        rowEl.classList.toggle('st-row-selected', selected);
+        if (rowEl.getAttribute('role') === 'row') {
+          this.syncRowAriaSelected(rowEl, selected);
+        }
+        const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
+        if (cb && cb.checked !== selected) {
+          cb.checked = selected;
+        }
       }
     }
   }
