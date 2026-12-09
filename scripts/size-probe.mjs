@@ -79,6 +79,7 @@ export const OPT_IN_MARKERS = {
   __st_pivot_count__: 'pivotModule',
   'st-group-bar-zone': 'groupBarModule',
   'st-fill-handle-cell': 'fillHandleModule',
+  'st-context-menu': 'contextMenuModule',
 };
 
 /**

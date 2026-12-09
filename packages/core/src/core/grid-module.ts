@@ -1,7 +1,14 @@
 import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
-import type { ContextMenuBuiltInItem, GridApi, GridOptions, RowNode } from '../api/types.js';
-import type { ContextMenuBuiltIn } from '../renderer/context-menu-view.js';
+import type {
+  ContextMenuBuiltInItem,
+  GridApi,
+  GridOptions,
+  ResolvedColDef,
+  RowNode,
+} from '../api/types.js';
 import type { ExportControl, ExportStatusPort } from '../renderer/export-controls.js';
+import type { HeaderControlRole } from '../renderer/header-controls.js';
+import type { HeaderMenuSlot } from '../renderer/header-view.js';
 import {
   type KeyHandler,
   type NavSelection,
@@ -9,9 +16,10 @@ import {
 } from '../renderer/keyboard-controller.js';
 import type { PopoverHost } from '../renderer/popover-host.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
-import type { ToolbarSlot } from '../renderer/toolbar-view.js';
+import type { ColumnChooserSlot, ToolbarSlot } from '../renderer/toolbar-view.js';
 import type { CellRangePort } from './cell-range-port.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
+import type { PluginHostController } from './plugin-host.js';
 
 /**
  * The internal module system that makes optional features opt-in (finding C77).
@@ -34,6 +42,17 @@ import type { GridCoreInternals } from './grid-core-internals.js';
 export type OptionKey = keyof GridOptions<unknown>;
 
 /**
+ * A built-in context menu item that a module renders (the Excel export's `'exportExcel'`, see
+ * RendererFeature.contextMenuBuiltIns). Without the module the menu leaves the item out.
+ */
+export interface ContextMenuBuiltIn {
+  /** The item's text, read each time the menu opens. */
+  label(): string;
+  /** Runs the item; the menu has closed. */
+  run(): void;
+}
+
+/**
  * What a module's core half may use of the grid core. The core passes itself, so the members
  * are live: `options` is the current options object after an `updateOptions`. The core half is
  * set up before the api is built, so read `api` when a hook runs, not during setup. `exporter`
@@ -43,7 +62,11 @@ export type OptionKey = keyof GridOptions<unknown>;
  * `renderer` draws a change of the cell range and announces it; `clipboard` pastes and `edit`
  * writes cell values (one undo step each). `cellRange` is the selected block of cells that a
  * module gives (see CoreFeature.cellRange), null without one; it is set once every core half
- * is set up, so read it when a hook runs.
+ * is set up, so read it when a hook runs. `sortModel` and `filterModel` are the current models,
+ * `withSource` gives the events of a change made from the grid's own controls the `'ui'`
+ * source, and `computeColumnInsights` is `api.getColumnInsights`. `plugins` gives the items
+ * the plugins add to the context menu, and `modules` the built-in items the modules add to its
+ * default items (see CoreFeature.defaultContextMenuItems).
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -58,11 +81,17 @@ export type CoreModuleHost<TData> = Pick<
   | 'clipboard'
   | 'edit'
   | 'cellRange'
+  | 'sortModel'
+  | 'filterModel'
+  | 'withSource'
+  | 'computeColumnInsights'
   | 'recomputeAndRender'
   | 'emit'
   | 'emitStateChanged'
 > & {
   readonly renderer: Pick<GridCoreInternals<TData>['renderer'], 'syncCellRange' | 'announce'>;
+  readonly plugins: Pick<PluginHostController<TData>, 'collectPluginContextMenuItems'>;
+  readonly modules: Pick<ModuleRegistry<TData>, 'defaultContextMenuItems'>;
 };
 
 /**
@@ -111,7 +140,8 @@ export interface CoreFeature<TData> {
   /**
    * Built-in items this module adds to the context menu's default items, after the core's own
    * (read each time the menu opens). The renderer half renders them (see
-   * RendererFeature.contextMenuBuiltIns).
+   * RendererFeature.contextMenuBuiltIns). Only the context menu module reads them, so without
+   * it they show nowhere.
    */
   defaultContextMenuItems?(): readonly ContextMenuBuiltInItem[];
   /** Runs when the grid is destroyed, in the reverse of setup order. */
@@ -122,19 +152,29 @@ export interface CoreFeature<TData> {
  * What a module's renderer half may use of the renderer: the grid's root element, its text,
  * its live region, its lifetime and the ownership checks that keep it out of nested grids,
  * the anchor name its popovers position by, the shared popover, whether rows show as cards,
- * the toolbar's export status that an export control reports to, and the body: its element,
- * its rendered rows, the cell under a pointer, the row click a gesture swallows and the
- * grid's own keyboard navigation. The renderer half is set up before the body's views, so
- * call the functions when a hook or listener runs, not during setup.
+ * the toolbar's export status that an export control reports to, the body: its element, its
+ * rendered rows, the cell under a pointer, the row click a gesture swallows, focus and the
+ * grid's own keyboard navigation, and what the menus open or run: the header cells, the
+ * filter, the CSV export, the modules' context menu items and the bar that takes over column
+ * menu items. The renderer half is set up before the body's views, so call the functions when
+ * a hook or listener runs, not during setup.
  */
 export type RendererModuleHost<TData> = Pick<
   RendererContext<TData>,
-  'rootEl' | 't' | 'announce' | 'signal' | 'isDestroyed' | 'ownsCell' | 'ownQuery' | 'anchorName'
+  | 'rootEl'
+  | 't'
+  | 'announce'
+  | 'signal'
+  | 'isDestroyed'
+  | 'ownsCell'
+  | 'ownQuery'
+  | 'anchorName'
+  | 'setNavPosition'
 > & {
   /** The toolbar text confirming the last export (see ExportControls). */
   exportStatus: ExportStatusPort;
   /** The shared popover of the column menu, the filter and the column chooser. */
-  popoverHost: Pick<PopoverHost, 'open' | 'close'>;
+  popoverHost: Pick<PopoverHost, 'open' | 'close' | 'focusInside'>;
   /** Whether rows show as cards (read when a hook runs: the layout is set up later). */
   isCardMode(): boolean;
   /** The body's scrolling element, which holds the body rows. */
@@ -150,6 +190,28 @@ export type RendererModuleHost<TData> = Pick<
    * telling `selection` what it does on the way (see KeyboardController.navigate).
    */
   navigate(event: KeyboardEvent, selection: NavSelection): void;
+  /** Focuses the body cell at `pos` (`preventScroll`: without scrolling it into view). */
+  focusGridCell(pos: GridFocusPosition, preventScroll: boolean): void;
+  /** This grid's header cell for a column, if the column is displayed. */
+  headerCellFor(colId: string): HTMLElement | null;
+  /**
+   * Opens the filter of `col` from `trigger`; with `returnTo` focus goes back there when it
+   * closes (see FilterPopover.open).
+   */
+  openFilterPopover(
+    col: ResolvedColDef<TData, unknown>,
+    trigger: HTMLElement,
+    returnTo?: HeaderControlRole,
+  ): void;
+  /** Runs the CSV export, as the toolbar button does (see ExportControls.runCsv). */
+  runCsvExport(): void;
+  /** The modules' rendering of a built-in context menu item, such as `'exportExcel'`. */
+  contextMenuBuiltIn(item: string): ContextMenuBuiltIn | undefined;
+  /**
+   * The modules' bar under the toolbar that takes over column menu items while it shows (the
+   * group bar, see ToolbarSlot.columnMenuTakeover), if any.
+   */
+  columnMenuTakeoverSlot(): ToolbarSlot | undefined;
 };
 
 /**
@@ -167,11 +229,11 @@ export interface FooterSlot {
  * What a module's renderer half gives the renderer.
  *
  * Wired so far: key handlers, an export control, toolbar and footer slots, the cell range
- * sync, a cell decorator, whether cells are multiselectable, context menu built-ins and
- * `destroy`. The other hook kinds (row decorators, header slots, other after-render hooks)
- * are each added here by the first step that moves a feature needing them.
+ * sync, a cell decorator, whether cells are multiselectable, context menu built-ins, the body's
+ * context menu listener, a popup element and its close, the header's column menu button, the
+ * toolbar's column chooser button and `destroy`. The other hook kinds (row decorators, other
+ * after-render hooks) are each added here by the first step that moves a feature needing them.
  */
-// biome-ignore lint/correctness/noUnusedVariables: hooks added later take the row type
 export interface RendererFeature<TData> {
   /**
    * Steps of the grid's keydown chain. They run with the core's own steps in the fixed order
@@ -208,9 +270,30 @@ export interface RendererFeature<TData> {
   isMultiselectable?(): boolean;
   /**
    * Context menu items this module renders, by built-in item name (such as `'exportExcel'`).
-   * Without the module, the menu leaves such an item out.
+   * Without the module, the menu leaves such an item out; without the context menu module,
+   * no menu shows them.
    */
   contextMenuBuiltIns?: Readonly<Partial<Record<ContextMenuBuiltInItem, ContextMenuBuiltIn>>>;
+  /**
+   * A `contextmenu` event in the body (a right-click, the context menu key). The renderer's
+   * listener on the body runs it, in module order, at the place in its listener order where
+   * the grid's own context menu listener was.
+   */
+  bodyContextMenu?(event: MouseEvent): void;
+  /**
+   * An element the module shows over the grid (the context menu): it goes right after the
+   * shared popover's element, at the end of the grid's root element, in module order.
+   */
+  popupEl?: HTMLElement;
+  /**
+   * Closes the context menu without moving focus (unless focus was in it): the rows it was
+   * opened on scrolled, or the renderer is being destroyed. Runs in module order.
+   */
+  closeContextMenu?(): void;
+  /** The column menu button of the header cells (see HeaderMenuSlot). */
+  columnMenu?: HeaderMenuSlot<TData>;
+  /** The toolbar's column chooser button (see ColumnChooserSlot). */
+  columnChooser?: ColumnChooserSlot;
   /** Runs when the renderer is destroyed, in the reverse of setup order. */
   destroy?(): void;
 }
@@ -266,6 +349,11 @@ export type RendererModulePort<TData> = Pick<
   | 'cellDecorators'
   | 'isMultiselectable'
   | 'contextMenuBuiltIn'
+  | 'bodyContextMenuHandlers'
+  | 'popupEls'
+  | 'contextMenuClosers'
+  | 'columnMenu'
+  | 'columnChooser'
   | 'destroyRenderer'
 >;
 
@@ -451,6 +539,51 @@ export class ModuleRegistry<TData> {
       }
     }
     return undefined;
+  }
+
+  /** The modules' body context menu listeners, in setup order (see bodyContextMenu). */
+  bodyContextMenuHandlers(): ((event: MouseEvent) => void)[] {
+    const handlers: ((event: MouseEvent) => void)[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      const handle = feature.bodyContextMenu;
+      if (handle) handlers.push((event) => handle.call(feature, event));
+    }
+    return handlers;
+  }
+
+  /** The modules' popup elements, in setup order (see RendererFeature.popupEl). */
+  popupEls(): HTMLElement[] {
+    const els: HTMLElement[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.popupEl) els.push(feature.popupEl);
+    }
+    return els;
+  }
+
+  /** The modules' context menu closes, in setup order (see RendererFeature.closeContextMenu). */
+  contextMenuClosers(): (() => void)[] {
+    const closers: (() => void)[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      const close = feature.closeContextMenu;
+      if (close) closers.push(() => close.call(feature));
+    }
+    return closers;
+  }
+
+  /** The first module's header column menu button, or null without one. */
+  columnMenu(): HeaderMenuSlot<TData> | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.columnMenu) return feature.columnMenu;
+    }
+    return null;
+  }
+
+  /** The first module's toolbar column chooser button, or null without one. */
+  columnChooser(): ColumnChooserSlot | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.columnChooser) return feature.columnChooser;
+    }
+    return null;
   }
 
   /**

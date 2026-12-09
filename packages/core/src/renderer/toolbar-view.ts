@@ -1,6 +1,5 @@
 import type { GridPluginToolbarItem } from '../api/types.js';
 import type { CardLayout } from './card-layout.js';
-import type { ColumnMenus } from './column-menus.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import type { ExportControls } from './export-controls.js';
 import type { FilterPanelHost } from './filter-panel-host.js';
@@ -24,11 +23,22 @@ export interface ToolbarSlot {
   columnMenuTakeover?(): { rows: boolean; pivot: boolean } | null;
 }
 
+/**
+ * The toolbar's column chooser button, which a module gives (the column menu module,
+ * features/column-menu.ts). The toolbar places it after the plugin items and before the
+ * export buttons, and shows it while `isEnabled()`.
+ */
+export interface ColumnChooserSlot {
+  /** Creates the button (`.st-column-chooser-btn`); a click opens the column chooser. */
+  createButton(): HTMLButtonElement;
+  /** `columnChooser` is set: the button shows. */
+  isEnabled(): boolean;
+}
+
 /** What the toolbar needs from the grid. */
 export type ToolbarViewDeps<TData> = Pick<
   RendererCallbacks<TData>,
   | 'getGlobalSearchConfig'
-  | 'getColumnChooserEnabled'
   | 'getTreeExpandAllControl'
   | 'getLayoutToggle'
   | 'getFilterPanelConfig'
@@ -51,8 +61,8 @@ export type ToolbarViewDeps<TData> = Pick<
   findView?: FindView<TData> | null;
   /** The layout toggle. */
   cardLayout?: CardLayout<TData> | null;
-  /** Opens the column chooser from its toolbar button. */
-  columnMenus: ColumnMenus<TData>;
+  /** The column chooser's button, if any. */
+  columnChooser?: ColumnChooserSlot | null;
   /** The export buttons (CSV, then the modules' exports) and the export status. */
   exportControls: ExportControls<TData>;
   /** The Filters button. */
@@ -103,7 +113,7 @@ export class ToolbarView<TData> {
     for (const slot of this.deps.slots ?? []) slot.render();
     const config = this.deps.getGlobalSearchConfig();
     const showSearch = Boolean(config?.enabled);
-    const showChooser = this.deps.getColumnChooserEnabled();
+    const showChooser = this.deps.columnChooser?.isEnabled() ?? false;
     const showExports = this.deps.exportControls.anyEnabled();
     const showTreeButtons = Boolean(this.deps.getTreeExpandAllControl()?.toolbar);
     const layouts = this.deps.getLayoutToggle();
@@ -194,15 +204,7 @@ export class ToolbarView<TData> {
         this.deps.onClearAllFilters();
       });
 
-      const chooserBtn = document.createElement('button');
-      chooserBtn.type = 'button';
-      chooserBtn.className = 'st-toolbar-btn st-column-chooser-btn';
-      chooserBtn.textContent = this.ctx.t('columns');
-      chooserBtn.setAttribute('aria-haspopup', 'dialog');
-      chooserBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.deps.columnMenus.openChooser(chooserBtn);
-      });
+      const chooserBtn = this.deps.columnChooser?.createButton() ?? null;
 
       const exportEls = this.deps.exportControls.buttons();
 
@@ -234,7 +236,7 @@ export class ToolbarView<TData> {
         filtersBtn,
         ...(layoutGroup ? [layoutGroup] : []),
         pluginToolbarEl,
-        chooserBtn,
+        ...(chooserBtn ? [chooserBtn] : []),
         ...exportEls,
       );
       this.pluginToolbarEl = pluginToolbarEl;

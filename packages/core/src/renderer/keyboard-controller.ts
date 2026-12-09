@@ -30,8 +30,12 @@ export type NavSelection = Pick<
 
 /** The feature keys that run before the grid's own navigation, each in the view that owns it. */
 export interface KeyHandlerSources<TData> {
-  /** See ContextMenuView.openFromKey (Shift+F10 on a cell). */
-  openContextMenuFromKey(target: HTMLElement, event: KeyboardEvent): boolean;
+  /**
+   * See ContextMenuView.openFromKey (Shift+F10 on a cell). The grid leaves it out: its context
+   * menu module gives the step itself (see contextMenuKeyHandler), so without the module the
+   * chain has no context menu step.
+   */
+  openContextMenuFromKey?(target: HTMLElement, event: KeyboardEvent): boolean;
   /** See HeaderView.handleHeaderCellKeys. */
   handleHeaderCellKeys(event: KeyboardEvent): boolean;
   /** See CardLayout.handleGalleryKeys. */
@@ -48,16 +52,16 @@ export interface KeyHandlerSources<TData> {
 }
 
 /**
- * The grid's key handlers, in the order they get a key: Shift+F10 (context menu), header
- * cell, gallery, row drag, row link, actions cell, checkbox cell, detail toggle. A key none
- * of them takes goes on to the grid's own navigation (KeyboardController.handleGridKeyDown).
+ * The grid's key handlers, in the order they get a key: Shift+F10 (context menu, when
+ * `sources` opens it), header cell, gallery, row drag, row link, actions cell, checkbox cell,
+ * detail toggle. A key none of them takes goes on to the grid's own navigation
+ * (KeyboardController.handleGridKeyDown).
  */
 export function buildKeyHandlers<TData>(sources: KeyHandlerSources<TData>): KeyHandler[] {
   return [
-    {
-      id: 'context-menu',
-      handle: (event) => handleContextMenuKey(event, sources),
-    },
+    ...(sources.openContextMenuFromKey
+      ? [contextMenuKeyHandler((target, event) => sources.openContextMenuFromKey!(target, event))]
+      : []),
     { id: 'header-cell', handle: (event) => sources.handleHeaderCellKeys(event) },
     { id: 'gallery', handle: (event) => sources.handleGalleryKeys(event) },
     { id: 'row-drag', handle: (event) => sources.handleRowDragKeys(event) },
@@ -97,15 +101,26 @@ export function orderKeyHandlers(handlers: readonly KeyHandler[]): KeyHandler[] 
   return [...handlers].sort((a, b) => rank(a) - rank(b));
 }
 
+/**
+ * The context menu's step of the keydown chain (id `'context-menu'`, first in
+ * KEY_HANDLER_ORDER): Shift+F10 on a body cell runs `open`, and the step takes the key when
+ * the grid's menu opened. The context menu key sends a `contextmenu` event instead.
+ */
+export function contextMenuKeyHandler(
+  open: (target: HTMLElement, event: KeyboardEvent) => boolean,
+): KeyHandler {
+  return { id: 'context-menu', handle: (event) => handleContextMenuKey(event, open) };
+}
+
 /** Shift+F10 opens the context menu (the context menu key sends a `contextmenu` event). */
-function handleContextMenuKey<TData>(
+function handleContextMenuKey(
   event: KeyboardEvent,
-  sources: Pick<KeyHandlerSources<TData>, 'openContextMenuFromKey'>,
+  open: (target: HTMLElement, event: KeyboardEvent) => boolean,
 ): boolean {
   if (event.key === 'F10' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
     const target = event.target as HTMLElement | null;
     if (target?.closest('.st-cell[data-st-row-index]')) {
-      if (sources.openContextMenuFromKey(target, event)) {
+      if (open(target, event)) {
         event.preventDefault();
         return true;
       }

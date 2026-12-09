@@ -14,6 +14,8 @@ import {
   type ContextMenuBuiltInItem,
   type ContextMenuItemDef,
   cellSelectionModule,
+  columnMenuModule,
+  contextMenuModule,
   createGridCore,
   excelExportModule,
   fillHandleModule,
@@ -397,7 +399,11 @@ describe('excelExport module', () => {
 
   it('works alone: the api builds a workbook, the toolbar and the context menu offer it', () => {
     const seen: ContextMenuBuiltInItem[][] = [];
-    const { api, el } = mount({ excelExport: true, ...recordingMenu(seen) }, [excelExportModule]);
+    // The context menu is a module too (T06b): its item needs both
+    const { api, el } = mount({ excelExport: true, ...recordingMenu(seen) }, [
+      excelExportModule,
+      contextMenuModule,
+    ]);
     const blob = api.getDataAsExcel();
     expect(blob).toBeInstanceOf(Blob);
     expect(blob.size).toBeGreaterThan(0);
@@ -453,14 +459,16 @@ describe('excelExport module', () => {
   it('without it, the context menu has no Excel item, even when asked for', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const seen: ContextMenuBuiltInItem[][] = [];
-    const { el } = mount({ excelExport: true, ...recordingMenu(seen) });
+    const { el } = mount({ excelExport: true, ...recordingMenu(seen) }, [contextMenuModule]);
     rightClickCell(el);
     expect(seen.at(-1)).toEqual(['copy', 'copyWithHeaders', 'separator', 'exportCsv']);
     expect(menuLabels(el).join('|')).not.toContain('Excel');
 
     // An item list of only the Excel item opens no menu at all
     const only: ContextMenuBuiltInItem[][] = [];
-    const other = mount({ excelExport: true, ...recordingMenu(only, ['exportExcel']) });
+    const other = mount({ excelExport: true, ...recordingMenu(only, ['exportExcel']) }, [
+      contextMenuModule,
+    ]);
     rightClickCell(other.el);
     expect(only).toHaveLength(1);
     expect(other.el.querySelector('.st-context-menu .st-menu-item')).toBeNull();
@@ -570,12 +578,13 @@ describe('pivot module', () => {
       { field: 'name' as const, enablePivot: true, enableRowGroup: true },
       { field: 'score' as const },
     ];
-    const without = mount({ columnDefs });
+    // The column menu is a module too (T06b)
+    const without = mount({ columnDefs }, [columnMenuModule]);
     openColumnMenu(without.el, 'name');
     expect(menuItemLabels(without.el)).toContain('Group by Name');
     expect(menuItemLabels(without.el).join('|')).not.toContain('Pivot');
 
-    const withIt = mount({ columnDefs }, [pivotModule]);
+    const withIt = mount({ columnDefs }, [pivotModule, columnMenuModule]);
     openColumnMenu(withIt.el, 'name');
     expect(menuItemLabels(withIt.el)).toContain('Pivot by Name');
   });
@@ -636,7 +645,7 @@ describe('groupBar module', () => {
 
   it('without it, rowGroupPanelShow warns once and no bar is built', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { api, el } = mount(groupable);
+    const { api, el } = mount(groupable, [columnMenuModule]);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
       '[stramien] Grid option "rowGroupPanelShow" needs the "groupBar" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
     ]);
@@ -819,5 +828,245 @@ describe('fillHandle module', () => {
     expect(api.getCellRange()?.colIds).toEqual(['score']);
     expect(bodyCell(el, 1, 'score').classList.contains('st-cell-range')).toBe(true);
     expect(el.querySelector('.st-fill-handle, .st-fill-handle-cell')).toBeNull();
+  });
+});
+
+// T06b: the context menu and the column menu are opt-in modules.
+const contextMenuEl = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-context-menu');
+const contextMenuLabels = (el: HTMLElement) =>
+  [...el.querySelectorAll<HTMLElement>('.st-context-menu .st-menu-item')].map(
+    (item) => item.firstElementChild?.textContent,
+  );
+/** Right-clicks a body cell; returns whether the grid took the event (no browser menu). */
+const rightClick = (el: HTMLElement, row: number, colId: string) => {
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  bodyCell(el, row, colId).dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+describe('contextMenu module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  it('works alone: a right-click or Shift+F10 opens the menu and fires cellContextMenu', () => {
+    const onCellContextMenu = vi.fn();
+    const { el } = mount({ contextMenu: true, onCellContextMenu }, [contextMenuModule]);
+    expect(rightClick(el, 1, 'name')).toBe(true);
+    expect(onCellContextMenu).toHaveBeenCalledTimes(1);
+    expect(onCellContextMenu.mock.calls[0]![0]).toMatchObject({ data: { name: 'Ada' } });
+    expect(contextMenuLabels(el)).toEqual(['Copy', 'Copy with headers', 'Export all rows as CSV']);
+    // Escape closes it, back on its cell
+    pressKey(document.activeElement!, { key: 'Escape' });
+    expect(el.querySelector('.st-context-menu .st-menu-item')).toBeNull();
+
+    const cell = bodyCell(el, 0, 'score');
+    cell.focus();
+    const key = new KeyboardEvent('keydown', {
+      key: 'F10',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    cell.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(true);
+    expect(onCellContextMenu).toHaveBeenCalledTimes(2);
+    expect(contextMenuLabels(el)).toContain('Copy');
+  });
+
+  it('the full grid runs it, with the menu at the same place in the shell', () => {
+    expect(ALL_MODULES).toContain(contextMenuModule);
+    for (const { api, el } of [
+      mount({}, ALL_MODULES as readonly GridModule<Row>[]),
+      { api: undefined, el: host() },
+    ]) {
+      const owned = api ? undefined : createGrid<Row>(el, { columnDefs: [{ field: 'name' }] });
+      try {
+        const menu = contextMenuEl(el)!;
+        expect(menu.classList.contains('st-popover')).toBe(true);
+        // In the grid's root element, right after the shared popover
+        const popover = menu.previousElementSibling as HTMLElement;
+        expect(popover.classList.contains('st-popover')).toBe(true);
+        expect(popover.classList.contains('st-context-menu')).toBe(false);
+        expect(menu.parentElement!.classList.contains('st-grid')).toBe(true);
+      } finally {
+        owned?.destroy();
+        if (owned) el.remove();
+      }
+    }
+  });
+
+  it('a scroll of the body closes it', () => {
+    const { el } = mount({ contextMenu: true }, [contextMenuModule]);
+    rightClick(el, 0, 'name');
+    expect(contextMenuLabels(el)).toContain('Copy');
+    el.querySelector('.st-body-viewport')!.dispatchEvent(new Event('scroll'));
+    expect(el.querySelector('.st-context-menu .st-menu-item')).toBeNull();
+  });
+
+  it('with excelExportModule it offers the Excel export; Excel alone shows no menu', () => {
+    const both = mount({ contextMenu: true, excelExport: true }, [
+      excelExportModule,
+      contextMenuModule,
+    ]);
+    rightClick(both.el, 0, 'name');
+    expect(contextMenuLabels(both.el)).toContain('Export all rows to Excel');
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const alone = mount({ contextMenu: true, excelExport: true }, [excelExportModule]);
+    expect(rightClick(alone.el, 0, 'name')).toBe(false);
+    expect(contextMenuEl(alone.el)).toBeNull();
+  });
+
+  it('without it, the browser menu shows and no cellContextMenu fires', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onCellContextMenu = vi.fn();
+    const { el } = mount({ contextMenu: true, onCellContextMenu });
+    expect(contextMenuEl(el)).toBeNull();
+    expect(rightClick(el, 0, 'name')).toBe(false);
+    const cell = bodyCell(el, 0, 'name');
+    cell.focus();
+    const key = new KeyboardEvent('keydown', {
+      key: 'F10',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    cell.dispatchEvent(key);
+    expect(key.defaultPrevented).toBe(false);
+    expect(onCellContextMenu).not.toHaveBeenCalled();
+  });
+
+  it('without it, its options warn once and are ignored', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api } = mount({
+      contextMenu: true,
+      getContextMenuItems: () => ['copy'],
+      onCellContextMenu: () => {},
+    });
+    api.updateOptions({ contextMenu: false });
+    api.updateOptions({ contextMenu: true });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
+      ['contextMenu', 'getContextMenuItems', 'onCellContextMenu'].map(
+        (key) =>
+          `[stramien] Grid option "${key}" needs the "contextMenu" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+      ),
+    );
+  });
+
+  it('without it, a plugin that adds menu items warns once and is never asked for them', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const getContextMenuItems = vi.fn(() => [{ label: 'From plugin', action: () => {} }]);
+    const plugin = { id: 'menu-plugin', setup: () => ({ getContextMenuItems }) };
+    const quiet = { id: 'quiet-plugin', setup: () => ({}) };
+    const { api, el } = mount({ plugins: [plugin, quiet] });
+    api.registerPlugin({ ...plugin });
+    expect(rightClick(el, 0, 'name')).toBe(false);
+    expect(getContextMenuItems).not.toHaveBeenCalled();
+    const pluginWarnings = warningsOf(warn).filter((m) => m.includes('plugin "'));
+    expect(pluginWarnings).toEqual([
+      '[stramien] plugin "menu-plugin": getContextMenuItems needs the "contextMenu" module, which this grid was created without: pass it to createGridCore in the modules list. Its items are not shown.',
+    ]);
+
+    // With the module the plugin's items show, without a warning
+    warn.mockClear();
+    const withIt = mount({ plugins: [plugin] }, [contextMenuModule]);
+    expect(rightClick(withIt.el, 0, 'name')).toBe(true);
+    expect(contextMenuLabels(withIt.el)).toContain('From plugin');
+    expect(warningsOf(warn).filter((m) => m.includes('plugin "'))).toEqual([]);
+  });
+});
+
+describe('columnMenu module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const menuBtn = (el: HTMLElement, colId: string) =>
+    headerCell(el, colId).querySelector<HTMLButtonElement>('.st-menu-btn');
+  const chooserBtn = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('.st-toolbar .st-column-chooser-btn');
+
+  it('works alone: the menu button, its menu with the summary, Alt+ArrowDown, the chooser', () => {
+    const { el } = mount({ columnChooser: true, csvExport: true }, [columnMenuModule]);
+    const btn = menuBtn(el, 'score')!;
+    expect(btn.getAttribute('aria-label')).toBe('Column actions for Score');
+    btn.click();
+    expect(menuItemLabels(el)).toContain('Hide Column');
+    expect(el.querySelector('.st-popover .st-column-insights')).not.toBeNull();
+
+    // Alt+ArrowDown on a header cell opens it too
+    const cell = headerCell(el, 'name');
+    cell.focus();
+    pressKey(cell, { key: 'ArrowDown', altKey: true });
+    expect(el.querySelector('.st-popover')!.getAttribute('aria-label')).toBe(
+      'Column actions for Name',
+    );
+
+    // The chooser button sits after the plugin items and before the export buttons
+    const chooser = chooserBtn(el)!;
+    expect(chooser.hidden).toBe(false);
+    expect(chooser.previousElementSibling?.classList.contains('st-plugin-toolbar-items')).toBe(
+      true,
+    );
+    expect(chooser.nextElementSibling?.classList.contains('st-export-csv-btn')).toBe(true);
+    chooser.click();
+    expect(el.querySelectorAll('.st-popover .st-set-option')).toHaveLength(2);
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(columnMenuModule);
+  });
+
+  it('leaves the group items to the group bar, whichever module comes first', () => {
+    const groupable: Partial<GridOptions<Row>> = {
+      columnDefs: [{ field: 'name', enableRowGroup: true }, { field: 'score' }],
+      rowGroupPanelShow: 'always',
+    };
+    for (const modules of [
+      [columnMenuModule, groupBarModule],
+      [groupBarModule, columnMenuModule],
+    ]) {
+      const { api, el } = mount(groupable, modules);
+      api.setRowGroupColumns(['name']);
+      openColumnMenu(el, 'score');
+      expect(menuItemLabels(el).join('|')).not.toContain('Ungroup');
+    }
+    // Without the bar, every menu offers it
+    const { api, el } = mount({ columnDefs: groupable.columnDefs }, [columnMenuModule]);
+    api.setRowGroupColumns(['name']);
+    openColumnMenu(el, 'score');
+    expect(menuItemLabels(el)).toContain('Ungroup Name');
+  });
+
+  it('without it, header cells have no menu button and Alt+ArrowDown opens nothing', () => {
+    const { el } = mount();
+    expect(el.querySelector('.st-menu-btn')).toBeNull();
+    const cell = headerCell(el, 'name');
+    cell.focus();
+    const key = new KeyboardEvent('keydown', {
+      key: 'ArrowDown',
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    cell.dispatchEvent(key);
+    // Still never a move into the body
+    expect(key.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(cell);
+    expect(el.querySelector('.st-popover .st-menu-item')).toBeNull();
+  });
+
+  it('without it, columnChooser and columnMenuInsights warn once; no chooser button', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({ columnChooser: true, columnMenuInsights: true });
+    api.updateOptions({ columnChooser: true });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
+      ['columnChooser', 'columnMenuInsights'].map(
+        (key) =>
+          `[stramien] Grid option "${key}" needs the "columnMenu" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+      ),
+    );
+    expect(chooserBtn(el)).toBeNull();
+    // The chooser was the toolbar's only content: the toolbar stays hidden
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
+    // The column summary stays in the core's api
+    expect(api.getColumnInsights('score')).toMatchObject({ rowCount: 3 });
   });
 });

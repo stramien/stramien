@@ -12,9 +12,10 @@ import type { ExportControl } from '../renderer/export-controls.js';
 
 /**
  * Excel export as an opt-in module (`excelExportModule`, option `excelExport`): the api methods
- * `getDataAsExcel` and `exportDataAsExcel`, the toolbar's Export Excel button and the context
- * menu's `'exportExcel'` item. This file is the only one that imports the workbook writer, so a
- * grid created without the module leaves the writer out of the bundle.
+ * `getDataAsExcel` and `exportDataAsExcel`, the toolbar's Export Excel button and, with
+ * `contextMenuModule`, the context menu's `'exportExcel'` item. This file is the only one that
+ * imports the workbook writer, so a grid created without the module leaves the writer out of
+ * the bundle.
  */
 
 /**
@@ -180,8 +181,8 @@ class ExcelExportControl implements ExportControl {
 
 /**
  * Excel export: pass it to `createGridCore` to get `getDataAsExcel`, `exportDataAsExcel`, the
- * `excelExport` toolbar button and the `'exportExcel'` context menu item. `createGrid` always
- * has it.
+ * `excelExport` toolbar button and, with `contextMenuModule`, the `'exportExcel'` context menu
+ * item. `createGrid` always has it.
  */
 export const excelExportModule: AnyRowGridModule<ExcelExportCore> = {
   id: 'excelExport',

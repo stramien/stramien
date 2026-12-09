@@ -14,3 +14,17 @@ export interface CellChangePatch {
  * `<rowId>\u0001<colId>` and row keys `<rowId>\u0001`, so this key never collides with one.
  */
 export const ALL_ROWS_CHANGED = '\u0002all';
+
+/**
+ * Row grouping and pivot columns as the column menu and the group bar read and change them.
+ * Both are modules (features/column-menu.ts, features/group-bar.ts), whose core halves give
+ * these; the renderer's own views do not use them.
+ */
+export interface RowGroupingControls {
+  /** Configured group columns, outermost first. */
+  getRowGroupColumnIds: () => string[];
+  onSetRowGroupColumns: (colIds: string[]) => void;
+  getPivotColumnIds: () => string[];
+  onSetPivotColumns: (colIds: string[]) => void;
+  onSetPivotMode: (pivotMode: boolean) => void;
+}

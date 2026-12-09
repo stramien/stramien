@@ -1,41 +1,60 @@
 import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
-import type { ContextMenuItemDef, ContextMenuParams } from '../api/types.js';
+import type {
+  ContextMenuItemDef,
+  ContextMenuParams,
+  ResolvedColDef,
+  RowNode,
+} from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
+import type { ContextMenuBuiltIn } from '../core/grid-module.js';
 import { getRawCellValue } from '../pipeline/filter-engine.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { supportsNativePopover } from './dom-utils.js';
 import { enabledMenuItems, isContextMenuEntry, wireMenuKeys } from './menu-keys.js';
 import type { RendererContext } from './renderer-context.js';
 
-/**
- * A built-in context menu item that a module renders (the Excel export's `'exportExcel'`, see
- * RendererFeature.contextMenuBuiltIns). Without the module the menu leaves the item out.
- */
-export interface ContextMenuBuiltIn {
-  /** The item's text, read each time the menu opens. */
-  label(): string;
-  /** Runs the item; the menu has closed. */
-  run(): void;
-}
-
 /** What the context menu needs from the grid. */
 export interface ContextMenuDeps<TData>
   extends Pick<
     RendererCallbacks<TData>,
-    | 'getContextMenuItems'
-    | 'onCellContextMenu'
-    | 'onContextMenuCopy'
-    | 'isExportOnlySelected'
-    | 'getDisplayedRows'
-    | 'getDisplayedColumnsFlat'
-    | 'getAllColumns'
-    | 'getCellRangeBounds'
-    | 'onClearCellRange'
-    | 'getApi'
+    'getDisplayedRows' | 'getDisplayedColumnsFlat' | 'getAllColumns' | 'getApi'
   > {
   /**
-   * The menu element (see createContextMenuEl); DomRenderer creates and places it in its
-   * shell, next to the shared popover.
+   * Items of the context menu for a body cell, or `null` for the browser's own menu (no
+   * `contextMenu`, or `getContextMenuItems` returned nothing).
+   */
+  getContextMenuItems: (
+    node: RowNode<TData>,
+    colDef: ResolvedColDef<TData, unknown>,
+    rowIndex: number,
+  ) => ContextMenuItemDef<TData>[] | null;
+  /** `cellContextMenu` event, before the grid's menu opens. */
+  onCellContextMenu: (
+    node: RowNode<TData>,
+    colDef: ResolvedColDef<TData, unknown>,
+    rowIndex: number,
+    event: MouseEvent | KeyboardEvent,
+  ) => void;
+  /** Context menu "Copy" / "Copy with headers" for the cell it was opened on. */
+  onContextMenuCopy: (rowIndex: number, colIndex: number, withHeaders: boolean) => void;
+  /** Whether the CSV export's config has `onlySelected`, so its menu item names the selection. */
+  isExportOnlySelected: (kind: 'csv') => boolean;
+  /**
+   * The selected cell block as inclusive display indices, with its fixed corner (null without
+   * the cell selection module).
+   */
+  getCellRangeBounds: () => {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+    anchor: GridFocusPosition;
+  } | null;
+  /** Clears the cell block; returns whether there was one. */
+  onClearCellRange: () => boolean;
+  /**
+   * The menu element (see createContextMenuEl); the context menu module (features/
+   * context-menu.ts) creates it, and the renderer places it right after the shared popover.
    */
   el: HTMLDivElement;
   /** The body viewport: the menu opens for its cells only. */
@@ -63,7 +82,7 @@ export function createContextMenuEl(): HTMLDivElement {
  * The grid's context menu (`contextMenu`): opened by a right-click, the context menu key or
  * Shift+F10 on a body cell, at the pointer or below the cell. Its items come from
  * `getContextMenuItems`; it closes on Escape, Tab, an item, a press outside it, a window blur
- * or resize, and a scroll of the grid (DomRenderer calls close()).
+ * or resize, and a scroll of the grid (the module's closeContextMenu hook calls close()).
  */
 export class ContextMenuView<TData> {
   /** The context menu (`contextMenu`): its own element, as it opens at the pointer. */

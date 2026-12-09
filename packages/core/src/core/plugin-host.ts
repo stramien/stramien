@@ -1,9 +1,7 @@
 import type {
-  ContextMenuBuiltInItem,
   ContextMenuItemDef,
   ContextMenuParams,
   GridApi,
-  GridOptions,
   GridPlugin,
   GridPluginHost,
   GridPluginInstance,
@@ -12,6 +10,7 @@ import type {
   RowNode,
 } from '../api/types.js';
 import { getRawCellValue } from '../pipeline/filter-engine.js';
+import { optionValidationEnabled } from './validate-options.js';
 
 /** What plugins see of the renderer: the grid's elements and the toolbar refresh. */
 export interface PluginViewPort {
@@ -25,21 +24,18 @@ export interface PluginHostDeps<TData> {
   getApi(): GridApi<TData>;
   /** The renderer (read on every call). */
   getView(): PluginViewPort;
-  /** The options the context menu reads (read on every call). */
-  options(): Pick<GridOptions<TData>, 'contextMenu' | 'getContextMenuItems' | 'csvExport'>;
-  /** Whether the rows are client-side (the built-in menu then offers CSV export). */
-  isClientSide(): boolean;
   /**
-   * The built-in items the grid's modules add to the default items, after the core's own (the
-   * Excel export's `'exportExcel'`, see grid-module.ts).
+   * Whether the grid runs the module with this id: a plugin's `getContextMenuItems` needs the
+   * context menu module (`contextMenu`).
    */
-  moduleContextMenuItems(): readonly ContextMenuBuiltInItem[];
+  hasModule(id: string): boolean;
   isDestroyed(): boolean;
 }
 
 /**
- * The grid's plugins (from the `plugins` option and `api.registerPlugin`), the items they add
- * to the toolbar and the context menu, and the context menu items of a cell.
+ * The grid's plugins (from the `plugins` option and `api.registerPlugin`) and the items they
+ * add to the toolbar and the context menu. The context menu module (features/context-menu.ts)
+ * puts a cell's menu together, with the plugins' items.
  */
 export class PluginHostController<TData> {
   private pluginEntries = new Map<
@@ -52,6 +48,12 @@ export class PluginHostController<TData> {
       registration: object | null;
     }
   >();
+
+  /**
+   * Plugins warned about a `getContextMenuItems` that shows nowhere (no context menu module):
+   * one warning per plugin id and grid.
+   */
+  private readonly menuWarned = new Set<string>();
 
   constructor(private readonly deps: PluginHostDeps<TData>) {}
 
@@ -79,7 +81,8 @@ export class PluginHostController<TData> {
     return items;
   }
 
-  private collectPluginContextMenuItems(
+  /** The items every plugin adds to the context menu of a cell, in registration order. */
+  collectPluginContextMenuItems(
     node: RowNode<TData>,
     colDef: ResolvedColDef<TData, unknown>,
     rowIndex: number,
@@ -160,12 +163,33 @@ export class PluginHostController<TData> {
     plugin: GridPlugin<TData>,
     host: GridPluginHost<TData>,
   ): GridPluginInstance<TData> | null {
+    let instance: GridPluginInstance<TData>;
     try {
-      return plugin.setup(host) ?? {};
+      instance = plugin.setup(host) ?? {};
     } catch (err) {
       console.error(`[stramien] plugin "${plugin.id}" failed in setup and was skipped.`, err);
       return null;
     }
+    this.warnMenuWithoutModule(plugin, instance);
+    return instance;
+  }
+
+  /**
+   * Development only: a plugin that adds context menu items to a grid without the context menu
+   * module would do nothing, silently. Warns once per plugin id and grid; never calls the hook.
+   */
+  private warnMenuWithoutModule(
+    plugin: GridPlugin<TData>,
+    instance: GridPluginInstance<TData>,
+  ): void {
+    if (typeof instance.getContextMenuItems !== 'function' || this.menuWarned.has(plugin.id)) {
+      return;
+    }
+    if (this.deps.hasModule('contextMenu') || !optionValidationEnabled()) return;
+    this.menuWarned.add(plugin.id);
+    console.warn(
+      `[stramien] plugin "${plugin.id}": getContextMenuItems needs the "contextMenu" module, which this grid was created without: pass it to createGridCore in the modules list. Its items are not shown.`,
+    );
   }
 
   registerPluginInternal(plugin: GridPlugin<TData>): () => void {
@@ -201,46 +225,5 @@ export class PluginHostController<TData> {
       this.callPlugin(entry.plugin, 'destroy', () => entry.instance.destroy?.());
     }
     this.pluginEntries.clear();
-  }
-
-  /** Items of the context menu for a cell, or `null` for the browser's own menu. */
-  resolveContextMenuItems(
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    rowIndex: number,
-  ): ContextMenuItemDef<TData>[] | null {
-    const { contextMenu, getContextMenuItems } = this.deps.options();
-    const pluginItems =
-      contextMenu === false ? [] : this.collectPluginContextMenuItems(node, colDef, rowIndex);
-    if (
-      contextMenu === false ||
-      (!contextMenu && !getContextMenuItems && pluginItems.length === 0)
-    ) {
-      return null;
-    }
-    const defaultItems: ContextMenuBuiltInItem[] = ['copy', 'copyWithHeaders', 'separator'];
-    if (this.deps.isClientSide() || this.deps.options().csvExport) {
-      defaultItems.push('exportCsv');
-    }
-    defaultItems.push(...this.deps.moduleContextMenuItems());
-    const api = this.deps.getApi();
-    const items: ContextMenuItemDef<TData>[] | null | undefined = getContextMenuItems
-      ? getContextMenuItems({
-          api,
-          node,
-          data: node.data,
-          colDef,
-          value: getRawCellValue(node, colDef, api),
-          rowIndex,
-          defaultItems: [...defaultItems],
-        })
-      : defaultItems;
-    // A handler that returns no items asks for no menu on this cell: plugins don't add one
-    if (!items || items.length === 0) return null;
-    if (pluginItems.length === 0) return items;
-    // Plugin items come last, whatever the handler did with `defaultItems`
-    return items.at(-1) === 'separator'
-      ? [...items, ...pluginItems]
-      : [...items, 'separator', ...pluginItems];
   }
 }

@@ -1,10 +1,8 @@
-import { type GridFocusPosition, KeyboardNavigationController } from '../a11y/keyboard-nav.js';
+import { KeyboardNavigationController } from '../a11y/keyboard-nav.js';
 import type {
   CellEditorType,
   ColumnFilterModel,
-  ColumnInsights,
   ComponentMountAdapter,
-  ContextMenuItemDef,
   DetailCellRenderer,
   FilterModel,
   GlobalSearchConfig,
@@ -42,9 +40,7 @@ import { CardLayout } from './card-layout.js';
 import { CellEditorController } from './cell-editor.js';
 import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnDragController } from './column-drag.js';
-import { ColumnMenus } from './column-menus.js';
 import { ColumnWindowController } from './column-window.js';
-import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import { ExportControls, ExportStatus } from './export-controls.js';
 import type { FacetKind } from './filter-panel.js';
 import { FilterPanelHost } from './filter-panel-host.js';
@@ -91,19 +87,7 @@ export interface RendererCallbacks<TData> {
   isTreeDataEnabled: () => boolean;
   /** Row grouping (not tree data) is active. */
   isRowGroupingActive: () => boolean;
-  /** Row grouping can apply (client-side row model, no tree data). */
-  canRowGroup: () => boolean;
-  /** Pivot mode can apply: the grid runs the pivot module, client-side rows, no tree data. */
-  canPivot: () => boolean;
-  /** Configured group columns, outermost first. */
-  getRowGroupColumnIds: () => string[];
-  /** True when a column is hidden only because the rows are grouped by it. */
-  isColumnGroupHidden: (colId: string) => boolean;
-  onSetRowGroupColumns: (colIds: string[]) => void;
   isPivotMode: () => boolean;
-  getPivotColumnIds: () => string[];
-  onSetPivotColumns: (colIds: string[]) => void;
-  onSetPivotMode: (pivotMode: boolean) => void;
   getTreeColumnId: () => string | null;
   getTreeShowChildCount: () => boolean;
   getTreeIndentPx: () => number;
@@ -129,19 +113,6 @@ export interface RendererCallbacks<TData> {
   onFindPrevious: () => void;
   /** Whether a displayed column has `colSpan`. */
   hasColSpanColumns: () => boolean;
-  /**
-   * The selected cell block as inclusive display indices, with its fixed corner (null without
-   * the cell selection module).
-   */
-  getCellRangeBounds: () => {
-    top: number;
-    bottom: number;
-    left: number;
-    right: number;
-    anchor: GridFocusPosition;
-  } | null;
-  /** Clears the cell block; returns whether there was one. */
-  onClearCellRange: () => boolean;
   onSetTreeNodeExpanded: (rowId: string, expanded: boolean) => void;
   getSortModel: () => SortModelItem[];
   getFilterModel: () => FilterModel;
@@ -149,7 +120,6 @@ export interface RendererCallbacks<TData> {
   /** The grid's `locale`, for numbers in the floating number filter and filter summaries. */
   getLocale: () => string | undefined;
   getGlobalSearchConfig: () => Required<GlobalSearchConfig> | null;
-  getColumnChooserEnabled: () => boolean;
   getCsvExportEnabled: () => boolean;
   getVirtualizationConfig: () => Required<VirtualizationConfig>;
   /** `getRowHeight` of this row in px, or undefined for the default row height. */
@@ -187,9 +157,6 @@ export interface RendererCallbacks<TData> {
   onClearAllFilters: () => void;
   /** Downloads the grid as CSV; returns what was written, for the confirmation. */
   onExportCsv: () => ExportOutcome | null;
-  /** Whether the CSV export's config has `onlySelected`, so its menu item names the selection. */
-  isExportOnlySelected: (kind: 'csv') => boolean;
-  onResetState: () => void;
   onRetryServerSide: () => void;
   /**
    * `textEditorType` is set when `value` is text from a built-in editor that still needs
@@ -228,9 +195,6 @@ export interface RendererCallbacks<TData> {
   ) => { order: string[]; pinned: PinnedDirection } | null;
   /** True while pinned columns are shown in the center zone because the grid is too narrow. */
   isPinningCollapsed: () => boolean;
-  onPinColumn: (colId: string, pinned: PinnedDirection) => void;
-  onSetColumnVisible: (colId: string, visible: boolean) => void;
-  onSizeColumnsToFit: () => void;
   onGoToPage: (page: number) => void;
   onSetPageSize: (size: number) => void;
   onViewportResize: (width: number) => void;
@@ -276,30 +240,10 @@ export interface RendererCallbacks<TData> {
   onRetryLoadMore: () => void;
   /** `loadingSkeleton`: placeholder rows instead of the "Loading…" text. */
   isLoadingSkeleton: () => boolean;
-  /** Summary for the top of the column menu, or null to leave it out. */
-  getColumnInsights: (colId: string) => ColumnInsights | null;
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */
   getRowClasses: (node: RowNode<TData>, rowIndex: number) => string[];
   /** `truncatedTextTooltip`: full text on hover for text cut off with an ellipsis. */
   isTruncatedTextTooltipEnabled: () => boolean;
-  /**
-   * Items of the context menu for a body cell, or `null` for the browser's own menu (no
-   * `contextMenu`, or `getContextMenuItems` returned nothing).
-   */
-  getContextMenuItems: (
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    rowIndex: number,
-  ) => ContextMenuItemDef<TData>[] | null;
-  /** `cellContextMenu` event, before the grid's menu opens. */
-  onCellContextMenu: (
-    node: RowNode<TData>,
-    colDef: ResolvedColDef<TData, unknown>,
-    rowIndex: number,
-    event: MouseEvent | KeyboardEvent,
-  ) => void;
-  /** Context menu "Copy" / "Copy with headers" for the cell it was opened on. */
-  onContextMenuCopy: (rowIndex: number, colIndex: number, withHeaders: boolean) => void;
   /** Toolbar buttons contributed by active plugins. */
   getPluginToolbarItems: () => GridPluginToolbarItem[];
 }
@@ -328,8 +272,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private footerSlots: readonly FooterSlot[] = [];
   /** The modules' cell range syncs: the block and the fill handle (see syncCellRange). */
   private cellRangeSyncs: readonly (() => void)[] = [];
-  /** The column chooser and the column menus; they open in the shared popover. */
-  private columnMenus!: ColumnMenus<TData>;
+  /** The modules' body context menu listeners (the context menu); see buildShell. */
+  private bodyContextMenuHandlers: readonly ((event: MouseEvent) => void)[] = [];
+  /** The modules' context menu closes (see closeContextMenu). */
+  private contextMenuClosers: readonly (() => void)[] = [];
   /** The filter of a column; it opens in the shared popover. */
   private filterPopover!: FilterPopover<TData>;
   /** The floating filter row, in the floating* elements created with the shell. */
@@ -410,12 +356,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private readonly activeGestures = new Set<() => void>();
   private readonly anchorName: string;
-  /**
-   * The context menu (`contextMenu`): its own element, as it opens at the pointer. Created
-   * with the shell, then handed to contextMenuView, which owns it.
-   */
-  private contextMenuEl!: HTMLDivElement;
-  private contextMenuView!: ContextMenuView<TData>;
   /** Tree rows: their classes and aria, the tree cell's toggle, and the header's expand-all. */
   private treeRows!: TreeRowDecorator<TData>;
   /** `cardLayout` / `layout`: cards, the gallery, the card sort bar and the layout toggle. */
@@ -474,6 +414,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
       navigate: (event, selection) => this.keyboard.navigate(event, selection),
+      focusGridCell: (pos, preventScroll) => this.keyboard.focusGridCell(pos, preventScroll),
+      headerCellFor: (colId) => this.headerView.headerCellFor(colId),
+      openFilterPopover: (col, trigger, returnTo) =>
+        this.filterPopover.open(col, trigger, returnTo),
+      runCsvExport: () => this.exportControls.runCsv(),
+      contextMenuBuiltIn: (item) => this.modules.contextMenuBuiltIn(item),
+      columnMenuTakeoverSlot: () => this.toolbarSlots.find((slot) => slot.columnMenuTakeover),
     });
     // Where buildShell placed the group bar before it was a module: right after the toolbar
     this.toolbarSlots = this.modules.toolbarSlots();
@@ -482,6 +429,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.footerSlots = this.modules.footerSlots();
     this.paginationEl.before(...this.footerSlots.map((slot) => slot.el));
     this.cellRangeSyncs = this.modules.cellRangeSyncs();
+    // Where buildShell placed the context menu before it was a module: right after the
+    // shared popover, at the end of the shell
+    this.popoverHost.el.after(...this.modules.popupEls());
+    this.bodyContextMenuHandlers = this.modules.bodyContextMenuHandlers();
+    this.contextMenuClosers = this.modules.contextMenuClosers();
     // First: the views built next take its row pool
     this.body = new BodyView<TData>(this.ctx, {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
@@ -651,7 +603,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       setZoneVirtualPadding: (padTop, padBottom) =>
         this.body.setZoneVirtualPadding(padTop, padBottom),
       syncDetailOffsets: () => this.masterDetail.syncOffsets(),
-      closeContextMenu: () => this.contextMenuView.close(false),
+      closeContextMenu: () => this.closeContextMenu(),
       getScrollLeft: () => this.bodyCenterEl.scrollLeft,
       setScrollLeft: (left) => {
         this.bodyCenterEl.scrollLeft = left;
@@ -753,78 +705,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onGoToPage: (page) => this.callbacks.onGoToPage(page),
       onSetPageSize: (size) => this.callbacks.onSetPageSize(size),
     });
-    this.contextMenuView = new ContextMenuView<TData>(this.ctx, {
-      el: this.contextMenuEl,
-      bodyViewportEl: this.bodyViewportEl,
-      getContextMenuItems: (node, col, rowIndex) =>
-        this.callbacks.getContextMenuItems(node, col, rowIndex),
-      onCellContextMenu: (node, col, rowIndex, event) =>
-        this.callbacks.onCellContextMenu(node, col, rowIndex, event),
-      onContextMenuCopy: (rowIndex, colIndex, withHeaders) =>
-        this.callbacks.onContextMenuCopy(rowIndex, colIndex, withHeaders),
-      isExportOnlySelected: (kind) => this.callbacks.isExportOnlySelected(kind),
-      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
-      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
-      getAllColumns: () => this.callbacks.getAllColumns(),
-      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
-      onClearCellRange: () => this.callbacks.onClearCellRange(),
-      getApi: () => this.callbacks.getApi(),
-      closePopover: () => this.popoverHost.close(),
-      focusGridCell: (pos, preventScroll) => this.keyboard.focusGridCell(pos, preventScroll),
-      runExport: () => this.exportControls.runCsv(),
-      builtIn: (item) => this.modules.contextMenuBuiltIn(item),
-    });
-    // The bar whose items the column menu leaves to it while it shows (the group bar)
-    const groupBar = this.toolbarSlots.find((slot) => slot.columnMenuTakeover);
-    this.columnMenus = new ColumnMenus<TData>(this.ctx, {
-      popoverHost: this.popoverHost,
-      headerCellFor: (colId) => this.headerView.headerCellFor(colId),
-      openFilterPopover: (col, trigger, returnTo) =>
-        this.filterPopover.open(col, trigger, returnTo),
-      ...(groupBar ? { groupBarView: groupBar } : {}),
-      getGroupBar: () => groupBar?.columnMenuTakeover?.() ?? null,
-      onResetState: () => this.callbacks.onResetState(),
-      isPivotMode: () => this.callbacks.isPivotMode(),
-      isColumnGroupHidden: (colId) => this.callbacks.isColumnGroupHidden(colId),
-      onSetColumnVisible: (colId, visible) => this.callbacks.onSetColumnVisible(colId, visible),
-      getAllColumns: () => this.callbacks.getAllColumns(),
-      getColumnInsights: (colId) => this.callbacks.getColumnInsights(colId),
-      getSortModel: () => this.callbacks.getSortModel(),
-      onSetSortModel: (model) => this.callbacks.onSetSortModel(model),
-      getFilterModel: () => this.callbacks.getFilterModel(),
-      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
-      getFilteredRowCount: () => this.callbacks.getFilteredRowCount(),
-      getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
-      getTreeColumnId: () => this.callbacks.getTreeColumnId(),
-      getTreeExpandAllState: () => this.callbacks.getTreeExpandAllState(),
-      onExpandAllTreeNodes: () => this.callbacks.onExpandAllTreeNodes(),
-      onCollapseAllTreeNodes: () => this.callbacks.onCollapseAllTreeNodes(),
-      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
-      previewColumnMove: (colId, toIndex, pinned) =>
-        this.callbacks.previewColumnMove(colId, toIndex, pinned),
-      onMoveColumn: (colId, toIndex, pinned) => this.callbacks.onMoveColumn(colId, toIndex, pinned),
-      isPinningCollapsed: () => this.callbacks.isPinningCollapsed(),
-      onPinColumn: (colId, pinned) => this.callbacks.onPinColumn(colId, pinned),
-      onAutoSizeColumn: (colId) => this.callbacks.onAutoSizeColumn(colId),
-      onSizeColumnsToFit: () => this.callbacks.onSizeColumnsToFit(),
-      canRowGroup: () => this.callbacks.canRowGroup(),
-      canPivot: () => this.callbacks.canPivot(),
-      getRowGroupColumnIds: () => this.callbacks.getRowGroupColumnIds(),
-      onSetRowGroupColumns: (colIds) => this.callbacks.onSetRowGroupColumns(colIds),
-      getPivotColumnIds: () => this.callbacks.getPivotColumnIds(),
-      onSetPivotColumns: (colIds) => this.callbacks.onSetPivotColumns(colIds),
-      onSetPivotMode: (pivotMode) => this.callbacks.onSetPivotMode(pivotMode),
-    });
     this.toolbarView = new ToolbarView<TData>(this.ctx, {
       el: this.toolbarEl,
       slots: this.toolbarSlots,
       findView: this.findView,
       cardLayout: this.card,
-      columnMenus: this.columnMenus,
+      columnChooser: this.modules.columnChooser(),
       exportControls: this.exportControls,
       filterPanelHost: this.filterPanelHost,
       getGlobalSearchConfig: () => this.callbacks.getGlobalSearchConfig(),
-      getColumnChooserEnabled: () => this.callbacks.getColumnChooserEnabled(),
       getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
       getLayoutToggle: () => this.callbacks.getLayoutToggle(),
       getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
@@ -950,7 +839,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       headerCenterInnerEl: this.headerCenterInnerEl,
       headerRightEl: this.headerRightEl,
       popoverHost: this.popoverHost,
-      columnMenus: this.columnMenus,
+      columnMenu: this.modules.columnMenu(),
       filterPopover: this.filterPopover,
       columnDrag: this.columnDrag,
       createExpandAllButton: () => this.treeRows.createExpandAllButton(),
@@ -997,9 +886,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onSetTreeNodeExpanded: (rowId, expanded) =>
         this.callbacks.onSetTreeNodeExpanded(rowId, expanded),
       handlers: this.modules.keyHandlers(
+        // The context menu module gives the Shift+F10 step (KEY_HANDLER_ORDER keeps it first)
         buildKeyHandlers<TData>({
-          openContextMenuFromKey: (target, event) =>
-            this.contextMenuView.openFromKey(target, event),
           handleHeaderCellKeys: (event) => this.headerView.handleHeaderCellKeys(event),
           handleGalleryKeys: (event) => this.card.handleGalleryKeys(event),
           handleRowDragKeys: (event) => this.rowDrag.handleRowDragKeys(event),
@@ -1141,9 +1029,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyViewportEl = document.createElement('div');
     this.bodyViewportEl.className = 'st-body-viewport';
     this.bodyViewportEl.setAttribute('role', 'rowgroup');
-    this.bodyViewportEl.addEventListener('contextmenu', (e) =>
-      this.contextMenuView.handleBodyContextMenu(e),
-    );
+    // The modules' context menu (the context menu module) listens here, in this place of the
+    // listener order: the module is set up after the shell, so this listener runs its hooks
+    this.bodyViewportEl.addEventListener('contextmenu', (e) => {
+      for (const handle of this.bodyContextMenuHandlers) handle(e);
+    });
 
     this.bodyLeftEl = document.createElement('div');
     this.bodyLeftEl.className = 'st-body-left';
@@ -1257,8 +1147,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
     );
 
-    this.contextMenuEl = createContextMenuEl();
-    this.rootEl.appendChild(this.contextMenuEl);
+    // The modules' popups (the context menu) go here, right after the shared popover (see the
+    // constructor)
 
     this.host.appendChild(this.rootEl);
 
@@ -1662,6 +1552,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
     for (const sync of this.cellRangeSyncs) sync();
   }
 
+  /**
+   * Closes the context menu without moving focus (unless focus was in it): the modules'
+   * closes (see RendererFeature.closeContextMenu). destroy() runs them after the modules'
+   * destroy, at the place where the grid closed its own context menu.
+   */
+  private closeContextMenu(): void {
+    for (const close of this.contextMenuClosers) close();
+  }
+
   /** Runs `fn` with every center column rendered (used to measure columns). */
   withAllColumnsRendered<T>(fn: () => T): T {
     return this.columnWindow.withAllColumnsRendered(fn);
@@ -1747,7 +1646,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Gestures in progress stop their frame loops and timers and fire no callback
     for (const cancelGesture of [...this.activeGestures]) cancelGesture();
     this.activeGestures.clear();
-    this.contextMenuView.close(false);
+    this.closeContextMenu();
     // Every window and document listener, those of gestures and the context menu included
     this.lifetime.abort();
     this.filterPanelHost.destroy();

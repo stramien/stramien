@@ -1,4 +1,9 @@
-import type { ColumnInsights, ResolvedColDef, SortDirection } from '../api/types.js';
+import type {
+  ColumnInsights,
+  PinnedDirection,
+  ResolvedColDef,
+  SortDirection,
+} from '../api/types.js';
 import { columnAccessibleName } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { resolveColumnFilterType } from '../pipeline/filter-engine.js';
@@ -6,42 +11,42 @@ import type { RendererCallbacks } from './dom-renderer.js';
 import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
 import { enabledMenuItems, wireMenuKeys } from './menu-keys.js';
 import type { PopoverHost } from './popover-host.js';
+import type { RowGroupingControls } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 
 /** What the column chooser and the column menu need from the grid. */
 export interface ColumnMenusDeps<TData>
   extends Pick<
-    RendererCallbacks<TData>,
-    | 'onResetState'
-    | 'isPivotMode'
-    | 'isColumnGroupHidden'
-    | 'onSetColumnVisible'
-    | 'getAllColumns'
-    | 'getColumnInsights'
-    | 'getSortModel'
-    | 'onSetSortModel'
-    | 'getFilterModel'
-    | 'onColumnFilterChange'
-    | 'getFilteredRowCount'
-    | 'getTreeExpandAllControl'
-    | 'getTreeColumnId'
-    | 'getTreeExpandAllState'
-    | 'onExpandAllTreeNodes'
-    | 'onCollapseAllTreeNodes'
-    | 'getDisplayedColumnsFlat'
-    | 'previewColumnMove'
-    | 'onMoveColumn'
-    | 'isPinningCollapsed'
-    | 'onPinColumn'
-    | 'onAutoSizeColumn'
-    | 'onSizeColumnsToFit'
-    | 'canRowGroup'
-    | 'getRowGroupColumnIds'
-    | 'onSetRowGroupColumns'
-    | 'getPivotColumnIds'
-    | 'onSetPivotColumns'
-    | 'onSetPivotMode'
-  > {
+      RendererCallbacks<TData>,
+      | 'isPivotMode'
+      | 'getAllColumns'
+      | 'getSortModel'
+      | 'onSetSortModel'
+      | 'getFilterModel'
+      | 'onColumnFilterChange'
+      | 'getFilteredRowCount'
+      | 'getTreeExpandAllControl'
+      | 'getTreeColumnId'
+      | 'getTreeExpandAllState'
+      | 'onExpandAllTreeNodes'
+      | 'onCollapseAllTreeNodes'
+      | 'getDisplayedColumnsFlat'
+      | 'previewColumnMove'
+      | 'onMoveColumn'
+      | 'isPinningCollapsed'
+      | 'onAutoSizeColumn'
+    >,
+    RowGroupingControls {
+  onResetState: () => void;
+  /** True when a column is hidden only because the rows are grouped by it. */
+  isColumnGroupHidden: (colId: string) => boolean;
+  onSetColumnVisible: (colId: string, visible: boolean) => void;
+  /** Summary for the top of the column menu, or null to leave it out. */
+  getColumnInsights: (colId: string) => ColumnInsights | null;
+  onPinColumn: (colId: string, pinned: PinnedDirection) => void;
+  onSizeColumnsToFit: () => void;
+  /** Row grouping can apply (client-side row model, no tree data). */
+  canRowGroup: () => boolean;
   /** The shared popover: the chooser and the menu open in it. */
   popoverHost: Pick<PopoverHost, 'open' | 'close' | 'focusInside'>;
   /** This grid's header cell for a column, if the column is displayed. */

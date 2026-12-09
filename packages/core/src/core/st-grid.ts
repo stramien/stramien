@@ -621,9 +621,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     return {
       getApi: () => this.api,
       getView: () => this.renderer,
-      options: () => this.options,
-      isClientSide: () => this.rowModel.getMode() === 'clientSide',
-      moduleContextMenuItems: () => this.modules.defaultContextMenuItems(),
+      hasModule: (id) => this.modules.has(id),
       isDestroyed: () => this.destroyed,
     };
   }

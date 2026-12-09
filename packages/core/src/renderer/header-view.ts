@@ -3,14 +3,34 @@ import type { HeaderGroupRowZones } from '../columns/column-controller.js';
 import { columnAccessibleName } from '../columns/column-controller.js';
 import { resolveColumnFilterType } from '../pipeline/filter-engine.js';
 import type { ColumnDragController } from './column-drag.js';
-import type { ColumnMenus } from './column-menus.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
 import type { FilterPopover } from './filter-popover.js';
 import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
 import type { PopoverHost } from './popover-host.js';
 import type { RendererContext } from './renderer-context.js';
-import { FILTER_ICON, MENU_ICON, svgIcon } from './svg-icon.js';
+import { FILTER_ICON, svgIcon } from './svg-icon.js';
+
+/**
+ * The column menu button of a header cell and the menu it opens, which a module gives (the
+ * column menu module, features/column-menu.ts). Without one, header cells have no menu button.
+ */
+export interface HeaderMenuSlot<TData> {
+  /**
+   * Creates the menu button (`.st-menu-btn`, not a tab stop) of `col`'s header cell, named
+   * after `accessibleName`; a click opens the column's menu.
+   */
+  createButton(col: ResolvedColDef<TData, unknown>, accessibleName: string): HTMLButtonElement;
+  /**
+   * Opens `col`'s menu anchored to `trigger` (its menu button). With `returnTo: 'cell'`
+   * (Alt+ArrowDown on the header cell) focus returns to the cell when it closes.
+   */
+  openColumnMenu(
+    trigger: HTMLElement,
+    col: ResolvedColDef<TData, unknown>,
+    returnTo?: HeaderControlRole,
+  ): void;
+}
 
 /** A resize handle gesture becomes a resize once the pointer has moved this far (px). */
 const RESIZE_DRAG_THRESHOLD_PX = 2;
@@ -74,8 +94,8 @@ export interface HeaderViewDeps<TData>
   headerRightEl: HTMLElement;
   /** The shared popover: a header popover moves to the new button after a rebuild. */
   popoverHost: Pick<PopoverHost, 'headerOrigin' | 'activeTrigger' | 'isOpen' | 'close' | 'moveTo'>;
-  /** The column menu, opened from a header cell's menu button (or Alt+ArrowDown). */
-  columnMenus: Pick<ColumnMenus<TData>, 'openColumnMenu'>;
+  /** The column menu, opened from a header cell's menu button (or Alt+ArrowDown), if any. */
+  columnMenu: HeaderMenuSlot<TData> | null;
   /** The filter of a column, opened from its header filter button. */
   filterPopover: Pick<FilterPopover<TData>, 'open'>;
   /** `ColDef.movable`: the header drag that moves a column. */
@@ -549,19 +569,12 @@ export class HeaderView<TData> {
       actions.appendChild(filterBtn);
     }
 
-    const menuBtn = document.createElement('button');
-    menuBtn.type = 'button';
-    menuBtn.className = 'st-header-icon-btn st-menu-btn';
-    menuBtn.tabIndex = -1;
-    menuBtn.setAttribute('aria-label', this.ctx.t('columnActions', { column: accessibleName }));
-    menuBtn.setAttribute('aria-haspopup', 'menu');
-    menuBtn.replaceChildren(svgIcon(MENU_ICON));
-    menuBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.deps.columnMenus.openColumnMenu(menuBtn, col);
-    });
-    // A row-drag grip column has nothing to name in a column menu
-    if (!col.noHeaderMenu) actions.appendChild(menuBtn);
+    // The column menu module's button. A row-drag grip column has nothing to name in a
+    // column menu
+    const columnMenu = this.deps.columnMenu;
+    if (columnMenu && !col.noHeaderMenu) {
+      actions.appendChild(columnMenu.createButton(col, accessibleName));
+    }
 
     cell.appendChild(actions);
 
@@ -683,9 +696,10 @@ export class HeaderView<TData> {
       event.preventDefault();
       const menuBtn = cell.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.menu);
       const col = this.deps.getDisplayedColumnsFlat().find((c) => c.colId === colId);
-      if (menuBtn && col) {
+      const columnMenu = this.deps.columnMenu;
+      if (menuBtn && col && columnMenu) {
         // Anchored to the menu button; focus comes back to where the keys were pressed
-        this.deps.columnMenus.openColumnMenu(menuBtn, col, target === cell ? 'cell' : undefined);
+        columnMenu.openColumnMenu(menuBtn, col, target === cell ? 'cell' : undefined);
       }
       return true;
     }

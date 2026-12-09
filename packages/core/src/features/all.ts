@@ -1,5 +1,7 @@
 import type { GridModule } from '../core/grid-module.js';
 import { cellSelectionModule } from './cell-selection.js';
+import { columnMenuModule } from './column-menu.js';
+import { contextMenuModule } from './context-menu.js';
 import { excelExportModule } from './excel-export.js';
 import { fillHandleModule } from './fill-handle.js';
 import { groupBarModule } from './group-bar.js';
@@ -16,4 +18,6 @@ export const ALL_MODULES: readonly GridModule[] = [
   groupBarModule,
   cellSelectionModule,
   fillHandleModule,
+  contextMenuModule,
+  columnMenuModule,
 ];

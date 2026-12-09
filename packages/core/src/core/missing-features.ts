@@ -85,6 +85,11 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   rowGroupPanelShow: 'groupBar',
   cellSelection: 'cellSelection',
   cellSelectionSummary: 'cellSelection',
+  contextMenu: 'contextMenu',
+  getContextMenuItems: 'contextMenu',
+  onCellContextMenu: 'contextMenu',
+  columnChooser: 'columnMenu',
+  columnMenuInsights: 'columnMenu',
 };
 
 /**

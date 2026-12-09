@@ -4,20 +4,13 @@ import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
 import { wireMenuKeys } from './menu-keys.js';
 import type { PopoverHost } from './popover-host.js';
+import type { RowGroupingControls } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 
 /** What the group bar needs from the grid. */
 export interface GroupBarDeps<TData>
-  extends Pick<
-    RendererCallbacks<TData>,
-    | 'isPivotMode'
-    | 'getRowGroupColumnIds'
-    | 'getPivotColumnIds'
-    | 'onSetRowGroupColumns'
-    | 'onSetPivotColumns'
-    | 'onSetPivotMode'
-    | 'getAllColumns'
-  > {
+  extends Pick<RendererCallbacks<TData>, 'isPivotMode' | 'getAllColumns'>,
+    RowGroupingControls {
   /** Which parts of the group bar show (`rowGroupPanelShow`, `pivotPanelShow`), or null. */
   getGroupBar(): { rows: boolean; pivot: boolean } | null;
   onSetColumnAggFunc(colId: string, aggFunc: BuiltInAggFunc | null): void;

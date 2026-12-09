@@ -206,6 +206,8 @@ export {
   downloadCsvFile,
 } from './export/csv-exporter.js';
 export { cellSelectionModule } from './features/cell-selection.js';
+export { columnMenuModule } from './features/column-menu.js';
+export { contextMenuModule } from './features/context-menu.js';
 export { excelExportModule } from './features/excel-export.js';
 export { fillHandleModule } from './features/fill-handle.js';
 export { groupBarModule } from './features/group-bar.js';

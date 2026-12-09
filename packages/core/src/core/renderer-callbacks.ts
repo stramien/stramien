@@ -1,7 +1,6 @@
 import type { GlobalSearchConfig, VirtualizationConfig } from '../api/types.js';
 import { resolveCellEditor } from '../editing/cell-editors.js';
 import type { Translate } from '../i18n/locale-text.js';
-import { getRawCellValue } from '../pipeline/filter-engine.js';
 import type { RendererCallbacks } from '../renderer/dom-renderer.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 
@@ -46,10 +45,8 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'api'
   | 'buildPinnedBottomRenderRows'
   | 'buildPinnedTopRenderRows'
-  | 'cellRange'
   | 'clipboard'
   | 'columnController'
-  | 'computeColumnInsights'
   | 'computeFacetValues'
   | 'density'
   | 'destroyed'
@@ -73,7 +70,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'loading'
   | 'openInNewTab'
   | 'options'
-  | 'pivot'
   | 'plugins'
   | 'quickFilterText'
   | 'renderer'
@@ -113,18 +109,7 @@ export function buildRendererCallbacks<TData>(
     getTotalRowCount: () => host.rowModel.getTotalCount(),
     isTreeDataEnabled: () => host.hierarchy.isHierarchyActive(),
     isRowGroupingActive: () => host.hierarchy.isRowGroupingActive(),
-    canRowGroup: () => !host.options.treeData && host.rowModel.getMode() === 'clientSide',
-    getRowGroupColumnIds: () => host.columnController.getRowGroupColumnIds(),
-    isColumnGroupHidden: (colId) => host.columnController.isGroupHidden(colId),
-    onSetRowGroupColumns: (colIds) => host.api.setRowGroupColumns(colIds),
     isPivotMode: () => Boolean(host.options.pivotMode),
-    getPivotColumnIds: () => host.columnController.getPivotColumnIds(),
-    onSetPivotColumns: (colIds) => host.api.setPivotColumns(colIds),
-    onSetPivotMode: (pivotMode) => host.api.setPivotMode(pivotMode),
-    canPivot: () =>
-      host.pivot.isAvailable() &&
-      !host.options.treeData &&
-      host.rowModel.getMode() === 'clientSide',
     getTreeColumnId: () => host.hierarchy.resolveTreeColumnId(),
     getTreeShowChildCount: () => host.options.treeShowChildCount !== false,
     getTreeIndentPx: () => host.options.treeIndentPx ?? 22,
@@ -143,8 +128,6 @@ export function buildRendererCallbacks<TData>(
     onFindPrevious: () => host.find.step(-1),
     hasColSpanColumns: () =>
       host.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
-    getCellRangeBounds: () => host.cellRange?.getBounds() ?? null,
-    onClearCellRange: () => host.cellRange?.set(null) ?? false,
     getTreeExpandAllState: () => host.hierarchy.getTreeExpandAllState(),
     onExpandAllTreeNodes: () => host.api.expandAllTreeNodes(),
     onCollapseAllTreeNodes: () => host.api.collapseAllTreeNodes(),
@@ -154,7 +137,6 @@ export function buildRendererCallbacks<TData>(
     getQuickFilterText: () => host.quickFilterText,
     getLocale: () => host.options.locale,
     getGlobalSearchConfig: () => normalizeGlobalSearch(host.options.globalSearch, host.t),
-    getColumnChooserEnabled: () => Boolean(host.options.columnChooser),
     getCsvExportEnabled: () => Boolean(host.options.csvExport),
     getVirtualizationConfig: () => normalizeVirtualization(host.options.virtualization),
     getRowHeight: (node) => {
@@ -215,11 +197,6 @@ export function buildRendererCallbacks<TData>(
       const cfg = typeof host.options.csvExport === 'object' ? host.options.csvExport : undefined;
       return host.exporter.exportCsv(cfg);
     },
-    isExportOnlySelected: () => {
-      const cfg = host.options.csvExport;
-      return typeof cfg === 'object' && cfg !== null && Boolean(cfg.onlySelected);
-    },
-    onResetState: () => host.api.resetState(),
     onRetryServerSide: () => host.api.refreshServerSide(),
     onCommitCellEdit: (rowId, colId, value, textEditorType) =>
       host.edit.handleCommitCellEdit(rowId, colId, value, textEditorType),
@@ -230,8 +207,6 @@ export function buildRendererCallbacks<TData>(
         mountAdapter: host.options.componentMountAdapter,
       }),
     onCopy: (rowIndex, colIndex) => host.clipboard.handleCopy(rowIndex, colIndex),
-    onContextMenuCopy: (rowIndex, colIndex, withHeaders) =>
-      host.clipboard.handleCopy(rowIndex, colIndex, { fromMenu: true, withHeaders }),
     getPluginToolbarItems: () => host.plugins.collectPluginToolbarItems(),
     getRowClasses: (node, rowIndex) => host.resolveRowClasses(node, rowIndex),
     isLoadingSkeleton: () => host.options.loadingSkeleton !== false,
@@ -271,23 +246,7 @@ export function buildRendererCallbacks<TData>(
     },
     onSetSortModel: (model) => host.withSource('ui', () => host.api.setSortModel(model)),
     onRowDragEnd: (rowId, fromIndex, toIndex) => host.handleRowDragEnd(rowId, fromIndex, toIndex),
-    getColumnInsights: (colId) =>
-      host.options.columnMenuInsights === false ? null : host.computeColumnInsights(colId),
     isTruncatedTextTooltipEnabled: () => host.options.truncatedTextTooltip !== false,
-    getContextMenuItems: (node, colDef, rowIndex) =>
-      host.plugins.resolveContextMenuItems(node, colDef, rowIndex),
-    onCellContextMenu: (node, colDef, rowIndex, event) => {
-      const payload = {
-        api: host.api,
-        node,
-        data: node.data,
-        colDef,
-        value: getRawCellValue(node, colDef, host.api),
-        rowIndex,
-        event,
-      };
-      host.emit('cellContextMenu', payload);
-    },
     onUndo: () => host.api.undoCellEditing(),
     onRedo: () => host.api.redoCellEditing(),
     onRowClick: (node, event) => host.handleRowClick(node, event),
@@ -313,11 +272,6 @@ export function buildRendererCallbacks<TData>(
     previewColumnMove: (colId, toIndex, pinned) =>
       host.columnController.previewMove(colId, toIndex, pinned),
     isPinningCollapsed: () => host.columnController.isPinningCollapsed(),
-    onPinColumn: (colId, pinned) =>
-      host.withSource('ui', () => host.api.setColumnPinned(colId, pinned)),
-    onSetColumnVisible: (colId, visible) =>
-      host.withSource('ui', () => host.api.setColumnVisible(colId, visible)),
-    onSizeColumnsToFit: () => host.api.sizeColumnsToFit(),
     onGoToPage: (page) => host.api.goToPage(page),
     onSetPageSize: (size) => host.api.setPageSize(size),
     onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
