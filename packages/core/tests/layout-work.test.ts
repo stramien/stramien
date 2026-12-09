@@ -212,13 +212,13 @@ describe('autoHeight measuring', () => {
     expect(entered.length).toBeGreaterThan(0);
     expect(entered.length).toBeLessThan(after.length);
     expect([...measuredIds()].sort()).toEqual([...entered].sort());
-    // Two zones (pinned left and center) per row
-    expect(measured).toHaveLength(entered.length * 2);
-    // Rows that stayed keep their written height in both zones
+    // One element per row, its pinned cells included
+    expect(measured).toHaveLength(entered.length);
+    // Rows that stayed keep their written height
     for (const id of after) {
-      for (const rowEl of el.querySelectorAll<HTMLElement>(`.st-row[data-st-row-id="${id}"]`)) {
-        expect(rowEl.style.height).toBe('72px');
-      }
+      const rowEls = el.querySelectorAll<HTMLElement>(`.st-row[data-st-row-id="${id}"]`);
+      expect(rowEls).toHaveLength(1);
+      expect(rowEls[0]!.style.height).toBe('72px');
     }
   });
 
@@ -228,7 +228,7 @@ describe('autoHeight measuring', () => {
     measured.length = 0;
     api.applyTransaction({ update: [{ id: Number(id), name: 'Changed', notes: 'Longer notes' }] });
     expect([...measuredIds()]).toEqual([id]);
-    expect(measured).toHaveLength(2);
+    expect(measured).toHaveLength(1);
   });
 
   it('measures every rendered row again when widths changed during a resize drag', () => {
@@ -251,8 +251,11 @@ describe('autoHeight measuring', () => {
   it('measures rows rendered while the grid was hidden once it is shown', () => {
     // A grid in an inactive tab or closed dialog: no layout, so every size reads 0
     let hidden = true;
+    const measuredShown = new Set<string>();
     stubGetter(Element.prototype, 'scrollHeight', function () {
-      return !hidden && this.classList.contains('st-row') ? 72 : 0;
+      if (hidden || !this.classList.contains('st-row')) return 0;
+      measuredShown.add((this as HTMLElement).dataset.stRowId!);
+      return 72;
     });
     syncFrames();
     const el = host();
@@ -269,13 +272,14 @@ describe('autoHeight measuring', () => {
     const viewport = setViewportHeight(el, 0);
     scrollBody(viewport, 0);
     const rowZero = () => [...el.querySelectorAll<HTMLElement>('.st-row[data-st-row-id="0"]')];
-    expect(rowZero().length).toBe(2);
+    expect(rowZero().length).toBe(1);
     // Nothing measured while hidden is written as a height
     for (const rowEl of rowZero()) expect(rowEl.style.height).not.toBe('40px');
 
     hidden = false;
     setViewportHeight(el, 400);
     scrollBody(viewport, 72);
+    expect(measuredShown.has('0')).toBe(true);
     for (const rowEl of rowZero()) expect(rowEl.style.height).toBe('72px');
     api.destroy();
   });

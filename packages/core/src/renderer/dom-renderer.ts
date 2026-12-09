@@ -45,6 +45,7 @@ import { observeGridSize } from './grid-size-observer.js';
 import { type HeaderFilterSlot, HeaderView, setHeaderCellWidth } from './header-view.js';
 import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
+import { PINNED_EDGE_PX } from './pinned-zones.js';
 import { PopoverHost } from './popover-host.js';
 import {
   type CellChangePatch,
@@ -263,10 +264,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private pinnedBottomRootEl!: HTMLDivElement;
 
   private bodyViewportEl!: HTMLDivElement;
-  private bodyLeftEl!: HTMLDivElement;
   private bodyCenterEl!: HTMLDivElement;
   private bodyCenterInnerEl!: HTMLDivElement;
-  private bodyRightEl!: HTMLDivElement;
 
   private overlayEl!: HTMLDivElement;
   private hScrollEl!: HTMLDivElement;
@@ -478,10 +477,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
       beforeRender: () => this.runBeforeRender(),
       bodyViewportEl: this.bodyViewportEl,
-      bodyLeftEl: this.bodyLeftEl,
       bodyCenterEl: this.bodyCenterEl,
       bodyCenterInnerEl: this.bodyCenterInnerEl,
-      bodyRightEl: this.bodyRightEl,
       overlayEl: this.overlayEl,
       loadingBarEl: this.loadingBarEl,
       viewport: () => this.viewport,
@@ -515,9 +512,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyViewportEl: this.bodyViewportEl,
       overlayEl: this.overlayEl,
       loadingBarEl: this.loadingBarEl,
-      bodyLeftEl: this.bodyLeftEl,
       bodyCenterInnerEl: this.bodyCenterInnerEl,
-      bodyRightEl: this.bodyRightEl,
       rowHeightPx: () => this.rowHeights.rowHeightPx,
       isCardMode: () => this.layout.isActive(),
       galleryCols: () => this.layout.galleryCols,
@@ -628,10 +623,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       pinnedTopRootEl: this.pinnedTopRootEl,
       pinnedBottomRootEl: this.pinnedBottomRootEl,
       bodyViewportEl: this.bodyViewportEl,
-      bodyLeftEl: this.bodyLeftEl,
       bodyCenterEl: this.bodyCenterEl,
       bodyCenterInnerEl: this.bodyCenterInnerEl,
-      bodyRightEl: this.bodyRightEl,
       hScrollEl: this.hScrollEl,
       hScrollLeftSpacerEl: this.hScrollLeftSpacerEl,
       hScrollViewportEl: this.hScrollViewportEl,
@@ -646,7 +639,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.bodyCells.createBodyCell(entry, col, flatColIndex),
       reconcileZoneChildren: (container, desired) =>
         this.body.reconcileZoneChildren(container, desired),
-      linkZoneRowsForAria: (zoneRows) => this.body.linkZoneRowsForAria(zoneRows),
       syncUserRowClasses: (entry) => this.body.syncUserRowClasses(entry),
       syncTreeRowState: (entry) => this.treeRows.syncRowState(entry),
       afterWindowChange: [
@@ -911,24 +903,20 @@ export class DomRenderer<TData = Record<string, unknown>> {
       for (const handle of this.bodyContextMenuHandlers) handle(e);
     });
 
-    this.bodyLeftEl = document.createElement('div');
-    this.bodyLeftEl.className = 'st-body-left';
     this.bodyCenterEl = document.createElement('div');
     this.bodyCenterEl.className = 'st-body-center';
-    // Not a tab stop: it scrolls sideways, and when the body's tab stop sits in a pinned zone
-    // it holds none, so Chrome and Firefox would make it an extra, unnamed stop. Focusable, it
-    // needs a role between the grid and its rows (ARIA): it is the rowgroup, not the viewport
+    // Not a tab stop: it scrolls sideways, and while it holds no tab stop (no rows yet) Chrome
+    // and Firefox would make it an extra, unnamed one. Focusable, it needs a role between the
+    // grid and its rows (ARIA): it is the rowgroup that holds them, not the viewport
     this.bodyCenterEl.tabIndex = -1;
     this.bodyCenterEl.setAttribute('role', 'rowgroup');
-    // That makes it focusable by a click, though: one beside the rows of a centre zone that
-    // does not fill the width lets focus go, as it did before, instead of keeping it on the
-    // scroller (where the arrow keys would scroll it)
+    // That makes it focusable by a click, though: one below or beside the rows lets focus go,
+    // as it did before, instead of keeping it on the scroller (where the arrow keys would
+    // scroll it)
     this.bodyCenterEl.addEventListener('focus', () => this.bodyCenterEl.blur());
     this.bodyCenterInnerEl = document.createElement('div');
     this.bodyCenterInnerEl.className = 'st-body-center-inner';
     this.bodyCenterEl.appendChild(this.bodyCenterInnerEl);
-    this.bodyRightEl = document.createElement('div');
-    this.bodyRightEl.className = 'st-body-right';
 
     const claimBodyLeader = () => this.columnWindow.claimHScrollLeader('body');
     this.bodyCenterEl.addEventListener('touchstart', claimBodyLeader, { passive: true });
@@ -946,12 +934,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.overlayEl.className = 'st-overlay';
     this.overlayEl.hidden = true;
 
-    this.bodyViewportEl.append(
-      this.bodyLeftEl,
-      this.bodyCenterEl,
-      this.bodyRightEl,
-      this.overlayEl,
-    );
+    this.bodyViewportEl.append(this.bodyCenterEl, this.overlayEl);
     this.surfaceEl.appendChild(this.bodyViewportEl);
 
     // Horizontal scrollbar for the center columns, sitting cleanly at the bottom edge of the
@@ -1161,11 +1144,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * the pinned zones' borders and a vertical scrollbar.
    */
   getColumnFitWidth(): number {
-    const center = this.bodyCenterEl.clientWidth;
-    if (center <= 0) return this.getViewportWidth();
+    const client = this.bodyCenterEl.clientWidth;
+    if (client <= 0) return this.getViewportWidth();
+    // The rows fill the scroller, pinned segments included, less their edge lines
     const zones = this.callbacks.getColumnsByZone();
-    const pinned = [...zones.left, ...zones.right].reduce((sum, c) => sum + c.width, 0);
-    return Math.floor(center + pinned);
+    const edges = (zones.left.length > 0 ? 1 : 0) + (zones.right.length > 0 ? 1 : 0);
+    return Math.floor(client - edges * PINNED_EDGE_PX);
   }
 
   /**

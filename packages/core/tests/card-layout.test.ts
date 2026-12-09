@@ -183,6 +183,6 @@ describe('cardLayout', () => {
     expect(root.classList.contains('st-card-layout')).toBe(false);
     expect(el.querySelector('.st-card-sortbar')).toBeNull();
     expect(el.querySelector('.st-card-label')).toBeNull();
-    expect(el.querySelectorAll('.st-body-left .st-row').length).toBeGreaterThan(0);
+    expect(el.querySelectorAll('.st-row > .st-row-pinned-left').length).toBeGreaterThan(0);
   });
 });

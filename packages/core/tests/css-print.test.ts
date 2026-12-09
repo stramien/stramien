@@ -165,7 +165,7 @@ describe('print styles (C121)', () => {
   });
 
   it('drops the virtual padding above and below the rendered rows (set inline, so !important)', () => {
-    for (const sel of ['.st-body-left', '.st-body-center-inner', '.st-body-right']) {
+    for (const sel of ['.st-body-center-inner']) {
       expect(printValue(sel, 'padding-block'), sel).toBe('0 !important');
     }
   });

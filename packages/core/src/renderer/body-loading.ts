@@ -26,9 +26,8 @@ export interface BodyLoadingDeps<TData>
   overlayEl: HTMLElement;
   /** The progress bar at the top of the grid (`.st-loading-bar`). */
   loadingBarEl: HTMLElement;
-  bodyLeftEl: HTMLElement;
+  /** Holds the body rows (inside the horizontal scroller). */
   bodyCenterInnerEl: HTMLElement;
-  bodyRightEl: HTMLElement;
   rowHeightPx: () => number;
   isCardMode: () => boolean;
   /** Cards per line of the gallery layout. */
@@ -114,7 +113,7 @@ export class BodyLoadingStates<TData> {
   }
 
   /**
-   * `loadingSkeleton`: grey placeholder rows in every zone, shaped like the columns, while the
+   * `loadingSkeleton`: grey placeholder rows, shaped like the columns (pinned ones too), while the
    * first rows load. Hidden from screen readers, which get the "Loading…" text instead.
    * `append` adds a few at the end of the rows instead (the next page of a cursor datasource).
    */
@@ -129,19 +128,29 @@ export class BodyLoadingStates<TData> {
       : cardMode
         ? deps.galleryCols() * 2
         : Math.min(14, Math.max(5, Math.ceil(viewportH / Math.max(1, rowHeightPx))));
-    const zoneEls: Array<[ResolvedColDef<TData, unknown>[], HTMLElement]> = [
-      [zones.left, deps.bodyLeftEl],
-      [zones.center, deps.bodyCenterInnerEl],
-      [zones.right, deps.bodyRightEl],
-    ];
+    // The same segments as a body row (see BodyView.createPooledRow)
+    const pinned = zones.left.length > 0 || zones.right.length > 0;
+    const parts: Array<[ResolvedColDef<TData, unknown>[], string | null]> = pinned
+      ? [
+          [zones.left, 'st-row-pinned-left'],
+          [zones.center, 'st-row-center'],
+          [zones.right, 'st-row-pinned-right'],
+        ]
+      : [[zones.center, null]];
     for (let r = 0; r < count; r++) {
-      for (const [cols, container] of zoneEls) {
+      const row = document.createElement('div');
+      row.className = 'st-row st-skeleton-row';
+      row.setAttribute('aria-hidden', 'true');
+      // Cards take their height from the card CSS
+      if (!cardMode) row.style.height = `${rowHeightPx}px`;
+      for (const [cols, segmentClass] of parts) {
         if (cols.length === 0) continue;
-        const row = document.createElement('div');
-        row.className = 'st-row st-skeleton-row';
-        row.setAttribute('aria-hidden', 'true');
-        // Cards take their height from the card CSS
-        if (!cardMode) row.style.height = `${rowHeightPx}px`;
+        let container: HTMLElement = row;
+        if (segmentClass) {
+          container = document.createElement('div');
+          container.className = segmentClass;
+          row.appendChild(container);
+        }
         cols.forEach((col, i) => {
           const cell = document.createElement('div');
           cell.className = 'st-cell';
@@ -153,11 +162,11 @@ export class BodyLoadingStates<TData> {
             bar.style.width = `${40 + ((r * 7 + i * 13) % 45)}%`;
             cell.appendChild(bar);
           }
-          row.appendChild(cell);
+          container.appendChild(cell);
         });
-        container.appendChild(row);
-        this.skeletonEls.push(row);
       }
+      deps.bodyCenterInnerEl.appendChild(row);
+      this.skeletonEls.push(row);
     }
     if (!append) {
       // A row with one cell, as in the overlay: the rowgroup may hold only rows

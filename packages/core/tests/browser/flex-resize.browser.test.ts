@@ -129,17 +129,18 @@ describe('flex columns follow the width both ways', () => {
   }
 
   it('fits again when the room for the columns changes while the grid keeps its width', async () => {
-    // On a first page load the zones can lay out after the grid's first fit (a stylesheet
-    // that arrives later): here the left zone, with the master-detail toggle, shows late
+    // On a first page load a stylesheet can arrive after the grid's first fit and take room
+    // from the columns (the master-detail case of 0.21.1 had its pinned zone lay out late)
     const late = document.createElement('style');
-    late.textContent = '.st-body-left { display: none; }';
-    document.head.appendChild(late);
+    late.textContent = '.st-body-center { margin-inline-start: 120px; }';
     try {
-      const host = makeHost(1024);
+      const host = makeHost(1224);
       const { el } = mountGrid<Row>({ rowData, columnDefs, ...masterDetail }, host);
       await expect.poll(() => titleWidth(el)).toBeGreaterThan(0);
       await new Promise((r) => setTimeout(r, 100));
-      late.remove();
+      expect(overflow(el)).toBe(0);
+      document.head.appendChild(late);
+      await expect.poll(() => centre(el).getBoundingClientRect().width).toBeLessThan(1100);
       await expect.poll(() => overflow(el)).toBe(0);
     } finally {
       late.remove();

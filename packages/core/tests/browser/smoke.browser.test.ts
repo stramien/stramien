@@ -122,7 +122,7 @@ describe('real-browser smoke', () => {
 
     api.setColumnPinned('name', 'left');
     await expect
-      .poll(() => el.querySelector('.st-body-left .st-cell[data-st-col-id="name"]'))
+      .poll(() => el.querySelector('.st-row-pinned-left .st-cell[data-st-col-id="name"]'))
       .not.toBeNull();
 
     const pinned = firstCell(el, 'name');

@@ -102,7 +102,7 @@ describe('detail panels of changed rows', () => {
 });
 
 describe('detail panels with a custom renderer', () => {
-  it('expands and collapses Master-Detail panels with custom renderer & 3-zone spacers', () => {
+  it('expands and collapses Master-Detail panels with custom renderer & spacer', () => {
     const el = makeHost();
     const onRowDetailToggled = vi.fn();
 
@@ -134,8 +134,14 @@ describe('detail panels with a custom renderer', () => {
     expect(el.querySelector('.st-detail-row .custom-detail-box')?.textContent).toBe(
       'Detail:Alice:100000',
     );
-    // Spacers exist in both left and center zones to keep alignment locked
-    expect(el.querySelectorAll('.st-detail-spacer[data-st-detail-for="1"]').length).toBe(2);
+    // One spacer under the row (pinned columns included) makes room for the panel
+    expect(el.querySelectorAll('.st-detail-spacer[data-st-detail-for="1"]').length).toBe(1);
+    // The panel is a row whose one cell holds the content
+    const detailRow = el.querySelector('.st-detail-row')!;
+    expect(detailRow.getAttribute('role')).toBe('row');
+    expect(
+      detailRow.querySelector(':scope > [role="gridcell"] > [role="region"] .custom-detail-box'),
+    ).not.toBeNull();
 
     // Collapse all cleans up detail panel and spacers
     api.collapseAllRows();

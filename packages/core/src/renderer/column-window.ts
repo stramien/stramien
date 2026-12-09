@@ -1,5 +1,6 @@
 import type { MountedComponentHandle, ResolvedColDef } from '../api/types.js';
 import type { RendererCallbacks } from './dom-renderer.js';
+import { pinnedZoneWidths } from './pinned-zones.js';
 import type { RendererContext } from './renderer-context.js';
 
 /**
@@ -22,8 +23,8 @@ const COLUMN_OVERSCAN_PX = 240;
 /** What the column window reads and writes of a rendered body row. */
 export interface ColumnWindowRow {
   readonly rowId: string;
-  readonly centerEl: HTMLDivElement | null;
-  readonly linkedRows: HTMLElement[];
+  /** What holds the row's centre cells (see PooledRowEntry.centerEl). */
+  readonly centerEl: HTMLDivElement;
   readonly cellElsByColId: Map<string, HTMLDivElement>;
   readonly cellHandleKeys: string[];
   /** Center column range whose cells this row renders (see `ColumnWindow`). */
@@ -48,10 +49,9 @@ export interface ColumnWindowDeps<TData, TRow extends ColumnWindowRow>
   pinnedTopRootEl: HTMLDivElement;
   pinnedBottomRootEl: HTMLDivElement;
   bodyViewportEl: HTMLDivElement;
-  bodyLeftEl: HTMLDivElement;
+  /** The rows' horizontal scroller; the pinned cells stick to its sides. */
   bodyCenterEl: HTMLDivElement;
   bodyCenterInnerEl: HTMLDivElement;
-  bodyRightEl: HTMLDivElement;
   /** The bottom scrollbar of the center columns and its parts. */
   hScrollEl: HTMLDivElement;
   hScrollLeftSpacerEl: HTMLDivElement;
@@ -76,8 +76,6 @@ export interface ColumnWindowDeps<TData, TRow extends ColumnWindowRow>
   ): HTMLDivElement;
   /** Puts `desired` in `container` in that order, removing every other child. */
   reconcileZoneChildren(container: HTMLElement, desired: HTMLElement[]): void;
-  /** Exposes a row's zone elements as one row (see DomRenderer.linkZoneRowsForAria). */
-  linkZoneRowsForAria(zoneRows: HTMLElement[]): void;
   /** Puts the classes from `getRowClass` / `rowClassRules` on the row's elements. */
   syncUserRowClasses(entry: TRow): void;
   /** Syncs the tree cell's toggle and the row's tree state. */
@@ -186,6 +184,17 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
     this.syncHorizontalScroll(left, 'bar');
   }
 
+  /**
+   * How wide the scrolling columns' view is: the scroller less the pinned segments that stick
+   * to its sides. `scrollLeft` 0 shows the first centre column next to the left segment.
+   */
+  centerViewWidth(): number {
+    const client = this.deps.bodyCenterEl.clientWidth;
+    if (client <= 0) return 0;
+    const { left, right } = pinnedZoneWidths(this.deps.getColumnsByZone());
+    return Math.max(0, client - left - right);
+  }
+
   /** Which center columns to render for a horizontal scroll offset (see `ColumnWindow`). */
   private computeColumnWindow(
     cols: ResolvedColDef<TData, unknown>[],
@@ -198,7 +207,7 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
     if (cols.length < MIN_COLUMNS_TO_WINDOW || this.deps.hasAutoHeightColumns()) return all;
     // A spanning cell may start left of the window: render every column
     if (this.deps.hasColSpanColumns()) return all;
-    const viewport = this.deps.bodyCenterEl.clientWidth;
+    const viewport = this.centerViewWidth();
     if (viewport <= 0) return all;
 
     const buffer = Math.max(COLUMN_OVERSCAN_PX, viewport / 2);
@@ -265,7 +274,6 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
     centerOffset: number,
   ): void {
     const rowEl = entry.centerEl;
-    if (!rowEl) return;
     const { start, end, padLeft } = this.colWindow;
     const pad = padLeft > 0 ? `${padLeft}px` : '';
     if (rowEl.style.paddingInlineStart !== pad) rowEl.style.paddingInlineStart = pad;
@@ -299,9 +307,6 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
       return cell;
     });
     this.deps.reconcileZoneChildren(rowEl, cells);
-    // When the left zone's row is the one exposed as the row, it owns the center cells:
-    // give the new cells ids and drop the removed ones from its aria-owns
-    if (entry.linkedRows[0] !== rowEl) this.deps.linkZoneRowsForAria(entry.linkedRows);
     entry.centerColStart = start;
     entry.centerColEnd = end;
     if (desiredIds.has(this.deps.getTreeColumnId() ?? '')) {
@@ -340,7 +345,7 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
     const zones = this.deps.getColumnsByZone();
     const ci = colIndex - zones.left.length;
     if (ci < 0 || ci >= zones.center.length) return;
-    const view = this.deps.bodyCenterEl.clientWidth;
+    const view = this.centerViewWidth();
     if (view <= 0) return;
     let x = 0;
     for (let i = 0; i < ci; i++) x += zones.center[i]!.width;
@@ -363,13 +368,14 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
     const overflow = maxScroll > 1;
     hScrollEl.hidden = !overflow;
     if (!overflow) return;
-    const leftW = this.deps.bodyLeftEl.offsetWidth;
-    const rightW = this.deps.bodyRightEl.offsetWidth;
+    // The bar runs under the scrolling columns only, between the pinned zones
+    const { left: leftW, right: rightW } = pinnedZoneWidths(this.deps.getColumnsByZone());
     hScrollLeftSpacerEl.style.width = `${leftW}px`;
     hScrollRightSpacerEl.style.width = `${rightW}px`;
     hScrollLeftSpacerEl.classList.toggle('st-hscroll-spacer-active', leftW > 0);
     hScrollRightSpacerEl.classList.toggle('st-hscroll-spacer-active', rightW > 0);
-    this.deps.hScrollInnerEl.style.width = `${this.deps.bodyCenterInnerEl.scrollWidth}px`;
+    const centerContent = this.deps.bodyCenterInnerEl.scrollWidth - leftW - rightW;
+    this.deps.hScrollInnerEl.style.width = `${centerContent}px`;
     const left = bodyCenterEl.scrollLeft;
     this.lastSyncedBarScrollLeft = left;
     if (Math.abs(this.deps.hScrollViewportEl.scrollLeft - left) >= 1) {

@@ -9,8 +9,8 @@ export interface MeasuredRow<TData> {
   readonly rowId: string;
   readonly node: RowNode<TData>;
   readonly rowIdx: number;
-  /** The row's elements, one per column zone. */
-  readonly linkedRows: readonly HTMLElement[];
+  /** The row element. */
+  readonly rowEl: HTMLElement;
   /** Whether the row's detail panel is open (mounted). */
   readonly expanded: boolean;
   /** Whether the row's auto height must be measured again (new, or a cell changed). */
@@ -249,26 +249,22 @@ export class RowHeights<TData> {
       const activeEntries: MeasuredRow<TData>[] = [];
       for (const rowId of renderedRowIds) {
         const entry = this.deps.rowPool.get(rowId);
-        if (!entry || entry.linkedRows.length === 0) continue;
+        if (!entry) continue;
         if (!entry.heightDirty && this.measuredRowHeights.has(rowId)) continue;
         entry.heightDirty = false;
         activeEntries.push(entry);
-        for (const rowEl of entry.linkedRows) {
-          rowEl.style.height = '';
-        }
+        entry.rowEl.style.height = '';
       }
       // null: the row is not laid out (a hidden grid, e.g. in an inactive tab or a closed
       // dialog), so there is nothing to measure yet
       const measuredHeights: Array<number | null> = [];
       for (const entry of activeEntries) {
-        let maxH = this.deps.getRowHeight(entry.node) ?? minHeight;
-        let laidOut = false;
-        for (const rowEl of entry.linkedRows) {
-          const h = Math.ceil(Math.max(rowEl.offsetHeight, rowEl.scrollHeight));
-          if (h > 0) laidOut = true;
-          if (h > maxH) maxH = h;
-        }
-        measuredHeights.push(laidOut ? maxH : null);
+        const { rowEl } = entry;
+        const h = Math.ceil(Math.max(rowEl.offsetHeight, rowEl.scrollHeight));
+        // A row cell's own height wins over a smaller getRowHeight or the minimum
+        measuredHeights.push(
+          h > 0 ? Math.max(h, this.deps.getRowHeight(entry.node) ?? minHeight) : null,
+        );
       }
       for (let i = 0; i < activeEntries.length; i++) {
         const entry = activeEntries[i]!;
@@ -279,11 +275,9 @@ export class RowHeights<TData> {
           continue;
         }
         this.measuredRowHeights.set(entry.rowId, maxH);
-        if (entry.linkedRows.length > 1) {
-          for (const rowEl of entry.linkedRows) {
-            rowEl.style.height = `${maxH}px`;
-          }
-        }
+        // Written on the row, so it lays out at the height the index has: its content can be
+        // a fraction of a pixel less, and the rows below would drift from their place
+        entry.rowEl.style.height = `${maxH}px`;
       }
     }
 

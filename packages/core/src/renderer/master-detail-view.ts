@@ -8,7 +8,6 @@ import type {
   ResolvedColDef,
   RowNode,
 } from '../api/types.js';
-import type { ColumnZones } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
 import { escapeAttr } from './dom-utils.js';
@@ -48,8 +47,8 @@ export interface MasterDetailViewDeps<TData> extends MasterDetailGridPort<TData>
 }
 
 /**
- * Master-detail (`masterDetail`): the detail panel under an expanded master row, its spacers
- * in the row's column zones, its measured height, the observer that follows its size, and the
+ * Master-detail (`masterDetail`): the detail panel under an expanded master row (a row with
+ * one cell), the spacer that makes room for it, its height, the observer of its size, and the
  * detail-toggle cell: its button and its Enter / Space keys. Only the master-detail module
  * (features/master-detail.ts) creates it; the renderer runs it as its RowDetailHook.
  */
@@ -159,7 +158,6 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
    */
   syncReusedRow(
     entry: DetailRowEntry<TData>,
-    zones: ColumnZones<TData>,
     shouldBeExpanded: boolean,
     rowPatched: boolean,
   ): HTMLDivElement | null {
@@ -170,16 +168,18 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
           data: node.data,
           node,
           api: this.deps.getApi(),
-          eDetailPanel: entry.detailEl!,
+          eDetailPanel:
+            entry.detailEl!.querySelector<HTMLElement>(':scope > * > .st-detail-panel') ??
+            entry.detailEl!,
         };
         // Adapters receive the same params object they were mounted with
         entry.detailHandle.update(detailParams as unknown as CellRendererParams<TData>);
       } else {
         this.teardown(entry, false);
-        return this.mount(entry, zones);
+        return this.mount(entry);
       }
     } else if (shouldBeExpanded && !entry.expanded) {
-      return this.mount(entry, zones);
+      return this.mount(entry);
     } else if (!shouldBeExpanded && entry.expanded) {
       this.teardown(entry, true);
     }
@@ -197,29 +197,21 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
       entry.detailEl.remove();
     }
     entry.detailEl = null;
-    entry.leftSpacerEl?.remove();
-    entry.leftSpacerEl = null;
     entry.centerSpacerEl?.remove();
     entry.centerSpacerEl = null;
-    entry.rightSpacerEl?.remove();
-    entry.rightSpacerEl = null;
     entry.expanded = false;
     if (clearMeasuredHeight) {
       this.measuredDetailHeights.delete(entry.rowId);
     }
   }
 
-  mount(entry: DetailRowEntry<TData>, zones: ColumnZones<TData>): HTMLDivElement {
-    const makeSpacer = (cols: ResolvedColDef<TData, unknown>[]) => {
-      if (cols.length === 0) return null;
-      const sp = document.createElement('div');
-      sp.className = 'st-detail-spacer';
-      sp.dataset.stDetailFor = entry.rowId;
-      return sp;
-    };
-    entry.leftSpacerEl = makeSpacer(zones.left);
-    entry.centerSpacerEl = makeSpacer(zones.center);
-    entry.rightSpacerEl = makeSpacer(zones.right);
+  mount(entry: DetailRowEntry<TData>): HTMLDivElement {
+    // Room under the row, among the rows (aria-hidden: it only takes the panel's height)
+    const spacer = document.createElement('div');
+    spacer.className = 'st-detail-spacer';
+    spacer.dataset.stDetailFor = entry.rowId;
+    spacer.setAttribute('aria-hidden', 'true');
+    entry.centerSpacerEl = spacer;
     const { detailEl, handle } = this.createDetailPanel(entry.node);
     entry.detailEl = detailEl;
     entry.detailHandle = handle;
@@ -263,11 +255,21 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
     detailEl: HTMLDivElement;
     handle: MountedComponentHandle | null;
   } {
+    // A row with one cell, as the grid may hold only rows: the panel (a named region, with
+    // the content) is in the cell
     const detailEl = document.createElement('div');
     detailEl.className = 'st-detail-row';
     detailEl.dataset.stDetailFor = node.id;
-    detailEl.setAttribute('role', 'region');
-    detailEl.setAttribute('aria-label', this.ctx.t('rowDetails', { id: node.id }));
+    detailEl.setAttribute('role', 'row');
+    const cellEl = document.createElement('div');
+    cellEl.className = 'st-detail-cell';
+    cellEl.setAttribute('role', 'gridcell');
+    const panelEl = document.createElement('div');
+    panelEl.className = 'st-detail-panel';
+    panelEl.setAttribute('role', 'region');
+    panelEl.setAttribute('aria-label', this.ctx.t('rowDetails', { id: node.id }));
+    cellEl.appendChild(panelEl);
+    detailEl.appendChild(cellEl);
 
     const fixedHeight = this.deps.getDetailRowHeight();
     if (fixedHeight && fixedHeight > 0) {
@@ -280,7 +282,7 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
       data: node.data,
       node,
       api,
-      eDetailPanel: detailEl,
+      eDetailPanel: panelEl,
     };
 
     const renderer = this.deps.getDetailCellRenderer();
@@ -291,7 +293,7 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
       mountAdapter.mountDetail &&
       mountAdapter.canMountDetail(renderer)
     ) {
-      const handle = mountAdapter.mountDetail(detailEl, renderer, params);
+      const handle = mountAdapter.mountDetail(panelEl, renderer, params);
       this.mountedDetailHandles.add(handle);
       return { detailEl, handle };
     }
@@ -299,9 +301,9 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
     if (typeof renderer === 'function') {
       const result = (renderer as (p: DetailCellRendererParams<TData>) => unknown)(params);
       if (result instanceof HTMLElement) {
-        detailEl.appendChild(result);
+        panelEl.appendChild(result);
       } else if (typeof result === 'string') {
-        detailEl.textContent = result;
+        panelEl.textContent = result;
       }
       return { detailEl, handle: null };
     }
@@ -323,7 +325,7 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
       item.append(lbl, val);
       grid.appendChild(item);
     }
-    detailEl.appendChild(grid);
+    panelEl.appendChild(grid);
     return { detailEl, handle: null };
   }
 
@@ -340,9 +342,7 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
       this.measuredDetailHeights.set(rowId, measured);
       const entry = this.deps.rowPool.get(rowId);
       const spacers = entry
-        ? [entry.leftSpacerEl, entry.centerSpacerEl, entry.rightSpacerEl].filter(
-            (sp): sp is HTMLDivElement => sp !== null,
-          )
+        ? [entry.centerSpacerEl].filter((sp): sp is HTMLDivElement => sp !== null)
         : // This grid's own spacers: a grid nested in a panel has its own, maybe for the same id
           Array.from(
             this.deps.bodyViewportEl.querySelectorAll<HTMLElement>(
@@ -365,9 +365,7 @@ export class MasterDetailView<TData> implements RowDetailHook<TData> {
       if (!rowId) continue;
       const entry = this.deps.rowPool.get(rowId);
       const refSpacer =
-        entry?.leftSpacerEl ??
         entry?.centerSpacerEl ??
-        entry?.rightSpacerEl ??
         this.ctx.ownQuery<HTMLElement>(
           this.deps.bodyViewportEl,
           `.st-detail-spacer[data-st-detail-for="${escapeAttr(rowId)}"]`,

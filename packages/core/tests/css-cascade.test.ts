@@ -110,7 +110,7 @@ describe('overridable !important rules (C112)', () => {
     { selector: '.st-grid.st-row-dragging-active', decl: 'cursor: grabbing !important' },
     // Print drops the inline virtual-scroll padding (C121)
     {
-      selector: '.st-body-left, .st-body-center-inner, .st-body-right',
+      selector: '.st-body-center-inner',
       decl: 'padding-block: 0 !important',
     },
     // Print lifts the inline maxHeight of heightMode 'content'

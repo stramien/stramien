@@ -157,16 +157,14 @@ describe('keyed row pool during virtual scrolling (#2)', () => {
     // Trigger initial render at 400px viewport
     api.refreshCells();
 
-    const leftZone = el.querySelector('.st-body-left') as HTMLElement;
     const centerZone = el.querySelector('.st-body-center-inner') as HTMLElement;
-    const rightZone = el.querySelector('.st-body-right') as HTMLElement;
-
-    const stayingRowLeftBefore = leftZone.querySelector('[data-st-row-id="8"]');
-    const stayingRowCenterBefore = centerZone.querySelector('[data-st-row-id="8"]');
-    const stayingRowRightBefore = rightZone.querySelector('[data-st-row-id="8"]');
-    expect(stayingRowLeftBefore).not.toBeNull();
-    expect(stayingRowCenterBefore).not.toBeNull();
-    expect(stayingRowRightBefore).not.toBeNull();
+    const stayingRowBefore = centerZone.querySelector('[data-st-row-id="8"]');
+    const pinnedCellsBefore = [
+      stayingRowBefore?.querySelector('.st-row-pinned-left .st-cell'),
+      stayingRowBefore?.querySelector('.st-row-pinned-right .st-cell'),
+    ];
+    expect(stayingRowBefore).not.toBeNull();
+    expect(pinnedCellsBefore.every(Boolean)).toBe(true);
 
     const addedIds: string[] = [];
     const removedIds: string[] = [];
@@ -198,10 +196,13 @@ describe('keyed row pool during virtual scrolling (#2)', () => {
     await Promise.resolve();
     observer.disconnect();
 
-    // Staying row 8 kept exact DOM identity across all 3 zones!
-    expect(leftZone.querySelector('[data-st-row-id="8"]')).toBe(stayingRowLeftBefore);
-    expect(centerZone.querySelector('[data-st-row-id="8"]')).toBe(stayingRowCenterBefore);
-    expect(rightZone.querySelector('[data-st-row-id="8"]')).toBe(stayingRowRightBefore);
+    // Staying row 8 kept exact DOM identity, its pinned cells included
+    const stayingRow = centerZone.querySelector('[data-st-row-id="8"]');
+    expect(stayingRow).toBe(stayingRowBefore);
+    expect([
+      stayingRow?.querySelector('.st-row-pinned-left .st-cell'),
+      stayingRow?.querySelector('.st-row-pinned-right .st-cell'),
+    ]).toEqual(pinnedCellsBefore);
 
     // Staying row 8 was never removed or re-added
     expect(removedIds).not.toContain('8');
@@ -211,15 +212,11 @@ describe('keyed row pool during virtual scrolling (#2)', () => {
     expect(addedIds.length).toBeGreaterThan(0);
     expect(addedIds.every((id) => Number(id) >= 15)).toBe(true);
 
-    // ARIA linking remains intact on both reused and newly entered rows
-    const reusedPrimary = leftZone.querySelector('[data-st-row-id="8"]') as HTMLElement;
-    expect(reusedPrimary.getAttribute('role')).toBe('row');
-    expect(reusedPrimary.getAttribute('aria-rowindex')).toBe('10'); // header(1) + rowIdx(8) + 1
-    const ownedIds = reusedPrimary.getAttribute('aria-owns')?.split(' ') ?? [];
-    expect(ownedIds.length).toBe(2);
-    for (const id of ownedIds) {
-      expect(document.getElementById(id)?.getAttribute('role')).toBe('gridcell');
-    }
+    // The reused row keeps its ARIA: the row, its index and all three cells
+    const reused = stayingRow as HTMLElement;
+    expect(reused.getAttribute('role')).toBe('row');
+    expect(reused.getAttribute('aria-rowindex')).toBe('10'); // header(1) + rowIdx(8) + 1
+    expect(reused.querySelectorAll('[role="gridcell"]')).toHaveLength(3);
 
     api.destroy();
   });

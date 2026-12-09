@@ -6,7 +6,6 @@ import type {
   ResolvedColDef,
   RowNode,
 } from '../api/types.js';
-import type { ColumnZones } from '../columns/column-controller.js';
 import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { DetailHeightContributor } from './row-heights.js';
 
@@ -108,10 +107,8 @@ export interface DetailRowEntry<TData> {
   expanded: boolean;
   detailEl: HTMLDivElement | null;
   detailHandle: MountedComponentHandle | null;
-  /** Space under the row in each column zone that has columns, as tall as the panel. */
-  leftSpacerEl: HTMLDivElement | null;
+  /** Space under the row, as tall as the panel, which lies over it. */
   centerSpacerEl: HTMLDivElement | null;
-  rightSpacerEl: HTMLDivElement | null;
 }
 
 /**
@@ -134,14 +131,13 @@ export interface RowDetailHook<TData> extends DetailHeightContributor {
    */
   syncReusedRow(
     entry: DetailRowEntry<TData>,
-    zones: ColumnZones<TData>,
     shouldBeExpanded: boolean,
     rowPatched: boolean,
   ): HTMLDivElement | null;
   /** Removes the row's detail panel and spacers (`clearMeasuredHeight`: forgets its height). */
   teardown(entry: DetailRowEntry<TData>, clearMeasuredHeight: boolean): void;
   /** Opens the row's detail panel: returns the panel, to be added to the body viewport. */
-  mount(entry: DetailRowEntry<TData>, zones: ColumnZones<TData>): HTMLDivElement;
+  mount(entry: DetailRowEntry<TData>): HTMLDivElement;
   /** Fills the detail column's cell of a new row: the toggle button of a master row. */
   fillToggleCell(cell: HTMLDivElement, entry: Pick<DetailRowEntry<TData>, 'rowId' | 'node'>): void;
   /** Brings the toggle button of a reused row element (if it has one) up to date. */

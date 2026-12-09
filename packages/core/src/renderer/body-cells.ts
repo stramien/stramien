@@ -132,18 +132,12 @@ export class BodyCells<TData> {
    * cell editor and the column window remove the handles of the cells they take over.
    */
   readonly mountedHandleMap = new Map<string, MountedComponentHandle>();
-  private ariaCellIdCounter = 0;
   private readonly appliedCellClasses = new WeakMap<HTMLElement, string[]>();
 
   constructor(
     private readonly ctx: RendererContext<TData>,
     private readonly deps: BodyCellsDeps<TData>,
   ) {}
-
-  /** A new id for a cell that a zone row's aria-owns lists, unique per grid instance. */
-  nextAriaCellId(): string {
-    return `${this.ctx.anchorName.slice(2)}-c${++this.ariaCellIdCounter}`;
-  }
 
   createBodyCell(
     entry: BodyCellRow<TData>,

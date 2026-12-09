@@ -83,18 +83,10 @@ describe('sizeColumnsToFit', () => {
       masterDetail: true,
       detailCellRenderer: () => 'detail',
     });
-    // A 1400px surface: the pinned zone (its columns plus a 1px border) takes what it needs and
-    // the unpinned area the rest, as the browser lays it out
-    const pinned = () =>
-      api
-        .getColumns()
-        .filter((c) => c.pinned && !c.hide)
-        .reduce((s, c) => s + c.width, 0);
+    // A 1400px scroller: the rows' pinned segments (their columns plus a 1px border) stick to
+    // its side, and the columns fit in what that border leaves
     const center = el.querySelector('.st-body-center') as HTMLElement;
-    Object.defineProperty(center, 'clientWidth', {
-      get: () => 1400 - pinned() - 1,
-      configurable: true,
-    });
+    Object.defineProperty(center, 'clientWidth', { get: () => 1400, configurable: true });
     const target = 1400 - 1;
 
     api.sizeColumnsToFit();

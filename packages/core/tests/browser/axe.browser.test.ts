@@ -62,7 +62,7 @@ const CASES: Record<string, GridOptions<Row>> = {
     rowData,
     columnDefs,
     masterDetail: true,
-    detailCellRenderer: () => document.createTextNode('Detail'),
+    detailCellRenderer: () => 'Detail',
   },
   'row grouping': {
     rowData,
@@ -70,23 +70,51 @@ const CASES: Record<string, GridOptions<Row>> = {
   },
 };
 
-/**
- * Rows over pinned zones are drawn as one element per zone, linked with aria-owns, which axe
- * does not follow: known failures until each row is one element.
- */
-const PINNED_ZONES = new Set([
-  'a pinned column',
-  'row selection',
-  'row numbers',
-  'master detail',
-  'row grouping',
-]);
-
 describe('axe', () => {
   for (const [name, options] of Object.entries(CASES)) {
-    const test = PINNED_ZONES.has(name) ? it.fails : it;
-    test(`finds no violations: ${name}`, async () => {
+    it(`finds no violations: ${name}`, async () => {
       expect(await violations(options)).toEqual([]);
     });
   }
+
+  it('finds no violations with a detail panel open', async () => {
+    const options = {
+      ...CASES['master detail']!,
+      getRowId: ({ data }: { data: Row }) => data.c as string,
+    };
+    const host = document.createElement('div');
+    host.style.width = '700px';
+    host.style.height = '320px';
+    const { el, api } = mountGrid<Row>(options, host);
+    api.setRowExpanded('c1', true);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(el.querySelector('.st-detail-row')?.textContent).toContain('Detail');
+    const result = await axe.run(el, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
+
+  it('finds no violations scrolled sideways, with only some columns rendered', async () => {
+    const wide = Array.from({ length: 30 }, (_, c) => ({ field: `w${c}`, width: 120 }));
+    const host = document.createElement('div');
+    host.style.width = '700px';
+    host.style.height = '320px';
+    const { el } = mountGrid<Row>(
+      {
+        rowData: rowData.map((r, i) => ({
+          ...r,
+          ...Object.fromEntries(wide.map((w) => [w.field, i])),
+        })),
+        columnDefs: [{ field: 'a', pinned: 'left' }, ...wide, { field: 'c', pinned: 'right' }],
+      },
+      host,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    const scroller = el.querySelector<HTMLElement>('.st-body-center')!;
+    scroller.scrollLeft = 1800;
+    scroller.dispatchEvent(new Event('scroll'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(el.querySelector('.st-cell[data-st-col-id="w0"]')).toBeNull();
+    const result = await axe.run(el, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+  });
 });

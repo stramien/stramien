@@ -277,16 +277,16 @@ describe('grid-state styles stop at a nested grid', () => {
 
     const outerLeft = q(
       outerRoot,
-      ':scope > .st-main > .st-grid-surface > .st-body-viewport > .st-body-left',
+      ':scope > .st-main > .st-grid-surface > .st-body-viewport > .st-body-center .st-row-pinned-left',
     );
     expect(css(outerLeft, '::after').content).not.toBe('none');
-    expect(css(q(nestedRoot, '.st-body-left'), '::after').content).toBe('none');
+    expect(css(q(nestedRoot, '.st-row-pinned-left'), '::after').content).toBe('none');
     expect(css(q(nestedRoot, '.st-header-root .st-zone-left'), '::after').content).toBe('none');
 
     const nestedCenter = q(nestedRoot, '.st-body-center');
     nestedCenter.scrollLeft = 200;
     await expect.poll(() => nestedRoot.classList.contains('st-scrolled-left')).toBe(true);
-    expect(css(q(nestedRoot, '.st-body-left'), '::after').content).not.toBe('none');
+    expect(css(q(nestedRoot, '.st-row-pinned-left'), '::after').content).not.toBe('none');
     expect(css(q(nestedRoot, '.st-header-root .st-zone-left'), '::after').content).not.toBe('none');
   });
 });

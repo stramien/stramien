@@ -443,11 +443,8 @@ export type RendererModuleHost<TData> = Pick<
 export interface ModuleRowEntry {
   /** The row's index in the displayed rows. */
   readonly rowIdx: number;
-  readonly leftEl: HTMLElement | null;
-  readonly centerEl: HTMLElement | null;
-  readonly rightEl: HTMLElement | null;
-  /** The row's elements in every zone (left, center, right). */
-  readonly linkedRows: HTMLElement[];
+  /** The row (role row), which holds all of its cells, pinned ones too. */
+  readonly rowEl: HTMLElement;
   readonly cellElsByColId: Map<string, HTMLDivElement>;
 }
 
