@@ -5,6 +5,7 @@ import {
   type GridOptions,
   type RowDataTransaction,
 } from '../src/index.js';
+import { StramienGridCore } from '../src/internal.js';
 
 // applyTransaction patches the row model in place and works only on the rows it names
 // (findings C50, C85). It must still give the same rows and find matches as replacing the
@@ -467,6 +468,50 @@ describe('find counts after paths that skip the transaction recount', () => {
     viaSet.setRowData(rows.map((r) => (r.id === 3 ? { ...r, name: 'name 1 three' } : r)));
     expect(view(viaTx)).toEqual(view(viaSet));
     expect(viaTx.findGetTotalMatches()).toBe(12);
+  });
+});
+
+describe('find counts of a transaction after updateOptions', () => {
+  /** Reads the cells of every row: 50 rows, two text columns. */
+  function setup() {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    const grid = new StramienGridCore<Row>(el, {
+      columnDefs: [{ field: 'name' }, { field: 'city' }],
+      rowData: makeRows(50),
+      getRowId: ({ data }) => String(data.id),
+      findSearchValue: 'name 1',
+    });
+    // Not reachable through the API: count the cells find reads on the controller
+    type FindInternals = { findCellText: (...args: unknown[]) => string };
+    const cellText = vi.spyOn(grid.find as unknown as FindInternals, 'findCellText');
+    const transaction = () => {
+      cellText.mockClear();
+      grid.api.applyTransaction({ update: [{ id: 0, name: 'name 1 zero', city: 'x', score: 0 }] });
+    };
+    return { grid, cellText, transaction };
+  }
+
+  it('an option that keeps the cell text keeps the counts of the rows it does not name', () => {
+    const { grid, cellText, transaction } = setup();
+    grid.api.updateOptions({ pinnedTopRowData: [{ id: -1, name: 'pin', city: 'x', score: 0 }] });
+
+    transaction();
+
+    // The two cells of the updated row, not every row
+    expect(cellText).toHaveBeenCalledTimes(2);
+    expect(grid.api.findGetTotalMatches()).toBe(12);
+  });
+
+  it('an option outside KEEPS_CELL_TEXT still counts every row again', () => {
+    const { grid, cellText, transaction } = setup();
+    grid.api.updateOptions({ animateRows: true });
+
+    transaction();
+
+    expect(cellText).toHaveBeenCalledTimes(100);
+    expect(grid.api.findGetTotalMatches()).toBe(12);
   });
 });
 

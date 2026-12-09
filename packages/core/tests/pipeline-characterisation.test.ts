@@ -336,10 +336,7 @@ describe('(e) the pivot branch of a data recompute (C78)', () => {
     expect(api.findGetTotalMatches()).toBe(1);
   });
 
-  // Fails today: the pivot branch returns before the row number column is
-  // sized again. Only this check lives under it.fails, so the checks above
-  // keep guarding the rows and the find count.
-  it.fails('a transaction that adds a pivot key widens the row number column', () => {
+  it('a transaction that adds a pivot key widens the row number column', () => {
     const { rowNumberWidth, twoDigits } = setup();
 
     expect(rowNumberWidth()).toBeGreaterThan(twoDigits);

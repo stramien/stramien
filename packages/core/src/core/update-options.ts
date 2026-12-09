@@ -304,9 +304,13 @@ export function applyOptionsUpdate<TData>(
   if (optionValidationEnabled()) {
     validateGridOptions(partial, { ...host.options, ...partial }, KNOWN_OPTION_KEYS);
   }
-  // Any option can change how cells read (formats, locale texts): the next transaction
-  // counts every find match again
-  host.find.invalidateCache();
+  // Most options can change how cells read (formats, locale texts): the next transaction
+  // counts every find match again. Only options that leave the cell text as it is (pinned
+  // rows, the search input, paging, layout) keep the counts of the rows it does not name.
+  const passedKeys = Object.keys(partial);
+  if (passedKeys.length === 0 || !passedKeys.every((key) => KEEPS_CELL_TEXT.has(key))) {
+    host.find.invalidateCache();
+  }
   // The options before this update (the merge below makes a new object). A key passed
   // as undefined means "back to the default", but only when it was set before: an
   // option that was never set must not undo what the api or the user changed.

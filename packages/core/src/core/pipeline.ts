@@ -100,6 +100,8 @@ export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun):
     if (selectionPruned) host.emitSelectionChanged();
     host.emitModelUpdated();
   };
+  // Data: the columns and header change, so everything renders again
+  let renderEverything = false;
   if (full) {
     // Sorting, filtering or new columns move the cells: drop the selected block
     if (host.cellRange.hasRange()) host.cellRange.set(null, undefined, false);
@@ -108,11 +110,10 @@ export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun):
     // the columns and header change
     host.pivot.columnsChanged = false;
     if (host.cellRange.hasRange()) host.cellRange.set(null, undefined, false);
-    host.renderer.renderAll();
-    finish();
-    return;
+    renderEverything = true;
   }
-  if (!full && run.cellChanges && aggBefore) {
+  // Data: a patch of the rendered cells carries the changed group aggregates too
+  if (!full && !renderEverything && run.cellChanges && aggBefore) {
     host.hierarchy.addTreeAggregateChanges(run.cellChanges, aggBefore);
   }
   if (full) {
@@ -132,8 +133,8 @@ export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun):
     finish();
     return;
   }
-  if (host.syncRowNumberWidth()) {
-    // A digit more: the column widens, so everything moves
+  // A digit more widens the row number column, so everything moves (sized before rendering)
+  if (host.syncRowNumberWidth() || renderEverything) {
     host.renderer.renderAll();
     finish();
     return;
