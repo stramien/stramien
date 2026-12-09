@@ -53,6 +53,35 @@ export function buildKeyHandlers<TData>(sources: KeyHandlerSources<TData>): KeyH
   ];
 }
 
+/**
+ * The fixed order of the keydown chain, by handler id: the order buildKeyHandlers gives them
+ * in. A handler keeps its place whether the core or a module gives it (see orderKeyHandlers).
+ */
+export const KEY_HANDLER_ORDER: readonly string[] = [
+  'context-menu',
+  'header-cell',
+  'gallery',
+  'row-drag',
+  'row-link',
+  'action-cell',
+  'checkbox-cell',
+  'detail-toggle',
+];
+
+/**
+ * Puts key handlers in the order of KEY_HANDLER_ORDER. Handlers with an id it does not list
+ * come after those it does, before the grid's own navigation, in the order they were given;
+ * so do handlers with the same id.
+ */
+export function orderKeyHandlers(handlers: readonly KeyHandler[]): KeyHandler[] {
+  const rank = (handler: KeyHandler) => {
+    const index = KEY_HANDLER_ORDER.indexOf(handler.id);
+    return index === -1 ? KEY_HANDLER_ORDER.length : index;
+  };
+  // Array.prototype.sort is stable
+  return [...handlers].sort((a, b) => rank(a) - rank(b));
+}
+
 /** Shift+F10 opens the context menu (the context menu key sends a `contextmenu` event). */
 function handleContextMenuKey<TData>(
   event: KeyboardEvent,
@@ -163,7 +192,10 @@ export interface KeyboardControllerDeps<TData>
     | 'getTreeColumnId'
     | 'onSetTreeNodeExpanded'
   > {
-  /** The feature keys, tried in order before the grid's own navigation (see buildKeyHandlers). */
+  /**
+   * The feature keys, tried in order before the grid's own navigation: buildKeyHandlers' and
+   * those of the modules (see ModuleRegistry.keyHandlers).
+   */
   handlers: readonly KeyHandler[];
   /** The keyboard focus position and the arrow / Home / End / Page key model. */
   nav: KeyboardNavigationController;

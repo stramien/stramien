@@ -72,6 +72,7 @@ import { ExportController, type ExportHost } from './export-controller.js';
 import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
+import { type GridModule, ModuleRegistry } from './grid-module.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
 import { reflattenExpansion, runPipeline } from './pipeline.js';
@@ -125,7 +126,12 @@ const EVENT_OPTION = {
   [K in keyof GridEventMap]: `on${Capitalize<K>}` & keyof GridOptions;
 };
 
-export class StramienGridCore<TData = Record<string, unknown>> implements GridCoreInternals<TData> {
+/**
+ * The grid core: options, state, the row and column models, the renderer and the public api.
+ * It runs the optional features it is given as modules (see grid-module.ts) and imports none
+ * of them itself. `createGrid` builds it with every module there is (core/create-grid.ts).
+ */
+export class GridCore<TData = Record<string, unknown>> implements GridCoreInternals<TData> {
   /** @internal */
   options: GridOptions<TData>;
   /** @internal */
@@ -235,7 +241,19 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
 
   readonly api: GridApi<TData>;
 
-  constructor(container: HTMLElement, options: GridOptions<TData>) {
+  /** @internal The grid's modules (set up in the constructor, in a fixed order). */
+  readonly modules: ModuleRegistry<TData>;
+
+  /**
+   * @param modules The optional features this grid runs (see grid-module.ts), set up in this
+   *   order except that a module comes after the modules it requires.
+   */
+  constructor(
+    container: HTMLElement,
+    options: GridOptions<TData>,
+    modules: readonly GridModule<TData>[],
+  ) {
+    this.modules = new ModuleRegistry<TData>(modules);
     // Development only: warns about misconfigurations TypeScript would catch
     validateGridOptions(options, options, KNOWN_OPTION_KEYS);
     this.options = { ...options };
@@ -261,6 +279,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.pinnedTopRows = options.pinnedTopRowData ? [...options.pinnedTopRowData] : [];
     this.pinnedBottomRows = options.pinnedBottomRowData ? [...options.pinnedBottomRowData] : [];
 
+    // Before the api is built: the modules' core halves read it only when their hooks run
+    this.modules.setupCore(this);
     this.api = this.createApi();
 
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
@@ -310,7 +330,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       );
     }
 
-    this.renderer = new DomRenderer<TData>(container, buildRendererCallbacks(this));
+    this.renderer = new DomRenderer<TData>(container, buildRendererCallbacks(this), this.modules);
 
     this.applyAppearance();
 
@@ -1282,12 +1302,4 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     };
     return guardApi(this, api);
   }
-}
-
-export function createGrid<TData = Record<string, unknown>>(
-  container: HTMLElement,
-  options: GridOptions<TData>,
-): GridApi<TData> {
-  const instance = new StramienGridCore<TData>(container, options);
-  return instance.api;
 }

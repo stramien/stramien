@@ -180,7 +180,7 @@ export {
   type InferColumnDefsOptions,
   inferColumnDefs,
 } from './columns/infer-columns.js';
-export { createGrid } from './core/st-grid.js';
+export { createGrid } from './core/create-grid.js';
 export {
   buildCsvString,
   buildHtmlTable,

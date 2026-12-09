@@ -1,0 +1,376 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GridOptions } from '../src/api/types.js';
+import {
+  type CoreModuleHost,
+  type GridModule,
+  ModuleRegistry,
+  type RendererModuleHost,
+  resolveModuleOrder,
+} from '../src/core/grid-module.js';
+import { createGrid } from '../src/index.js';
+import { ALL_MODULES, GridCore, StramienGridCore } from '../src/internal.js';
+import {
+  buildKeyHandlers,
+  KEY_HANDLER_ORDER,
+  type KeyHandler,
+  type KeyHandlerSources,
+  orderKeyHandlers,
+} from '../src/renderer/keyboard-controller.js';
+
+// T02 (C77): the internal module system. GridCore runs the modules it is given, createGrid
+// (StramienGridCore) runs ALL_MODULES, and the keydown chain is the first hook list the
+// registry feeds, with the core's own key handlers as its defaults.
+
+type Row = { id: number; name: string };
+
+let hosts: HTMLElement[] = [];
+
+afterEach(() => {
+  for (const el of hosts) el.remove();
+  hosts = [];
+  vi.restoreAllMocks();
+});
+
+function host(): HTMLElement {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  return el;
+}
+
+function options(): GridOptions<Row> {
+  return {
+    rowData: [
+      { id: 1, name: 'Ada' },
+      { id: 2, name: 'Grace' },
+    ],
+    getRowId: ({ data }) => String(data.id),
+    columnDefs: [{ field: 'id' }, { field: 'name' }],
+  };
+}
+
+const ids = (modules: readonly GridModule<Row>[]) => modules.map((m) => m.id);
+
+/** A module that records its setup and destroy calls in `log`. */
+function recordingModule(
+  id: string,
+  log: string[],
+  extra: Partial<GridModule<Row>> = {},
+): GridModule<Row> {
+  return {
+    id,
+    core: () => {
+      log.push(`${id}:core`);
+      return { destroy: () => log.push(`${id}:core-destroy`) };
+    },
+    renderer: () => {
+      log.push(`${id}:renderer`);
+      return { destroy: () => log.push(`${id}:renderer-destroy`) };
+    },
+    ...extra,
+  };
+}
+
+const coreHost = {} as CoreModuleHost<Row>;
+const rendererHost = {} as RendererModuleHost<Row>;
+
+describe('module order', () => {
+  it('keeps the given order when no module requires another', () => {
+    const order = resolveModuleOrder<Row>([{ id: 'b' }, { id: 'a' }, { id: 'c' }]);
+    expect(ids(order)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('puts a required module before the module that requires it', () => {
+    const order = resolveModuleOrder<Row>([
+      { id: 'fill', requires: ['range'] },
+      { id: 'other' },
+      { id: 'range' },
+    ]);
+    expect(ids(order)).toEqual(['range', 'fill', 'other']);
+  });
+
+  it('leaves out a module whose requirement is missing, and the modules that need it', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const order = resolveModuleOrder<Row>([
+      { id: 'fill', requires: ['range'] },
+      { id: 'more', requires: ['fill'] },
+      { id: 'other' },
+    ]);
+    expect(ids(order)).toEqual(['other']);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('"fill" requires module "range"'));
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('"more" requires module "fill"'));
+  });
+
+  it('sets up a module listed twice once', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const first: GridModule<Row> = { id: 'a' };
+    const order = resolveModuleOrder<Row>([first, { id: 'b' }, { id: 'a' }]);
+    expect(order).toEqual([first, { id: 'b' }]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('"a" is listed twice'));
+  });
+
+  it('leaves out modules that require each other', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const order = resolveModuleOrder<Row>([
+      { id: 'a', requires: ['b'] },
+      { id: 'b', requires: ['a'] },
+      { id: 'c' },
+    ]);
+    expect(ids(order)).toEqual(['c']);
+  });
+});
+
+describe('module registry', () => {
+  it('sets modules up in order and destroys them in reverse', () => {
+    const log: string[] = [];
+    const registry = new ModuleRegistry<Row>([
+      recordingModule('a', log),
+      recordingModule('b', log),
+      recordingModule('c', log),
+    ]);
+    registry.setupCore(coreHost);
+    registry.setupRenderer(rendererHost);
+    registry.destroyRenderer();
+    registry.destroyCore();
+    expect(log).toEqual([
+      'a:core',
+      'b:core',
+      'c:core',
+      'a:renderer',
+      'b:renderer',
+      'c:renderer',
+      'c:renderer-destroy',
+      'b:renderer-destroy',
+      'a:renderer-destroy',
+      'c:core-destroy',
+      'b:core-destroy',
+      'a:core-destroy',
+    ]);
+  });
+
+  it('logs a module whose setup throws and leaves it out, other modules carry on', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log: string[] = [];
+    const registry = new ModuleRegistry<Row>([
+      recordingModule('a', log),
+      recordingModule('broken', log, {
+        core: () => {
+          throw new Error('boom');
+        },
+      }),
+      recordingModule('c', log),
+    ]);
+    registry.setupCore(coreHost);
+    registry.setupRenderer(rendererHost);
+    registry.destroyRenderer();
+    registry.destroyCore();
+    expect(error).toHaveBeenCalledWith(
+      '[stramien] module "broken" failed in core setup and was left out.',
+      expect.any(Error),
+    );
+    // Its renderer half is not set up either
+    expect(log).not.toContain('broken:renderer');
+    expect(registry.has('broken')).toBe(false);
+    expect(registry.has('a')).toBe(true);
+    expect(log).toEqual([
+      'a:core',
+      'c:core',
+      'a:renderer',
+      'c:renderer',
+      'c:renderer-destroy',
+      'a:renderer-destroy',
+      'c:core-destroy',
+      'a:core-destroy',
+    ]);
+  });
+
+  it('logs a destroy that throws and destroys the other modules', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log: string[] = [];
+    const registry = new ModuleRegistry<Row>([
+      recordingModule('a', log),
+      {
+        id: 'broken',
+        core: () => ({
+          destroy: () => {
+            throw new Error('boom');
+          },
+        }),
+      },
+      recordingModule('c', log),
+    ]);
+    registry.setupCore(coreHost);
+    registry.destroyCore();
+    expect(log).toEqual(['a:core', 'c:core', 'c:core-destroy', 'a:core-destroy']);
+    expect(error).toHaveBeenCalledWith(
+      '[stramien] module "broken" failed in destroy.',
+      expect.any(Error),
+    );
+    // Destroyed once only
+    registry.destroyCore();
+    expect(log).toHaveLength(4);
+  });
+});
+
+/** Feature handlers that take no key (only the ids and the order matter here). */
+const idleSources: KeyHandlerSources<Row> = {
+  openContextMenuFromKey: () => false,
+  handleHeaderCellKeys: () => false,
+  handleGalleryKeys: () => false,
+  handleRowDragKeys: () => false,
+  rowNode: () => undefined,
+  onOpenRowInNewTab: () => {},
+  handleCheckboxCellKeys: () => false,
+  handleDetailToggleKeys: () => false,
+};
+
+const handler = (id: string): KeyHandler => ({ id, handle: () => false });
+
+describe('key handler hook order', () => {
+  it('the core defaults are in the fixed order', () => {
+    expect(buildKeyHandlers(idleSources).map((h) => h.id)).toEqual([...KEY_HANDLER_ORDER]);
+  });
+
+  it('keeps today’s order when modules give some of the handlers', () => {
+    // As later steps will do: the context menu (first) and the detail toggle (last) come
+    // from modules, the gallery and row drag from two others, the rest stay core defaults
+    const moved = new Set(['context-menu', 'gallery', 'row-drag', 'detail-toggle']);
+    const defaults = buildKeyHandlers(idleSources).filter((h) => !moved.has(h.id));
+    const log: string[] = [];
+    const registry = new ModuleRegistry<Row>([
+      { id: 'masterDetail', renderer: () => ({ keyHandlers: [handler('detail-toggle')] }) },
+      { id: 'rowDrag', renderer: () => ({ keyHandlers: [handler('row-drag')] }) },
+      recordingModule('plain', log),
+      {
+        id: 'contextMenu',
+        renderer: () => ({ keyHandlers: [handler('context-menu')] }),
+      },
+      { id: 'cardLayout', renderer: () => ({ keyHandlers: [handler('gallery')] }) },
+    ]);
+    registry.setupRenderer(rendererHost);
+    expect(registry.keyHandlers(defaults).map((h) => h.id)).toEqual([
+      'context-menu',
+      'header-cell',
+      'gallery',
+      'row-drag',
+      'row-link',
+      'action-cell',
+      'checkbox-cell',
+      'detail-toggle',
+    ]);
+  });
+
+  it('puts handlers it does not know after the known ones, in the order given', () => {
+    const ordered = orderKeyHandlers([
+      handler('x'),
+      handler('detail-toggle'),
+      handler('y'),
+      handler('context-menu'),
+    ]);
+    expect(ordered.map((h) => h.id)).toEqual(['context-menu', 'detail-toggle', 'x', 'y']);
+  });
+});
+
+describe('GridCore and StramienGridCore', () => {
+  it('createGrid and new StramienGridCore(el, options) run ALL_MODULES', () => {
+    const grid = new StramienGridCore<Row>(host(), options());
+    expect(grid).toBeInstanceOf(GridCore);
+    expect(grid.modules.modules).toEqual(resolveModuleOrder([...ALL_MODULES]));
+    grid.api.destroy();
+    const api = createGrid<Row>(host(), options());
+    expect(api.getTotalRowCount()).toBe(2);
+    api.destroy();
+  });
+
+  it('a module’s key handler takes a key before the grid’s navigation', () => {
+    const taken: string[] = [];
+    const keys: GridModule<Row> = {
+      id: 'test-keys',
+      renderer: (rendererHost) => ({
+        keyHandlers: [
+          {
+            id: 'test-keys',
+            handle: (event) => {
+              if (event.key !== 'ArrowDown' || !(event.target instanceof Element)) return false;
+              if (!rendererHost.ownsCell(event.target)) return false;
+              taken.push(event.key);
+              event.preventDefault();
+              return true;
+            },
+          },
+        ],
+      }),
+    };
+    const el = host();
+    const grid = new GridCore<Row>(el, options(), [keys]);
+    const cell = (id: number) =>
+      el.querySelector<HTMLElement>(
+        `.st-body-viewport .st-row[data-st-row-id="${id}"] .st-cell[data-st-col-id="name"]`,
+      )!;
+    cell(1).focus();
+    const event = new KeyboardEvent('keydown', {
+      key: 'ArrowDown',
+      bubbles: true,
+      cancelable: true,
+    });
+    cell(1).dispatchEvent(event);
+    expect(taken).toEqual(['ArrowDown']);
+    expect(event.defaultPrevented).toBe(true);
+    // The navigation never saw the key: focus stays on the first row
+    expect(document.activeElement).toBe(cell(1));
+    grid.api.destroy();
+  });
+
+  it('the same key moves focus without the module', () => {
+    const el = host();
+    const grid = new GridCore<Row>(el, options(), []);
+    const cell = (id: number) =>
+      el.querySelector<HTMLElement>(
+        `.st-body-viewport .st-row[data-st-row-id="${id}"] .st-cell[data-st-col-id="name"]`,
+      )!;
+    cell(1).focus();
+    cell(1).dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    );
+    expect(document.activeElement).toBe(cell(2));
+    grid.api.destroy();
+  });
+
+  it('api.destroy destroys the renderer halves, then the core halves, in reverse', () => {
+    const log: string[] = [];
+    const grid = new GridCore<Row>(host(), options(), [
+      recordingModule('a', log),
+      recordingModule('b', log),
+    ]);
+    expect(log).toEqual(['a:core', 'b:core', 'a:renderer', 'b:renderer']);
+    log.length = 0;
+    grid.api.destroy();
+    expect(log).toEqual([
+      'b:renderer-destroy',
+      'a:renderer-destroy',
+      'b:core-destroy',
+      'a:core-destroy',
+    ]);
+    grid.api.destroy();
+    expect(log).toHaveLength(4);
+  });
+
+  it('a module that throws in setup is logged and the grid still renders', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const el = host();
+    const grid = new GridCore<Row>(el, options(), [
+      {
+        id: 'broken',
+        renderer: () => {
+          throw new Error('boom');
+        },
+      },
+    ]);
+    expect(error).toHaveBeenCalledWith(
+      '[stramien] module "broken" failed in renderer setup and was left out.',
+      expect.any(Error),
+    );
+    expect(el.querySelectorAll('.st-body-viewport .st-row')).toHaveLength(2);
+    grid.api.destroy();
+  });
+});

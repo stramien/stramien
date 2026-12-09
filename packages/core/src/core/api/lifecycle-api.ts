@@ -38,6 +38,7 @@ export type LifecycleApiHost<TData> = UpdateOptionsHost<TData> &
     | 'pivot'
     | 'undoRedoStack'
     | 'stopRefreshTimers'
+    | 'modules'
   >;
 
 export function lifecycleApi<TData>(
@@ -87,6 +88,7 @@ export function lifecycleApi<TData>(
       host.pinnedBottomRows = [];
       host.options.pinnedTopRowData = undefined;
       host.options.pinnedBottomRowData = undefined;
+      host.modules.destroyCore();
       host.find.destroy();
       host.pivot.destroy();
       host.undoRedoStack.clear();

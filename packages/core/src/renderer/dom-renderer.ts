@@ -34,6 +34,7 @@ export type { CellChangePatch, CellFlashDirection, RenderBodyMode } from './rend
 export { ALL_ROWS_CHANGED } from './render-types.js';
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
+import type { RendererModulePort } from '../core/grid-module.js';
 import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
@@ -470,9 +471,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** The keydown chain, focus moves between cells, the tab stops and the active-cell mark. */
   private keyboard!: KeyboardController<TData>;
 
-  constructor(host: HTMLElement, callbacks: RendererCallbacks<TData>) {
+  /** The grid's modules: their renderer halves and the hooks those give. */
+  private readonly modules: RendererModulePort<TData>;
+
+  constructor(
+    host: HTMLElement,
+    callbacks: RendererCallbacks<TData>,
+    modules: RendererModulePort<TData>,
+  ) {
     this.host = host;
     this.callbacks = callbacks;
+    this.modules = modules;
     // Unique per grid instance, so popovers of two grids never anchor to each other
     this.anchorName = `--st-anchor-${++popoverIdCounter}`;
     this.buildShell();
@@ -487,6 +496,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       anchorName: this.anchorName,
       setNavPosition: (pos) => this.keyboardNav.setPosition(pos),
     });
+    // The modules' renderer halves, before the views that run their hooks
+    this.modules.setupRenderer(this.ctx);
     // First: the views built next take its row pool
     this.body = new BodyView<TData>(this.ctx, {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
@@ -1042,16 +1053,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getTreeColumnId: () => this.callbacks.getTreeColumnId(),
       onSetTreeNodeExpanded: (rowId, expanded) =>
         this.callbacks.onSetTreeNodeExpanded(rowId, expanded),
-      handlers: buildKeyHandlers<TData>({
-        openContextMenuFromKey: (target, event) => this.contextMenuView.openFromKey(target, event),
-        handleHeaderCellKeys: (event) => this.headerView.handleHeaderCellKeys(event),
-        handleGalleryKeys: (event) => this.card.handleGalleryKeys(event),
-        handleRowDragKeys: (event) => this.rowDrag.handleRowDragKeys(event),
-        rowNode: (rowId) => this.body.rowPool.get(rowId)?.node,
-        onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
-        handleCheckboxCellKeys: (event) => this.checkboxCells.handleKeys(event),
-        handleDetailToggleKeys: (event) => this.masterDetail.handleDetailToggleKeys(event),
-      }),
+      handlers: this.modules.keyHandlers(
+        buildKeyHandlers<TData>({
+          openContextMenuFromKey: (target, event) =>
+            this.contextMenuView.openFromKey(target, event),
+          handleHeaderCellKeys: (event) => this.headerView.handleHeaderCellKeys(event),
+          handleGalleryKeys: (event) => this.card.handleGalleryKeys(event),
+          handleRowDragKeys: (event) => this.rowDrag.handleRowDragKeys(event),
+          rowNode: (rowId) => this.body.rowPool.get(rowId)?.node,
+          onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
+          handleCheckboxCellKeys: (event) => this.checkboxCells.handleKeys(event),
+          handleDetailToggleKeys: (event) => this.masterDetail.handleDetailToggleKeys(event),
+        }),
+      ),
       nav: this.keyboardNav,
       surfaceEl: this.surfaceEl,
       headerRootEl: this.headerRootEl,
@@ -1792,6 +1806,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   destroy(): void {
     this.destroyed = true;
+    this.modules.destroyRenderer();
     this.findView?.destroy();
     this.fillHandle.endDrag();
     // Drop an open editor without committing: removing it would fire blur → commit

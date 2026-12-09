@@ -25,6 +25,8 @@
 // 107,585 B brotli; size-limit on dist reported 103.08 kB brotli for the same import, over its
 // 96 kB limit. The same probe on earlier source: main at 0.20.0 (C77's measurement) 340.11 kB min,
 // 93.23 kB gzip; tag pre-split 415.99 kB min, 117.18 kB gzip.
+// At T02 (the module registry and the GridCore/StramienGridCore split, no feature moved yet):
+// 461,910 B min, 129,439 B gzip, 108,192 B brotli, all eight markers present.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';

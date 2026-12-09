@@ -35,6 +35,7 @@ import type { EditController } from './edit-controller.js';
 import type { ExportController } from './export-controller.js';
 import type { FillController } from './fill-controller.js';
 import type { FindController } from './find-controller.js';
+import type { ModuleRegistry } from './grid-module.js';
 import type { HierarchyController } from './hierarchy-controller.js';
 import type { PivotController } from './pivot-controller.js';
 import type { PluginHostController } from './plugin-host.js';
@@ -42,7 +43,7 @@ import type { ServerSideLoader } from './server-side-loader.js';
 import type { TransactionQueue } from './transactions.js';
 
 /**
- * The grid core's state and helpers that code split out of `StramienGridCore` works on:
+ * The grid core's state and helpers that code split out of `GridCore` works on:
  * updateOptions, the api builders and the renderer callbacks. The core implements it with
  * `@internal` public members (the class is only exported from the unstable `/internal`
  * entry). Nothing takes this interface whole: each consumer declares its own host as a
@@ -105,6 +106,8 @@ export interface GridCoreInternals<TData> {
   readonly fill: FillController<TData>;
   readonly clipboard: ClipboardController<TData>;
   readonly exporter: ExportController<TData>;
+  /** The grid's modules: their core halves and the hooks those give. */
+  readonly modules: ModuleRegistry<TData>;
 
   // ---------------------------------------------------------------- Helpers
   /** Back to the first page, dropping a restored page that is still waiting for rows. */
