@@ -1,24 +1,28 @@
+import type { ColumnFilterModel, ResolvedColDef } from '../api/types.js';
 import type { RendererCallbacks } from './dom-renderer.js';
-import { FilterPanel } from './filter-panel.js';
+import { type FacetKind, FilterPanel } from './filter-panel.js';
 import type { RendererContext } from './renderer-context.js';
 
 /** What the filter panel host needs from the grid. */
 export type FilterPanelHostDeps<TData> = Pick<
   RendererCallbacks<TData>,
-  | 'getFilterPanelConfig'
-  | 'getFilterPanelColumns'
-  | 'getFilterModel'
-  | 'onColumnFilterChange'
-  | 'onClearAllFilters'
-  | 'getFacetValues'
-  | 'getFilteredRowCount'
-  | 'onViewportResize'
+  'getFilterModel' | 'onClearAllFilters' | 'getFilteredRowCount' | 'onViewportResize'
 > & {
+  /** Sets or clears a column's filter (`null`); its events have the `'ui'` source. */
+  onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
+  /** `filterPanel`, resolved; null when off. */
+  getFilterPanelConfig: () => { position: 'left' | 'right'; open: boolean } | null;
+  /** Columns with a section in the filter panel, and how they filter. */
+  getFilterPanelColumns: () => Array<{ col: ResolvedColDef<TData, unknown>; kind: FacetKind }>;
+  /** Checkbox values with counts (see `FilterPanelDeps.getFacetValues`). */
+  getFacetValues: (
+    colIds: string[],
+  ) => Record<string, Array<{ key: string; count: number | null }>>;
   /** Holds the filter panel and the surface side by side. */
-  mainEl: HTMLDivElement;
-  surfaceEl: HTMLDivElement;
+  mainEl: HTMLElement;
+  surfaceEl: HTMLElement;
   /** Stays live while the drawer makes the rest of the grid inert. */
-  liveRegionEl: HTMLDivElement;
+  liveRegionEl: HTMLElement;
   /** Renders the whole grid (the body is narrower or wider after the panel toggles). */
   renderAll: () => void;
 };
@@ -45,7 +49,7 @@ export class FilterPanelHost<TData> {
   private filterPanelBtn: HTMLButtonElement | null = null;
 
   constructor(
-    private readonly ctx: RendererContext<TData>,
+    private readonly ctx: Pick<RendererContext<TData>, 'host' | 'rootEl' | 't' | 'signal'>,
     private readonly deps: FilterPanelHostDeps<TData>,
   ) {}
 

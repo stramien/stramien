@@ -18,10 +18,9 @@ import type { RendererContext } from './renderer-context.js';
 
 /** What the filter popover needs from the grid. */
 export interface FilterPopoverDeps<TData>
-  extends Pick<
-    RendererCallbacks<TData>,
-    'getFilterModel' | 'getDistinctValues' | 'onColumnFilterChange'
-  > {
+  extends Pick<RendererCallbacks<TData>, 'getFilterModel' | 'getDistinctValues'> {
+  /** Sets or clears a column's filter (`null`); its events have the `'ui'` source. */
+  onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
   /** The shared popover: the filter opens in it. */
   popoverHost: Pick<PopoverHost, 'open' | 'close' | 'focusInside'>;
   /**

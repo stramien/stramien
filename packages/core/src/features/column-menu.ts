@@ -14,7 +14,12 @@ import { MENU_ICON, svgIcon } from '../renderer/svg-icon.js';
 /** What the menus read and change of the grid: ColumnMenusDeps but for what the renderer gives. */
 export type ColumnMenuGridPort<TData> = Omit<
   ColumnMenusDeps<TData>,
-  'popoverHost' | 'headerCellFor' | 'openFilterPopover' | 'groupBarView' | 'getGroupBar'
+  | 'popoverHost'
+  | 'headerCellFor'
+  | 'openFilterPopover'
+  | 'hasFilterPopover'
+  | 'groupBarView'
+  | 'getGroupBar'
 > & {
   /** `columnChooser` is set: the toolbar shows the Columns button. */
   isChooserEnabled(): boolean;
@@ -117,6 +122,7 @@ export const columnMenuModule: AnyRowGridModule<ColumnMenuCore> = {
         headerCellFor: (colId) => host.headerCellFor(colId),
         openFilterPopover: (col, trigger, returnTo) =>
           host.openFilterPopover(col, trigger, returnTo),
+        hasFilterPopover: () => host.hasFilterPopover(),
         ...(groupBar ? { groupBarView: groupBar } : {}),
         getGroupBar: () => groupBar?.columnMenuTakeover?.() ?? null,
       });

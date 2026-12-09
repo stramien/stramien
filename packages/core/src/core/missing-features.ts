@@ -128,6 +128,7 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   onFindChanged: 'find',
   serverSideDatasource: 'serverSide',
   paginationPageSizeSelector: 'pagination',
+  filterPanel: 'filterPanel',
 };
 
 /**
@@ -147,10 +148,16 @@ export const MODULE_OPTION_VALUES: Partial<Record<OptionKey, Readonly<Record<str
 /**
  * The column definition keys a module owns: `ColDef` key -> id of the module. When the module
  * is absent, a column (or `defaultColDef`, or a column type) that sets one warns (see
- * missingColumnOptionModule) and the key does nothing: a `rowDrag` column shows no grip.
+ * missingColumnOptionModule) and the key does nothing: a `rowDrag` column shows no grip, a
+ * `floatingFilter` column no floating filter.
+ *
+ * `filter` is not listed, although the filter popover module renders its button: the key also
+ * says how the column filters, for the floating filters, the filter panel and the core's filter
+ * model, so it takes effect without that module. A grid without it shows no filter buttons.
  */
 export const MODULE_COLUMN_OPTIONS: Partial<Record<keyof ColDef<unknown>, string>> = {
   rowDrag: 'rowDrag',
+  floatingFilter: 'floatingFilters',
 };
 
 /**

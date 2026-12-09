@@ -1,4 +1,5 @@
 import type {
+  ColumnFilterModel,
   ColumnInsights,
   PinnedDirection,
   ResolvedColDef,
@@ -23,7 +24,6 @@ export interface ColumnMenusDeps<TData>
       | 'getAllColumns'
       | 'getSortModel'
       | 'getFilterModel'
-      | 'onColumnFilterChange'
       | 'getFilteredRowCount'
       | 'getTreeExpandAllControl'
       | 'getTreeColumnId'
@@ -37,6 +37,8 @@ export interface ColumnMenusDeps<TData>
       | 'onAutoSizeColumn'
     >,
     RowGroupingControls {
+  /** Sets or clears a column's filter (`null`); its events have the `'ui'` source. */
+  onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
   onResetState: () => void;
   onSetSortModel: (model: SortModelItem[]) => void;
   /** True when a column is hidden only because the rows are grouped by it. */
@@ -58,6 +60,11 @@ export interface ColumnMenusDeps<TData>
     trigger: HTMLElement,
     returnTo?: HeaderControlRole,
   ): void;
+  /**
+   * Whether the grid has the column filter that openFilterPopover opens (the filter popover
+   * module). Without it the menu has no Filter… item. Absent: it has.
+   */
+  hasFilterPopover?(): boolean;
   /**
    * The group bar's element, when the grid has one: while it shows, the column menu leaves the
    * group and pivot items of the other columns to it (see getGroupBar).
@@ -303,17 +310,19 @@ export class ColumnMenus<TData> {
       );
     }
     if (resolveColumnFilterType(col)) {
-      // The filter opens from the column's funnel when it shows, so Escape, Apply and Clear
-      // return focus there, as when it opens from the funnel itself
-      const openFilter = () => {
-        const funnel = deps
-          .headerCellFor(col.colId)
-          ?.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.filter);
-        // A narrow header on a touch screen folds the funnel away: the menu button stands in
-        const shown = funnel && getComputedStyle(funnel).display !== 'none';
-        deps.openFilterPopover(col, shown ? funnel : trigger, returnTo);
-      };
-      addItem(t('menuFilter'), openFilter, undefined, undefined, true);
+      if (deps.hasFilterPopover?.() ?? true) {
+        // The filter opens from the column's funnel when it shows, so Escape, Apply and Clear
+        // return focus there, as when it opens from the funnel itself
+        const openFilter = () => {
+          const funnel = deps
+            .headerCellFor(col.colId)
+            ?.querySelector<HTMLElement>(HEADER_CONTROL_SELECTORS.filter);
+          // A narrow header on a touch screen folds the funnel away: the menu button stands in
+          const shown = funnel && getComputedStyle(funnel).display !== 'none';
+          deps.openFilterPopover(col, shown ? funnel : trigger, returnTo);
+        };
+        addItem(t('menuFilter'), openFilter, undefined, undefined, true);
+      }
       if (deps.getFilterModel()[col.colId]) {
         addItem(t('menuClearFilter'), () => deps.onColumnFilterChange(col.colId, null));
       }

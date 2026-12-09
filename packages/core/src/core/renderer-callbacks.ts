@@ -2,6 +2,7 @@ import type { GlobalSearchConfig, VirtualizationConfig } from '../api/types.js';
 import { resolveCellEditor } from '../editing/cell-editors.js';
 import type { Translate } from '../i18n/locale-text.js';
 import type { RendererCallbacks } from '../renderer/dom-renderer.js';
+import { columnFilterValues } from './column-facets.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 
 function normalizeVirtualization(
@@ -47,7 +48,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'buildPinnedTopRenderRows'
   | 'clipboard'
   | 'columnController'
-  | 'computeFacetValues'
   | 'density'
   | 'destroyed'
   | 'edit'
@@ -56,7 +56,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'eventBus'
   | 'exporter'
   | 'filterModel'
-  | 'filterPanelColumns'
   | 'handleRowClick'
   | 'handleToggleHeaderCheckbox'
   | 'handleToggleRowSelection'
@@ -121,7 +120,6 @@ export function buildRendererCallbacks<TData>(
     getSortModel: () => host.sortModel,
     getFilterModel: () => host.filterModel,
     getQuickFilterText: () => host.quickFilterText,
-    getLocale: () => host.options.locale,
     getGlobalSearchConfig: () => normalizeGlobalSearch(host.options.globalSearch, host.t),
     getCsvExportEnabled: () => Boolean(host.options.csvExport),
     getVirtualizationConfig: () => normalizeVirtualization(host.options.virtualization),
@@ -144,17 +142,7 @@ export function buildRendererCallbacks<TData>(
     getSelectionConfig: () => host.selectionController.getConfig(),
     getHeaderCheckboxState: () => host.headerCheckboxState(),
     getPaginationState: () => host.rowModel.getPaginationState(),
-    getDistinctValues: (colId) => {
-      const col = host.columnController.getColumn(colId);
-      if (!col) return [];
-      const fv = col.filterValues;
-      if (Array.isArray(fv)) return fv;
-      // The row model's cached list, not a copy: only the app's own function gets one
-      const values = host.rowModel.getDistinctValues(col, host.api, Boolean(host.options.treeData));
-      return typeof fv === 'function'
-        ? fv({ values: [...values], colDef: col, api: host.api })
-        : values;
-    },
+    getDistinctValues: (colId) => columnFilterValues(host, colId),
     getGroupKeyLabel: (node) => host.hierarchy.groupRowLabel(node),
     getMountAdapter: () => host.options.componentMountAdapter,
     getLoading: () => host.loading,
@@ -170,8 +158,6 @@ export function buildRendererCallbacks<TData>(
     onQuickFilterInput: (text) => host.withSource('ui', () => host.api.setQuickFilter(text)),
     onToggleSort: (colId, multiSort) =>
       host.withSource('ui', () => host.api.toggleColumnSort(colId, multiSort)),
-    onColumnFilterChange: (colId, model) =>
-      host.withSource('ui', () => host.api.setColumnFilter(colId, model)),
     onClearAllFilters: () => host.withSource('ui', () => host.api.clearAllFilters()),
     onExportCsv: () => {
       const cfg = typeof host.options.csvExport === 'object' ? host.options.csvExport : undefined;
@@ -191,14 +177,6 @@ export function buildRendererCallbacks<TData>(
     getRowClasses: (node, rowIndex) => host.resolveRowClasses(node, rowIndex),
     isLoadingSkeleton: () => host.options.loadingSkeleton !== false,
     isAnimateRows: () => host.options.animateRows !== false,
-    getFilterPanelConfig: () => {
-      const f = host.options.filterPanel;
-      if (!f) return null;
-      const cfg = typeof f === 'object' ? f : {};
-      return { position: cfg.position ?? 'left', open: cfg.open ?? true };
-    },
-    getFilterPanelColumns: () => host.filterPanelColumns(),
-    getFacetValues: (colIds) => host.computeFacetValues(colIds),
     isTruncatedTextTooltipEnabled: () => host.options.truncatedTextTooltip !== false,
     onUndo: () => host.api.undoCellEditing(),
     onRedo: () => host.api.redoCellEditing(),

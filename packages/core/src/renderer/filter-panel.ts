@@ -7,6 +7,7 @@ import type {
   SetFilterModel,
   TextFilterModel,
 } from '../api/types.js';
+import type { FacetKind } from '../core/column-facets.js';
 import type { LocaleTextKey, LocaleTextParams } from '../i18n/locale-text.js';
 import { BLANK_SET_KEY, setKeyLabel } from '../pipeline/filter-engine.js';
 import {
@@ -37,7 +38,7 @@ export interface FilterPanelDeps<TData> {
   onClose: () => void;
 }
 
-export type FacetKind = 'set' | 'number' | 'date' | 'text';
+export type { FacetKind };
 
 /** Values shown before "Show N more". */
 const VISIBLE_VALUES = 8;

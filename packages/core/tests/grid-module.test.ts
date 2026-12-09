@@ -605,3 +605,104 @@ describe('pager hook', () => {
     grid.api.destroy();
   });
 });
+
+describe('filter UI hooks', () => {
+  const headerRow = (name: string, log: string[] = []) => {
+    const el = document.createElement('div');
+    el.dataset.name = name;
+    const centerEl = document.createElement('div');
+    el.appendChild(centerEl);
+    return {
+      el,
+      centerEl,
+      rowCount: 1,
+      render: () => log.push(`${name}:render`),
+      syncColumnWidths: (_zones: unknown, centerWidth: number) =>
+        log.push(`${name}:widths:${centerWidth}`),
+      controlFor: () => undefined,
+    };
+  };
+  const mainArea = (name: string, log: string[] = []) => ({
+    sync: () => log.push(`${name}:sync`),
+    relabel: () => log.push(`${name}:relabel`),
+  });
+
+  it("each is the first module's, or null without one", () => {
+    const filterButton = { createButton: () => document.createElement('button'), open: () => {} };
+    const row = headerRow('first');
+    const area = mainArea('first');
+    const toggle = {
+      isEnabled: () => true,
+      createButton: () => document.createElement('button'),
+      sync: () => {},
+    };
+    const registry = new ModuleRegistry<Row>([
+      { id: 'plain' },
+      {
+        id: 'a',
+        renderer: () => ({
+          filterButton,
+          headerRow: row,
+          mainArea: area,
+          filterPanelToggle: toggle,
+        }),
+      },
+      {
+        id: 'b',
+        renderer: () => ({
+          filterButton: { createButton: () => document.createElement('button'), open: () => {} },
+          headerRow: headerRow('second'),
+          mainArea: mainArea('second'),
+        }),
+      },
+    ]);
+    registry.setupRenderer(rendererHost);
+    expect(registry.filterButton()).toBe(filterButton);
+    expect(registry.headerRow()).toBe(row);
+    expect(registry.mainArea()).toBe(area);
+    expect(registry.filterPanelToggle()).toBe(toggle);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupRenderer(rendererHost);
+    expect(none.filterButton()).toBeNull();
+    expect(none.headerRow()).toBeNull();
+    expect(none.mainArea()).toBeNull();
+    expect(none.filterPanelToggle()).toBeNull();
+  });
+
+  it('the grid places the header row after the header row and counts it in aria-rowcount', () => {
+    const log: string[] = [];
+    const row = headerRow('row', log);
+    const el = host();
+    const grid = new GridCore<Row>(el, options(), [
+      { id: 'row', renderer: () => ({ headerRow: row }) },
+    ]);
+    expect(row.el.previousElementSibling?.classList.contains('st-header-root')).toBe(true);
+    expect(row.el.nextElementSibling?.classList.contains('st-pinned-top-root')).toBe(true);
+    // The header row, this row and two rows
+    expect(el.querySelector('.st-grid-surface')!.getAttribute('aria-rowcount')).toBe('4');
+    expect(log).toContain('row:render');
+    log.length = 0;
+    grid.api.applyTransaction({ update: [{ id: 2, name: 'Grace Hopper' }] });
+    expect(log).toContain('row:render');
+    log.length = 0;
+    grid.api.setColumnWidth('name', 180);
+    expect(log.some((entry) => entry.startsWith('row:widths:'))).toBe(true);
+    grid.api.destroy();
+  });
+
+  it('the grid syncs the panel beside the surface on renders and relabels it', () => {
+    const log: string[] = [];
+    const el = host();
+    const grid = new GridCore<Row>(el, options(), [
+      { id: 'panel', renderer: () => ({ mainArea: mainArea('panel', log) }) },
+    ]);
+    expect(log).toContain('panel:sync');
+    log.length = 0;
+    grid.api.applyTransaction({ update: [{ id: 2, name: 'Grace Hopper' }] });
+    expect(log).toContain('panel:sync');
+    log.length = 0;
+    grid.api.updateOptions({ localeText: { filterPanelTitle: 'Facets' } });
+    expect(log).toContain('panel:relabel');
+    grid.api.destroy();
+  });
+});

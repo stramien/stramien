@@ -25,7 +25,10 @@ import {
   excelExportModule,
   type FindChangedEvent,
   fillHandleModule,
+  filterPanelModule,
+  filterPopoverModule,
   findModule,
+  floatingFiltersModule,
   type GridApi,
   type GridOptions,
   groupBarModule,
@@ -1891,5 +1894,175 @@ describe('pagination module', () => {
     expect(missingOptionValueModule('paged', false, has, table)).toBeUndefined();
     expect(missingOptionValueModule('paged', 1, has, table)).toBeUndefined();
     expect(missingOptionValueModule('paged', true, () => true, table)).toBeUndefined();
+  });
+});
+
+// T09: the filter popover, the floating filters and the filter panel are opt-in modules.
+describe('filter UI modules', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const filterBtn = (el: HTMLElement, colId: string) =>
+    headerCell(el, colId).querySelector<HTMLButtonElement>('.st-filter-btn');
+  const filterForm = (el: HTMLElement) =>
+    el.querySelector<HTMLFormElement>('.st-popover:not(.st-context-menu) form');
+  const floatingRow = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-floating-root');
+  const floatingInput = (el: HTMLElement, colId: string) => {
+    const cells = [...floatingRow(el)!.querySelectorAll<HTMLElement>('.st-floating-cell')];
+    const index = [
+      ...el.querySelectorAll<HTMLElement>('.st-header-root .st-header-cell'),
+    ].findIndex((cell) => cell.dataset.stColId === colId);
+    return cells[index]!.querySelector<HTMLInputElement | HTMLSelectElement>('input, select')!;
+  };
+  const filtersBtn = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('.st-toolbar .st-filter-panel-btn');
+  const panel = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-filter-panel');
+  const floating: Partial<GridOptions<Row>> = {
+    columnDefs: [
+      { field: 'name', filter: 'text', floatingFilter: true },
+      { field: 'score', filter: 'number' },
+    ],
+  };
+
+  it('the full grid runs all three, with the floating row at the same place in the shell', () => {
+    expect(ALL_MODULES).toContain(filterPopoverModule);
+    expect(ALL_MODULES).toContain(floatingFiltersModule);
+    expect(ALL_MODULES).toContain(filterPanelModule);
+    const el = host();
+    const full = createGrid<Row>(el, { columnDefs: [{ field: 'name' }], rowData: [] });
+    try {
+      const row = floatingRow(el)!;
+      expect(row.hidden).toBe(true);
+      expect(row.previousElementSibling?.classList.contains('st-header-root')).toBe(true);
+      expect(row.nextElementSibling?.classList.contains('st-pinned-top-root')).toBe(true);
+      expect(row.parentElement?.classList.contains('st-header-stack')).toBe(true);
+    } finally {
+      full.destroy();
+      el.remove();
+    }
+  });
+
+  it('filterPopover works alone: the header filter button and the filter it opens', () => {
+    const { api, el } = mount({}, [filterPopoverModule]);
+    const btn = filterBtn(el, 'name')!;
+    expect(btn.getAttribute('aria-label')).toBe('Filter Name');
+    expect(btn.classList.contains('st-active')).toBe(false);
+    btn.click();
+    const form = filterForm(el)!;
+    expect(form.querySelector('.st-filter-condition')).not.toBeNull();
+    form.querySelector<HTMLInputElement>('input.st-popover-input')!.value = 'a';
+    form.requestSubmit();
+    expect(api.getFilterModel()).toEqual({
+      name: { filterType: 'text', operator: 'contains', value: 'a' },
+    });
+    expect(displayedNames(api)).toEqual(['Grace', 'Ada']);
+    expect(filterBtn(el, 'name')!.classList.contains('st-active')).toBe(true);
+    // Nothing of the other two modules
+    expect(floatingRow(el)).toBeNull();
+    expect(filtersBtn(el)).toBeNull();
+  });
+
+  it('without filterPopover: no filter buttons, no Filter… item, filtering through the api', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({}, [columnMenuModule]);
+    expect(el.querySelector('.st-filter-btn')).toBeNull();
+    openColumnMenu(el, 'name');
+    expect(menuItemLabels(el)).not.toContain('Filter…');
+    api.setColumnFilter('name', { filterType: 'text', operator: 'contains', value: 'a' });
+    expect(displayedNames(api)).toEqual(['Grace', 'Ada']);
+    openColumnMenu(el, 'name');
+    expect(menuItemLabels(el)).toContain('Clear Filter');
+    // A column's `filter` still says how it filters: it does not warn
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+
+    // With the filter popover the menu opens the filter
+    const both = mount({}, [columnMenuModule, filterPopoverModule]);
+    openColumnMenu(both.el, 'name');
+    expect(menuItemLabels(both.el)).toContain('Filter…');
+  });
+
+  it('floatingFilters works alone: the row under the header filters as you type', () => {
+    vi.useFakeTimers();
+    try {
+      const { api, el } = mount(floating, [floatingFiltersModule]);
+      const row = floatingRow(el)!;
+      expect(row.hidden).toBe(false);
+      expect(row.previousElementSibling?.classList.contains('st-header-root')).toBe(true);
+      expect(row.getAttribute('aria-rowindex')).toBe('2');
+      // The header row, the floating row and three rows
+      expect(el.querySelector('.st-grid-surface')!.getAttribute('aria-rowcount')).toBe('5');
+      const input = floatingInput(el, 'name') as HTMLInputElement;
+      input.value = 'li';
+      input.dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(200);
+      expect(displayedNames(api)).toEqual(['Linus']);
+      // No filter buttons and no panel without their modules
+      expect(el.querySelector('.st-filter-btn')).toBeNull();
+      expect(panel(el)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the floating set filter offers More… only with the filter popover', () => {
+    const many = Array.from({ length: 501 }, (_, i) => ({ id: i, name: `N${i}`, score: i }));
+    const setFloating: Partial<GridOptions<Row>> = {
+      columnDefs: [{ field: 'name', filter: 'set', floatingFilter: true }],
+      rowData: many,
+    };
+    const more = (el: HTMLElement) =>
+      [...(floatingInput(el, 'name') as HTMLSelectElement).options].some(
+        (option) => option.textContent === 'More…',
+      );
+    expect(more(mount(setFloating, [floatingFiltersModule]).el)).toBe(false);
+    expect(more(mount(setFloating, [floatingFiltersModule, filterPopoverModule]).el)).toBe(true);
+  });
+
+  it('without floatingFilters: floatingFilter warns once per column and no row shows', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { el } = mount(floating);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Column option "floatingFilter" on column "name" needs the "floatingFilters" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(floatingRow(el)).toBeNull();
+    // The header row and three rows
+    expect(el.querySelector('.st-grid-surface')!.getAttribute('aria-rowcount')).toBe('4');
+  });
+
+  it('filterPanel works alone: the panel beside the surface and the Filters button', () => {
+    const { el } = mount({ filterPanel: { columns: ['name'] } }, [filterPanelModule]);
+    const sidebar = panel(el)!;
+    expect(sidebar.parentElement?.classList.contains('st-main')).toBe(true);
+    expect(sidebar.nextElementSibling?.classList.contains('st-grid-surface')).toBe(true);
+    const btn = filtersBtn(el)!;
+    expect(btn.hidden).toBe(false);
+    expect(btn.textContent).toBe('Filters');
+    expect(btn.previousElementSibling?.classList.contains('st-collapse-all-btn')).toBe(true);
+    expect(btn.getAttribute('aria-expanded')).toBe('true');
+    btn.click();
+    expect(btn.getAttribute('aria-expanded')).toBe('false');
+    expect(panel(el)!.hidden).toBe(true);
+  });
+
+  it('without filterPanel: filterPanel warns once and is ignored, also from updateOptions', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({ filterPanel: true });
+    api.updateOptions({ filterPanel: { position: 'right' } });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Grid option "filterPanel" needs the "filterPanel" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(panel(el)).toBeNull();
+    expect(filtersBtn(el)).toBeNull();
+    // The Filters button was the toolbar's only content: the toolbar stays hidden
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
+  });
+
+  it('with them, filterPanel and floatingFilter do not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount({ ...floating, filterPanel: true }, [
+      filterPopoverModule,
+      floatingFiltersModule,
+      filterPanelModule,
+    ]);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
   });
 });

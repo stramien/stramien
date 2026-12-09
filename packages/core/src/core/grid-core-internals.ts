@@ -30,7 +30,6 @@ import type {
 import type { EventBus } from '../state/event-bus.js';
 import type { CellRangePort } from './cell-range-port.js';
 import type { ClipboardController } from './clipboard-controller.js';
-import type { FacetValue, FilterPanelColumn } from './column-facets.js';
 import type { EditController } from './edit-controller.js';
 import type { ExportController } from './export-controller.js';
 import type { FindPort } from './find-port.js';
@@ -207,10 +206,6 @@ export interface GridCoreInternals<TData> {
   withSource<R>(source: GridEventSource, run: () => R): R;
   buildPinnedTopRenderRows(): PinnedRenderRow<TData>[];
   buildPinnedBottomRenderRows(): PinnedRenderRow<TData>[];
-  /** `filterPanel`: the columns with a section, and the kind of control each gets. */
-  filterPanelColumns(): FilterPanelColumn<TData>[];
-  /** `filterPanel` checkboxes with their counts. */
-  computeFacetValues(colIds: string[]): Record<string, FacetValue[]>;
   /** `api.getColumnInsights` and the column menu's summary. */
   computeColumnInsights(colId: string): ColumnInsights | null;
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */

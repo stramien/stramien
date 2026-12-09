@@ -5,6 +5,7 @@ import { columnMenuModule } from './column-menu.js';
 import { contextMenuModule } from './context-menu.js';
 import { excelExportModule } from './excel-export.js';
 import { fillHandleModule } from './fill-handle.js';
+import { filterPanelModule, filterPopoverModule, floatingFiltersModule } from './filter-ui.js';
 import { findModule } from './find.js';
 import { groupBarModule } from './group-bar.js';
 import { masterDetailModule } from './master-detail.js';
@@ -37,4 +38,10 @@ export const ALL_MODULES: readonly GridModule[] = [
   // Its pager goes after the other modules' footer strips (the status strip) wherever it is
   // listed (see PagerSlot); its destroy only drops the view's references
   paginationModule,
+  // Each gives a hook of its own kind (the header's filter button, the header row, the panel
+  // beside the surface and the toolbar's Filters button), so their place among the others does
+  // not matter; their destroy stops the floating inputs' debounces and closes the drawer
+  filterPopoverModule,
+  floatingFiltersModule,
+  filterPanelModule,
 ];

@@ -43,7 +43,8 @@ export interface ColumnWindowDeps<TData, TRow extends ColumnWindowRow>
   > {
   headerGroupsRootEl: HTMLDivElement;
   headerCenterEl: HTMLDivElement;
-  floatingCenterEl: HTMLDivElement;
+  /** The center zone of the modules' header row (the floating filters), if there is one. */
+  floatingCenterEl: HTMLElement | null;
   pinnedTopRootEl: HTMLDivElement;
   pinnedBottomRootEl: HTMLDivElement;
   bodyViewportEl: HTMLDivElement;
@@ -387,7 +388,7 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
       }
     }
     this.setZoneScrollLeft(this.deps.headerCenterEl, scrollLeft);
-    this.setZoneScrollLeft(this.deps.floatingCenterEl, scrollLeft);
+    if (this.deps.floatingCenterEl) this.setZoneScrollLeft(this.deps.floatingCenterEl, scrollLeft);
     this.updateColumnWindow(scrollLeft);
 
     for (const el of this.cachedSyncCenterEls) {

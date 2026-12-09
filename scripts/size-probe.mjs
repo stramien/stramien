@@ -71,6 +71,9 @@ export const MARKERS = {
   'st-row-drop-line': 'renderer/row-drag.ts',
   'st-detail-default-grid': 'renderer/master-detail-view.ts',
   'st-page-size-select': 'renderer/pagination-view.ts',
+  'st-filter-condition': 'renderer/filter-popover.ts',
+  'st-floating-summary-clear': 'renderer/floating-filter-row.ts',
+  'st-filter-scrim': 'renderer/filter-panel-host.ts',
 };
 
 /**
@@ -93,6 +96,9 @@ export const OPT_IN_MARKERS = {
   'st-find-box': 'findModule',
   getRowsAfter: 'serverSideModule',
   'st-page-size-select': 'paginationModule',
+  'st-filter-condition': 'filterPopoverModule',
+  'st-floating-summary-clear': 'floatingFiltersModule',
+  'st-filter-scrim': 'filterPanelModule',
 };
 
 /**

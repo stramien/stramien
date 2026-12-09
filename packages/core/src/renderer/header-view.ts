@@ -5,11 +5,9 @@ import { resolveColumnFilterType } from '../pipeline/filter-engine.js';
 import type { ColumnDragController } from './column-drag.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
-import type { FilterPopover } from './filter-popover.js';
 import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
 import type { PopoverHost } from './popover-host.js';
 import type { RendererContext } from './renderer-context.js';
-import { FILTER_ICON, svgIcon } from './svg-icon.js';
 
 /**
  * The column menu button of a header cell and the menu it opens, which a module gives (the
@@ -28,6 +26,33 @@ export interface HeaderMenuSlot<TData> {
   openColumnMenu(
     trigger: HTMLElement,
     col: ResolvedColDef<TData, unknown>,
+    returnTo?: HeaderControlRole,
+  ): void;
+}
+
+/**
+ * The filter button of a header cell and the column filter it opens, which a module gives (the
+ * filter popover module, features/filter-ui.ts). Without one, header cells have no filter
+ * button; the columns still filter through the api.
+ */
+export interface HeaderFilterSlot<TData> {
+  /**
+   * Creates the filter button (`.st-filter-btn`, not a tab stop) of a filterable `col`'s header
+   * cell, named after `accessibleName` and marked while the column's filter is `active`; a
+   * click opens the column's filter.
+   */
+  createButton(
+    col: ResolvedColDef<TData, unknown>,
+    accessibleName: string,
+    active: boolean,
+  ): HTMLButtonElement;
+  /**
+   * Opens the filter of `col` from `trigger`; with `returnTo` focus goes back there when it
+   * closes (see FilterPopover.open).
+   */
+  open(
+    col: ResolvedColDef<TData, unknown>,
+    trigger: HTMLElement,
     returnTo?: HeaderControlRole,
   ): void;
 }
@@ -96,8 +121,8 @@ export interface HeaderViewDeps<TData>
   popoverHost: Pick<PopoverHost, 'headerOrigin' | 'activeTrigger' | 'isOpen' | 'close' | 'moveTo'>;
   /** The column menu, opened from a header cell's menu button (or Alt+ArrowDown), if any. */
   columnMenu: HeaderMenuSlot<TData> | null;
-  /** The filter of a column, opened from its header filter button. */
-  filterPopover: Pick<FilterPopover<TData>, 'open'>;
+  /** The filter button and the filter of a column it opens, if any. */
+  filterButton: HeaderFilterSlot<TData> | null;
   /** `ColDef.movable`: the header drag that moves a column. */
   columnDrag: Pick<ColumnDragController<TData>, 'startColumnDrag' | 'draggingColId'>;
   /** The expand/collapse-all chevron of the tree column's header (TreeRowDecorator). */
@@ -550,23 +575,12 @@ export class HeaderView<TData> {
     const actions = document.createElement('div');
     actions.className = 'st-header-actions';
 
-    const filterType = resolveColumnFilterType(col);
-    if (filterType) {
-      const filterBtn = document.createElement('button');
-      filterBtn.type = 'button';
-      filterBtn.className = 'st-header-icon-btn st-filter-btn';
-      filterBtn.tabIndex = -1;
-      filterBtn.setAttribute('aria-label', this.ctx.t('filterColumn', { column: accessibleName }));
-      filterBtn.setAttribute('aria-haspopup', 'dialog');
-      filterBtn.replaceChildren(svgIcon(FILTER_ICON));
-      if (filterModel[col.colId]) {
-        filterBtn.classList.add('st-active');
-      }
-      filterBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.deps.filterPopover.open(col, filterBtn);
-      });
-      actions.appendChild(filterBtn);
+    // The filter popover module's button
+    const filterButton = this.deps.filterButton;
+    if (filterButton && resolveColumnFilterType(col)) {
+      actions.appendChild(
+        filterButton.createButton(col, accessibleName, Boolean(filterModel[col.colId])),
+      );
     }
 
     // The column menu module's button. A row-drag grip column has nothing to name in a

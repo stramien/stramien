@@ -6,9 +6,10 @@ import type {
   ResolvedColDef,
   RowNode,
 } from '../api/types.js';
+import type { ColumnZones } from '../columns/column-controller.js';
 import type { ExportControl, ExportStatusPort } from '../renderer/export-controls.js';
 import type { HeaderControlRole } from '../renderer/header-controls.js';
-import type { HeaderMenuSlot } from '../renderer/header-view.js';
+import type { HeaderFilterSlot, HeaderMenuSlot } from '../renderer/header-view.js';
 import {
   type KeyHandler,
   type NavSelection,
@@ -24,6 +25,7 @@ import type {
 import type { RendererContext } from '../renderer/renderer-context.js';
 import type {
   ColumnChooserSlot,
+  FilterPanelToggleSlot,
   FindBoxSlot,
   LayoutToggleSlot,
   ToolbarSlot,
@@ -96,7 +98,9 @@ export interface ContextMenuBuiltIn {
  * methods reach its rows through `serverSide`, the grid's port, which it gives (see
  * CoreFeature.serverSide; set once every core half is set up, so read it when a hook runs).
  * The pagination module's pager reads the page from `rowModel` and its page sizes from
- * `options`, and turns the page through `api`.
+ * `options`, and turns the page through `api`. The filter panel module counts the rows of each
+ * checkbox value with the app's external filter (`getExternalFilter`), the `filterModel` and
+ * the `quickFilterText`.
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -129,6 +133,7 @@ export type CoreModuleHost<TData> = Pick<
   | 'computeColumnInsights'
   | 'resetPage'
   | 'currentPageSize'
+  | 'getExternalFilter'
   | 'syncSelectionAndExpansion'
   | 'syncInferredColumns'
   | 'syncRowNumberWidth'
@@ -260,14 +265,20 @@ export interface CoreFeature<TData> {
  * gestures that destroy cancels, focus, the body's tab stop and the grid's own keyboard
  * navigation, scrolling a column into view, and what the menus open or run: the header cells, the filter, the CSV
  * export, the modules' context menu items and the bar that takes over column menu items. The
- * renderer half is set up before the body's views, so call the functions when a hook or
- * listener runs, not during setup.
+ * filter modules also get the element the grid was created in, the set filter value labels,
+ * the live region and the element beside the surface (the filter panel's), the whole grid's
+ * render and its width change, the header rows' count and focus, and the other filter
+ * modules' controls (the filter popover, the floating filter of a column). The renderer half
+ * is set up before the body's views, so call the functions when a hook or listener runs, not
+ * during setup.
  */
 export type RendererModuleHost<TData> = Pick<
   RendererContext<TData>,
+  | 'host'
   | 'rootEl'
   | 't'
   | 'announce'
+  | 'setValueLabel'
   | 'signal'
   | 'isDestroyed'
   | 'ownsCell'
@@ -335,13 +346,38 @@ export type RendererModuleHost<TData> = Pick<
   headerCellFor(colId: string): HTMLElement | null;
   /**
    * Opens the filter of `col` from `trigger`; with `returnTo` focus goes back there when it
-   * closes (see FilterPopover.open).
+   * closes (see FilterPopover.open). Does nothing without the filter popover module (see
+   * hasFilterPopover).
    */
   openFilterPopover(
     col: ResolvedColDef<TData, unknown>,
     trigger: HTMLElement,
     returnTo?: HeaderControlRole,
   ): void;
+  /** Whether a module gives the column filter that openFilterPopover opens (see filterButton). */
+  hasFilterPopover(): boolean;
+  /**
+   * The modules' header row control of a column (the floating filter's input or select), for
+   * focus to return to when the column's filter closes; undefined without one.
+   */
+  headerRowControlFor(colId: string): HTMLInputElement | HTMLSelectElement | undefined;
+  /**
+   * Focuses the current `role` control of the header cell of `colId` ('cell': the cell
+   * itself); false when the column has no header cell.
+   */
+  restoreHeaderFocus(colId: string, role: HeaderControlRole): boolean;
+  /** Header group rows above the header row (for a header row's aria-rowindex). */
+  headerGroupRowCount(): number;
+  /** Writes the grid's aria-rowcount again (it counts the header rows that show). */
+  updateAriaRowCount(): void;
+  /** The grid's live region (the filter drawer leaves it live while the rest is inert). */
+  liveRegionEl: HTMLElement;
+  /** The row that holds the grid surface and the panel beside it (see MainAreaSlot). */
+  mainEl: HTMLElement;
+  /** Renders the whole grid (DomRenderer.renderAll). */
+  renderAll(): void;
+  /** The room the grid surface has changed: the columns' widths follow it. */
+  onViewportResize(width: number): void;
   /** Runs the CSV export, as the toolbar button does (see ExportControls.runCsv). */
   runCsvExport(): void;
   /** The modules' rendering of a built-in context menu item, such as `'exportExcel'`. */
@@ -393,13 +429,49 @@ export interface PagerSlot extends FooterSlot {
 }
 
 /**
+ * A row of the header under the header row (the floating filters): its element goes right
+ * after the header row, in the header stack above the pinned top rows. It renders after the
+ * header when the whole grid renders and on every data update (DomRenderer.renderFloatingFilters).
+ */
+export interface HeaderRowSlot<TData> {
+  /** The row's element, created by the module. */
+  readonly el: HTMLElement;
+  /**
+   * Its center zone, which scrolls sideways with the body; when the browser scrolls it by
+   * itself (a focused input), the body follows (see ColumnWindowController).
+   */
+  readonly centerEl: HTMLElement;
+  /** Rows it adds to aria-rowcount: 1 while it shows, else 0. */
+  readonly rowCount: number;
+  render(): void;
+  /**
+   * The columns' widths changed without a render (a resize): its cells and its center zone
+   * (`centerWidth` wide) follow them (DomRenderer.updateColumnWidthsOnly).
+   */
+  syncColumnWidths(zones: ColumnZones<TData>, centerWidth: number): void;
+  /** Its control of a column (the floating filter's input or select), if it has one. */
+  controlFor(colId: string): HTMLInputElement | HTMLSelectElement | undefined;
+}
+
+/**
+ * A panel beside the grid surface (the filter panel), in the row that holds the surface
+ * (RendererModuleHost.mainEl); the module places its element itself. `sync` runs at the start
+ * of every render of the whole grid and of every data update, and when the grid's width
+ * changes; `relabel` after the `localeText` changed (DomRenderer.resetStaticChrome).
+ */
+export interface MainAreaSlot {
+  sync(): void;
+  relabel(): void;
+}
+
+/**
  * What a module's renderer half gives the renderer.
  *
  * Wired so far: key handlers, an export control, toolbar and footer slots, the pagination
  * footer, the cell range sync, a cell decorator, whether cells are multiselectable, context
  * menu built-ins, the body's context menu listener, a popup element and its close, the
- * header's column menu button, the
- * toolbar's column chooser button, the rows' layout, the toolbar's layout toggle, a row
+ * header's column menu button and filter button, a header row, a panel beside the surface, the
+ * toolbar's column chooser button and Filters button, the rows' layout, the toolbar's layout toggle, a row
  * decorator, the rows' detail panels, the toolbar's find box, before- and after-render hooks
  * and `destroy`. Other hook kinds are each added here by the first step that moves a feature
  * needing them.
@@ -465,6 +537,17 @@ export interface RendererFeature<TData> {
   closeContextMenu?(): void;
   /** The column menu button of the header cells (see HeaderMenuSlot). */
   columnMenu?: HeaderMenuSlot<TData>;
+  /**
+   * The filter button of the header cells and the column filter it opens, which the column
+   * menu and the floating filters open too (see HeaderFilterSlot).
+   */
+  filterButton?: HeaderFilterSlot<TData>;
+  /** A row under the header row (the floating filters; see HeaderRowSlot). */
+  headerRow?: HeaderRowSlot<TData>;
+  /** A panel beside the grid surface (the filter panel; see MainAreaSlot). */
+  mainArea?: MainAreaSlot;
+  /** The toolbar's Filters button (see FilterPanelToggleSlot). */
+  filterPanelToggle?: FilterPanelToggleSlot;
   /** The toolbar's column chooser button (see ColumnChooserSlot). */
   columnChooser?: ColumnChooserSlot;
   /**
@@ -560,6 +643,10 @@ export type RendererModulePort<TData> = Pick<
   | 'popupEls'
   | 'contextMenuClosers'
   | 'columnMenu'
+  | 'filterButton'
+  | 'headerRow'
+  | 'mainArea'
+  | 'filterPanelToggle'
   | 'columnChooser'
   | 'rowLayout'
   | 'layoutToggle'
@@ -824,6 +911,38 @@ export class ModuleRegistry<TData> {
   columnMenu(): HeaderMenuSlot<TData> | null {
     for (const { feature } of this.rendererFeatures) {
       if (feature.columnMenu) return feature.columnMenu;
+    }
+    return null;
+  }
+
+  /** The first module's header filter button and column filter, or null without one. */
+  filterButton(): HeaderFilterSlot<TData> | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.filterButton) return feature.filterButton;
+    }
+    return null;
+  }
+
+  /** The first module's header row (the floating filters), or null without one. */
+  headerRow(): HeaderRowSlot<TData> | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.headerRow) return feature.headerRow;
+    }
+    return null;
+  }
+
+  /** The first module's panel beside the grid surface (the filter panel), or null. */
+  mainArea(): MainAreaSlot | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.mainArea) return feature.mainArea;
+    }
+    return null;
+  }
+
+  /** The first module's toolbar Filters button, or null without one. */
+  filterPanelToggle(): FilterPanelToggleSlot | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.filterPanelToggle) return feature.filterPanelToggle;
     }
     return null;
   }

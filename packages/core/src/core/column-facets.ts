@@ -1,7 +1,9 @@
 /*
- * Column facets and insights: the filter panel's columns and checkbox counts, and a column's
- * summary for `api.getColumnInsights` and the column menu. Pure functions over the rows,
- * columns and filter state the grid passes in; they keep no state of their own.
+ * Column facets and insights: the filter panel's columns and checkbox counts, the values a set
+ * filter offers, and a column's summary for `api.getColumnInsights` and the column menu.
+ * Functions over the rows, columns and filter state the grid passes in (the grid core's
+ * columns and rows, for a set filter's values); they keep no state of their own. Only the
+ * filter panel module (features/filter-ui.ts) uses the panel's two.
  */
 import type {
   ColumnFilterModel,
@@ -24,7 +26,10 @@ import {
   type QuickFilterCache,
   resolveColumnFilterType,
 } from '../pipeline/filter-engine.js';
-import type { FacetKind } from '../renderer/filter-panel.js';
+import type { GridCoreInternals } from './grid-core-internals.js';
+
+/** The kind of control a column's section in the filter panel gets. */
+export type FacetKind = 'set' | 'number' | 'date' | 'text';
 
 /** A column with a section in the filter panel, and the kind of control it gets. */
 export interface FilterPanelColumn<TData> {
@@ -173,6 +178,27 @@ export function computeFacetValues<TData>(
     out[col.colId] = [...m.entries()].map(([key, count]) => ({ key, count }));
   }
   return out;
+}
+
+/**
+ * The values a column's set filter offers (the cell editor's select, the floating filter's
+ * select, the filter's checkbox list): `filterValues` when it is a list, else the column's
+ * distinct values, passed through `filterValues` when it is a function. [] for an unknown
+ * column.
+ */
+export function columnFilterValues<TData>(
+  host: Pick<GridCoreInternals<TData>, 'columnController' | 'rowModel' | 'api' | 'options'>,
+  colId: string,
+): readonly string[] {
+  const col = host.columnController.getColumn(colId);
+  if (!col) return [];
+  const fv = col.filterValues;
+  if (Array.isArray(fv)) return fv;
+  // The row model's cached list, not a copy: only the app's own function gets one
+  const values = host.rowModel.getDistinctValues(col, host.api, Boolean(host.options.treeData));
+  return typeof fv === 'function'
+    ? fv({ values: [...values], colDef: col, api: host.api })
+    : values;
 }
 
 /**

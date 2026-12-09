@@ -1,7 +1,6 @@
 import type { GridLayout, GridPluginToolbarItem } from '../api/types.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import type { ExportControls } from './export-controls.js';
-import type { FilterPanelHost } from './filter-panel-host.js';
 import type { RendererContext } from './renderer-context.js';
 import { SEARCH_ICON, svgIcon } from './svg-icon.js';
 
@@ -48,6 +47,20 @@ export interface LayoutToggleSlot {
 }
 
 /**
+ * The toolbar's Filters button (`filterPanel`), which a module gives (the filter panel module,
+ * features/filter-ui.ts). The toolbar places it after the tree Expand all / Collapse all
+ * buttons and before the layout toggle, and shows it while `isEnabled()`.
+ */
+export interface FilterPanelToggleSlot {
+  /** `filterPanel` is set: the button shows. */
+  isEnabled(): boolean;
+  /** Creates the button (`.st-filter-panel-btn`); a click shows or hides the filter panel. */
+  createButton(): HTMLButtonElement;
+  /** Shows or hides the button; while it shows, brings its label and state up to date. */
+  sync(show: boolean): void;
+}
+
+/**
  * The toolbar's find box (`find`), which a module gives (the find module, features/find.ts).
  * The toolbar places it right after the global search box, and shows the toolbar for it while
  * `config()` is not null.
@@ -66,7 +79,6 @@ export type ToolbarViewDeps<TData> = Pick<
   RendererCallbacks<TData>,
   | 'getGlobalSearchConfig'
   | 'getTreeExpandAllControl'
-  | 'getFilterPanelConfig'
   | 'getPluginToolbarItems'
   | 'onQuickFilterInput'
   | 'onClearAllFilters'
@@ -89,8 +101,8 @@ export type ToolbarViewDeps<TData> = Pick<
   columnChooser?: ColumnChooserSlot | null;
   /** The export buttons (CSV, then the modules' exports) and the export status. */
   exportControls: ExportControls<TData>;
-  /** The Filters button. */
-  filterPanelHost: FilterPanelHost<TData>;
+  /** The Filters button, if any. */
+  filterPanelToggle?: FilterPanelToggleSlot | null;
 };
 
 /**
@@ -142,7 +154,7 @@ export class ToolbarView<TData> {
     const showTreeButtons = Boolean(this.deps.getTreeExpandAllControl()?.toolbar);
     const layouts = this.deps.layoutToggle?.layouts() ?? null;
     const showLayouts = layouts !== null && layouts.length > 1;
-    const showFilterToggle = this.deps.getFilterPanelConfig() !== null;
+    const showFilterToggle = this.deps.filterPanelToggle?.isEnabled() ?? false;
     const pluginToolbarItems = this.deps.getPluginToolbarItems();
     const findBar = this.deps.findBox?.config() ?? null;
 
@@ -246,7 +258,7 @@ export class ToolbarView<TData> {
 
       const layoutGroup = this.deps.layoutToggle?.createGroup();
 
-      const filtersBtn = this.deps.filterPanelHost.createToggleButton();
+      const filtersBtn = this.deps.filterPanelToggle?.createButton();
 
       const pluginToolbarEl = document.createElement('div');
       pluginToolbarEl.className = 'st-plugin-toolbar-items';
@@ -257,7 +269,7 @@ export class ToolbarView<TData> {
         clearFiltersBtn,
         expandAllBtn,
         collapseAllBtn,
-        filtersBtn,
+        ...(filtersBtn ? [filtersBtn] : []),
         ...(layoutGroup ? [layoutGroup] : []),
         pluginToolbarEl,
         ...(chooserBtn ? [chooserBtn] : []),
@@ -283,7 +295,7 @@ export class ToolbarView<TData> {
     }
     this.deps.findBox?.sync(findBar);
     this.deps.layoutToggle?.render(showLayouts ? layouts : null);
-    this.deps.filterPanelHost.syncFilterPanelButton(showFilterToggle);
+    this.deps.filterPanelToggle?.sync(showFilterToggle);
     if (this.searchInputEl && config) {
       this.searchInputEl.placeholder = config.placeholder;
       this.searchInputEl.setAttribute('aria-label', config.ariaLabel);

@@ -1,7 +1,6 @@
 import { KeyboardNavigationController } from '../a11y/keyboard-nav.js';
 import type {
   CellEditorType,
-  ColumnFilterModel,
   ComponentMountAdapter,
   FilterModel,
   GlobalSearchConfig,
@@ -26,7 +25,13 @@ export type { CellChangePatch, CellFlashDirection, RenderBodyMode } from './rend
 export { ALL_ROWS_CHANGED } from './render-types.js';
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
-import type { FooterSlot, PagerSlot, RendererModulePort } from '../core/grid-module.js';
+import type {
+  FooterSlot,
+  HeaderRowSlot,
+  MainAreaSlot,
+  PagerSlot,
+  RendererModulePort,
+} from '../core/grid-module.js';
 import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
@@ -38,11 +43,7 @@ import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnDragController } from './column-drag.js';
 import { ColumnWindowController } from './column-window.js';
 import { ExportControls, ExportStatus } from './export-controls.js';
-import type { FacetKind } from './filter-panel.js';
-import { FilterPanelHost } from './filter-panel-host.js';
-import { FilterPopover } from './filter-popover.js';
-import { FloatingFilterRow } from './floating-filter-row.js';
-import { HeaderView, setHeaderCellWidth } from './header-view.js';
+import { type HeaderFilterSlot, HeaderView, setHeaderCellWidth } from './header-view.js';
 import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
 import { PopoverHost } from './popover-host.js';
@@ -103,8 +104,6 @@ export interface RendererCallbacks<TData> {
   getSortModel: () => SortModelItem[];
   getFilterModel: () => FilterModel;
   getQuickFilterText: () => string;
-  /** The grid's `locale`, for numbers in the floating number filter and filter summaries. */
-  getLocale: () => string | undefined;
   getGlobalSearchConfig: () => Required<GlobalSearchConfig> | null;
   getCsvExportEnabled: () => boolean;
   getVirtualizationConfig: () => Required<VirtualizationConfig>;
@@ -131,7 +130,6 @@ export interface RendererCallbacks<TData> {
   isCellEditable: (node: RowNode<TData>, colDef: ResolvedColDef<TData, unknown>) => boolean;
   onQuickFilterInput: (text: string) => void;
   onToggleSort: (colId: string, multiSort: boolean) => void;
-  onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
   onClearAllFilters: () => void;
   /** Downloads the grid as CSV; returns what was written, for the confirmation. */
   onExportCsv: () => ExportOutcome | null;
@@ -179,14 +177,6 @@ export interface RendererCallbacks<TData> {
   onVisibleRowsEnd: (lastVisibleRowIndex: number, rowCount: number) => void;
   /** Whether anything listens to `onVisibleRowsEnd` (skips the check when not). */
   wantsVisibleRowsEnd: () => boolean;
-  /** `filterPanel`, resolved; null when off. */
-  getFilterPanelConfig: () => { position: 'left' | 'right'; open: boolean } | null;
-  /** Columns with a section in the filter panel, and how they filter. */
-  getFilterPanelColumns: () => Array<{ col: ResolvedColDef<TData, unknown>; kind: FacetKind }>;
-  /** Checkbox values with counts (see `FilterPanelDeps.getFacetValues`). */
-  getFacetValues: (
-    colIds: string[],
-  ) => Record<string, Array<{ key: string; count: number | null }>>;
   /** `animateRows`: rows slide to their new place on sort, filter and data changes. */
   isAnimateRows: () => boolean;
   /** Cursor datasource: try loading the next page again after it failed. */
@@ -236,10 +226,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private contextMenuClosers: readonly (() => void)[] = [];
   /** The modules' before-render hooks (see runBeforeRender). */
   private beforeRenderHooks: readonly (() => void)[] = [];
-  /** The filter of a column; it opens in the shared popover. */
-  private filterPopover!: FilterPopover<TData>;
-  /** The floating filter row, in the floating* elements created with the shell. */
-  private floatingFilterRow!: FloatingFilterRow<TData>;
+  /**
+   * The header cells' filter button and the column filter it opens (in the shared popover),
+   * when the filter popover module gives them (else null: no filter buttons). Known once the
+   * modules' renderer halves are set up.
+   */
+  private filterButton: HeaderFilterSlot<TData> | null = null;
+  /**
+   * The row under the header row (the floating filters), when a module gives it (else null),
+   * placed right after the header row. Known once the modules' renderer halves are set up.
+   */
+  private headerRow: HeaderRowSlot<TData> | null = null;
   /** The cell editor: the edit in progress, its suspend and resume. */
   private cellEditor!: CellEditorController<TData>;
   /** Editable boolean cells: the always-visible checkbox that toggles in place. */
@@ -259,12 +256,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private headerCenterEl!: HTMLDivElement;
   private headerCenterInnerEl!: HTMLDivElement;
   private headerRightEl!: HTMLDivElement;
-
-  private floatingRootEl!: HTMLDivElement;
-  private floatingLeftEl!: HTMLDivElement;
-  private floatingCenterEl!: HTMLDivElement;
-  private floatingCenterInnerEl!: HTMLDivElement;
-  private floatingRightEl!: HTMLDivElement;
 
   private pinnedTopRootEl!: HTMLDivElement;
   private pinnedBottomRootEl!: HTMLDivElement;
@@ -328,8 +319,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private readonly exportStatus: ExportStatus<TData>;
   /** Holds the filter panel and the surface side by side. */
   private mainEl!: HTMLDivElement;
-  /** `filterPanel`: the filter panel as a sidebar or a drawer, and its toolbar button. */
-  private filterPanelHost!: FilterPanelHost<TData>;
+  /**
+   * The panel beside the surface (the filter panel module's, as a sidebar or a drawer), else
+   * null. Known once the modules' renderer halves are set up.
+   */
+  private mainArea: MainAreaSlot | null = null;
   /** `animateRows`: slides moved rows to their new place after a render. */
   private rowAnimator!: RowAnimator;
   /** The skeleton rows, the empty-body overlays and the cursor datasource's load-more bars. */
@@ -399,7 +393,16 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
       headerCellFor: (colId) => this.headerView.headerCellFor(colId),
       openFilterPopover: (col, trigger, returnTo) =>
-        this.filterPopover.open(col, trigger, returnTo),
+        this.filterButton?.open(col, trigger, returnTo),
+      hasFilterPopover: () => this.filterButton !== null,
+      headerRowControlFor: (colId) => this.headerRow?.controlFor(colId),
+      restoreHeaderFocus: (colId, role) => this.headerView.restoreHeaderFocus(colId, role),
+      headerGroupRowCount: () => this.headerView.groupRowCount,
+      updateAriaRowCount: () => this.updateAriaRowCount(),
+      liveRegionEl: this.liveRegionEl,
+      mainEl: this.mainEl,
+      renderAll: () => this.renderAll(),
+      onViewportResize: (width) => this.callbacks.onViewportResize(width),
       runCsvExport: () => this.exportControls.runCsv(),
       contextMenuBuiltIn: (item) => this.modules.contextMenuBuiltIn(item),
       columnMenuTakeoverSlot: () => this.toolbarSlots.find((slot) => slot.columnMenuTakeover),
@@ -408,6 +411,14 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.layout = this.modules.rowLayout() ?? TABLE_LAYOUT;
     // The detail panels, when a module gives them
     this.rowDetail = this.modules.rowDetail();
+    // The filter buttons and the filter they open, when a module gives them
+    this.filterButton = this.modules.filterButton();
+    // Where buildShell placed the floating filter row before it was a module: right after the
+    // header row, above the pinned top rows
+    this.headerRow = this.modules.headerRow();
+    if (this.headerRow) this.headerRootEl.after(this.headerRow.el);
+    // The filter panel, which places itself beside the surface (or over the grid as a drawer)
+    this.mainArea = this.modules.mainArea();
     // Where buildShell placed the group bar before it was a module: right after the toolbar
     this.toolbarSlots = this.modules.toolbarSlots();
     this.toolbarEl.after(...this.toolbarSlots.map((slot) => slot.el));
@@ -595,7 +606,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getTreeColumnId: () => this.callbacks.getTreeColumnId(),
       headerGroupsRootEl: this.headerGroupsRootEl,
       headerCenterEl: this.headerCenterEl,
-      floatingCenterEl: this.floatingCenterEl,
+      floatingCenterEl: this.headerRow?.centerEl ?? null,
       pinnedTopRootEl: this.pinnedTopRootEl,
       pinnedBottomRootEl: this.pinnedBottomRootEl,
       bodyViewportEl: this.bodyViewportEl,
@@ -632,20 +643,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       status: this.exportStatus,
       controls: this.modules.exportControls(),
     });
-    this.filterPanelHost = new FilterPanelHost<TData>(this.ctx, {
-      getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
-      getFilterPanelColumns: () => this.callbacks.getFilterPanelColumns(),
-      getFilterModel: () => this.callbacks.getFilterModel(),
-      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
-      onClearAllFilters: () => this.callbacks.onClearAllFilters(),
-      getFacetValues: (colIds) => this.callbacks.getFacetValues(colIds),
-      getFilteredRowCount: () => this.callbacks.getFilteredRowCount(),
-      onViewportResize: (width) => this.callbacks.onViewportResize(width),
-      mainEl: this.mainEl,
-      surfaceEl: this.surfaceEl,
-      liveRegionEl: this.liveRegionEl,
-      renderAll: () => this.renderAll(),
-    });
     this.toolbarView = new ToolbarView<TData>(this.ctx, {
       el: this.toolbarEl,
       slots: this.toolbarSlots,
@@ -653,10 +650,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       layoutToggle: this.modules.layoutToggle(),
       columnChooser: this.modules.columnChooser(),
       exportControls: this.exportControls,
-      filterPanelHost: this.filterPanelHost,
+      filterPanelToggle: this.modules.filterPanelToggle(),
       getGlobalSearchConfig: () => this.callbacks.getGlobalSearchConfig(),
       getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
-      getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
       getPluginToolbarItems: () => this.callbacks.getPluginToolbarItems(),
       onQuickFilterInput: (text) => this.callbacks.onQuickFilterInput(text),
       onClearAllFilters: () => this.callbacks.onClearAllFilters(),
@@ -666,31 +662,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getFilteredRowCount: () => this.callbacks.getFilteredRowCount(),
       getTotalRowCount: () => this.callbacks.getTotalRowCount(),
       getFilterModel: () => this.callbacks.getFilterModel(),
-    });
-    this.filterPopover = new FilterPopover<TData>(this.ctx, {
-      popoverHost: this.popoverHost,
-      restoreHeaderFocus: (colId, role) => this.headerView.restoreHeaderFocus(colId, role),
-      floatingControlFor: (colId) => this.floatingFilterRow.controlFor(colId),
-      getFilterModel: () => this.callbacks.getFilterModel(),
-      getDistinctValues: (colId) => this.callbacks.getDistinctValues(colId),
-      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
-    });
-    this.floatingFilterRow = new FloatingFilterRow<TData>(this.ctx, {
-      rootEl: this.floatingRootEl,
-      leftEl: this.floatingLeftEl,
-      centerInnerEl: this.floatingCenterInnerEl,
-      rightEl: this.floatingRightEl,
-      getHeaderGroupRowCount: () => this.headerView.groupRowCount,
-      updateAriaRowCount: () => this.updateAriaRowCount(),
-      openFilterPopover: (col, trigger) => this.filterPopover.open(col, trigger),
-      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
-      getColumnsByZone: () => this.callbacks.getColumnsByZone(),
-      getFilterModel: () => this.callbacks.getFilterModel(),
-      onColumnFilterChange: (colId, model) => this.callbacks.onColumnFilterChange(colId, model),
-      getLocale: () => this.callbacks.getLocale(),
-      translate: (key, params) => this.callbacks.translate(key, params),
-      getAllColumns: () => this.callbacks.getAllColumns(),
-      getDistinctValues: (colId) => this.callbacks.getDistinctValues(colId),
     });
     this.checkboxCells = new CheckboxCells<TData>(this.ctx, {
       isCellEditable: (node, col) => this.callbacks.isCellEditable(node, col),
@@ -765,7 +736,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       headerRightEl: this.headerRightEl,
       popoverHost: this.popoverHost,
       columnMenu: this.modules.columnMenu(),
-      filterPopover: this.filterPopover,
+      filterButton: this.filterButton,
       columnDrag: this.columnDrag,
       createExpandAllButton: () => this.treeRows.createExpandAllButton(),
       setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
@@ -925,23 +896,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.headerRootEl.append(this.headerLeftEl, this.headerCenterEl, this.headerRightEl);
     this.headerStackEl.appendChild(this.headerRootEl);
 
-    // Floating Filter Row (3 zones)
-    this.floatingRootEl = document.createElement('div');
-    this.floatingRootEl.className = 'st-floating-root';
-    this.floatingRootEl.hidden = true;
-    // A grid row of its own (after the header row), so its controls sit in gridcells
-    this.floatingRootEl.setAttribute('role', 'row');
-    this.floatingLeftEl = document.createElement('div');
-    this.floatingLeftEl.className = 'st-zone-left';
-    this.floatingCenterEl = document.createElement('div');
-    this.floatingCenterEl.className = 'st-zone-center';
-    this.floatingCenterInnerEl = document.createElement('div');
-    this.floatingCenterInnerEl.className = 'st-zone-center-inner';
-    this.floatingCenterEl.appendChild(this.floatingCenterInnerEl);
-    this.floatingRightEl = document.createElement('div');
-    this.floatingRightEl.className = 'st-zone-right';
-    this.floatingRootEl.append(this.floatingLeftEl, this.floatingCenterEl, this.floatingRightEl);
-    this.headerStackEl.appendChild(this.floatingRootEl);
+    // The modules' header row (the floating filters) goes here, right after the header row
+    // (see the constructor)
 
     // Pinned Top Summary Rows
     this.pinnedTopRootEl = document.createElement('div');
@@ -1093,7 +1049,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
           if (width > 0) {
             this.rootEl.classList.toggle('st-narrow', width <= NARROW_GRID_WIDTH);
             // Sidebar or drawer, by the grid's width
-            this.filterPanelHost.syncFilterPanel();
+            this.mainArea?.sync();
             if (this.layout.sync(width)) {
               // Column widths (fitColumns, flex) still follow the new width
               this.callbacks.onViewportResize(width);
@@ -1190,7 +1146,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   resetStaticChrome(): void {
     this.toolbarView.reset();
     this.pager?.reset();
-    this.filterPanelHost.relabel();
+    this.mainArea?.relabel();
   }
 
   getRootElement(): HTMLElement {
@@ -1233,7 +1189,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   renderAll(bodyMode: RenderBodyMode = 'full', cellChanges?: Map<string, CellChangePatch>): void {
     this.runBeforeRender();
-    this.filterPanelHost.syncFilterPanel();
+    this.mainArea?.sync();
     this.layout.sync();
     this.syncGridRole();
     this.renderToolbar();
@@ -1271,7 +1227,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * and patches changed cells in-place whenever the displayed row order hasn't changed.
    */
   renderDataUpdate(cellChanges?: Map<string, CellChangePatch>, bodyMode?: RenderBodyMode): void {
-    this.filterPanelHost.syncFilterPanel();
+    this.mainArea?.sync();
     this.syncGridRole();
     this.renderToolbar();
     this.updateHeaderCheckboxState();
@@ -1301,7 +1257,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
   /** Rows above the pinned top rows: header group rows, the header row, floating filters. */
   private headerAriaRowCount(): number {
-    return this.headerView.groupRowCount + 1 + this.floatingFilterRow.rowCount;
+    return this.headerView.groupRowCount + 1 + (this.headerRow?.rowCount ?? 0);
   }
 
   private updateAriaRowCount(): void {
@@ -1365,8 +1321,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.headerView.renderHeader();
   }
 
+  /** Renders the modules' header row (the floating filters), if any. */
   renderFloatingFilters(): void {
-    this.floatingFilterRow.render();
+    this.headerRow?.render();
   }
 
   renderBody(cellChanges?: Map<string, CellChangePatch>, mode: RenderBodyMode = 'full'): void {
@@ -1511,7 +1468,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
     this.headerCenterInnerEl.style.width = `${centerWidth}px`;
-    this.floatingCenterInnerEl.style.width = `${centerWidth}px`;
     this.bodyCenterInnerEl.style.width = `${centerWidth}px`;
 
     this.pinnedRows.syncCenterWidth(centerWidth);
@@ -1519,17 +1475,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.headerView.renderHeaderGroups();
 
     // Sync floating filter cell widths too
-    const syncFloatingZone = (cols: ResolvedColDef<TData, unknown>[], el: HTMLElement) => {
-      Array.from(el.children).forEach((child, idx) => {
-        const col = cols[idx];
-        if (col && child instanceof HTMLElement) {
-          child.style.width = `${col.width}px`;
-        }
-      });
-    };
-    syncFloatingZone(zones.left, this.floatingLeftEl);
-    syncFloatingZone(zones.center, this.floatingCenterInnerEl);
-    syncFloatingZone(zones.right, this.floatingRightEl);
+    this.headerRow?.syncColumnWidths(zones, centerWidth);
     if (syncRowHeights) {
       if (this.callbacks.hasAutoHeightColumns()) {
         this.rowHeights.forgetMeasuredRowHeights();
@@ -1554,14 +1500,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.columnWindow.destroy();
     this.toolbarView.destroy();
     this.exportControls.destroy();
-    this.floatingFilterRow.destroy();
     // Gestures in progress stop their frame loops and timers and fire no callback
     for (const cancelGesture of [...this.activeGestures]) cancelGesture();
     this.activeGestures.clear();
     this.closeContextMenu();
     // Every window and document listener, those of gestures and the context menu included
     this.lifetime.abort();
-    this.filterPanelHost.destroy();
     this.resizeObserver?.disconnect();
     this.viewport.destroy();
     this.bodyCells.destroyMountedComponents();

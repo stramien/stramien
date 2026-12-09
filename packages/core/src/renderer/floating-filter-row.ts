@@ -23,8 +23,6 @@ export interface FloatingFilterRowDeps<TData>
     | 'getDisplayedColumnsFlat'
     | 'getColumnsByZone'
     | 'getFilterModel'
-    | 'onColumnFilterChange'
-    | 'getLocale'
     | 'translate'
     | 'getAllColumns'
     | 'getDistinctValues'
@@ -38,8 +36,17 @@ export interface FloatingFilterRowDeps<TData>
   getHeaderGroupRowCount(): number;
   /** Writes the grid's aria-rowcount again (it counts the floating row while it shows). */
   updateAriaRowCount(): void;
+  /** Sets or clears a column's filter (`null`); its events have the `'ui'` source. */
+  onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
+  /** The grid's `locale`, for numbers in the floating number filter and filter summaries. */
+  getLocale(): string | undefined;
   /** Opens the filter of `col` from `trigger` (the floating set filter's More… option). */
   openFilterPopover(col: ResolvedColDef<TData, unknown>, trigger: HTMLElement): void;
+  /**
+   * Whether the grid has the column filter that openFilterPopover opens (the filter popover
+   * module). Without it the floating set filter offers no More… option. Absent: it has.
+   */
+  hasFilterPopover?(): boolean;
 }
 
 /**
@@ -381,7 +388,9 @@ export class FloatingFilterRow<TData> {
       // Several values chosen in the column menu: shown, but not offered as a choice
       if (multi) add(FLOATING_MULTI_VALUE, multi, true);
       for (let i = 0; i < values.length; i++) add(values[i]!, labels[i]!);
-      if (more) add(FLOATING_MORE_VALUE, this.t('setFilterMoreValues'));
+      if (more && (this.deps.hasFilterPopover?.() ?? true)) {
+        add(FLOATING_MORE_VALUE, this.t('setFilterMoreValues'));
+      }
     }
     select.value = multi ? FLOATING_MULTI_VALUE : (single ?? '');
     select.classList.toggle('st-floating-active', Boolean(setValues));

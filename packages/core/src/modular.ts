@@ -211,6 +211,11 @@ export { columnMenuModule } from './features/column-menu.js';
 export { contextMenuModule } from './features/context-menu.js';
 export { excelExportModule } from './features/excel-export.js';
 export { fillHandleModule } from './features/fill-handle.js';
+export {
+  filterPanelModule,
+  filterPopoverModule,
+  floatingFiltersModule,
+} from './features/filter-ui.js';
 export { findModule } from './features/find.js';
 export { groupBarModule } from './features/group-bar.js';
 export { masterDetailModule } from './features/master-detail.js';

@@ -55,14 +55,7 @@ import {
   ClipboardController,
   type ClipboardHost,
 } from './clipboard-controller.js';
-import {
-  computeColumnInsights,
-  computeFacetValues,
-  type FacetRows,
-  type FacetValue,
-  type FilterPanelColumn,
-  filterPanelColumns,
-} from './column-facets.js';
+import { computeColumnInsights } from './column-facets.js';
 import { copyPlain, normalizeFilters } from './copy-plain.js';
 import { EditController, type EditHost } from './edit-controller.js';
 import { ExportController, type ExportHost } from './export-controller.js';
@@ -698,41 +691,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       api: this.api,
       t: this.t,
     });
-  }
-
-  /** @internal `filterPanel`: the columns with a section, and the kind of control each gets. */
-  filterPanelColumns(): FilterPanelColumn<TData>[] {
-    return filterPanelColumns(this.options.filterPanel, this.columnController.getAllColumns());
-  }
-
-  /** @internal `filterPanel` checkboxes with their counts (see `computeFacetValues` in column-facets). */
-  computeFacetValues(colIds: string[]): Record<string, FacetValue[]> {
-    const rows: FacetRows<TData> =
-      this.rowModel.getMode() !== 'clientSide'
-        ? {
-            clientSide: false,
-            distinctValues: this.renderer
-              ? (col) => this.rowModel.getDistinctValues(col, this.api, false)
-              : null,
-          }
-        : {
-            clientSide: true,
-            nodes: this.rowModel.getAllNodes(),
-            externalFilter: this.getExternalFilter(),
-          };
-    return computeFacetValues(
-      colIds,
-      this.columnController.getAllColumns(),
-      rows,
-      this.filterModel,
-      {
-        text: this.quickFilterText,
-        searchSyntax: this.options.searchSyntax !== false,
-        locale: this.options.locale,
-        cache: this.rowModel.quickFilterCache,
-      },
-      this.api,
-    );
   }
 
   /** @internal `api.getColumnInsights` and the column menu's summary. */
