@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { GridApi, GridOptions } from '../src/index.js';
 import { describeFilterModel } from '../src/pipeline/filter-text.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; age: number | null; joined: string };
 
@@ -12,17 +13,12 @@ const ROWS: Row[] = [
   { id: 5, name: 'Emre', age: 30, joined: '2026-05-10' },
 ];
 
-const hosts: HTMLElement[] = [];
 afterEach(() => {
-  for (const el of hosts.splice(0)) el.remove();
   for (const p of document.querySelectorAll('.st-popover')) p.remove();
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: ROWS,
     getRowId: ({ data }) => String(data.id),
     columnDefs: [

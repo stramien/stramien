@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_DIFFED_CHANGES } from '../src/core/st-grid.js';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = Record<string, string | number>;
 
@@ -19,18 +20,12 @@ function makeRows(count: number, version: number): Row[] {
   });
 }
 
-let hosts: HTMLElement[] = [];
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(rowCount: number, extra: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     columnDefs: Array.from({ length: COLS }, (_, c) => ({ field: `c${c}`, width: 100 })),
     rowData: makeRows(rowCount, 0),
     getRowId: ({ data }) => String(data.id),

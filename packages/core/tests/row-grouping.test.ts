@@ -7,6 +7,7 @@ import {
   type GridState,
   type TreeExpansionChangedEvent,
 } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 interface Emp {
   id: string;
@@ -44,20 +45,13 @@ function cols(overrides: Partial<Record<keyof Emp, Partial<ColDef<Emp>>>> = {}):
 /** The automatic group column (`autoGroupColumn`). */
 const AUTO = '__st_auto_group__';
 
-let hosts: HTMLElement[] = [];
-
 afterEach(() => {
-  for (const h of hosts) h.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(options: Partial<GridOptions<Emp>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
   const events: TreeExpansionChangedEvent<Emp>[] = [];
-  const api = createGrid<Emp>(el, {
+  const { el, api } = mountGrid<Emp>({
     rowData: data(),
     columnDefs: cols(),
     getRowId: ({ data }) => data.id,

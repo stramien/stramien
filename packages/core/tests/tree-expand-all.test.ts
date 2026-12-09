@@ -1,10 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import {
-  createGrid,
-  type GridOptions,
-  type TreeExpansionChangedEvent,
-  type TreeNodeToggledEvent,
-} from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import type { GridOptions, TreeExpansionChangedEvent, TreeNodeToggledEvent } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 interface Item {
   id: string;
@@ -22,20 +18,10 @@ const DATA: Item[] = [
   { id: 'f', name: 'Foxtrot', path: ['e', 'f'] },
 ];
 
-let hosts: HTMLElement[] = [];
-
-afterEach(() => {
-  for (const h of hosts) h.remove();
-  hosts = [];
-});
-
 function setup(options: Partial<GridOptions<Item>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
   const events: TreeExpansionChangedEvent<Item>[] = [];
   const toggled: TreeNodeToggledEvent<Item>[] = [];
-  const api = createGrid<Item>(el, {
+  const { el, api } = mountGrid<Item>({
     rowData: DATA,
     columnDefs: [
       { field: 'name', headerName: 'Name', sortable: true, filter: 'text' },

@@ -1,21 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import type { GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; age: number };
 
 const make = (n: number): Row[] =>
   Array.from({ length: n }, (_, i) => ({ id: i + 1, name: `P${i + 1}`, age: 50 - i }));
 
-const hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts.splice(0)) el.remove();
-});
-
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: make(5),
     getRowId: ({ data }) => String(data.id),
     columnDefs: [{ field: 'name' }, { field: 'age', dataType: 'number', filter: 'number' }],

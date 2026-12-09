@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions, type RowsNearEndEvent } from '../src/index.js';
+import type { GridApi, GridOptions, RowsNearEndEvent } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; action: string };
 
@@ -13,7 +14,6 @@ const makeRows = (from: number, count: number): Row[] =>
     action: i % 2 ? 'delete.user' : 'create.user',
   }));
 
-let hosts: HTMLElement[] = [];
 let frames: FrameRequestCallback[] = [];
 const flushFrames = () => {
   for (let i = 0; i < 5 && frames.length; i++) {
@@ -34,17 +34,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}, rowCount = 100) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
   const events: RowsNearEndEvent<Row>[] = [];
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     columnDefs: [{ field: 'name' }],
     rowData: makeRows(0, rowCount),
     getRowId: ({ data }) => String(data.id),
