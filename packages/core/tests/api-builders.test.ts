@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
+import type { GridApi } from '../src/index.js';
+import { mountGrid } from './helpers.js';
+
+// createApi() spreads the api builders and then the members still written in it. A key two
+// spreads both define is silent at compile time (the later one wins), so this test pins down
+// that the builders' keys do not overlap and that, with the rest, they make up the whole api.
+
+/** The `GridApi` keys of `createGrid(...)` before createApi was split into builders. */
+const BASELINE_KEYS = `
+  setRowData applyTransactionAsync flushAsyncTransactions applyTransaction setColumnDefs
+  updateOptions getRowNode getDisplayedRows getFilteredRows getAllRows getFilteredRowCount
+  getTotalRowCount hasMoreRows setQuickFilter getQuickFilter setFilterModel getFilterModel
+  setColumnFilter onFilterChanged findNext findPrevious findGoTo findClearActive
+  findGetTotalMatches findGetActiveMatch doesRowPassExternalFilter clearAllFilters setSortModel
+  getSortModel toggleColumnSort ensureRowVisible ensureIndexVisible getScrollPosition
+  setScrollPosition goToPage goToNextPage goToPreviousPage goToFirstPage goToLastPage
+  setPageSize getPaginationState getColumns setColumnWidth setColumnPinned moveColumn
+  setColumnVisible sizeColumnsToFit getColumnInsights autoSizeColumn autoSizeAllColumns
+  selectRow selectAll deselectAll setSelectedRows getSelectedNodes getSelectedRows
+  startEditingCell stopEditing undoCellEditing redoCellEditing getCellRange getCellRangeSummary
+  getLayout setLayout setCellRange canUndo canRedo getState applyState resetState getDataAsCsv
+  exportDataAsCsv getDataAsExcel exportDataAsExcel setServerSideDatasource refreshServerSide
+  setRowExpanded toggleRowExpanded expandAllRows collapseAllRows getExpandedRowIds
+  setTreeNodeExpanded toggleTreeNodeExpanded expandAllTreeNodes collapseAllTreeNodes
+  getExpandedTreeNodeIds setRowGroupColumns getRowGroupColumns setPivotMode isPivotMode
+  setPivotColumns getPivotColumns setColumnAggFunc getValueColumns getPivotResultColumns
+  setPinnedTopRowData setPinnedBottomRowData setTheme getTheme setDensity setLoading
+  getRootElement getLocaleText getLocale registerPlugin refreshCells on destroy
+`
+  .trim()
+  .split(/\s+/);
+
+interface Builder {
+  keys: readonly (keyof GridApi)[];
+  build: (host: never) => object;
+}
+
+const BUILDERS: Record<string, Builder> = {
+  rowsApi: { keys: ROWS_API_KEYS, build: rowsApi },
+};
+
+describe('api builders', () => {
+  it('the baseline lists each key once', () => {
+    expect(new Set(BASELINE_KEYS).size).toBe(BASELINE_KEYS.length);
+  });
+
+  it('no key comes from two builders', () => {
+    const owner = new Map<string, string>();
+    const clashes: string[] = [];
+    for (const [name, { keys }] of Object.entries(BUILDERS)) {
+      expect(new Set(keys).size, `${name} lists a key twice`).toBe(keys.length);
+      for (const key of keys) {
+        const prev = owner.get(key);
+        if (prev) clashes.push(`${key}: ${prev} and ${name}`);
+        owner.set(key, name);
+      }
+    }
+    expect(clashes).toEqual([]);
+  });
+
+  it('every builder key is a baseline api key', () => {
+    const baseline = new Set(BASELINE_KEYS);
+    for (const { keys } of Object.values(BUILDERS)) {
+      for (const key of keys) expect(baseline.has(key), key).toBe(true);
+    }
+  });
+
+  it('each builder builds exactly the keys it lists', () => {
+    for (const [name, { keys, build }] of Object.entries(BUILDERS)) {
+      // The builders only create closures: nothing reads the host until a method is called
+      const built = build({} as never);
+      expect(Object.keys(built).sort(), name).toEqual([...keys].sort());
+    }
+  });
+
+  it('the builders plus the rest of createApi make up the baseline api', () => {
+    const { api } = mountGrid({ columnDefs: [{ field: 'a' }], rowData: [{ a: 1 }] });
+    const keys = Object.keys(api);
+    expect(keys.length).toBe(BASELINE_KEYS.length);
+    expect([...keys].sort()).toEqual([...BASELINE_KEYS].sort());
+    const fromBuilders = Object.values(BUILDERS).flatMap((b) => b.keys as readonly string[]);
+    const rest = BASELINE_KEYS.filter((k) => !fromBuilders.includes(k));
+    expect(fromBuilders.length + rest.length).toBe(BASELINE_KEYS.length);
+  });
+});

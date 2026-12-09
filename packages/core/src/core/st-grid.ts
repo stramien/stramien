@@ -20,8 +20,6 @@ import type {
   PartialGridState,
   PinnedDirection,
   RefreshCellsParams,
-  RowDataTransaction,
-  RowDataTransactionResult,
   RowNode,
   ScrollAlign,
   ServerSideDatasource,
@@ -50,6 +48,7 @@ import {
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { markRowChanged } from './cell-diff.js';
 import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
 import {
@@ -1361,37 +1360,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   }
 
   private createApi(): GridApi<TData> {
-    return this.guardApi({
-      setRowData: (rowData: TData[]) => {
-        // The new data replaces what queued transactions would change
-        this.transactions.clear();
-        this.serverSide.resetRowsNearEnd();
-        this.renderer.scheduleVisibleEndCheck();
-        const prevSnapshot = this.transactions.snapshotCells();
-        this.options.rowData = rowData;
-        this.rowModel.setRowData(
-          rowData,
-          this.options.getRowId,
-          this.selectionController.getSelectedIds(),
-        );
-        // Undo steps for rows that left or got newer values would write stale values
-        this.edit.pruneEditHistory();
-        const changes = this.transactions.cellChanges(prevSnapshot);
-        this.recomputeDataOnly(changes);
-      },
-
-      applyTransactionAsync: (
-        tx: RowDataTransaction<TData>,
-        callback?: (result: RowDataTransactionResult<TData>) => void,
-      ) => {
-        this.transactions.enqueue(tx, callback);
-      },
-
-      flushAsyncTransactions: () => this.transactions.flush(),
-
-      applyTransaction: (tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> =>
-        this.transactions.apply(tx),
-
+    const rest: Omit<GridApi<TData>, RowsApiKey> = {
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
         validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
         this.options.columnDefs = columnDefs;
@@ -1409,19 +1378,6 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      getRowNode: (id: string) => this.rowModel.getNodeById(id),
-      getDisplayedRows: () => [...this.rowModel.getDisplayedNodes()],
-      getFilteredRows: () => [...this.rowModel.getRealFilteredNodes()],
-      getAllRows: () => [...this.rowModel.getAllNodes()],
-      getFilteredRowCount: () => this.rowModel.getFilteredCount(),
-      getTotalRowCount: () => this.rowModel.getTotalCount(),
-      hasMoreRows: () => {
-        if (this.rowModel.getMode() !== 'serverSide') return false;
-        const scrollHasMore = this.serverSide.scrollHasMore();
-        if (scrollHasMore !== null) return scrollHasMore;
-        return this.rowModel.getFilteredCount() > this.rowModel.getRealFilteredNodes().length;
-      },
 
       setQuickFilter: (text: string) => {
         if (text === this.quickFilterText) return;
@@ -2268,7 +2224,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
         this.undoRedoStack.clear();
         this.apiClosed = true;
       },
-    });
+    };
+    return this.guardApi({ ...rowsApi(this), ...rest });
   }
 
   /**
