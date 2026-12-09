@@ -1,6 +1,8 @@
 /** Types and constants the renderer shares with the grid (st-grid imports them via dom-renderer). */
 
-import type { ResolvedColDef, RowNode } from '../api/types.js';
+import type { MountedComponentHandle, ResolvedColDef, RowNode } from '../api/types.js';
+import type { ColumnZones } from '../columns/column-controller.js';
+import type { DetailHeightContributor } from './row-heights.js';
 
 export type RenderBodyMode = 'full' | 'scroll' | 'expand' | 'data';
 
@@ -90,6 +92,62 @@ export interface RowDecorator<TData> {
   syncReusedRows(
     cols: readonly ResolvedColDef<TData, unknown>[],
   ): ((rowEl: HTMLElement) => void) | null;
+}
+
+/** A rendered body row, as the master-detail view reads it and mounts its panel on it. */
+export interface DetailRowEntry<TData> {
+  readonly rowId: string;
+  readonly node: RowNode<TData>;
+  /** Whether the row's detail panel is open (mounted). */
+  expanded: boolean;
+  detailEl: HTMLDivElement | null;
+  detailHandle: MountedComponentHandle | null;
+  /** Space under the row in each column zone that has columns, as tall as the panel. */
+  leftSpacerEl: HTMLDivElement | null;
+  centerSpacerEl: HTMLDivElement | null;
+  rightSpacerEl: HTMLDivElement | null;
+}
+
+/**
+ * The detail panels under expanded master rows (`masterDetail`; the master-detail module,
+ * features/master-detail.ts, gives it). The renderer's views run it at the places where they
+ * ran the master-detail view before it was a module: the body view, the body cells, the row
+ * heights (as their DetailHeightContributor), the viewport, the row animator and DomRenderer.
+ * A grid without such a module has no detail panels, no detail column and no expanded rows.
+ */
+export interface RowDetailHook<TData> extends DetailHeightContributor {
+  /** Whether a displayed row shows its detail panel: expanded and a master row. */
+  shouldBeExpanded(node: RowNode<TData>): boolean;
+  /** A body render starts: no detail panel is rendered until `trackRendered` adds it. */
+  beginRender(): void;
+  /** The row was rendered: its open detail panel (if any) is one of the rendered panels. */
+  trackRendered(entry: DetailRowEntry<TData>): void;
+  /**
+   * Reconciles the detail panel of a pooled row that stays rendered. Returns a panel that was
+   * mounted and still has to be added to the body viewport.
+   */
+  syncReusedRow(
+    entry: DetailRowEntry<TData>,
+    zones: ColumnZones<TData>,
+    shouldBeExpanded: boolean,
+    rowPatched: boolean,
+  ): HTMLDivElement | null;
+  /** Removes the row's detail panel and spacers (`clearMeasuredHeight`: forgets its height). */
+  teardown(entry: DetailRowEntry<TData>, clearMeasuredHeight: boolean): void;
+  /** Opens the row's detail panel: returns the panel, to be added to the body viewport. */
+  mount(entry: DetailRowEntry<TData>, zones: ColumnZones<TData>): HTMLDivElement;
+  /** Fills the detail column's cell of a new row: the toggle button of a master row. */
+  fillToggleCell(cell: HTMLDivElement, entry: Pick<DetailRowEntry<TData>, 'rowId' | 'node'>): void;
+  /** Brings the toggle button of a reused row element (if it has one) up to date. */
+  syncToggle(rowEl: HTMLElement, expanded: boolean): void;
+  /** Destroys every detail panel's component and removes the rendered panels. */
+  destroyPanels(): void;
+  /** Whether any row is expanded (moved rows do not slide then, see RowAnimator). */
+  hasExpandedRows(): boolean;
+  /** `expandOnRowClick`: a row click opens or closes its detail panel. */
+  isExpandOnRowClick(): boolean;
+  /** The grid is destroyed (after `destroyPanels`). */
+  destroy(): void;
 }
 
 /** The rows as a table: the layout of a grid without a card layout module. */

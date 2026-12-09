@@ -47,27 +47,37 @@ export interface KeyHandlerSources<TData> {
   onOpenRowInNewTab(node: RowNode<TData>): void;
   /** See CheckboxCells.handleKeys. */
   handleCheckboxCellKeys(event: KeyboardEvent): boolean;
-  /** See MasterDetailView.handleDetailToggleKeys. */
+  /**
+   * See MasterDetailView.handleDetailToggleKeys (optional for buildKeyHandlers, see
+   * CoreKeyHandlerSources).
+   */
   handleDetailToggleKeys(event: KeyboardEvent): boolean;
 }
 
 /**
- * What buildKeyHandlers takes: the sources, of which the gallery's and the row drag's may be
- * left out. The grid leaves them out: its card layout module gives the gallery step itself (id
- * `'gallery'`) and its row drag module the row drag step (id `'row-drag'`), so without the
- * module the chain has no such step.
+ * What buildKeyHandlers takes: the sources, of which the gallery's, the row drag's and the
+ * detail toggle's may be left out. The grid leaves them out: its card layout module gives the
+ * gallery step itself (id `'gallery'`), its row drag module the row drag step (id
+ * `'row-drag'`) and its master-detail module the detail toggle step (id `'detail-toggle'`), so
+ * without the module the chain has no such step.
  */
 export type CoreKeyHandlerSources<TData> = Omit<
   KeyHandlerSources<TData>,
-  'handleGalleryKeys' | 'handleRowDragKeys'
+  'handleGalleryKeys' | 'handleRowDragKeys' | 'handleDetailToggleKeys'
 > &
-  Partial<Pick<KeyHandlerSources<TData>, 'handleGalleryKeys' | 'handleRowDragKeys'>>;
+  Partial<
+    Pick<
+      KeyHandlerSources<TData>,
+      'handleGalleryKeys' | 'handleRowDragKeys' | 'handleDetailToggleKeys'
+    >
+  >;
 
 /**
  * The grid's key handlers, in the order they get a key: Shift+F10 (context menu, when
  * `sources` opens it), header cell, gallery and row drag (each when `sources` handles its
- * keys), row link, actions cell, checkbox cell, detail toggle. A key none of them takes goes on to the
- * grid's own navigation (KeyboardController.handleGridKeyDown).
+ * keys), row link, actions cell, checkbox cell, detail toggle (when `sources` handles its keys).
+ * A key none of them takes goes on to the grid's own navigation
+ * (KeyboardController.handleGridKeyDown).
  */
 export function buildKeyHandlers<TData>(sources: CoreKeyHandlerSources<TData>): KeyHandler[] {
   return [
@@ -84,7 +94,14 @@ export function buildKeyHandlers<TData>(sources: CoreKeyHandlerSources<TData>): 
     { id: 'row-link', handle: (event) => handleRowLinkKeys(event, sources) },
     { id: 'action-cell', handle: (event) => handleActionCellKeys(event) },
     { id: 'checkbox-cell', handle: (event) => sources.handleCheckboxCellKeys(event) },
-    { id: 'detail-toggle', handle: (event) => sources.handleDetailToggleKeys(event) },
+    ...(sources.handleDetailToggleKeys
+      ? [
+          {
+            id: 'detail-toggle',
+            handle: (event: KeyboardEvent) => sources.handleDetailToggleKeys!(event),
+          },
+        ]
+      : []),
   ];
 }
 

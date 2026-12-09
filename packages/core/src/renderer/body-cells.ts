@@ -17,10 +17,13 @@ import type { CheckboxCells } from './checkbox-cells.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
 import type { FindView } from './find-view.js';
-import type { MasterDetailView } from './master-detail-view.js';
-import type { CellFlashDirection, RowDecorator, RowLayoutHook } from './render-types.js';
+import type {
+  CellFlashDirection,
+  RowDecorator,
+  RowDetailHook,
+  RowLayoutHook,
+} from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
-import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
 import type { TreeRowDecorator } from './tree-rows.js';
 
 /**
@@ -86,15 +89,15 @@ export interface BodyCellsDeps<TData>
     | 'hasColSpanColumns'
     | 'getPaginationState'
     | 'onToggleRowSelection'
-    | 'isRowMaster'
-    | 'isRowExpanded'
-    | 'onToggleRowExpanded'
     | 'onCellClick'
   > {
   /** The tree cell's toggle button and its name. */
   treeRows: Pick<TreeRowDecorator<TData>, 'toggleName' | 'createToggleButton'>;
-  /** Its detail panels are destroyed with the cells' components. */
-  masterDetail: Pick<MasterDetailView<TData>, 'destroyPanels'>;
+  /**
+   * `masterDetail`: the detail column's toggle buttons, and the detail panels, destroyed with
+   * the cells' components. Null without the master-detail module (see RowDetailHook).
+   */
+  detail: Pick<RowDetailHook<TData>, 'fillToggleCell' | 'destroyPanels'> | null;
   /** The rendered body rows; cleared with the cells' components. */
   rowPool: { clear(): void };
   /** `find`: the match highlights a rendered cell gets. */
@@ -193,25 +196,8 @@ export class BodyCells<TData> {
     }
 
     if (col.isDetailColumn) {
-      if (this.deps.isRowMaster(node)) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'st-detail-toggle-btn';
-        // Not a tab stop (roving tabindex): Enter or Space on the cell toggles it
-        btn.tabIndex = -1;
-        const expanded = this.deps.isRowExpanded(node.id);
-        btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        btn.setAttribute(
-          'aria-label',
-          this.ctx.t(expanded ? 'collapseRowDetails' : 'expandRowDetails'),
-        );
-        btn.replaceChildren(svgIcon(CHEVRON_ICON));
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.deps.onToggleRowExpanded(entry.rowId);
-        });
-        cell.appendChild(btn);
-      }
+      // A master row's toggle button (see MasterDetailView.fillToggleCell)
+      this.deps.detail?.fillToggleCell(cell, entry);
       return cell;
     }
 
@@ -657,7 +643,7 @@ export class BodyCells<TData> {
     for (const [key, handle] of this.mountedHandleMap) this.ctx.safeDestroy(handle, 'cell', key);
     this.mountedHandleMap.clear();
 
-    this.deps.masterDetail.destroyPanels();
+    this.deps.detail?.destroyPanels();
     this.deps.rowPool.clear();
   }
 }

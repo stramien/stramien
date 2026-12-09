@@ -2,15 +2,10 @@ import type { GridApi } from '../../api/types.js';
 import type { GridCoreInternals } from '../grid-core-internals.js';
 
 /**
- * The `GridApi` methods {@link expansionApi} builds: master/detail row expansion and tree
- * node expansion.
+ * The `GridApi` methods {@link expansionApi} builds: tree node expansion (the master-detail
+ * rows' own methods are the master-detail module's, features/master-detail.ts).
  */
 export const EXPANSION_API_KEYS = [
-  'setRowExpanded',
-  'toggleRowExpanded',
-  'expandAllRows',
-  'collapseAllRows',
-  'getExpandedRowIds',
   'setTreeNodeExpanded',
   'toggleTreeNodeExpanded',
   'expandAllTreeNodes',
@@ -28,8 +23,6 @@ export type ExpansionApiHost<TData> = Pick<
   | 'rowModel'
   | 'renderer'
   | 'hierarchy'
-  | 'expandedRowIds'
-  | 'isMasterRow'
   | 'hasActiveFilter'
   | 'recomputeExpansion'
   | 'emit'
@@ -39,46 +32,6 @@ export function expansionApi<TData>(
   host: ExpansionApiHost<TData>,
 ): Pick<GridApi<TData>, ExpansionApiKey> {
   return {
-    setRowExpanded: (rowId: string, expanded: boolean) => {
-      const node = host.rowModel.getNodeById(rowId);
-      if (!node) return;
-      const already = host.expandedRowIds.has(rowId);
-      if (already === expanded) return;
-      if (expanded) {
-        if (!host.isMasterRow(node)) return;
-        host.expandedRowIds.add(rowId);
-      } else {
-        host.expandedRowIds.delete(rowId);
-      }
-      host.renderer.renderBody(undefined, 'expand');
-      const payload = { api: host.api, node, data: node.data, expanded };
-      host.emit('rowDetailToggled', payload);
-    },
-
-    toggleRowExpanded: (rowId: string) => {
-      host.api.setRowExpanded(rowId, !host.expandedRowIds.has(rowId));
-    },
-
-    expandAllRows: () => {
-      let changed = false;
-      for (const node of host.rowModel.getDisplayedNodes()) {
-        if (!host.isMasterRow(node)) continue;
-        if (!host.expandedRowIds.has(node.id)) {
-          host.expandedRowIds.add(node.id);
-          changed = true;
-        }
-      }
-      if (changed) host.renderer.renderBody(undefined, 'expand');
-    },
-
-    collapseAllRows: () => {
-      if (host.expandedRowIds.size === 0) return;
-      host.expandedRowIds.clear();
-      host.renderer.renderBody(undefined, 'expand');
-    },
-
-    getExpandedRowIds: () => [...host.expandedRowIds],
-
     setTreeNodeExpanded: (rowId: string, expanded: boolean) => {
       if (!host.hierarchy.isHierarchyActive()) return;
       const node = host.rowModel.getNodeById(rowId);

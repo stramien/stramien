@@ -16,6 +16,7 @@ import {
   type KeyHandlerSources,
   orderKeyHandlers,
 } from '../src/renderer/keyboard-controller.js';
+import type { RowDetailHook } from '../src/renderer/render-types.js';
 
 // T02 (C77): the internal module system. GridCore runs the modules it is given, createGrid
 // (StramienGridCore) runs ALL_MODULES, and the keydown chain is the first hook list the
@@ -400,5 +401,29 @@ describe('row decorator hook', () => {
     ]);
     registry.setupRenderer(rendererHost);
     expect(registry.rowDecorators()).toEqual([first, second]);
+  });
+});
+
+describe('row detail hook', () => {
+  it('leaves out the detail toggle step when no source handles its keys', () => {
+    const { handleDetailToggleKeys: _detail, ...core } = idleSources;
+    expect(buildKeyHandlers(core).map((h) => h.id)).toEqual(
+      KEY_HANDLER_ORDER.filter((id) => id !== 'detail-toggle'),
+    );
+  });
+
+  it("is the first module's, or null without one", () => {
+    const hook = (name: string) => ({ name }) as unknown as RowDetailHook<Row>;
+    const first = hook('first');
+    const registry = new ModuleRegistry<Row>([
+      { id: 'plain' },
+      { id: 'a', renderer: () => ({ rowDetail: first }) },
+      { id: 'b', renderer: () => ({ rowDetail: hook('second') }) },
+    ]);
+    registry.setupRenderer(rendererHost);
+    expect(registry.rowDetail()).toBe(first);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupRenderer(rendererHost);
+    expect(none.rowDetail()).toBeNull();
   });
 });

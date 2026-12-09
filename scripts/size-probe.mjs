@@ -67,6 +67,7 @@ export const MARKERS = {
   __st_pivot_count__: 'pipeline/pivot.ts',
   'st-sparkline': 'columns/column-types.ts',
   'st-row-drop-line': 'renderer/row-drag.ts',
+  'st-detail-default-grid': 'renderer/master-detail-view.ts',
 };
 
 /**
@@ -83,6 +84,7 @@ export const OPT_IN_MARKERS = {
   'st-context-menu': 'contextMenuModule',
   '--st-gallery-cols': 'cardLayoutModule',
   'st-row-drop-line': 'rowDragModule',
+  'st-detail-default-grid': 'masterDetailModule',
 };
 
 /**

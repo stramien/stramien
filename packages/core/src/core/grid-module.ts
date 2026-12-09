@@ -15,7 +15,12 @@ import {
   orderKeyHandlers,
 } from '../renderer/keyboard-controller.js';
 import type { PopoverHost } from '../renderer/popover-host.js';
-import type { RowDecorator, RowLayoutHook } from '../renderer/render-types.js';
+import type {
+  DetailRowEntry,
+  RowDecorator,
+  RowDetailHook,
+  RowLayoutHook,
+} from '../renderer/render-types.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
 import type { ColumnChooserSlot, LayoutToggleSlot, ToolbarSlot } from '../renderer/toolbar-view.js';
 import type { VirtualHeightIndex } from '../renderer/virtual-height-index.js';
@@ -72,6 +77,9 @@ export interface ContextMenuBuiltIn {
  * (`layout`, or the user's choice), which the card layout module reads and sets; `renderer`
  * also renders the whole grid after it changed. `hasActiveFilter` and `externalFilterOn` say
  * whether a filter hides rows now (the row drag module blocks managed dragging then).
+ * `expandedRowIds` are the master rows whose detail panel is open, which the master-detail
+ * module reads and changes (the core forgets the rows that left the data); `renderer` renders
+ * the body after they changed.
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -91,6 +99,7 @@ export type CoreModuleHost<TData> = Pick<
   | 'filterModel'
   | 'hasActiveFilter'
   | 'externalFilterOn'
+  | 'expandedRowIds'
   | 'withSource'
   | 'computeColumnInsights'
   | 'recomputeAndRender'
@@ -99,7 +108,7 @@ export type CoreModuleHost<TData> = Pick<
 > & {
   readonly renderer: Pick<
     GridCoreInternals<TData>['renderer'],
-    'syncCellRange' | 'announce' | 'renderAll'
+    'syncCellRange' | 'announce' | 'renderAll' | 'renderBody'
   >;
   readonly plugins: Pick<PluginHostController<TData>, 'collectPluginContextMenuItems'>;
   readonly modules: Pick<ModuleRegistry<TData>, 'defaultContextMenuItems'>;
@@ -164,8 +173,9 @@ export interface CoreFeature<TData> {
  * its live region, its lifetime and the ownership checks that keep it out of nested grids,
  * the anchor name its popovers position by, the shared popover, whether rows show as cards,
  * the toolbar's export status that an export control reports to, the grid's surface, the body:
- * its element, its rendered rows and cells, its row offsets and scroll, the rebuild after a
- * layout switch, the cell under a pointer, the row click a gesture swallows, the pointer
+ * its element, its rendered rows and cells, its row offsets and scroll, the height index fed
+ * again after a detail panel changed size, the guarded destroy of a mounted component, the
+ * rebuild after a layout switch, the cell under a pointer, the row click a gesture swallows, the pointer
  * gestures that destroy cancels, focus, the body's tab stop and the grid's own keyboard
  * navigation, and what the menus open or run: the header cells, the filter, the CSV
  * export, the modules' context menu items and the bar that takes over column menu items. The
@@ -184,6 +194,7 @@ export type RendererModuleHost<TData> = Pick<
   | 'anchorName'
   | 'setNavPosition'
   | 'trackGesture'
+  | 'safeDestroy'
 > & {
   /** The toolbar text confirming the last export (see ExportControls). */
   exportStatus: ExportStatusPort;
@@ -209,8 +220,16 @@ export type RendererModuleHost<TData> = Pick<
    * next render rebuilds the rows for it (their height, their cells).
    */
   onLayoutSwitched(): void;
-  /** The rendered body rows, by row id: their index, their elements and their cells. */
-  rowPool: Pick<ReadonlyMap<string, ModuleRowEntry>, 'get' | 'values'>;
+  /**
+   * The rendered body rows, by row id: their index, their elements and their cells, and their
+   * detail panel (which the master-detail module mounts and removes).
+   */
+  rowPool: Pick<ReadonlyMap<string, ModuleRowEntry & DetailRowEntry<TData>>, 'get' | 'values'>;
+  /**
+   * Feeds the measured row and detail heights into the height index again, anchored at the
+   * current scroll position (see RowHeights.syncMeasuredHeightsToIndex).
+   */
+  syncMeasuredHeightsToIndex(): void;
   /** The rendered body cell of `rowId` and `colId`, or null when it is not rendered. */
   findBodyCell(rowId: string, colId: string): HTMLDivElement | null;
   /** Makes `target` the body's tab stop (roving tabindex). */
@@ -278,7 +297,7 @@ export interface FooterSlot {
  * sync, a cell decorator, whether cells are multiselectable, context menu built-ins, the body's
  * context menu listener, a popup element and its close, the header's column menu button, the
  * toolbar's column chooser button, the rows' layout, the toolbar's layout toggle, a row
- * decorator and `destroy`. The other hook kinds (other after-render hooks) are each added here
+ * decorator, the rows' detail panels and `destroy`. The other hook kinds (other after-render hooks) are each added here
  * by the first step that moves a feature needing them.
  */
 export interface RendererFeature<TData> {
@@ -354,6 +373,12 @@ export interface RendererFeature<TData> {
    * body cells and the body view run it, in module order.
    */
   rowDecorator?: RowDecorator<TData>;
+  /**
+   * The detail panels under expanded master rows (see RowDetailHook). The renderer's views run
+   * it, and DomRenderer destroys it where it destroyed the master-detail view (after the body's
+   * components, so its panels and their observer go first), not with the module's `destroy`.
+   */
+  rowDetail?: RowDetailHook<TData>;
   /** Runs when the renderer is destroyed, in the reverse of setup order. */
   destroy?(): void;
 }
@@ -417,6 +442,7 @@ export type RendererModulePort<TData> = Pick<
   | 'rowLayout'
   | 'layoutToggle'
   | 'rowDecorators'
+  | 'rowDetail'
   | 'destroyRenderer'
 >;
 
@@ -672,6 +698,14 @@ export class ModuleRegistry<TData> {
       if (feature.rowDecorator) decorators.push(feature.rowDecorator);
     }
     return decorators;
+  }
+
+  /** The first module's detail panels, or null without one (no detail panels). */
+  rowDetail(): RowDetailHook<TData> | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.rowDetail) return feature.rowDetail;
+    }
+    return null;
   }
 
   /**

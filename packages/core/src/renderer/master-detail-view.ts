@@ -1,6 +1,9 @@
 import type {
   CellRendererParams,
+  ComponentMountAdapter,
+  DetailCellRenderer,
   DetailCellRendererParams,
+  GridApi,
   MountedComponentHandle,
   ResolvedColDef,
   RowNode,
@@ -8,42 +11,35 @@ import type {
 import type { ColumnZones } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
-import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
+import type { DetailRowEntry, RowDetailHook } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
-import type { DetailHeightContributor } from './row-heights.js';
+import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
 
-/** A rendered body row, as the master-detail view reads it and mounts its panel on it. */
-export interface DetailRowEntry<TData> {
-  readonly rowId: string;
-  readonly node: RowNode<TData>;
-  /** Whether the row's detail panel is open (mounted). */
-  expanded: boolean;
-  detailEl: HTMLDivElement | null;
-  detailHandle: MountedComponentHandle | null;
-  /** Space under the row in each column zone that has columns, as tall as the panel. */
-  leftSpacerEl: HTMLDivElement | null;
-  centerSpacerEl: HTMLDivElement | null;
-  rightSpacerEl: HTMLDivElement | null;
+/** What the master-detail view reads and changes of the grid. */
+export interface MasterDetailGridPort<TData> {
+  /** `detailRowHeight`: a fixed panel height, or undefined to measure the panels. */
+  getDetailRowHeight(): number | undefined;
+  getDetailCellRenderer(): DetailCellRenderer<TData> | undefined;
+  /** Whether a row can show a detail panel (`isRowMaster`; never a group row). */
+  isRowMaster(node: RowNode<TData>): boolean;
+  isRowExpanded(rowId: string): boolean;
+  /** Whether any row is expanded. */
+  hasExpandedRows(): boolean;
+  /** `masterDetail` with `expandOnRowClick`. */
+  isExpandOnRowClick(): boolean;
+  onToggleRowExpanded(rowId: string): void;
+  getMountAdapter(): ComponentMountAdapter | undefined;
+  getAllColumns(): ResolvedColDef<TData, unknown>[];
+  getApi(): GridApi<TData>;
 }
 
 /** What the master-detail view needs from the grid. */
-export interface MasterDetailViewDeps<TData>
-  extends Pick<
-    RendererCallbacks<TData>,
-    | 'getDetailRowHeight'
-    | 'getDetailCellRenderer'
-    | 'isRowMaster'
-    | 'isRowExpanded'
-    | 'onToggleRowExpanded'
-    | 'getMountAdapter'
-    | 'getAllColumns'
-    | 'getApi'
-  > {
+export interface MasterDetailViewDeps<TData> extends MasterDetailGridPort<TData> {
   /** The body viewport: the detail panels are positioned in it, over their rows' spacers. */
   bodyViewportEl: HTMLElement;
   /** The rendered body rows, by row id. */
-  rowPool: ReadonlyMap<string, DetailRowEntry<TData>>;
+  rowPool: Pick<ReadonlyMap<string, DetailRowEntry<TData>>, 'get' | 'values'>;
   /** The row heights, fed again when a panel changes size. */
   heights: {
     /** See RowHeights.syncMeasuredHeightsToIndex (anchored at the current scroll position). */
@@ -54,9 +50,10 @@ export interface MasterDetailViewDeps<TData>
 /**
  * Master-detail (`masterDetail`): the detail panel under an expanded master row, its spacers
  * in the row's column zones, its measured height, the observer that follows its size, and the
- * Enter / Space keys of the detail-toggle cell.
+ * detail-toggle cell: its button and its Enter / Space keys. Only the master-detail module
+ * (features/master-detail.ts) creates it; the renderer runs it as its RowDetailHook.
  */
-export class MasterDetailView<TData> implements DetailHeightContributor {
+export class MasterDetailView<TData> implements RowDetailHook<TData> {
   /**
    * Observes the open detail panels (`mount` / `teardown`); created once, on the first panel.
    */
@@ -66,13 +63,60 @@ export class MasterDetailView<TData> implements DetailHeightContributor {
   private readonly measuredDetailHeights = new Map<string, number>();
 
   constructor(
-    private readonly ctx: RendererContext<TData>,
+    private readonly ctx: Pick<
+      RendererContext<TData>,
+      't' | 'isDestroyed' | 'safeDestroy' | 'ownsCell' | 'ownQuery'
+    >,
     private readonly deps: MasterDetailViewDeps<TData>,
   ) {}
 
   /** Whether a displayed row shows its detail panel: expanded and a master row. */
   shouldBeExpanded(node: RowNode<TData>): boolean {
     return this.deps.isRowExpanded(node.id) && this.deps.isRowMaster(node);
+  }
+
+  hasExpandedRows(): boolean {
+    return this.deps.hasExpandedRows();
+  }
+
+  isExpandOnRowClick(): boolean {
+    return this.deps.isExpandOnRowClick();
+  }
+
+  /** The detail column's cell of a new row: a master row gets the toggle button. */
+  fillToggleCell(cell: HTMLDivElement, entry: Pick<DetailRowEntry<TData>, 'rowId' | 'node'>): void {
+    const node = entry.node;
+    if (this.deps.isRowMaster(node)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'st-detail-toggle-btn';
+      // Not a tab stop (roving tabindex): Enter or Space on the cell toggles it
+      btn.tabIndex = -1;
+      const expanded = this.deps.isRowExpanded(node.id);
+      btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      btn.setAttribute(
+        'aria-label',
+        this.ctx.t(expanded ? 'collapseRowDetails' : 'expandRowDetails'),
+      );
+      btn.replaceChildren(svgIcon(CHEVRON_ICON));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.deps.onToggleRowExpanded(entry.rowId);
+      });
+      cell.appendChild(btn);
+    }
+  }
+
+  /** A reused row element's toggle button (if it has one) follows the row's expansion. */
+  syncToggle(rowEl: HTMLElement, expanded: boolean): void {
+    const toggleBtn = rowEl.querySelector<HTMLButtonElement>('.st-detail-toggle-btn');
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      toggleBtn.setAttribute(
+        'aria-label',
+        this.ctx.t(expanded ? 'collapseRowDetails' : 'expandRowDetails'),
+      );
+    }
   }
 
   get measuredCount(): number {

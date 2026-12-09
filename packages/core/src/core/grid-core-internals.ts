@@ -201,8 +201,6 @@ export interface GridCoreInternals<TData> {
   computeFacetValues(colIds: string[]): Record<string, FacetValue[]>;
   /** `api.getColumnInsights` and the column menu's summary. */
   computeColumnInsights(colId: string): ColumnInsights | null;
-  /** Whether a row can show a detail panel. */
-  isMasterRow(node: RowNode<TData>): boolean;
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */
   resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[];
   /** The rows the header checkbox selects (`selectAll` scope). */

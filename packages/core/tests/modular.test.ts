@@ -23,7 +23,9 @@ import {
   type GridApi,
   type GridOptions,
   groupBarModule,
+  masterDetailModule,
   pivotModule,
+  type RowDetailToggledEvent,
   type RowDragEndEvent,
   rowDragModule,
 } from '../src/modular.js';
@@ -1259,6 +1261,131 @@ describe('rowDrag module', () => {
   it('with it, a rowDrag column does not warn', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mount({ columnDefs: dragColumns, rowDragManaged: true }, [rowDragModule]);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+});
+
+// T07c: master-detail is an opt-in module.
+describe('masterDetail module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const toggle = (el: HTMLElement, rowId: string) =>
+    el.querySelector<HTMLButtonElement>(
+      `.st-body-viewport .st-row[data-st-row-id="${rowId}"] .st-detail-toggle-btn`,
+    );
+  const detailPanel = (el: HTMLElement, rowId: string) =>
+    el.querySelector<HTMLElement>(`.st-detail-row[data-st-detail-for="${rowId}"]`);
+
+  it('works alone: the toggle, the panel, the keys, the api and the event', () => {
+    const events: RowDetailToggledEvent<Row>[] = [];
+    const { api, el } = mount(
+      {
+        masterDetail: true,
+        isRowMaster: (data) => data.id !== 3,
+        detailCellRenderer: ({ data }) => `Details of ${data.name}`,
+        onRowDetailToggled: (e) => events.push(e),
+      },
+      [masterDetailModule],
+    );
+    expect(toggle(el, '1')).not.toBeNull();
+    // Not a master row: its detail cell stays empty
+    expect(toggle(el, '3')).toBeNull();
+    toggle(el, '1')!.click();
+    expect(detailPanel(el, '1')?.textContent).toBe('Details of Grace');
+    expect(toggle(el, '1')!.getAttribute('aria-expanded')).toBe('true');
+    expect(api.getExpandedRowIds()).toEqual(['1']);
+    // Enter on the toggle cell closes it again
+    const cell = toggle(el, '1')!.closest<HTMLElement>('.st-cell')!;
+    cell.focus();
+    pressKey(cell, { key: 'Enter' });
+    expect(detailPanel(el, '1')).toBeNull();
+    expect(api.getExpandedRowIds()).toEqual([]);
+    api.expandAllRows();
+    expect(api.getExpandedRowIds()).toEqual(['1', '2']);
+    api.collapseAllRows();
+    expect(el.querySelector('.st-detail-row')).toBeNull();
+    expect(events.map((e) => [e.node.id, e.expanded])).toEqual([
+      ['1', true],
+      ['1', false],
+    ]);
+  });
+
+  it('expandOnRowClick opens a panel on a row click', () => {
+    const { api, el } = mount({ masterDetail: true, expandOnRowClick: true }, [masterDetailModule]);
+    expect(el.querySelector('.st-grid')!.classList.contains('st-expand-on-row-click')).toBe(true);
+    bodyCell(el, 1, 'name').click();
+    expect(api.getExpandedRowIds()).toEqual(['2']);
+    expect(detailPanel(el, '2')).not.toBeNull();
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(masterDetailModule);
+  });
+
+  it('without it, the api methods warn once; getExpandedRowIds gives none', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount();
+    api.setRowExpanded('1', true);
+    api.toggleRowExpanded('2');
+    api.expandAllRows();
+    api.collapseAllRows();
+    api.setRowExpanded('1', true);
+    expect(api.getExpandedRowIds()).toEqual([]);
+    expect(el.querySelector('.st-detail-row')).toBeNull();
+    expect(warningsOf(warn).filter((m) => m.includes('"masterDetail" module'))).toEqual(
+      [
+        'setRowExpanded',
+        'toggleRowExpanded',
+        'expandAllRows',
+        'collapseAllRows',
+        'getExpandedRowIds',
+      ].map(
+        (name) =>
+          `[stramien] api.${name}() needs the "masterDetail" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+      ),
+    );
+  });
+
+  it('without it, masterDetail warns and shows no detail column', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onRowDetailToggled = vi.fn();
+    const { api, el } = mount({
+      masterDetail: true,
+      isRowMaster: () => true,
+      detailRowHeight: 80,
+      detailCellRenderer: () => 'Details',
+      expandOnRowClick: true,
+      onRowDetailToggled,
+    });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
+      [
+        'masterDetail',
+        'isRowMaster',
+        'detailRowHeight',
+        'detailCellRenderer',
+        'expandOnRowClick',
+        'onRowDetailToggled',
+      ].map(
+        (key) =>
+          `[stramien] Grid option "${key}" needs the "masterDetail" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+      ),
+    );
+    expect(api.getColumns().map((col) => col.colId)).toEqual(['name', 'score']);
+    expect(el.querySelector('.st-detail-toggle-btn')).toBeNull();
+    expect(el.querySelector('.st-grid')!.classList.contains('st-expand-on-row-click')).toBe(false);
+    // A row click expands nothing
+    bodyCell(el, 1, 'name').click();
+    expect(el.querySelector('.st-detail-row')).toBeNull();
+    expect(onRowDetailToggled).not.toHaveBeenCalled();
+    // Set later, it adds no column either
+    api.updateOptions({ masterDetail: false });
+    api.updateOptions({ masterDetail: true });
+    expect(api.getColumns().map((col) => col.colId)).toEqual(['name', 'score']);
+  });
+
+  it('with it, masterDetail does not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount({ masterDetail: true, expandOnRowClick: true }, [masterDetailModule]);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
   });
 });

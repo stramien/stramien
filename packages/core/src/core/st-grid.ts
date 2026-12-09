@@ -183,7 +183,11 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
   loading = false;
   /** @internal */
   errorMessage: string | null = null;
-  /** @internal */
+  /**
+   * @internal Master rows whose detail panel is open. The master-detail module reads and
+   * changes them; the core keeps them, and forgets the rows that left the data
+   * (syncSelectionAndExpansion).
+   */
   expandedRowIds = new Set<string>();
   /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
   private unsafeRowHrefWarned = false;
@@ -313,7 +317,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       this.resolveColumnDefs(),
       options.defaultColDef,
       this.selectionController.getConfig(),
-      Boolean(options.masterDetail),
+      Boolean(this.options.masterDetail),
       options.columnTypes,
     );
     if (initialState.columns) {
@@ -434,16 +438,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       maxHeight: this.options.maxHeight,
       stickyHeader: this.options.stickyHeader,
     });
-  }
-
-  /**
-   * Whether a row can show a detail panel. Group rows built for row grouping / tree data
-   * have no data row to show details of.
-   * @internal
-   */
-  isMasterRow(node: RowNode<TData>): boolean {
-    if (node.isGroupRow) return false;
-    return this.options.isRowMaster ? this.options.isRowMaster(node.data, node) : true;
   }
 
   /** @internal Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */

@@ -40,6 +40,11 @@ export const MODULE_METHODS = {
   getCellRangeSummary: 'cellSelection',
   getLayout: 'cardLayout',
   setLayout: 'cardLayout',
+  setRowExpanded: 'masterDetail',
+  toggleRowExpanded: 'masterDetail',
+  expandAllRows: 'masterDetail',
+  collapseAllRows: 'masterDetail',
+  getExpandedRowIds: 'masterDetail',
 } as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */
@@ -74,6 +79,7 @@ export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {
   getCellRangeSummary: () => null,
   // The rows of a grid without the module are a table
   getLayout: () => 'table',
+  getExpandedRowIds: () => [],
 };
 
 /**
@@ -100,6 +106,12 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   layoutToggle: 'cardLayout',
   rowDragManaged: 'rowDrag',
   onRowDragEnd: 'rowDrag',
+  masterDetail: 'masterDetail',
+  isRowMaster: 'masterDetail',
+  detailRowHeight: 'masterDetail',
+  detailCellRenderer: 'masterDetail',
+  expandOnRowClick: 'masterDetail',
+  onRowDetailToggled: 'masterDetail',
 };
 
 /**

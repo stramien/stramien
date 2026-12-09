@@ -3,7 +3,6 @@ import type {
   CellEditorType,
   ColumnFilterModel,
   ComponentMountAdapter,
-  DetailCellRenderer,
   FilterModel,
   GlobalSearchConfig,
   GridApi,
@@ -47,13 +46,13 @@ import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
 import { HeaderView, setHeaderCellWidth } from './header-view.js';
 import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
-import { MasterDetailView } from './master-detail-view.js';
 import { PaginationView } from './pagination-view.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
 import { PopoverHost } from './popover-host.js';
 import {
   type CellChangePatch,
   type RenderBodyMode,
+  type RowDetailHook,
   type RowLayoutHook,
   TABLE_LAYOUT,
 } from './render-types.js';
@@ -133,13 +132,6 @@ export interface RendererCallbacks<TData> {
   getRowLinkColumnId: () => string | undefined;
   onOpenRowInNewTab: (node: RowNode<TData>) => void;
   getRowHeightPx: () => number;
-  getDetailRowHeight: () => number | undefined;
-  getDetailCellRenderer: () => DetailCellRenderer<TData> | undefined;
-  isExpandOnRowClick: () => boolean;
-  isRowMaster: (node: RowNode<TData>) => boolean;
-  isRowExpanded: (rowId: string) => boolean;
-  hasExpandedRows: () => boolean;
-  onToggleRowExpanded: (rowId: string) => void;
   getSelectionConfig: () => RowSelectionConfig<TData> | null;
   getHeaderCheckboxState: () => HeaderCheckboxState;
   getPaginationState: () => PaginationState;
@@ -313,8 +305,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private columnWindow!: ColumnWindowController<TData, PooledRowEntry<TData>>;
   /** The row height, `getRowHeight`, measured auto heights and the height index. */
   private rowHeights!: RowHeights<TData>;
-  /** `masterDetail`: the detail panels under expanded master rows. */
-  private masterDetail!: MasterDetailView<TData>;
+  /**
+   * `masterDetail`: the detail panels under expanded master rows, when the master-detail
+   * module gives them (else null: no detail panels). Known once the modules' renderer halves
+   * are set up.
+   */
+  private rowDetail: RowDetailHook<TData> | null = null;
   /** Vertical and page scrolling, the stretch, the sticky inset and the virtual row window. */
   private viewport!: Viewport<TData>;
   private headerStackEl!: HTMLDivElement;
@@ -404,6 +400,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         get: (rowId) => this.body.rowPool.get(rowId),
         values: () => this.body.rowPool.values(),
       },
+      syncMeasuredHeightsToIndex: () => this.rowHeights.syncMeasuredHeightsToIndex(),
       findBodyCell: (rowId, colId) => this.body.findBodyCell(rowId, colId),
       setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
       bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
@@ -419,6 +416,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     // Cards and the gallery, when a module lays the rows out (else the table)
     this.layout = this.modules.rowLayout() ?? TABLE_LAYOUT;
+    // The detail panels, when a module gives them
+    this.rowDetail = this.modules.rowDetail();
     // Where buildShell placed the group bar before it was a module: right after the toolbar
     this.toolbarSlots = this.modules.toolbarSlots();
     this.toolbarEl.after(...this.toolbarSlots.map((slot) => slot.el));
@@ -463,7 +462,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       heights: () => this.rowHeights,
       cells: () => this.bodyCells,
       loading: () => this.bodyLoading,
-      detail: () => this.masterDetail,
+      detail: () => this.rowDetail,
       rowDecorators,
       animator: () => this.rowAnimator,
       editor: () => this.cellEditor,
@@ -513,21 +512,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getApi: () => this.callbacks.getApi(),
       headerRootEl: this.headerRootEl,
     });
-    this.masterDetail = new MasterDetailView<TData>(this.ctx, {
-      getDetailRowHeight: () => this.callbacks.getDetailRowHeight(),
-      getDetailCellRenderer: () => this.callbacks.getDetailCellRenderer(),
-      isRowMaster: (node) => this.callbacks.isRowMaster(node),
-      isRowExpanded: (rowId) => this.callbacks.isRowExpanded(rowId),
-      onToggleRowExpanded: (rowId) => this.callbacks.onToggleRowExpanded(rowId),
-      getMountAdapter: () => this.callbacks.getMountAdapter(),
-      getAllColumns: () => this.callbacks.getAllColumns(),
-      getApi: () => this.callbacks.getApi(),
-      bodyViewportEl: this.bodyViewportEl,
-      rowPool: this.body.rowPool,
-      heights: {
-        syncMeasuredHeightsToIndex: () => this.rowHeights.syncMeasuredHeightsToIndex(),
-      },
-    });
     this.bodyCells = new BodyCells<TData>(this.ctx, {
       getApi: () => this.callbacks.getApi(),
       getMountAdapter: () => this.callbacks.getMountAdapter(),
@@ -546,12 +530,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       hasColSpanColumns: () => this.callbacks.hasColSpanColumns(),
       getPaginationState: () => this.callbacks.getPaginationState(),
       onToggleRowSelection: (node, shiftKey) => this.callbacks.onToggleRowSelection(node, shiftKey),
-      isRowMaster: (node) => this.callbacks.isRowMaster(node),
-      isRowExpanded: (rowId) => this.callbacks.isRowExpanded(rowId),
-      onToggleRowExpanded: (rowId) => this.callbacks.onToggleRowExpanded(rowId),
       onCellClick: (node, col, value, event) => this.callbacks.onCellClick(node, col, value, event),
       treeRows: this.treeRows,
-      masterDetail: this.masterDetail,
+      detail: this.rowDetail,
       rowPool: this.body.rowPool,
       findView: () => this.findView,
       cellDecorators: this.modules.cellDecorators(),
@@ -583,7 +564,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
         isPageScroll: () => this.viewport.isPageScroll(),
         hasPendingScrollTop: () => this.viewport.pendingScrollTop !== null,
       },
-      detail: () => this.masterDetail,
+      detail: () => this.rowDetail ?? undefined,
     });
     this.viewport = new Viewport<TData>(this.ctx, {
       getVirtualizationConfig: () => this.callbacks.getVirtualizationConfig(),
@@ -600,7 +581,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       renderBody: (mode) => this.renderBody(undefined, mode),
       setZoneVirtualPadding: (padTop, padBottom) =>
         this.body.setZoneVirtualPadding(padTop, padBottom),
-      syncDetailOffsets: () => this.masterDetail.syncOffsets(),
+      syncDetailOffsets: () => this.rowDetail?.syncOffsets(),
       closeContextMenu: () => this.closeContextMenu(),
       getScrollLeft: () => this.bodyCenterEl.scrollLeft,
       setScrollLeft: (left) => {
@@ -829,7 +810,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     this.rowAnimator = new RowAnimator({
       isAnimateRows: () => this.callbacks.isAnimateRows(),
-      hasExpandedRows: () => this.callbacks.hasExpandedRows(),
+      hasExpandedRows: () => this.rowDetail?.hasExpandedRows() ?? false,
       bodyViewportEl: this.bodyViewportEl,
       overlayEl: this.overlayEl,
       rowPool: this.body.rowPool,
@@ -851,13 +832,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.callbacks.onSetTreeNodeExpanded(rowId, expanded),
       handlers: this.modules.keyHandlers(
         // The context menu module gives the Shift+F10 step (KEY_HANDLER_ORDER keeps it first),
-        // the card layout module the gallery's and the row drag module the row drag's
+        // the card layout module the gallery's, the row drag module the row drag's and the
+        // master-detail module the detail toggle's (KEY_HANDLER_ORDER keeps it last)
         buildKeyHandlers<TData>({
           handleHeaderCellKeys: (event) => this.headerView.handleHeaderCellKeys(event),
           rowNode: (rowId) => this.body.rowPool.get(rowId)?.node,
           onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
           handleCheckboxCellKeys: (event) => this.checkboxCells.handleKeys(event),
-          handleDetailToggleKeys: (event) => this.masterDetail.handleDetailToggleKeys(event),
         }),
       ),
       nav: this.keyboardNav,
@@ -1303,7 +1284,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       this.callbacks.getSelectionConfig()?.mode === 'multiple' || this.modules.isMultiselectable();
     if (multi) this.surfaceEl.setAttribute('aria-multiselectable', 'true');
     else this.surfaceEl.removeAttribute('aria-multiselectable');
-    this.rootEl.classList.toggle('st-expand-on-row-click', this.callbacks.isExpandOnRowClick());
+    this.rootEl.classList.toggle(
+      'st-expand-on-row-click',
+      this.rowDetail?.isExpandOnRowClick() ?? false,
+    );
   }
 
   /**
@@ -1617,7 +1601,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.resizeObserver?.disconnect();
     this.viewport.destroy();
     this.bodyCells.destroyMountedComponents();
-    this.masterDetail.destroy();
+    this.rowDetail?.destroy();
     this.viewport.invalidatePageLayout();
     this.host.replaceChildren();
   }

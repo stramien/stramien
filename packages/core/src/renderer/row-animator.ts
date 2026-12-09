@@ -15,8 +15,9 @@ interface AnimatedRow {
 }
 
 /** What the row animator needs from the grid. */
-export interface RowAnimatorDeps
-  extends Pick<RendererCallbacks<unknown>, 'isAnimateRows' | 'hasExpandedRows'> {
+export interface RowAnimatorDeps extends Pick<RendererCallbacks<unknown>, 'isAnimateRows'> {
+  /** Whether a master row's detail panel is open (false without master-detail). */
+  hasExpandedRows(): boolean;
   bodyViewportEl: HTMLElement;
   /** The loading / no-rows overlay: rows don't animate while it shows. */
   overlayEl: HTMLElement;

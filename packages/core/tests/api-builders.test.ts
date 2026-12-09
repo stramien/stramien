@@ -16,6 +16,7 @@ import { VIEW_API_KEYS, viewApi } from '../src/core/api/view-api.js';
 import { CARD_LAYOUT_API_KEYS, cardLayoutApi } from '../src/features/card-layout.js';
 import { CELL_SELECTION_API_KEYS, cellSelectionApi } from '../src/features/cell-selection.js';
 import { EXCEL_EXPORT_API_KEYS, excelExportApi } from '../src/features/excel-export.js';
+import { MASTER_DETAIL_API_KEYS, masterDetailApi } from '../src/features/master-detail.js';
 import { PIVOT_API_KEYS, pivotApi } from '../src/features/pivot.js';
 import type { GridApi } from '../src/index.js';
 import { mountGrid } from './helpers.js';
@@ -69,6 +70,7 @@ const BUILDERS: Record<string, Builder> = {
   excelExportApi: { keys: EXCEL_EXPORT_API_KEYS, build: excelExportApi },
   serverSideApi: { keys: SERVER_SIDE_API_KEYS, build: serverSideApi },
   expansionApi: { keys: EXPANSION_API_KEYS, build: expansionApi },
+  masterDetailApi: { keys: MASTER_DETAIL_API_KEYS, build: masterDetailApi },
   groupingApi: { keys: GROUPING_API_KEYS, build: groupingApi },
   pivotApi: { keys: PIVOT_API_KEYS, build: pivotApi },
   appearanceApi: { keys: APPEARANCE_API_KEYS, build: appearanceApi },

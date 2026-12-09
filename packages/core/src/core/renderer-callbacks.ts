@@ -54,7 +54,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'emit'
   | 'errorMessage'
   | 'eventBus'
-  | 'expandedRowIds'
   | 'exporter'
   | 'filterModel'
   | 'filterPanelColumns'
@@ -64,7 +63,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'handleToggleRowSelection'
   | 'headerCheckboxState'
   | 'hierarchy'
-  | 'isMasterRow'
   | 'loading'
   | 'openInNewTab'
   | 'options'
@@ -152,13 +150,6 @@ export function buildRendererCallbacks<TData>(
     getRowHeightPx: () =>
       host.options.rowHeight ??
       (host.density === 'compact' ? 30 : host.density === 'comfortable' ? 44 : 40),
-    getDetailRowHeight: () => host.options.detailRowHeight,
-    getDetailCellRenderer: () => host.options.detailCellRenderer,
-    isExpandOnRowClick: () => Boolean(host.options.masterDetail && host.options.expandOnRowClick),
-    isRowMaster: (node) => host.isMasterRow(node),
-    isRowExpanded: (rowId) => host.expandedRowIds.has(rowId),
-    hasExpandedRows: () => host.expandedRowIds.size > 0,
-    onToggleRowExpanded: (rowId) => host.api.toggleRowExpanded(rowId),
     getSelectionConfig: () => host.selectionController.getConfig(),
     getHeaderCheckboxState: () => host.headerCheckboxState(),
     getPaginationState: () => host.rowModel.getPaginationState(),

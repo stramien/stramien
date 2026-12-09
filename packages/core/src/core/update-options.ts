@@ -464,7 +464,10 @@ export function applyOptionsUpdate<TData>(
     changed('defaultColDef', shallowEqual) ||
     changed('columnTypes', shallowEqual) ||
     selectionChanged ||
-    ('masterDetail' in partial && Boolean(partial.masterDetail) !== Boolean(prev.masterDetail)) ||
+    // The grid's copy: without the master-detail module `masterDetail` is dropped, so it
+    // changes no column
+    ('masterDetail' in partial &&
+      Boolean(host.options.masterDetail) !== Boolean(prev.masterDetail)) ||
     changed('rowNumbers', shallowEqual)
   ) {
     host.columnController.setRowNumbers(host.options.rowNumbers);

@@ -9,13 +9,13 @@ import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr, isInControl, isInLink } from './dom-utils.js';
 import type { FindView } from './find-view.js';
 import type { KeyboardController } from './keyboard-controller.js';
-import type { MasterDetailView } from './master-detail-view.js';
 import {
   ALL_ROWS_CHANGED,
   type CellChangePatch,
   type CellFlashDirection,
   type RenderBodyMode,
   type RowDecorator,
+  type RowDetailHook,
   type RowLayoutHook,
 } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
@@ -142,11 +142,20 @@ export interface BodyViewDeps<TData>
     BodyLoadingStates<TData>,
     'removeSkeletonRows' | 'showError' | 'showSkeleton' | 'showLoadingText' | 'showNoRows'
   >;
-  /** `masterDetail`: the detail panels under expanded master rows. */
+  /**
+   * `masterDetail`: the detail panels under expanded master rows. Null without the
+   * master-detail module (see RowDetailHook).
+   */
   detail(): Pick<
-    MasterDetailView<TData>,
-    'shouldBeExpanded' | 'beginRender' | 'trackRendered' | 'syncReusedRow' | 'teardown' | 'mount'
-  >;
+    RowDetailHook<TData>,
+    | 'shouldBeExpanded'
+    | 'beginRender'
+    | 'trackRendered'
+    | 'syncReusedRow'
+    | 'teardown'
+    | 'mount'
+    | 'syncToggle'
+  > | null;
   /**
    * The modules' row decorators, which bring reused rows up to date (`ColDef.rowDrag`'s
    * grips, blocked while sorted or filtered). See RendererFeature.rowDecorator.
@@ -516,7 +525,7 @@ export class BodyView<TData> {
         this.bodyCells.mountedHandleMap.delete(key);
       }
     }
-    this.masterDetail.teardown(entry, false);
+    this.masterDetail?.teardown(entry, false);
     entry.leftEl?.remove();
     entry.centerEl?.remove();
     entry.rightEl?.remove();
@@ -748,11 +757,12 @@ export class BodyView<TData> {
     const newDetailEls: HTMLDivElement[] = [];
 
     this.linkedBodyRows = [];
-    this.masterDetail.beginRender();
+    const masterDetail = this.masterDetail;
+    masterDetail?.beginRender();
 
     visibleRows.forEach((node, localRowIdx) => {
       const rowIdx = win.start + localRowIdx;
-      const shouldBeExpanded = this.masterDetail.shouldBeExpanded(node);
+      const shouldBeExpanded = masterDetail?.shouldBeExpanded(node) ?? false;
 
       let entry = canReusePool ? this.rowPool.get(node.id) : undefined;
       if (entry) {
@@ -779,14 +789,7 @@ export class BodyView<TData> {
           }
           // Sorting and filtering block row dragging (and clearing them unblocks it)
           for (const sync of reusedRowSyncs) sync(rowEl);
-          const toggleBtn = rowEl.querySelector<HTMLButtonElement>('.st-detail-toggle-btn');
-          if (toggleBtn) {
-            toggleBtn.setAttribute('aria-expanded', shouldBeExpanded ? 'true' : 'false');
-            toggleBtn.setAttribute(
-              'aria-label',
-              this.ctx.t(shouldBeExpanded ? 'collapseRowDetails' : 'expandRowDetails'),
-            );
-          }
+          masterDetail?.syncToggle(rowEl, shouldBeExpanded);
         }
         this.columnWindow.syncCenterCells(entry, zones.center, centerOffset);
         for (const cellEl of entry.cellElsByColId.values()) {
@@ -805,7 +808,8 @@ export class BodyView<TData> {
 
         // Reconcile Master-Detail expansion state on reused row. An open panel of a row
         // whose data changed gets the new data (in place when its component supports it).
-        const mounted = this.masterDetail.syncReusedRow(entry, zones, shouldBeExpanded, rowPatched);
+        const mounted =
+          masterDetail?.syncReusedRow(entry, zones, shouldBeExpanded, rowPatched) ?? null;
         if (mounted) newDetailEls.push(mounted);
       } else {
         // Create new pooled row for entering row
@@ -821,8 +825,8 @@ export class BodyView<TData> {
           cellChanges,
         );
         this.rowPool.set(node.id, entry);
-        if (shouldBeExpanded) {
-          newDetailEls.push(this.masterDetail.mount(entry, zones));
+        if (shouldBeExpanded && masterDetail) {
+          newDetailEls.push(masterDetail.mount(entry, zones));
         }
       }
 
@@ -833,7 +837,7 @@ export class BodyView<TData> {
       if (entry.centerSpacerEl) desiredCenter.push(entry.centerSpacerEl);
       if (entry.rightEl) desiredRight.push(entry.rightEl);
       if (entry.rightSpacerEl) desiredRight.push(entry.rightSpacerEl);
-      this.masterDetail.trackRendered(entry);
+      masterDetail?.trackRendered(entry);
     });
 
     if (canReusePool) {
