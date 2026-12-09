@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { computeZoneSpans } from '../src/columns/col-span.js';
-import { createGrid, type GridApi, type GridOptions, type ResolvedColDef } from '../src/index.js';
+import type { GridOptions, ResolvedColDef } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; kind: 'item' | 'note'; a: string; b: string; c: string; d: string };
 
@@ -10,16 +11,8 @@ const ROWS: Row[] = [
   { id: 3, kind: 'item', a: 'A3', b: 'B3', c: 'C3', d: 'D3' },
 ];
 
-const hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts.splice(0)) el.remove();
-});
-
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: ROWS.map((r) => ({ ...r })),
     getRowId: ({ data }) => String(data.id),
     columnDefs: [

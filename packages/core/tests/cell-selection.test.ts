@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseClipboardTable, parsePastedNumber } from '../src/editing/clipboard.js';
-import {
-  type CellSelectionChangedEvent,
-  type CellValueChangedEvent,
-  createGrid,
-  type GridOptions,
+import type {
+  CellSelectionChangedEvent,
+  CellValueChangedEvent,
+  GridOptions,
 } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 interface Row {
   id: string;
@@ -25,22 +25,16 @@ function data(): Row[] {
   ];
 }
 
-let hosts: HTMLElement[] = [];
 afterEach(() => {
-  for (const h of hosts) h.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
   const ranges: CellSelectionChangedEvent<Row>[] = [];
   const changes: CellValueChangedEvent<Row>[] = [];
   const rowClicks: string[] = [];
   const rows = data();
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: rows,
     columnDefs: [
       { field: 'name', editable: true },
