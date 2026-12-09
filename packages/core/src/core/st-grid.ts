@@ -47,6 +47,7 @@ import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { type ColumnsApiKey, columnsApi } from './api/columns-api.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
+import { type SelectionApiKey, selectionApi } from './api/selection-api.js';
 import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
 import { type ViewApiKey, viewApi } from './api/view-api.js';
 import { markRowChanged } from './cell-diff.js';
@@ -1291,7 +1292,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.emit('localeTextChanged', payload);
   }
 
-  private emitSelectionChanged(): void {
+  /** @internal */
+  emitSelectionChanged(): void {
     const selectedNodes = this.selectionController.getSelectedNodes(this.rowModel.getAllNodes());
     const payload = {
       api: this.api,
@@ -1340,59 +1342,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     // builds an excess-property error: in the spread below it would override the builder.
     const rest: Omit<
       GridApi<TData>,
-      RowsApiKey | SortFilterApiKey | FindApiKey | ViewApiKey | ColumnsApiKey
+      RowsApiKey | SortFilterApiKey | FindApiKey | ViewApiKey | ColumnsApiKey | SelectionApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      selectRow: (rowId: string, selected?: boolean) => {
-        const node = this.rowModel.getNodeById(rowId);
-        // Group and tree filler rows are not selectable rows of the data
-        if (!node || node.isGroupRow) return;
-        if (this.selectionController.selectRow(node, this.rowModel.getAllNodes(), selected)) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      selectAll: (scope?: 'all' | 'filtered' | 'currentPage') => {
-        const resolvedScope =
-          scope ?? this.selectionController.getConfig()?.selectAll ?? 'filtered';
-        const targets =
-          resolvedScope === 'all'
-            ? this.rowModel.getAllNodes()
-            : resolvedScope === 'currentPage'
-              ? this.rowModel.getDisplayedNodes().filter((n) => !n.isGroupRow)
-              : this.rowModel.getRealFilteredNodes();
-
-        if (this.selectionController.selectAll(targets, this.rowModel.getAllNodes())) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      deselectAll: () => {
-        if (this.selectionController.deselectAll(this.rowModel.getAllNodes())) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      setSelectedRows: (rowIds: string[]) => {
-        const nodes: RowNode<TData>[] = [];
-        for (const id of rowIds) {
-          const node = this.rowModel.getNodeById(id);
-          if (node) nodes.push(node);
-        }
-        if (this.selectionController.setSelection(nodes, this.rowModel.getAllNodes())) {
-          this.renderer.updateSelectionVisuals();
-          this.emitSelectionChanged();
-        }
-      },
-
-      getSelectedNodes: () =>
-        this.selectionController.getSelectedNodes(this.rowModel.getAllNodes()),
-      getSelectedRows: () =>
-        this.selectionController.getSelectedNodes(this.rowModel.getAllNodes()).map((n) => n.data),
 
       startEditingCell: ({ rowId, colId }) => {
         this.renderer.startEditingCell(rowId, colId);
@@ -1843,6 +1795,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...findApi(this),
       ...viewApi(this),
       ...columnsApi(this),
+      ...selectionApi(this),
       ...rest,
     });
   }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COLUMNS_API_KEYS, columnsApi } from '../src/core/api/columns-api.js';
 import { FIND_API_KEYS, findApi } from '../src/core/api/find-api.js';
 import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
+import { SELECTION_API_KEYS, selectionApi } from '../src/core/api/selection-api.js';
 import { SORT_FILTER_API_KEYS, sortFilterApi } from '../src/core/api/sort-filter-api.js';
 import { VIEW_API_KEYS, viewApi } from '../src/core/api/view-api.js';
 import type { GridApi } from '../src/index.js';
@@ -47,6 +48,7 @@ const BUILDERS: Record<string, Builder> = {
   findApi: { keys: FIND_API_KEYS, build: findApi },
   viewApi: { keys: VIEW_API_KEYS, build: viewApi },
   columnsApi: { keys: COLUMNS_API_KEYS, build: columnsApi },
+  selectionApi: { keys: SELECTION_API_KEYS, build: selectionApi },
 };
 
 describe('api builders', () => {

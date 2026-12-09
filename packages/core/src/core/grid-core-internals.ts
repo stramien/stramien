@@ -118,6 +118,7 @@ export interface GridCoreInternals<TData> {
   /** Fires a grid event to its option handler and the `api.on` listeners. */
   emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void;
   emitFilterChanged(): void;
+  emitSelectionChanged(): void;
   emitSortChanged(): void;
   emitPaginationChanged(): void;
   emitStateChanged(): void;
