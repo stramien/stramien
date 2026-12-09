@@ -265,3 +265,50 @@ describe('floating set filter: cap', () => {
     ]);
   });
 });
+
+function host(): HTMLDivElement {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  return el;
+}
+
+describe('filters', () => {
+  it('floating number filter shows the operator chosen in the filter popover and keeps it', () => {
+    vi.useFakeTimers();
+    const el = host();
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'n', filter: 'number', floatingFilter: true }],
+      rowData: [{ n: 5 }, { n: 15 }, { n: 25 }],
+    });
+    api.setColumnFilter('n', { filterType: 'number', operator: 'greaterThan', value: 10 });
+    const input = el.querySelector('.st-floating-input') as HTMLInputElement;
+    expect(input.value).toBe('>10');
+    input.value = '>20';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(200);
+    expect(api.getFilterModel().n).toEqual({
+      filterType: 'number',
+      operator: 'greaterThan',
+      value: 20,
+    });
+    expect(api.getFilteredRowCount()).toBe(1);
+    api.destroy();
+  });
+
+  it('set filter popover ignores selected values that are no longer in the data', () => {
+    const el = host();
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'c', filter: 'set' }],
+      rowData: [{ c: 'A' }, { c: 'B' }],
+    });
+    // 'Z' disappeared from the data; A and Z selected
+    api.setColumnFilter('c', { filterType: 'set', values: ['A', 'Z'] });
+    (el.querySelector('.st-filter-btn') as HTMLButtonElement).click();
+    const form = el.querySelector('.st-popover form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(api.getFilterModel().c).toEqual({ filterType: 'set', values: ['A'] });
+    expect(api.getFilteredRowCount()).toBe(1);
+    api.destroy();
+  });
+});

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ColDef, createGrid, type GridOptions, type ResolvedColDef } from '../src/index.js';
 import {
   aggregate,
@@ -186,5 +186,76 @@ describe('aggregate helpers', () => {
     expect(target).toEqual({ a: { b: { c: 1 } }, top: 2 });
     const node = { id: 'n', data: target, sourceIndex: 0, rowIndex: 0, selected: false };
     expect(getRawCellValue(node, { colId: 'c', field: 'a.b.c' } as never, {} as never)).toBe(1);
+  });
+});
+
+function host(): HTMLDivElement {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  return el;
+}
+
+function summaryText(el: HTMLElement, colId: string): string | null {
+  const cell = el.querySelector(
+    `.st-pinned-bottom-root .st-row-pinned-summary [data-st-col-id="${colId}"]`,
+  );
+  return cell?.textContent ?? null;
+}
+
+describe('pinned summary aggregation', () => {
+  it('ignores blanks and does not round averages', () => {
+    const el = host();
+    const api = createGrid(el, {
+      columnDefs: [
+        { field: 'name' },
+        { field: 'v', dataType: 'number', aggFunc: 'avg' },
+        { field: 'mn', aggFunc: 'min' },
+        { field: 'mx', aggFunc: 'max' },
+        { field: 's', aggFunc: 'sum' },
+      ],
+      rowData: [
+        { name: 'a', v: 1.5, mn: 5, mx: -5, s: 1 },
+        { name: 'b', v: 2, mn: null, mx: null, s: '' },
+        { name: 'c', v: null, mn: 7, mx: -7, s: 2 },
+      ],
+      pinnedBottomSummary: true,
+    });
+    expect(summaryText(el, 'v')).toBe('1.75');
+    expect(summaryText(el, 'mn')).toBe('5');
+    expect(summaryText(el, 'mx')).toBe('-5');
+    expect(summaryText(el, 's')).toBe('3');
+    api.destroy();
+  });
+
+  it('handles very large row counts without overflowing the call stack', () => {
+    const rows = Array.from({ length: 200_000 }, (_, i) => ({ n: 'x', v: i }));
+    const el = host();
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'n' }, { field: 'v', aggFunc: 'min' }],
+      rowData: rows,
+      pinnedBottomSummary: true,
+      getRowId: ({ data }) => String(data.v),
+    });
+    expect(summaryText(el, 'v')).toBe('0');
+    // remove transaction rebuilds the row list; must not spread 200k args either
+    api.applyTransaction({ remove: [rows[0]!] });
+    expect(api.getTotalRowCount()).toBe(199_999);
+    api.destroy();
+  });
+
+  it('shows 0 for the average of an empty set (formatters never receive null)', () => {
+    const el = host();
+    const summaryFormatter = vi.fn(
+      ({ value }: { value: unknown }) => `Avg ${(value as number).toFixed(0)}`,
+    );
+    const api = createGrid(el, {
+      columnDefs: [{ field: 'n' }, { field: 'v', aggFunc: 'avg', summaryFormatter }],
+      rowData: [{ n: 'a', v: 1 }],
+      pinnedBottomSummary: true,
+    });
+    api.setQuickFilter('zzz');
+    expect(summaryText(el, 'v')).toBe('Avg 0');
+    api.destroy();
   });
 });

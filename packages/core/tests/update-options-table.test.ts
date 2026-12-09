@@ -403,3 +403,31 @@ describe('updateOptions({ key: undefined }) for an option that was never set', (
     expect(api.getState().pagination?.pageSize).toBe(before);
   });
 });
+
+describe('updateOptions', () => {
+  it('re-renders the toolbar when toolbar options change after creation', () => {
+    const el = host();
+    const api = createGrid(el, { columnDefs: [{ field: 'n' }], rowData: [{ n: 'a' }] });
+    const toolbar = el.querySelector('.st-toolbar') as HTMLElement;
+    expect(toolbar.hidden).toBe(true);
+    api.updateOptions({ globalSearch: true });
+    expect(toolbar.hidden).toBe(false);
+    const searchBox = () => toolbar.querySelector('.st-search-box') as HTMLElement;
+    expect(searchBox().hidden).toBe(false);
+    api.updateOptions({ globalSearch: false, columnChooser: true });
+    expect(toolbar.hidden).toBe(false);
+    expect(searchBox().hidden).toBe(true);
+    expect((toolbar.querySelector('.st-column-chooser-btn') as HTMLElement).hidden).toBe(false);
+    api.destroy();
+  });
+
+  it('re-reads getRowId when it changes', () => {
+    const api = createGrid<{ id: number }>(host(), {
+      columnDefs: [{ field: 'id' }],
+      rowData: [{ id: 7 }],
+    });
+    api.updateOptions({ getRowId: ({ data }) => `r${data.id}` });
+    expect(api.getRowNode('r7')?.data).toEqual({ id: 7 });
+    api.destroy();
+  });
+});

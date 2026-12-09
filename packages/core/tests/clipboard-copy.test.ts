@@ -245,3 +245,29 @@ describe('clipboard copy quoting edge cases', () => {
     expect(copied).toBe('Note\n"line 1\nline 2"');
   });
 });
+
+function host(): HTMLDivElement {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  return el;
+}
+
+describe('copy to clipboard', () => {
+  it('does not leak an unhandled rejection when the clipboard write fails', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    const el = host();
+    const api = createGrid(el, { columnDefs: [{ field: 'n' }], rowData: [{ n: 'a' }] });
+    const cell = el.querySelector('[data-st-row-index="0"][data-st-col-id="n"]') as HTMLElement;
+    cell.focus();
+    cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true, bubbles: true }));
+    await new Promise((r) => setTimeout(r, 10));
+    process.off('unhandledRejection', unhandled);
+    expect(writeText).toHaveBeenCalledWith('a');
+    expect(unhandled).not.toHaveBeenCalled();
+    api.destroy();
+  });
+});

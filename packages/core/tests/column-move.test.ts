@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import { type ColDef, createGrid, type GridApi, type GridOptions } from '../src/index.js';
 
 type Row = { id: number; name: string; qty: number; price: number };
 
@@ -145,5 +145,43 @@ describe('moving columns', () => {
     expect(item(items, 'Move Right').disabled).toBe(true);
     item(items, 'Move Left').click();
     expect(order(api)).toEqual(['name', 'id', 'price', 'qty']);
+  });
+});
+
+function host(): HTMLDivElement {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  hosts.push(el);
+  return el;
+}
+
+describe('column state across columnDefs updates', () => {
+  const defs = (): ColDef<{ a: number; b: number; c: number }>[] => [
+    { field: 'a' },
+    { field: 'b' },
+    { field: 'c' },
+  ];
+
+  it('keeps user widths, order, pinning and visibility when columnDefs gets a new identity', () => {
+    const api = createGrid(host(), { columnDefs: defs(), rowData: [{ a: 1, b: 2, c: 3 }] });
+    api.setColumnWidth('a', 300);
+    api.moveColumn('c', 0);
+    api.setColumnPinned('b', 'right');
+    api.setColumnVisible('a', false);
+    const before = api.getState().columns;
+    api.updateOptions({ columnDefs: defs() });
+    expect(api.getState().columns).toEqual(before);
+    api.setColumnDefs([...defs(), { field: 'd' as never }]);
+    const after = api.getState().columns.map((c) => c.colId);
+    expect(after.slice(0, 3)).toEqual(before.map((c) => c.colId));
+    expect(after).toContain('d');
+    api.resetState();
+    expect(api.getState().columns.map((c) => [c.colId, c.width, c.pinned, c.hide])).toEqual([
+      ['a', 160, null, false],
+      ['b', 160, null, false],
+      ['c', 160, null, false],
+      ['d', 160, null, false],
+    ]);
+    api.destroy();
   });
 });

@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DateFilterModel } from '../src/api/types.js';
-import { createGrid } from '../src/index.js';
+import {
+  createGrid,
+  type GridApi,
+  getFormattedCellValue,
+  matchesColumnFilter,
+  type ResolvedColDef,
+  type RowNode,
+} from '../src/index.js';
 import { dateRangeCondition, EARLIEST_DAY } from '../src/renderer/filter-conditions.js';
 import { toLocalDayMs } from '../src/values/value-semantics.js';
 
@@ -76,4 +83,56 @@ describe('date range filters with an open start', () => {
     expect(shownIds(api)).toEqual([1, 2, 3]);
     api.destroy();
   });
+});
+
+function withTimeZone(tz: string, fn: () => void): void {
+  const prev = process.env.TZ;
+  process.env.TZ = tz;
+  try {
+    fn();
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+}
+
+describe('local calendar dates', () => {
+  const col = { colId: 'd', field: 'd', dataType: 'date' } as ResolvedColDef<
+    { d: unknown },
+    unknown
+  >;
+  const api = {} as GridApi<{ d: unknown }>;
+  const node = (d: unknown): RowNode<{ d: unknown }> => ({
+    id: '0',
+    data: { d },
+    sourceIndex: 0,
+    rowIndex: 0,
+    selected: false,
+  });
+
+  for (const tz of ['Europe/Amsterdam', 'Asia/Tokyo', 'America/Los_Angeles']) {
+    it(`formats and filters local Dates by their local calendar day (${tz})`, () => {
+      withTimeZone(tz, () => {
+        const local = new Date(2024, 0, 15);
+        expect(getFormattedCellValue(node(local), col, local, api)).toBe('2024-01-15');
+        expect(
+          matchesColumnFilter(
+            node(local),
+            col,
+            { filterType: 'date', operator: 'equals', value: '2024-01-15' },
+            api,
+          ),
+        ).toBe(true);
+        // ISO date strings keep their literal calendar day in every zone
+        expect(
+          matchesColumnFilter(
+            node('2024-01-15'),
+            col,
+            { filterType: 'date', operator: 'equals', value: '2024-01-15' },
+            api,
+          ),
+        ).toBe(true);
+      });
+    });
+  }
 });

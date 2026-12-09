@@ -59,7 +59,7 @@ describe('typecheck:tests setup (C123)', () => {
   it("includes every package's tests, the browser tests and the vitest setup", () => {
     const files = new Set((program?.getRootFileNames() ?? []).map((f) => f.slice(root.length + 1)));
     for (const file of [
-      'packages/core/tests/core-fixes.test.ts',
+      'packages/core/tests/st-grid.test.ts',
       'packages/core/tests/browser/smoke.browser.test.ts',
       'packages/charts/tests/adapters.test.tsx',
       'packages/react/tests/StramienGrid.test.tsx',
