@@ -46,6 +46,7 @@ import {
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
 import { markRowChanged } from './cell-diff.js';
@@ -1334,7 +1335,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   }
 
   private createApi(): GridApi<TData> {
-    const rest: Omit<GridApi<TData>, RowsApiKey | SortFilterApiKey> = {
+    // The members not built by an api builder yet. The Omit makes a member a builder also
+    // builds an excess-property error: in the spread below it would override the builder.
+    const rest: Omit<GridApi<TData>, RowsApiKey | SortFilterApiKey | FindApiKey> = {
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
         validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
         this.options.columnDefs = columnDefs;
@@ -1352,15 +1355,6 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      findNext: () => this.find.step(1),
-      findPrevious: () => this.find.step(-1),
-      findGoTo: (matchNumber: number) => {
-        if (Number.isFinite(matchNumber)) this.find.goTo(Math.floor(matchNumber) - 1);
-      },
-      findClearActive: () => this.find.clearActive(),
-      findGetTotalMatches: () => this.find.getTotal(),
-      findGetActiveMatch: () => this.find.buildMatch(),
 
       ensureRowVisible: (rowId: string, align?: ScrollAlign) => {
         const node = this.rowModel.getNodeById(String(rowId));
@@ -2027,7 +2021,12 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
         this.apiClosed = true;
       },
     };
-    return this.guardApi({ ...rowsApi(this), ...sortFilterApi(this), ...rest });
+    return this.guardApi({
+      ...rowsApi(this),
+      ...sortFilterApi(this),
+      ...findApi(this),
+      ...rest,
+    });
   }
 
   /**
