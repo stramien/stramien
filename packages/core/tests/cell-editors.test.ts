@@ -7,6 +7,7 @@ import {
   type GridApi,
   type GridOptions,
 } from '../src/index.js';
+import { grid } from './fixtures/device-tree.js';
 
 interface Setting {
   path: string[];
@@ -604,5 +605,24 @@ describe('editing across re-renders', () => {
     input.dispatchEvent(new Event('blur'));
     expect(onCellValueChanged).not.toHaveBeenCalled();
     expect(row.name).toBe('a');
+  });
+});
+
+describe('singleClickEdit', () => {
+  it('starts editing on a single click, with a per-column override', () => {
+    const { api, cell } = grid({
+      treeData: false,
+      singleClickEdit: true,
+      columnDefs: [
+        { field: 'name', editable: true },
+        { field: 'type', editable: true, singleClickEdit: false },
+      ],
+    });
+    cell('d1', 'name')!.click();
+    expect(cell('d1', 'name')!.classList.contains('st-cell-editing')).toBe(true);
+    api.stopEditing(true);
+    cell('d1', 'type')!.click();
+    expect(cell('d1', 'type')!.classList.contains('st-cell-editing')).toBe(false);
+    api.destroy();
   });
 });

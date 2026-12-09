@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ColDef, type ComponentMountAdapter, createGrid } from '../src/index.js';
+import { makeRows, setup } from './fixtures/virtual-rows.js';
 
 interface Item {
   id: number;
@@ -34,6 +35,7 @@ let container: HTMLDivElement;
 
 afterEach(() => {
   container?.remove();
+  vi.restoreAllMocks();
 });
 
 function createHost(): HTMLDivElement {
@@ -406,5 +408,64 @@ describe('StramienGrid DOM integration', () => {
     expect(document.activeElement).toBe(searchInput);
 
     api.destroy();
+  });
+});
+
+describe('initialState pagination', () => {
+  it('opens on the saved page, after filtering and sorting', () => {
+    const { api } = setup({
+      columnDefs: [{ field: 'name', filter: 'text' }, { field: 'n' }],
+      rowData: makeRows(50),
+      pagination: true,
+      initialState: {
+        sortModel: [{ colId: 'n', sort: 'desc' }],
+        filterModel: { name: { filterType: 'text', operator: 'contains', value: '1' } },
+        pagination: { currentPage: 1, pageSize: 10 },
+      },
+    });
+    expect(api.getState().pagination).toEqual({ currentPage: 1, pageSize: 10 });
+    // 14 rows contain "1"; the second page holds the last 4 of them, highest n first
+    expect(api.getDisplayedRows().map((r) => r.data.n)).toEqual([12, 11, 10, 1]);
+  });
+
+  it('keeps a saved page that no longer exists within range', () => {
+    const { api } = setup({
+      rowData: makeRows(15),
+      pagination: true,
+      initialState: { pagination: { currentPage: 7, pageSize: 10 } },
+    });
+    expect(api.getState().pagination?.currentPage).toBe(1);
+  });
+});
+
+describe('getQuickFilterText', () => {
+  it('receives the value from the valueGetter', () => {
+    const seen: unknown[] = [];
+    const { api } = setup({
+      rowData: makeRows(3),
+      columnDefs: [
+        {
+          colId: 'live',
+          valueGetter: ({ data }) => data.n % 2 === 0,
+          getQuickFilterText: ({ value }) => {
+            seen.push(value);
+            return value ? 'live' : '';
+          },
+        },
+      ],
+    });
+    api.setQuickFilter('live');
+    expect(seen).toEqual(expect.arrayContaining([true, false]));
+    expect(api.getDisplayedRows().map((r) => r.data.id)).toEqual([0, 2]);
+  });
+});
+
+describe("theme 'inherit'", () => {
+  it('marks the grid so CSS takes the color-scheme from the page', () => {
+    const { el, api } = setup({ theme: 'inherit' });
+    const root = el.querySelector<HTMLElement>('.st-grid')!;
+    expect(root.dataset.stTheme).toBe('inherit');
+    api.setTheme('auto');
+    expect(root.hasAttribute('data-st-theme')).toBe(false);
   });
 });

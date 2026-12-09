@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrid } from '../src/index.js';
-import { describeFilterModel } from '../src/pipeline/filter-text.js';
+import {
+  describeFilterModel,
+  formatNumberFilterText,
+  parseNumberFilterText,
+} from '../src/pipeline/filter-text.js';
 import { dateRangeCondition, EARLIEST_DAY } from '../src/renderer/filter-conditions.js';
+import { grid } from './fixtures/device-tree.js';
 
 // The active filter summaries: date ranges with an open end, and numbers in the grid locale.
 
@@ -9,6 +14,7 @@ const hosts: HTMLElement[] = [];
 
 afterEach(() => {
   for (const el of hosts.splice(0)) el.remove();
+  vi.useRealTimers();
 });
 
 describe('date range summaries', () => {
@@ -83,5 +89,91 @@ describe('number summaries in the grid locale', () => {
     const chip = el.querySelector('.st-floating-cell .st-floating-summary-text');
     expect(chip?.textContent).toBe('≥ 1,5');
     api.destroy();
+  });
+});
+
+describe('floating number filter', () => {
+  it('parses comparisons and ranges', () => {
+    expect(parseNumberFilterText('20')).toEqual({
+      filterType: 'number',
+      operator: 'equals',
+      value: 20,
+    });
+    expect(parseNumberFilterText('<20')).toMatchObject({ operator: 'lessThan', value: 20 });
+    expect(parseNumberFilterText('<= 20')).toMatchObject({
+      operator: 'lessThanOrEqual',
+      value: 20,
+    });
+    expect(parseNumberFilterText('>50')).toMatchObject({ operator: 'greaterThan', value: 50 });
+    expect(parseNumberFilterText('>=1,5')).toMatchObject({
+      operator: 'greaterThanOrEqual',
+      value: 1.5,
+    });
+    expect(parseNumberFilterText('!=0')).toMatchObject({ operator: 'notEqual', value: 0 });
+    expect(parseNumberFilterText('-5')).toMatchObject({ operator: 'equals', value: -5 });
+    expect(parseNumberFilterText('20-10')).toMatchObject({
+      operator: 'inRange',
+      value: 10,
+      valueTo: 20,
+    });
+    expect(parseNumberFilterText('-5 - 5')).toMatchObject({
+      operator: 'inRange',
+      value: -5,
+      valueTo: 5,
+    });
+    expect(parseNumberFilterText('')).toBeNull();
+    expect(parseNumberFilterText('<')).toBeUndefined();
+    expect(parseNumberFilterText('abc')).toBeUndefined();
+    for (const text of ['20', '<20', '<=20', '>50', '>=50', '!=0', '10-20']) {
+      expect(formatNumberFilterText(parseNumberFilterText(text)!)).toBe(text);
+    }
+  });
+
+  it('applies typed comparisons and leaves the filter alone on incomplete text', () => {
+    vi.useFakeTimers();
+    const { el, api } = grid();
+    const input = el.querySelector<HTMLInputElement>('.st-floating-input')!;
+    expect(input.type).toBe('text');
+    input.value = '<20';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(200);
+    expect(api.getFilterModel().battery).toEqual({
+      filterType: 'number',
+      operator: 'lessThan',
+      value: 20,
+    });
+    input.value = '<';
+    input.dispatchEvent(new Event('input'));
+    vi.advanceTimersByTime(200);
+    expect(api.getFilterModel().battery).toMatchObject({ operator: 'lessThan', value: 20 });
+    api.destroy();
+  });
+});
+
+describe('active filter summaries in the floating row', () => {
+  it('show a filter set in the column menu and clear it', () => {
+    const { el, api } = grid();
+    api.setColumnFilter('drift', { filterType: 'number', operator: 'lessThan', value: 1 });
+    const chip = el.querySelector('.st-floating-cell .st-floating-summary')!;
+    expect(chip.querySelector('.st-floating-summary-text')!.textContent).toBe('< 1');
+    chip.querySelector<HTMLButtonElement>('.st-floating-summary-clear')!.click();
+    expect(api.getFilterModel().drift).toBeUndefined();
+    expect(el.querySelector('.st-floating-summary')).toBeNull();
+    api.destroy();
+  });
+
+  it('describe each filter type', () => {
+    expect(describeFilterModel({ filterType: 'set', values: ['A'] })).toBe('A');
+    expect(describeFilterModel({ filterType: 'set', values: ['A', 'B', 'C'] })).toBe('3 selected');
+    expect(
+      describeFilterModel({ filterType: 'number', operator: 'inRange', value: 1, valueTo: 5 }),
+    ).toBe('1–5');
+    expect(describeFilterModel({ filterType: 'text', operator: 'contains', value: 'ab' })).toBe(
+      '“ab”',
+    );
+    expect(
+      describeFilterModel({ filterType: 'date', operator: 'before', value: '2026-01-01' }),
+    ).toBe('before 2026-01-01');
+    expect(describeFilterModel({ filterType: 'text', operator: 'blank' })).toBe('Blank');
   });
 });

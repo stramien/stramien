@@ -119,3 +119,51 @@ describe('reset-guard.css covers charts outside a grid (C115)', () => {
     }
   });
 });
+
+describe('reset-guard.css', () => {
+  it("covers the grid's own elements but not content rendered in cells", () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'packages/core/src/styles/reset-guard.css'),
+      'utf8',
+    );
+    const rule = css.slice(css.indexOf('*/') + 2).trim();
+    expect(rule).toContain('all: revert-layer');
+    expect(rule).not.toContain('@layer');
+    const style = document.createElement('style');
+    style.textContent = rule;
+    document.head.appendChild(style);
+    const el = document.createElement('div');
+    el.className = 'st-grid';
+    el.innerHTML =
+      '<button class="st-btn"></button><span><svg></svg></span>' +
+      '<div class="st-cell"><span class="st-badge"></span><button class="user-btn"><svg></svg></button></div>' +
+      '<div class="st-detail-row"><p></p></div>';
+    document.body.appendChild(el);
+    hosts.push(el, style);
+    // Split the selector list on top-level commas and drop the pseudo-element parts
+    const parts: string[] = [];
+    let depth = 0;
+    let current = '';
+    for (const ch of (style.sheet!.cssRules[0] as CSSStyleRule).selectorText) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (ch === ',' && depth === 0) {
+        parts.push(current);
+        current = '';
+      } else current += ch;
+    }
+    parts.push(current);
+    const selector = parts.filter((part) => !part.includes('::')).join(',');
+    const guarded = (sel: string) => el.querySelector(sel)!.matches(selector);
+    expect(el.matches(selector)).toBe(true);
+    // The grid's own elements, with or without a class
+    expect(guarded('.st-btn')).toBe(true);
+    expect(guarded(':scope > span > svg')).toBe(true);
+    expect(guarded('.st-cell')).toBe(true);
+    expect(guarded('.st-badge')).toBe(true);
+    // Content rendered in cells and detail rows keeps the reset
+    expect(guarded('.user-btn')).toBe(false);
+    expect(guarded('.user-btn svg')).toBe(false);
+    expect(guarded('.st-detail-row p')).toBe(false);
+  });
+});

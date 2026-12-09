@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { actionsColumn, type ComponentMountAdapter, createGrid } from '../src/index.js';
+import { devices, grid } from './fixtures/device-tree.js';
 
 interface Row {
   id: number;
@@ -242,6 +243,63 @@ describe('actionsColumn', () => {
     key(button('1', 'edit'), 'Escape');
     expect(document.activeElement).toBe(cell);
     expect(el.querySelector('.st-cell-editor-input')).toBeNull();
+    api.destroy();
+  });
+});
+
+describe('cellSubtitle', () => {
+  it('renders muted next to the value with a full-text tooltip', () => {
+    const { api, cell } = grid();
+    const c = cell('d1', 'name')!;
+    expect(c.querySelector('.st-cell-value')!.textContent).toBe('Pixel 8a');
+    expect(c.querySelector('.st-cell-subtitle')!.textContent).toBe('mdm:pixel-01');
+    expect(c.querySelector<HTMLElement>('.st-cell-text')!.title).toBe('Pixel 8a · mdm:pixel-01');
+    api.destroy();
+  });
+
+  it('takes part in the quick filter and the text filter, not in set filters or CSV', () => {
+    const { api } = grid({ treeData: false });
+    api.setQuickFilter('tab-02');
+    expect(api.getFilteredRowCount()).toBe(1);
+    api.setQuickFilter('');
+    api.setColumnFilter('name', { filterType: 'text', operator: 'contains', value: 'rug-03' });
+    expect(api.getFilteredRowCount()).toBe(1);
+    api.setColumnFilter('name', { filterType: 'text', operator: 'notContains', value: 'mdm' });
+    expect(api.getFilteredRowCount()).toBe(1); // only the owner row has no ID
+    api.setFilterModel({});
+    expect(api.getDataAsCsv()).not.toContain('mdm:');
+    api.destroy();
+  });
+
+  it('is passed to custom renderers, also after a live update', () => {
+    const seen: Array<string | undefined> = [];
+    const { api } = grid({
+      treeData: false,
+      columnDefs: [
+        {
+          field: 'name',
+          cellSubtitle: ({ data }) => data.devId,
+          cellRenderer: (p) => {
+            seen.push(p.subtitle);
+            return `${p.value}`;
+          },
+        },
+      ],
+    });
+    expect(seen).toContain('mdm:pixel-01');
+    seen.length = 0;
+    api.applyTransaction({ update: [{ ...devices()[1]!, devId: 'mdm:pixel-99' }] });
+    expect(seen).toEqual(['mdm:pixel-99']);
+    api.destroy();
+  });
+
+  it('can go below the value', () => {
+    const { api, cell } = grid({
+      columnDefs: [
+        { field: 'name', cellSubtitle: ({ data }) => data.devId, cellSubtitlePosition: 'below' },
+      ],
+    });
+    expect(cell('d1', 'name')!.querySelector('.st-cell-text-stacked')).not.toBeNull();
     api.destroy();
   });
 });

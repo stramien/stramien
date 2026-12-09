@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import { devices, grid } from './fixtures/device-tree.js';
 
 type Row = { id: number; name: string };
 
@@ -309,6 +310,68 @@ describe('filters', () => {
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(api.getFilterModel().c).toEqual({ filterType: 'set', values: ['A'] });
     expect(api.getFilteredRowCount()).toBe(1);
+    api.destroy();
+  });
+});
+
+describe('set filter options', () => {
+  it('shows blanks as (Blank), never as the "All" value, and skips blank tree parents', () => {
+    const el = host();
+    const api = createGrid(el, {
+      rowData: [{ t: 'A' }, { t: '' }, { t: null }],
+      columnDefs: [{ field: 't', filter: 'set', floatingFilter: true }],
+    });
+    const select = el.querySelector<HTMLSelectElement>('.st-floating-select')!;
+    expect([...select.options].map((o) => o.value)).toEqual(['', '(Blank)', 'A']);
+    api.setColumnFilter('t', { filterType: 'set', values: ['(Blank)'] });
+    expect(api.getFilteredRowCount()).toBe(2);
+    api.destroy();
+
+    // Tree: the owner row (a parent) has no type; with every leaf typed, no (Blank) choice
+    const t = grid({
+      rowData: devices().map((d) => (d.id === 'd3' ? { ...d, type: 'Rugged' } : d)),
+    });
+    const opts = [...t.el.querySelector<HTMLSelectElement>('.st-floating-select')!.options].map(
+      (o) => o.value,
+    );
+    expect(opts).toEqual(['', 'Phone', 'Rugged', 'Tablet']);
+    t.api.destroy();
+  });
+
+  it('come from filterValues when given', () => {
+    const { el, api } = grid({
+      columnDefs: [
+        { field: 'name' },
+        {
+          field: 'type',
+          filter: 'set',
+          floatingFilter: true,
+          filterValues: ['Tablet', 'Phone', 'Watch'],
+        },
+        {
+          field: 'battery',
+          filter: 'set',
+          floatingFilter: true,
+          filterValues: ({ values }) => values.filter((v) => v !== '(Blank)').reverse(),
+        },
+      ],
+    });
+    const [typeSel, batSel] = el.querySelectorAll<HTMLSelectElement>('.st-floating-select');
+    expect([...typeSel!.options].map((o) => o.value)).toEqual(['', 'Tablet', 'Phone', 'Watch']);
+    expect([...batSel!.options].map((o) => o.value)).toEqual(['', '80', '55', '15', '0']);
+    api.destroy();
+  });
+
+  it('show "N selected" in the floating dropdown for several values', () => {
+    const { el, api } = grid();
+    api.setColumnFilter('type', { filterType: 'set', values: ['Phone', 'Tablet'] });
+    const select = el.querySelector<HTMLSelectElement>('.st-floating-select')!;
+    expect(select.options[select.selectedIndex]!.textContent).toBe('2 selected');
+    expect(select.options[select.selectedIndex]!.hidden).toBe(true);
+    // Choosing All still clears it
+    select.value = '';
+    select.dispatchEvent(new Event('change'));
+    expect(api.getFilterModel().type).toBeUndefined();
     api.destroy();
   });
 });

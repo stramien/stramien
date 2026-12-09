@@ -56,3 +56,41 @@ describe('export maps resolve for require() and default-condition tooling (C124)
     });
   }
 });
+
+describe('adapter re-export parity (bug 8)', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const pkgs = resolve(here, '../..');
+  const read = (p: string) => readFileSync(resolve(pkgs, p), 'utf8');
+
+  const namesIn = (block: string) =>
+    block
+      .split(',')
+      .map((s) =>
+        s
+          .replace(/\/\/.*$/gm, '')
+          .replace(/^\s*type\s+/, '')
+          .trim(),
+      )
+      .filter(Boolean);
+
+  const coreIndex = read('core/src/index.ts');
+  const typeBlock = /export type \{([^}]*)\} from '\.\/api\/types\.js'/.exec(coreIndex)?.[1] ?? '';
+  const presetBlock =
+    /export \{([^}]*)\} from '\.\/columns\/column-types\.js'/.exec(coreIndex)?.[1] ?? '';
+  // Adapter plumbing that applications never need to name.
+  const INTERNAL = new Set(['ComponentMountAdapter', 'MountedComponentHandle']);
+  const expected = [...namesIn(typeBlock), ...namesIn(presetBlock)].filter((n) => !INTERNAL.has(n));
+
+  it('found the core export lists', () => {
+    expect(expected).toContain('ValueFormatterParams');
+    expect(expected).toContain('markVanillaRenderer');
+  });
+
+  for (const file of ['react/src/index.ts', 'vue/src/index.ts', 'angular/src/public-api.ts']) {
+    it(`${file} re-exports every public core type and preset helper`, () => {
+      const src = read(file);
+      const missing = expected.filter((name) => !new RegExp(`\\b${name}\\b`).test(src));
+      expect(missing).toEqual([]);
+    });
+  }
+});

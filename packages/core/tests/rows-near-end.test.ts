@@ -1,13 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  badgeColumn,
-  createGrid,
-  type GridApi,
-  type GridOptions,
-  type RowsNearEndEvent,
-} from '../src/index.js';
+import { createGrid, type GridApi, type GridOptions, type RowsNearEndEvent } from '../src/index.js';
 
 type Row = { id: number; name: string; action: string };
 
@@ -183,93 +175,5 @@ describe('onRowsNearEnd', () => {
     scrollTo(90 * ROW_HEIGHT);
     expect(api.getDisplayedRows()).toHaveLength(120);
     expect(el.querySelector('.st-row')).not.toBeNull();
-  });
-});
-
-describe('badgeColumn with a function map', () => {
-  it('derives the tone from the value and row, falling back to defaultTone', () => {
-    const el = document.createElement('div');
-    document.body.appendChild(el);
-    hosts.push(el);
-    createGrid<Row>(el, {
-      columnDefs: [
-        {
-          field: 'action',
-          ...badgeColumn<Row>({
-            map: (value, data) =>
-              value.startsWith('delete')
-                ? { tone: 'danger', label: `${value} #${data.id}` }
-                : undefined,
-            defaultTone: 'info',
-          }),
-        },
-      ],
-      rowData: makeRows(0, 2),
-      getRowId: ({ data }) => String(data.id),
-    });
-    const badges = [...el.querySelectorAll<HTMLElement>('.st-badge')];
-    expect(badges.map((b) => [b.dataset.tone, b.textContent])).toEqual([
-      ['info', 'create.user'],
-      ['danger', 'delete.user #1'],
-    ]);
-  });
-
-  it('ignores inherited object keys in an object map', () => {
-    const el = document.createElement('div');
-    document.body.appendChild(el);
-    hosts.push(el);
-    createGrid<{ id: number; s: string }>(el, {
-      columnDefs: [{ field: 's', ...badgeColumn({ map: { ok: 'success' } }) }],
-      rowData: [{ id: 0, s: 'constructor' }],
-    });
-    expect(el.querySelector<HTMLElement>('.st-badge')?.dataset.tone).toBe('neutral');
-  });
-});
-
-describe('reset-guard.css', () => {
-  it("covers the grid's own elements but not content rendered in cells", () => {
-    const css = readFileSync(
-      resolve(process.cwd(), 'packages/core/src/styles/reset-guard.css'),
-      'utf8',
-    );
-    const rule = css.slice(css.indexOf('*/') + 2).trim();
-    expect(rule).toContain('all: revert-layer');
-    expect(rule).not.toContain('@layer');
-    const style = document.createElement('style');
-    style.textContent = rule;
-    document.head.appendChild(style);
-    const el = document.createElement('div');
-    el.className = 'st-grid';
-    el.innerHTML =
-      '<button class="st-btn"></button><span><svg></svg></span>' +
-      '<div class="st-cell"><span class="st-badge"></span><button class="user-btn"><svg></svg></button></div>' +
-      '<div class="st-detail-row"><p></p></div>';
-    document.body.appendChild(el);
-    hosts.push(el, style);
-    // Split the selector list on top-level commas and drop the pseudo-element parts
-    const parts: string[] = [];
-    let depth = 0;
-    let current = '';
-    for (const ch of (style.sheet!.cssRules[0] as CSSStyleRule).selectorText) {
-      if (ch === '(') depth++;
-      if (ch === ')') depth--;
-      if (ch === ',' && depth === 0) {
-        parts.push(current);
-        current = '';
-      } else current += ch;
-    }
-    parts.push(current);
-    const selector = parts.filter((part) => !part.includes('::')).join(',');
-    const guarded = (sel: string) => el.querySelector(sel)!.matches(selector);
-    expect(el.matches(selector)).toBe(true);
-    // The grid's own elements, with or without a class
-    expect(guarded('.st-btn')).toBe(true);
-    expect(guarded(':scope > span > svg')).toBe(true);
-    expect(guarded('.st-cell')).toBe(true);
-    expect(guarded('.st-badge')).toBe(true);
-    // Content rendered in cells and detail rows keeps the reset
-    expect(guarded('.user-btn')).toBe(false);
-    expect(guarded('.user-btn svg')).toBe(false);
-    expect(guarded('.st-detail-row p')).toBe(false);
   });
 });

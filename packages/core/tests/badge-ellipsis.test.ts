@@ -206,3 +206,53 @@ describe('badge CSS', () => {
     expect(declarationsOf('.st-badge-dot').get('flex-shrink')).toBe('0');
   });
 });
+
+describe('badgeColumn with a function map', () => {
+  // Rows of their own, with an audit action to map to a tone
+  type Row = { id: number; name: string; action: string };
+
+  const makeRows = (from: number, count: number): Row[] =>
+    Array.from({ length: count }, (_, i) => ({
+      id: from + i,
+      name: `Row ${from + i}`,
+      action: i % 2 ? 'delete.user' : 'create.user',
+    }));
+
+  it('derives the tone from the value and row, falling back to defaultTone', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    createGrid<Row>(el, {
+      columnDefs: [
+        {
+          field: 'action',
+          ...badgeColumn<Row>({
+            map: (value, data) =>
+              value.startsWith('delete')
+                ? { tone: 'danger', label: `${value} #${data.id}` }
+                : undefined,
+            defaultTone: 'info',
+          }),
+        },
+      ],
+      rowData: makeRows(0, 2),
+      getRowId: ({ data }) => String(data.id),
+    });
+    const badges = [...el.querySelectorAll<HTMLElement>('.st-badge')];
+    expect(badges.map((b) => [b.dataset.tone, b.textContent])).toEqual([
+      ['info', 'create.user'],
+      ['danger', 'delete.user #1'],
+    ]);
+  });
+
+  it('ignores inherited object keys in an object map', () => {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    createGrid<{ id: number; s: string }>(el, {
+      columnDefs: [{ field: 's', ...badgeColumn({ map: { ok: 'success' } }) }],
+      rowData: [{ id: 0, s: 'constructor' }],
+    });
+    expect(el.querySelector<HTMLElement>('.st-badge')?.dataset.tone).toBe('neutral');
+  });
+});
