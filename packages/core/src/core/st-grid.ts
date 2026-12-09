@@ -17,7 +17,6 @@ import type {
   GridState,
   GridThemeMode,
   PartialGridState,
-  PinnedDirection,
   RefreshCellsParams,
   RowNode,
   ServerSideDatasource,
@@ -45,6 +44,7 @@ import {
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { type ColumnsApiKey, columnsApi } from './api/columns-api.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
@@ -81,7 +81,6 @@ import { type TransactionHost, TransactionQueue } from './transactions.js';
 import { applyOptionsUpdate, KNOWN_OPTION_KEYS } from './update-options.js';
 import {
   optionValidationEnabled,
-  validateColumnDefs,
   validateColumnIds,
   validateGridOptions,
 } from './validate-options.js';
@@ -197,8 +196,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   sortModel: SortModelItem[] = [];
   /** @internal */
   filterModel: FilterModel = {};
-  /** The `source` of the sort, filter and column events fired now (see withSource). */
-  private changeSource: GridEventSource = 'api';
+  /** @internal The `source` of the sort, filter and column events fired now (see withSource). */
+  changeSource: GridEventSource = 'api';
   /** @internal */
   quickFilterText = '';
   /** @internal */
@@ -1339,115 +1338,11 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   private createApi(): GridApi<TData> {
     // The members not built by an api builder yet. The Omit makes a member a builder also
     // builds an excess-property error: in the spread below it would override the builder.
-    const rest: Omit<GridApi<TData>, RowsApiKey | SortFilterApiKey | FindApiKey | ViewApiKey> = {
-      setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
-        validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
-        this.options.columnDefs = columnDefs;
-        this.columnController.setRowNumbers(this.options.rowNumbers);
-        this.columnController.setColumnDefs(
-          columnDefs,
-          this.options.defaultColDef,
-          this.selectionController.getConfig(),
-          Boolean(this.options.masterDetail),
-          this.options.columnTypes,
-        );
-        const w = this.renderer.getColumnFitWidth();
-        if (w > 0) this.columnController.setViewportWidth(w);
-        this.recomputeAndRender();
-      },
-
+    const rest: Omit<
+      GridApi<TData>,
+      RowsApiKey | SortFilterApiKey | FindApiKey | ViewApiKey | ColumnsApiKey
+    > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      // The automatic group column only while it shows the hierarchy
-      getColumns: () =>
-        this.columnController
-          .getAllColumns()
-          .filter(
-            (c) => c.colId !== AUTO_GROUP_COL_ID || this.columnController.isAutoGroupInEffect(),
-          ),
-
-      setColumnWidth: (colId: string, width: number, finished = true) => {
-        const clamped = this.columnController.setColumnWidth(colId, width);
-        if (clamped === null) return;
-        if (finished && this.columnController.updatePinningCollapse()) {
-          this.renderer.renderAll();
-        } else {
-          this.renderer.updateColumnWidthsOnly(finished);
-        }
-        const payload = {
-          api: this.api,
-          colId,
-          width: clamped,
-          finished,
-          source: this.changeSource,
-        };
-        this.emit('columnResized', payload);
-        if (finished) this.emitStateChanged();
-      },
-
-      setColumnPinned: (colId: string, pinned: PinnedDirection) => {
-        if (!this.columnController.setColumnPinned(colId, pinned)) return;
-        this.renderer.renderAll();
-        const payload = { api: this.api, colId, pinned, source: this.changeSource };
-        this.emit('columnPinned', payload);
-        this.emitStateChanged();
-      },
-
-      moveColumn: (colId: string, toIndex: number, targetPinned?: PinnedDirection) => {
-        if (!this.columnController.moveColumn(colId, toIndex, targetPinned)) return;
-        const col = this.columnController.getColumn(colId)!;
-        this.renderer.renderAll();
-        const payload = {
-          api: this.api,
-          colId,
-          toIndex,
-          pinned: col.pinned,
-          source: this.changeSource,
-        };
-        this.emit('columnMoved', payload);
-        this.emitStateChanged();
-      },
-
-      setColumnVisible: (colId: string, visible: boolean) => {
-        if (!this.columnController.setColumnVisible(colId, visible)) return;
-        this.renderer.renderAll();
-        const payload = { api: this.api, colId, visible, source: this.changeSource };
-        this.emit('columnVisibilityChanged', payload);
-        this.emitStateChanged();
-      },
-
-      sizeColumnsToFit: () => {
-        const width = this.renderer.getColumnFitWidth();
-        const wasCollapsed = this.columnController.isPinningCollapsed();
-        if (this.columnController.sizeColumnsToFit(width)) {
-          if (this.columnController.isPinningCollapsed() !== wasCollapsed) {
-            this.renderer.renderAll();
-          } else {
-            this.renderer.updateColumnWidthsOnly();
-          }
-        }
-      },
-
-      getColumnInsights: (colId: string) => this.computeColumnInsights(colId),
-      autoSizeColumn: (colId: string) => {
-        const col = this.columnController.getColumn(colId);
-        if (!col?.resizable) return;
-        const measured = this.renderer.measureColumnContentWidth(colId);
-        if (measured > 0) {
-          this.api.setColumnWidth(colId, measured, true);
-        }
-      },
-
-      autoSizeAllColumns: () => {
-        // Measure every column's cells, also those outside the rendered column window
-        this.renderer.withAllColumnsRendered(() => {
-          for (const col of this.columnController.getVisibleColumns()) {
-            if (col.resizable && !isUtilityColumn(col)) {
-              this.api.autoSizeColumn(col.colId);
-            }
-          }
-        });
-      },
 
       selectRow: (rowId: string, selected?: boolean) => {
         const node = this.rowModel.getNodeById(rowId);
@@ -1947,6 +1842,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...sortFilterApi(this),
       ...findApi(this),
       ...viewApi(this),
+      ...columnsApi(this),
       ...rest,
     });
   }

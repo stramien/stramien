@@ -63,6 +63,8 @@ export interface GridCoreInternals<TData> {
   readonly api: GridApi<TData>;
   sortModel: SortModelItem[];
   filterModel: FilterModel;
+  /** The `source` of the sort, filter and column events fired now (see withSource). */
+  readonly changeSource: GridEventSource;
   /** Master rows whose detail panel is open. */
   readonly expandedRowIds: ReadonlySet<string>;
   /** Set when `destroy()` starts. */
