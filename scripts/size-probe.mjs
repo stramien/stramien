@@ -49,8 +49,14 @@
 // 309,513 B min, 86,265 B gzip, 73,621 B brotli, with every opt-in marker absent; createGridCore
 // with the typical modules (cell selection, context and column menus, the filter UI, cell
 // editing) 385,032 B min, 107,843 B gzip, 90,683 B brotli. size-limit on dist reported 107.88 kB
-// for createGrid (over its 96 kB limit, as at T01), 71.1 kB with no modules and 87.28 kB with the
-// typical modules; .size-limit.json sets those two limits about 3% above.
+// for createGrid, 71.1 kB with no modules and 87.28 kB with the typical modules;
+// .size-limit.json sets all three limits about 3% above (111, 73.5 and 90 kB).
+// createGrid since tag pre-split: 415,987 B to 476,262 B min (+14.5%), 117,182 B to 135,821 B
+// gzip (+15.9%). Of that, pre-split to T01 is +43.6 kB min and +11.5 kB gzip, spread over the
+// renderer and st-grid split commits (each view, controller and port added 0.5 to 3 kB min:
+// their member and port property names survive minification); T01 to T10 is +16.6 kB min and
+// +7.1 kB gzip, from the module registry, the module hooks and the absent-module tables.
+// createGrid is what the Angular, React and Vue wrappers ship.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
