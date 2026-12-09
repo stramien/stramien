@@ -66,6 +66,7 @@ export const MARKERS = {
   'st-find-box': 'renderer/find-view.ts',
   __st_pivot_count__: 'pipeline/pivot.ts',
   'st-sparkline': 'columns/column-types.ts',
+  'st-row-drop-line': 'renderer/row-drag.ts',
 };
 
 /**
@@ -81,6 +82,7 @@ export const OPT_IN_MARKERS = {
   'st-fill-handle-cell': 'fillHandleModule',
   'st-context-menu': 'contextMenuModule',
   '--st-gallery-cols': 'cardLayoutModule',
+  'st-row-drop-line': 'rowDragModule',
 };
 
 /**

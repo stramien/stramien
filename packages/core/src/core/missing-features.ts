@@ -1,4 +1,4 @@
-import type { GridApi, GridLayout } from '../api/types.js';
+import type { ColDef, GridApi, GridLayout } from '../api/types.js';
 import type { OptionKey } from './grid-module.js';
 import { optionValidationEnabled } from './validate-options.js';
 
@@ -98,6 +98,17 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   galleryLayout: 'cardLayout',
   layout: 'cardLayout',
   layoutToggle: 'cardLayout',
+  rowDragManaged: 'rowDrag',
+  onRowDragEnd: 'rowDrag',
+};
+
+/**
+ * The column definition keys a module owns: `ColDef` key -> id of the module. When the module
+ * is absent, a column (or `defaultColDef`, or a column type) that sets one warns (see
+ * missingColumnOptionModule) and the key does nothing: a `rowDrag` column shows no grip.
+ */
+export const MODULE_COLUMN_OPTIONS: Partial<Record<keyof ColDef<unknown>, string>> = {
+  rowDrag: 'rowDrag',
 };
 
 /**
@@ -147,6 +158,18 @@ export function missingOptionModule(
 ): string | undefined {
   const id = Object.hasOwn(options, key) ? options[key] : undefined;
   return id !== undefined && !hasModule(id) ? id : undefined;
+}
+
+/**
+ * The id of the absent module that owns column definition key `key`, or undefined when the key
+ * belongs to no module or its module is present. validate-options warns about a column that
+ * sets such a key.
+ */
+export function missingColumnOptionModule(
+  key: string,
+  hasModule: (id: string) => boolean,
+): string | undefined {
+  return missingOptionModule(key, hasModule, MODULE_COLUMN_OPTIONS);
 }
 
 /**

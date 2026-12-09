@@ -374,3 +374,31 @@ describe('GridCore and StramienGridCore', () => {
     grid.api.destroy();
   });
 });
+
+describe('optional core key handler sources', () => {
+  it('leaves out the gallery and row drag steps when no source handles their keys', () => {
+    const { handleGalleryKeys: _gallery, handleRowDragKeys: _rowDrag, ...core } = idleSources;
+    expect(buildKeyHandlers(core).map((h) => h.id)).toEqual(
+      KEY_HANDLER_ORDER.filter((id) => id !== 'gallery' && id !== 'row-drag'),
+    );
+  });
+});
+
+describe('row decorator hook', () => {
+  it('collects the row decorators in setup order', () => {
+    const decorator = (name: string) => ({
+      name,
+      decorateCell: () => {},
+      syncReusedRows: () => null,
+    });
+    const first = decorator('first');
+    const second = decorator('second');
+    const registry = new ModuleRegistry<Row>([
+      { id: 'a', renderer: () => ({ rowDecorator: first }) },
+      { id: 'plain' },
+      { id: 'b', renderer: () => ({ rowDecorator: second }) },
+    ]);
+    registry.setupRenderer(rendererHost);
+    expect(registry.rowDecorators()).toEqual([first, second]);
+  });
+});

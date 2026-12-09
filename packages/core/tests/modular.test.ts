@@ -24,6 +24,8 @@ import {
   type GridOptions,
   groupBarModule,
   pivotModule,
+  type RowDragEndEvent,
+  rowDragModule,
 } from '../src/modular.js';
 
 /**
@@ -1184,5 +1186,79 @@ describe('cardLayout module', () => {
     const other = mount({ initialState: { layout: 'table' } });
     other.api.applyState({ layout: 'table' });
     expect(warningsOf(warn).filter((m) => m.includes('"layout" state'))).toHaveLength(1);
+  });
+});
+
+// T07b: row dragging is an opt-in module.
+describe('rowDrag module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const dragColumns: GridOptions<Row>['columnDefs'] = [
+    { colId: 'drag', rowDrag: true, headerName: '', width: 44 },
+    { field: 'name' },
+    { field: 'score' },
+  ];
+  const grip = (el: HTMLElement, rowId: string) =>
+    el.querySelector<HTMLButtonElement>(
+      `.st-body-viewport .st-row[data-st-row-id="${rowId}"] .st-row-drag-handle`,
+    );
+
+  it('works alone: the grips, Alt+Arrow moves, the drop event and the blocked state', () => {
+    const events: RowDragEndEvent<Row>[] = [];
+    const { api, el } = mount(
+      { columnDefs: dragColumns, rowDragManaged: true, onRowDragEnd: (e) => events.push(e) },
+      [rowDragModule],
+    );
+    expect(grip(el, '1')).not.toBeNull();
+    expect(grip(el, '1')!.hasAttribute('aria-disabled')).toBe(false);
+    const cell = bodyCell(el, 0, 'name');
+    cell.focus();
+    pressKey(cell, { key: 'ArrowDown', altKey: true });
+    expect(displayedNames(api)).toEqual(['Ada', 'Grace', 'Linus']);
+    expect(events.map((e) => [e.node.id, e.fromIndex, e.toIndex])).toEqual([['1', 0, 1]]);
+    // A sort blocks managed dragging: the reused rows' grips say so
+    api.setSortModel([{ colId: 'score', sort: 'asc' }]);
+    expect(grip(el, '1')!.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(rowDragModule);
+  });
+
+  it('without it, a rowDrag column warns and shows no grip, and Alt+Arrow moves no row', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onRowDragEnd = vi.fn();
+    const { api, el } = mount({ columnDefs: dragColumns, rowDragManaged: true, onRowDragEnd });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Grid option "rowDragManaged" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "onRowDragEnd" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Column option "rowDrag" on column "drag" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(el.querySelector('.st-row-drag-handle')).toBeNull();
+    // The column itself stays, empty
+    expect(bodyCell(el, 0, 'drag')).not.toBeNull();
+    const cell = bodyCell(el, 0, 'name');
+    cell.focus();
+    pressKey(cell, { key: 'ArrowDown', altKey: true });
+    expect(displayedNames(api)).toEqual(['Grace', 'Ada', 'Linus']);
+    expect(onRowDragEnd).not.toHaveBeenCalled();
+  });
+
+  it('without it, a rowDrag column set later warns too; rowDrag: false does not', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api } = mount({
+      columnDefs: [{ field: 'name', rowDrag: false }, { field: 'score' }],
+    });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+    api.setColumnDefs([{ field: 'name', rowDrag: true }, { field: 'score' }]);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Column option "rowDrag" on column "name" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+  });
+
+  it('with it, a rowDrag column does not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount({ columnDefs: dragColumns, rowDragManaged: true }, [rowDragModule]);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
   });
 });

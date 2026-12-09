@@ -213,6 +213,7 @@ export { excelExportModule } from './features/excel-export.js';
 export { fillHandleModule } from './features/fill-handle.js';
 export { groupBarModule } from './features/group-bar.js';
 export { pivotModule } from './features/pivot.js';
+export { rowDragModule } from './features/row-drag.js';
 export {
   type CompleteLocaleText,
   DEFAULT_LOCALE_TEXT,

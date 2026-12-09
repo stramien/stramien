@@ -76,6 +76,7 @@ import {
   dropMissingOptions,
   fillMissingFeatures,
   type ModuleMethodName,
+  missingColumnOptionModule,
   missingOptionModule,
   restoredLayout,
   warnMissingState,
@@ -249,6 +250,10 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
   readonly missingModule = (key: string): string | undefined =>
     missingOptionModule(key, (id) => this.modules.has(id));
 
+  /** @internal The absent module that owns column key `key`, if any (see missing-features.ts). */
+  readonly missingColumnModule = (key: string): string | undefined =>
+    missingColumnOptionModule(key, (id) => this.modules.has(id));
+
   /**
    * @param modules The optional features this grid runs (see grid-module.ts), set up in this
    *   order except that a module comes after the modules it requires.
@@ -260,7 +265,13 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
   ) {
     this.modules = new ModuleRegistry<TData>(modules);
     // Development only: warns about misconfigurations TypeScript would catch
-    validateGridOptions(options, options, KNOWN_OPTION_KEYS, this.missingModule);
+    validateGridOptions(
+      options,
+      options,
+      KNOWN_OPTION_KEYS,
+      this.missingModule,
+      this.missingColumnModule,
+    );
     // An option of an absent module is ignored: the grid's copy leaves it out
     this.options = dropMissingOptions({ ...options }, this.missingModule);
     this.pivot.modeOption = options.pivotMode;
@@ -775,44 +786,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       () => this.hasActiveFilter(),
       this.api,
     );
-  }
-
-  /**
-   * `rowDragManaged`: rows can only be moved where the order on screen is their own order.
-   * Without it the app decides, so dragging is always on.
-   * @internal
-   */
-  rowDragBlockedReason(): string | null {
-    if (!this.options.rowDragManaged) return null;
-    const blocked =
-      this.rowModel.getMode() !== 'clientSide' ||
-      this.sortModel.length > 0 ||
-      // The external filter counts while it is on, and while the rows it hid are still hidden
-      this.hasActiveFilter() ||
-      this.externalFilterOn ||
-      Boolean(this.options.pagination) ||
-      Boolean(this.options.treeData) ||
-      this.hierarchy.isRowGroupingActive();
-    return blocked ? this.t('rowDragBlocked') : null;
-  }
-
-  /** @internal */
-  handleRowDragEnd(rowId: string, fromIndex: number, toIndex: number): void {
-    const node = this.rowModel.getNodeById(rowId);
-    if (!node || fromIndex === toIndex) return;
-    if (this.options.rowDragManaged) {
-      if (this.rowDragBlockedReason()) return;
-      // The rows and columns stay: every row keeps its DOM and is only re-indexed
-      if (this.rowModel.moveRow(rowId, toIndex)) this.recomputeAndRender(true);
-    }
-    this.renderer.announce(
-      this.t('rowMoved', {
-        position: toIndex + 1,
-        count: this.rowModel.getDisplayedNodes().length,
-      }),
-    );
-    const payload = { api: this.api, node, data: node.data, fromIndex, toIndex };
-    this.emit('rowDragEnd', payload);
   }
 
   /** @internal Classes from `getRowClass` and `rowClassRules` for a body row. */

@@ -113,6 +113,11 @@ export interface GridCoreInternals<TData> {
    * missing-features.ts). The option checks warn when such an option is set.
    */
   readonly missingModule: (key: string) => string | undefined;
+  /**
+   * The id of the absent module that owns column definition key `key`, or undefined (see
+   * missing-features.ts). The column checks warn when a column sets such a key.
+   */
+  readonly missingColumnModule: (key: string) => string | undefined;
 
   // ---------------------------------------------------------------- Helpers
   /** Back to the first page, dropping a restored page that is still waiting for rows. */
@@ -198,9 +203,6 @@ export interface GridCoreInternals<TData> {
   computeColumnInsights(colId: string): ColumnInsights | null;
   /** Whether a row can show a detail panel. */
   isMasterRow(node: RowNode<TData>): boolean;
-  /** Why rows cannot be dragged now (`rowDragManaged`), or null. */
-  rowDragBlockedReason(): string | null;
-  handleRowDragEnd(rowId: string, fromIndex: number, toIndex: number): void;
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */
   resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[];
   /** The rows the header checkbox selects (`selectAll` scope). */

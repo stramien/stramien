@@ -18,9 +18,8 @@ import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
 import type { FindView } from './find-view.js';
 import type { MasterDetailView } from './master-detail-view.js';
-import type { CellFlashDirection, RowLayoutHook } from './render-types.js';
+import type { CellFlashDirection, RowDecorator, RowLayoutHook } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
-import type { RowDragController } from './row-drag.js';
 import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
 import type { TreeRowDecorator } from './tree-rows.js';
 
@@ -111,8 +110,11 @@ export interface BodyCellsDeps<TData>
   checkboxCells(): Pick<CheckboxCells<TData>, 'isCheckboxCell' | 'createCheckbox'>;
   /** `cardLayout`: the role of each cell in a card. */
   card(): Pick<RowLayoutHook<TData>, 'isActive' | 'cardRole' | 'isTwoLineCardCell'>;
-  /** `ColDef.rowDrag`: the grip of a cell. */
-  rowDrag(): Pick<RowDragController<TData>, 'createRowDragHandle'>;
+  /**
+   * The modules' row decorators, run while a cell's content is built (`ColDef.rowDrag`'s
+   * grip). See RendererFeature.rowDecorator.
+   */
+  rowDecorators: readonly Pick<RowDecorator<TData>, 'decorateCell'>[];
 }
 
 /**
@@ -351,10 +353,8 @@ export class BodyCells<TData> {
       }
     }
 
-    // ColDef.rowDrag: a grip that drags the row to another place (Alt+Arrow keys too)
-    if (col.rowDrag && !node.isGroupRow && !cell.querySelector(':scope > .st-row-drag-handle')) {
-      cell.prepend(this.deps.rowDrag().createRowDragHandle(node.id));
-    }
+    // The modules' row decorators (ColDef.rowDrag's grip), before the value
+    for (const decorator of this.deps.rowDecorators) decorator.decorateCell(cell, node, col);
 
     const displayText =
       isTreeCell && node.isGroupRow && !formattedValue ? (node.treeGroupKey ?? '') : formattedValue;

@@ -1,6 +1,6 @@
 /** Types and constants the renderer shares with the grid (st-grid imports them via dom-renderer). */
 
-import type { ResolvedColDef } from '../api/types.js';
+import type { ResolvedColDef, RowNode } from '../api/types.js';
 
 export type RenderBodyMode = 'full' | 'scroll' | 'expand' | 'data';
 
@@ -64,6 +64,32 @@ export interface RowLayoutHook<TData> {
   cardRole(col: ResolvedColDef<TData, unknown>): CardCellRole;
   /** A column shows two lines in a card when it has a subtitle below its value. */
   isTwoLineCardCell(col: ResolvedColDef<TData, unknown>): boolean;
+}
+
+/**
+ * What a module puts in the body rows (`ColDef.rowDrag`'s grip; the row drag module,
+ * features/row-drag.ts, gives it). The body cells and the body view run it at the places where
+ * they built and updated the grip before it was a module. A grid without such a module shows
+ * no grip.
+ */
+export interface RowDecorator<TData> {
+  /**
+   * Runs while a body cell's content is built or rebuilt, after its card classes and before
+   * its value: puts what the module shows in the cell (the grip), unless the cell has it.
+   */
+  decorateCell(
+    cell: HTMLDivElement,
+    node: RowNode<TData>,
+    col: ResolvedColDef<TData, unknown>,
+  ): void;
+  /**
+   * Runs once in a render that reuses rendered rows, with the displayed columns: what brings
+   * each element of a reused row up to date (the grip's blocked state), or null when there is
+   * nothing to update.
+   */
+  syncReusedRows(
+    cols: readonly ResolvedColDef<TData, unknown>[],
+  ): ((rowEl: HTMLElement) => void) | null;
 }
 
 /** The rows as a table: the layout of a grid without a card layout module. */

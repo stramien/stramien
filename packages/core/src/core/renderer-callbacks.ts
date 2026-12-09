@@ -60,7 +60,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'filterPanelColumns'
   | 'find'
   | 'handleRowClick'
-  | 'handleRowDragEnd'
   | 'handleToggleHeaderCheckbox'
   | 'handleToggleRowSelection'
   | 'headerCheckboxState'
@@ -73,7 +72,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'quickFilterText'
   | 'renderer'
   | 'resolveRowClasses'
-  | 'rowDragBlockedReason'
   | 'rowHref'
   | 'rowLinkColumnId'
   | 'rowModel'
@@ -210,7 +208,6 @@ export function buildRendererCallbacks<TData>(
     getRowClasses: (node, rowIndex) => host.resolveRowClasses(node, rowIndex),
     isLoadingSkeleton: () => host.options.loadingSkeleton !== false,
     isAnimateRows: () => host.options.animateRows !== false,
-    getRowDragBlockedReason: () => host.rowDragBlockedReason(),
     getFilterPanelConfig: () => {
       const f = host.options.filterPanel;
       if (!f) return null;
@@ -219,7 +216,6 @@ export function buildRendererCallbacks<TData>(
     },
     getFilterPanelColumns: () => host.filterPanelColumns(),
     getFacetValues: (colIds) => host.computeFacetValues(colIds),
-    onRowDragEnd: (rowId, fromIndex, toIndex) => host.handleRowDragEnd(rowId, fromIndex, toIndex),
     isTruncatedTextTooltipEnabled: () => host.options.truncatedTextTooltip !== false,
     onUndo: () => host.api.undoCellEditing(),
     onRedo: () => host.api.redoCellEditing(),

@@ -59,7 +59,6 @@ import {
 } from './render-types.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import { RowAnimator } from './row-animator.js';
-import { RowDragController } from './row-drag.js';
 import { RowHeights } from './row-heights.js';
 import { type ToolbarSlot, ToolbarView } from './toolbar-view.js';
 import { TreeRowDecorator } from './tree-rows.js';
@@ -213,10 +212,6 @@ export interface RendererCallbacks<TData> {
   getFacetValues: (
     colIds: string[],
   ) => Record<string, Array<{ key: string; count: number | null }>>;
-  /** `rowDrag`: why rows can't be dragged now (sorted, filtered…), or null when they can. */
-  getRowDragBlockedReason: () => string | null;
-  /** `rowDrag`: a row was dropped at another displayed index. */
-  onRowDragEnd: (rowId: string, fromIndex: number, toIndex: number) => void;
   /** `animateRows`: rows slide to their new place on sort, filter and data changes. */
   isAnimateRows: () => boolean;
   /** Cursor datasource: try loading the next page again after it failed. */
@@ -267,8 +262,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private cellEditor!: CellEditorController<TData>;
   /** Editable boolean cells: the always-visible checkbox that toggles in place. */
   private checkboxCells!: CheckboxCells<TData>;
-  /** `ColDef.rowDrag`: the row grips, their pointer drag and Alt+Arrow moves. */
-  private rowDrag!: RowDragController<TData>;
   /** `ColDef.movable`: dragging a header cell to move its column. */
   private columnDrag!: ColumnDragController<TData>;
   /** The header cells, the header group rows, the header's tab stop, focus and keys. */
@@ -402,11 +395,17 @@ export class DomRenderer<TData = Record<string, unknown>> {
         findRowAtOffset: (offset) => this.rowHeights.index.findRowAtOffset(offset),
       },
       getBodyScrollTop: () => this.viewport.getBodyScrollTop(),
+      isPageScroll: () => this.viewport.isPageScroll(),
       onLayoutSwitched: () => {
         this.rowHeights.refreshRowHeightPx();
         this.body.forgetColumnSignature();
       },
-      rowPool: { values: () => this.body.rowPool.values() },
+      rowPool: {
+        get: (rowId) => this.body.rowPool.get(rowId),
+        values: () => this.body.rowPool.values(),
+      },
+      findBodyCell: (rowId, colId) => this.body.findBodyCell(rowId, colId),
+      setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
       bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
       navigate: (event, selection) => this.keyboard.navigate(event, selection),
@@ -432,6 +431,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.popoverHost.el.after(...this.modules.popupEls());
     this.bodyContextMenuHandlers = this.modules.bodyContextMenuHandlers();
     this.contextMenuClosers = this.modules.contextMenuClosers();
+    // The modules' row decorators (the row drag grips), which the body and its cells run
+    const rowDecorators = this.modules.rowDecorators();
     // First: the views built next take its row pool
     this.body = new BodyView<TData>(this.ctx, {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
@@ -444,7 +445,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       isLoadingSkeleton: () => this.callbacks.isLoadingSkeleton(),
       hasAutoHeightColumns: () => this.callbacks.hasAutoHeightColumns(),
       hasRowHeightCallback: () => this.callbacks.hasRowHeightCallback(),
-      getRowDragBlockedReason: () => this.callbacks.getRowDragBlockedReason(),
       getRowClasses: (node, rowIndex) => this.callbacks.getRowClasses(node, rowIndex),
       getSelectionConfig: () => this.callbacks.getSelectionConfig(),
       getRowHref: (node) => this.callbacks.getRowHref(node),
@@ -464,7 +464,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       cells: () => this.bodyCells,
       loading: () => this.bodyLoading,
       detail: () => this.masterDetail,
-      rowDrag: () => this.rowDrag,
+      rowDecorators,
       animator: () => this.rowAnimator,
       editor: () => this.cellEditor,
       card: () => this.layout,
@@ -558,7 +558,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       editor: () => this.cellEditor,
       checkboxCells: () => this.checkboxCells,
       card: () => this.layout,
-      rowDrag: () => this.rowDrag,
+      rowDecorators,
     });
     this.rowHeights = new RowHeights<TData>(this.ctx, {
       getRowHeight: (node) => this.callbacks.getRowHeight(node),
@@ -764,20 +764,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       mountedHandleMap: this.bodyCells.mountedHandleMap,
       checkbox: this.checkboxCells,
     });
-    this.rowDrag = new RowDragController<TData>(this.ctx, {
-      getRowDragBlockedReason: () => this.callbacks.getRowDragBlockedReason(),
-      onRowDragEnd: (rowId, fromIndex, toIndex) =>
-        this.callbacks.onRowDragEnd(rowId, fromIndex, toIndex),
-      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
-      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
-      getApi: () => this.callbacks.getApi(),
-      bodyViewportEl: this.bodyViewportEl,
-      rowPool: this.body.rowPool,
-      isPageScroll: () => this.viewport.isPageScroll(),
-      findBodyCell: (rowId, colId) => this.body.findBodyCell(rowId, colId),
-      setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
-      suppressNextRowClick: () => this.suppressNextRowClick(),
-    });
     this.columnDrag = new ColumnDragController<TData>(this.ctx, {
       previewColumnMove: (colId, toIndex, pinned) =>
         this.callbacks.previewColumnMove(colId, toIndex, pinned),
@@ -864,11 +850,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onSetTreeNodeExpanded: (rowId, expanded) =>
         this.callbacks.onSetTreeNodeExpanded(rowId, expanded),
       handlers: this.modules.keyHandlers(
-        // The context menu module gives the Shift+F10 step (KEY_HANDLER_ORDER keeps it first)
-        // and the card layout module the gallery's
+        // The context menu module gives the Shift+F10 step (KEY_HANDLER_ORDER keeps it first),
+        // the card layout module the gallery's and the row drag module the row drag's
         buildKeyHandlers<TData>({
           handleHeaderCellKeys: (event) => this.headerView.handleHeaderCellKeys(event),
-          handleRowDragKeys: (event) => this.rowDrag.handleRowDragKeys(event),
           rowNode: (rowId) => this.body.rowPool.get(rowId)?.node,
           onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
           handleCheckboxCellKeys: (event) => this.checkboxCells.handleKeys(event),

@@ -7,6 +7,7 @@ import { excelExportModule } from './excel-export.js';
 import { fillHandleModule } from './fill-handle.js';
 import { groupBarModule } from './group-bar.js';
 import { pivotModule } from './pivot.js';
+import { rowDragModule } from './row-drag.js';
 
 /**
  * Every optional feature module, in setup order: what `createGrid` runs (core/create-grid.ts).
@@ -22,4 +23,5 @@ export const ALL_MODULES: readonly GridModule[] = [
   contextMenuModule,
   columnMenuModule,
   cardLayoutModule,
+  rowDragModule,
 ];

@@ -15,7 +15,7 @@ import {
   orderKeyHandlers,
 } from '../renderer/keyboard-controller.js';
 import type { PopoverHost } from '../renderer/popover-host.js';
-import type { RowLayoutHook } from '../renderer/render-types.js';
+import type { RowDecorator, RowLayoutHook } from '../renderer/render-types.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
 import type { ColumnChooserSlot, LayoutToggleSlot, ToolbarSlot } from '../renderer/toolbar-view.js';
 import type { VirtualHeightIndex } from '../renderer/virtual-height-index.js';
@@ -70,7 +70,8 @@ export interface ContextMenuBuiltIn {
  * the plugins add to the context menu, and `modules` the built-in items the modules add to its
  * default items (see CoreFeature.defaultContextMenuItems). `layout` is the grid's layout
  * (`layout`, or the user's choice), which the card layout module reads and sets; `renderer`
- * also renders the whole grid after it changed.
+ * also renders the whole grid after it changed. `hasActiveFilter` and `externalFilterOn` say
+ * whether a filter hides rows now (the row drag module blocks managed dragging then).
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -88,6 +89,8 @@ export type CoreModuleHost<TData> = Pick<
   | 'layout'
   | 'sortModel'
   | 'filterModel'
+  | 'hasActiveFilter'
+  | 'externalFilterOn'
   | 'withSource'
   | 'computeColumnInsights'
   | 'recomputeAndRender'
@@ -161,9 +164,10 @@ export interface CoreFeature<TData> {
  * its live region, its lifetime and the ownership checks that keep it out of nested grids,
  * the anchor name its popovers position by, the shared popover, whether rows show as cards,
  * the toolbar's export status that an export control reports to, the grid's surface, the body:
- * its element, its rendered rows, its row offsets and scroll, the rebuild after a layout
- * switch, the cell under a pointer, the row click a gesture swallows, focus and the grid's own
- * keyboard navigation, and what the menus open or run: the header cells, the filter, the CSV
+ * its element, its rendered rows and cells, its row offsets and scroll, the rebuild after a
+ * layout switch, the cell under a pointer, the row click a gesture swallows, the pointer
+ * gestures that destroy cancels, focus, the body's tab stop and the grid's own keyboard
+ * navigation, and what the menus open or run: the header cells, the filter, the CSV
  * export, the modules' context menu items and the bar that takes over column menu items. The
  * renderer half is set up before the body's views, so call the functions when a hook or
  * listener runs, not during setup.
@@ -179,6 +183,7 @@ export type RendererModuleHost<TData> = Pick<
   | 'ownQuery'
   | 'anchorName'
   | 'setNavPosition'
+  | 'trackGesture'
 > & {
   /** The toolbar text confirming the last export (see ExportControls). */
   exportStatus: ExportStatusPort;
@@ -197,13 +202,19 @@ export type RendererModuleHost<TData> = Pick<
   heightIndex: Pick<VirtualHeightIndex, 'getCount' | 'findRowAtOffset'>;
   /** How far the rows have scrolled (content offset). */
   getBodyScrollTop(): number;
+  /** Whether the page (or a scrolling ancestor) scrolls the rows, not the body. */
+  isPageScroll(): boolean;
   /**
    * The rows' layout switched (cards on or off, another variant or number per line): the
    * next render rebuilds the rows for it (their height, their cells).
    */
   onLayoutSwitched(): void;
-  /** The rendered body rows, with their cells. */
-  rowPool: { values(): Iterable<{ cellElsByColId: Map<string, HTMLDivElement> }> };
+  /** The rendered body rows, by row id: their index, their elements and their cells. */
+  rowPool: Pick<ReadonlyMap<string, ModuleRowEntry>, 'get' | 'values'>;
+  /** The rendered body cell of `rowId` and `colId`, or null when it is not rendered. */
+  findBodyCell(rowId: string, colId: string): HTMLDivElement | null;
+  /** Makes `target` the body's tab stop (roving tabindex). */
+  setOwnTabStop(target: HTMLElement): void;
   /** The display position of this grid's body cell under `target`, or null. */
   bodyCellPosition(target: EventTarget | null): GridFocusPosition | null;
   /** The click that ends this gesture must not select or expand a row. */
@@ -237,6 +248,18 @@ export type RendererModuleHost<TData> = Pick<
   columnMenuTakeoverSlot(): ToolbarSlot | undefined;
 };
 
+/** A rendered body row as a module's renderer half reads it (see RendererModuleHost.rowPool). */
+export interface ModuleRowEntry {
+  /** The row's index in the displayed rows. */
+  readonly rowIdx: number;
+  readonly leftEl: HTMLElement | null;
+  readonly centerEl: HTMLElement | null;
+  readonly rightEl: HTMLElement | null;
+  /** The row's elements in every zone (left, center, right). */
+  readonly linkedRows: HTMLElement[];
+  readonly cellElsByColId: Map<string, HTMLDivElement>;
+}
+
 /**
  * A strip under the rows, above the pagination footer (the status strip of the cell selection
  * summary): its element goes right before the footer's, in module order, and renders after
@@ -254,9 +277,9 @@ export interface FooterSlot {
  * Wired so far: key handlers, an export control, toolbar and footer slots, the cell range
  * sync, a cell decorator, whether cells are multiselectable, context menu built-ins, the body's
  * context menu listener, a popup element and its close, the header's column menu button, the
- * toolbar's column chooser button, the rows' layout, the toolbar's layout toggle and
- * `destroy`. The other hook kinds (row decorators, other after-render hooks) are each added
- * here by the first step that moves a feature needing them.
+ * toolbar's column chooser button, the rows' layout, the toolbar's layout toggle, a row
+ * decorator and `destroy`. The other hook kinds (other after-render hooks) are each added here
+ * by the first step that moves a feature needing them.
  */
 export interface RendererFeature<TData> {
   /**
@@ -326,6 +349,11 @@ export interface RendererFeature<TData> {
   rowLayout?: RowLayoutHook<TData>;
   /** The toolbar's layout toggle (see LayoutToggleSlot). */
   layoutToggle?: LayoutToggleSlot;
+  /**
+   * What the module puts in the body rows (`ColDef.rowDrag`'s grip, see RowDecorator): the
+   * body cells and the body view run it, in module order.
+   */
+  rowDecorator?: RowDecorator<TData>;
   /** Runs when the renderer is destroyed, in the reverse of setup order. */
   destroy?(): void;
 }
@@ -388,6 +416,7 @@ export type RendererModulePort<TData> = Pick<
   | 'columnChooser'
   | 'rowLayout'
   | 'layoutToggle'
+  | 'rowDecorators'
   | 'destroyRenderer'
 >;
 
@@ -634,6 +663,15 @@ export class ModuleRegistry<TData> {
       if (feature.layoutToggle) return feature.layoutToggle;
     }
     return null;
+  }
+
+  /** The modules' row decorators, in setup order (see RendererFeature.rowDecorator). */
+  rowDecorators(): RowDecorator<TData>[] {
+    const decorators: RowDecorator<TData>[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.rowDecorator) decorators.push(feature.rowDecorator);
+    }
+    return decorators;
   }
 
   /**

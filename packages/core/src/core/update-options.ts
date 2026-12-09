@@ -282,6 +282,7 @@ export type UpdateOptionsHost<TData> = Pick<
   | 'plugins'
   | 'serverSide'
   | 'missingModule'
+  | 'missingColumnModule'
   | 'resetPage'
   | 'currentPageSize'
   | 'resolveColumnDefs'
@@ -309,6 +310,7 @@ export function applyOptionsUpdate<TData>(
       { ...host.options, ...partial },
       KNOWN_OPTION_KEYS,
       host.missingModule,
+      host.missingColumnModule,
     );
   }
   // Most options can change how cells read (formats, locale texts): the next transaction

@@ -40,7 +40,7 @@ export interface KeyHandlerSources<TData> {
   handleHeaderCellKeys(event: KeyboardEvent): boolean;
   /** See CardLayout.handleGalleryKeys (optional for buildKeyHandlers, see CoreKeyHandlerSources). */
   handleGalleryKeys(event: KeyboardEvent): boolean;
-  /** See RowDragController.handleRowDragKeys. */
+  /** See RowDragController.handleRowDragKeys (optional for buildKeyHandlers, see CoreKeyHandlerSources). */
   handleRowDragKeys(event: KeyboardEvent): boolean;
   /** The rendered row node of a row id (Ctrl/Cmd+Enter on a row link). */
   rowNode(rowId: string): RowNode<TData> | undefined;
@@ -52,17 +52,21 @@ export interface KeyHandlerSources<TData> {
 }
 
 /**
- * What buildKeyHandlers takes: the sources, of which the gallery's may be left out. The grid
- * leaves it out: its card layout module gives the step itself (id `'gallery'`), so without the
- * module the chain has no gallery step.
+ * What buildKeyHandlers takes: the sources, of which the gallery's and the row drag's may be
+ * left out. The grid leaves them out: its card layout module gives the gallery step itself (id
+ * `'gallery'`) and its row drag module the row drag step (id `'row-drag'`), so without the
+ * module the chain has no such step.
  */
-export type CoreKeyHandlerSources<TData> = Omit<KeyHandlerSources<TData>, 'handleGalleryKeys'> &
-  Partial<Pick<KeyHandlerSources<TData>, 'handleGalleryKeys'>>;
+export type CoreKeyHandlerSources<TData> = Omit<
+  KeyHandlerSources<TData>,
+  'handleGalleryKeys' | 'handleRowDragKeys'
+> &
+  Partial<Pick<KeyHandlerSources<TData>, 'handleGalleryKeys' | 'handleRowDragKeys'>>;
 
 /**
  * The grid's key handlers, in the order they get a key: Shift+F10 (context menu, when
- * `sources` opens it), header cell, gallery (when `sources` handles its keys), row drag, row
- * link, actions cell, checkbox cell, detail toggle. A key none of them takes goes on to the
+ * `sources` opens it), header cell, gallery and row drag (each when `sources` handles its
+ * keys), row link, actions cell, checkbox cell, detail toggle. A key none of them takes goes on to the
  * grid's own navigation (KeyboardController.handleGridKeyDown).
  */
 export function buildKeyHandlers<TData>(sources: CoreKeyHandlerSources<TData>): KeyHandler[] {
@@ -74,7 +78,9 @@ export function buildKeyHandlers<TData>(sources: CoreKeyHandlerSources<TData>): 
     ...(sources.handleGalleryKeys
       ? [{ id: 'gallery', handle: (event: KeyboardEvent) => sources.handleGalleryKeys!(event) }]
       : []),
-    { id: 'row-drag', handle: (event) => sources.handleRowDragKeys(event) },
+    ...(sources.handleRowDragKeys
+      ? [{ id: 'row-drag', handle: (event: KeyboardEvent) => sources.handleRowDragKeys!(event) }]
+      : []),
     { id: 'row-link', handle: (event) => handleRowLinkKeys(event, sources) },
     { id: 'action-cell', handle: (event) => handleActionCellKeys(event) },
     { id: 'checkbox-cell', handle: (event) => sources.handleCheckboxCellKeys(event) },

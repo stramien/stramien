@@ -33,6 +33,7 @@ export type ColumnsApiHost<TData> = Pick<
   | 'computeColumnInsights'
   | 'emit'
   | 'emitStateChanged'
+  | 'missingColumnModule'
 >;
 
 export function columnsApi<TData>(
@@ -40,7 +41,12 @@ export function columnsApi<TData>(
 ): Pick<GridApi<TData>, ColumnsApiKey> {
   return {
     setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
-      validateColumnDefs(columnDefs, host.options.defaultColDef, host.options.columnTypes);
+      validateColumnDefs(
+        columnDefs,
+        host.options.defaultColDef,
+        host.options.columnTypes,
+        host.missingColumnModule,
+      );
       host.options.columnDefs = columnDefs;
       host.columnController.setRowNumbers(host.options.rowNumbers);
       host.columnController.setColumnDefs(

@@ -15,11 +15,11 @@ import {
   type CellChangePatch,
   type CellFlashDirection,
   type RenderBodyMode,
+  type RowDecorator,
   type RowLayoutHook,
 } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import type { RowAnimator } from './row-animator.js';
-import type { RowDragController } from './row-drag.js';
 import type { RowHeights } from './row-heights.js';
 import type { TreeRowDecorator } from './tree-rows.js';
 import type { Viewport } from './viewport.js';
@@ -74,7 +74,6 @@ export interface BodyViewDeps<TData>
     | 'isLoadingSkeleton'
     | 'hasAutoHeightColumns'
     | 'hasRowHeightCallback'
-    | 'getRowDragBlockedReason'
     | 'getRowClasses'
     | 'getSelectionConfig'
     | 'getRowHref'
@@ -148,8 +147,11 @@ export interface BodyViewDeps<TData>
     MasterDetailView<TData>,
     'shouldBeExpanded' | 'beginRender' | 'trackRendered' | 'syncReusedRow' | 'teardown' | 'mount'
   >;
-  /** `ColDef.rowDrag`: the row grips, blocked while sorted or filtered. */
-  rowDrag(): Pick<RowDragController<TData>, 'syncRowDragHandle'>;
+  /**
+   * The modules' row decorators, which bring reused rows up to date (`ColDef.rowDrag`'s
+   * grips, blocked while sorted or filtered). See RendererFeature.rowDecorator.
+   */
+  rowDecorators: readonly Pick<RowDecorator<TData>, 'syncReusedRows'>[];
   /** `animateRows`: slides moved rows to their new place after a render. */
   animator(): Pick<RowAnimator, 'captureRowPositions' | 'animateRowMoves'>;
   /** The edit in progress, suspended while its row is not rendered. */
@@ -231,10 +233,6 @@ export class BodyView<TData> {
 
   private get masterDetail() {
     return this.deps.detail();
-  }
-
-  private get rowDrag() {
-    return this.deps.rowDrag();
   }
 
   private get rowAnimator() {
@@ -735,8 +733,14 @@ export class BodyView<TData> {
 
     const flatCols = this.deps.getDisplayedColumnsFlat();
     this.columnWindow.setWindowFor(zones.center, prevScrollLeft);
-    const hasRowDrag = canReusePool && flatCols.some((c) => c.rowDrag);
-    const rowDragBlocked = hasRowDrag ? this.deps.getRowDragBlockedReason() : null;
+    // What the modules update on reused rows (row drag grips), worked out once per render
+    const reusedRowSyncs: ((rowEl: HTMLElement) => void)[] = [];
+    if (canReusePool) {
+      for (const decorator of this.deps.rowDecorators) {
+        const sync = decorator.syncReusedRows(flatCols);
+        if (sync) reusedRowSyncs.push(sync);
+      }
+    }
 
     const desiredLeft: HTMLElement[] = [];
     const desiredCenter: HTMLElement[] = [];
@@ -774,10 +778,7 @@ export class BodyView<TData> {
             cb.setAttribute('aria-label', this.ctx.t('selectRow', { index: rowIdx + 1 }));
           }
           // Sorting and filtering block row dragging (and clearing them unblocks it)
-          if (hasRowDrag) {
-            const grip = rowEl.querySelector<HTMLButtonElement>('.st-row-drag-handle');
-            if (grip) this.rowDrag.syncRowDragHandle(grip, rowDragBlocked);
-          }
+          for (const sync of reusedRowSyncs) sync(rowEl);
           const toggleBtn = rowEl.querySelector<HTMLButtonElement>('.st-detail-toggle-btn');
           if (toggleBtn) {
             toggleBtn.setAttribute('aria-expanded', shouldBeExpanded ? 'true' : 'false');

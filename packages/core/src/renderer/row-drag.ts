@@ -1,7 +1,8 @@
-import type { RowNode } from '../api/types.js';
+import type { ResolvedColDef, RowNode } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
 import type { RendererCallbacks } from './dom-renderer.js';
+import type { RowDecorator } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import { DRAG_ICON, svgIcon } from './svg-icon.js';
 
@@ -19,15 +20,15 @@ interface DraggedRow {
 export interface RowDragDeps<TData>
   extends Pick<
     RendererCallbacks<TData>,
-    | 'getRowDragBlockedReason'
-    | 'onRowDragEnd'
-    | 'getDisplayedRows'
-    | 'getDisplayedColumnsFlat'
-    | 'getApi'
+    'getDisplayedRows' | 'getDisplayedColumnsFlat' | 'getApi'
   > {
+  /** `rowDrag`: why rows can't be dragged now (sorted, filtered…), or null when they can. */
+  getRowDragBlockedReason: () => string | null;
+  /** `rowDrag`: a row was dropped at another displayed index. */
+  onRowDragEnd: (rowId: string, fromIndex: number, toIndex: number) => void;
   bodyViewportEl: HTMLElement;
-  /** The rendered body rows, by row id. */
-  rowPool: ReadonlyMap<string, DraggedRow>;
+  /** The rendered body rows, by row id (read when a gesture or key runs). */
+  rowPool: Pick<ReadonlyMap<string, DraggedRow>, 'get' | 'values'>;
   /** Whether the page (or a scrolling ancestor) scrolls the rows, not the body. */
   isPageScroll(): boolean;
   /** The rendered body cell of `rowId` and `colId`, or null when it is not rendered. */
@@ -42,7 +43,7 @@ export interface RowDragDeps<TData>
  * `ColDef.rowDrag`: the grip that drags a row to another place, by pointer or with
  * Alt+Arrow Up/Down, and its disabled state while sorting, filtering or grouping block it.
  */
-export class RowDragController<TData> {
+export class RowDragController<TData> implements RowDecorator<TData> {
   constructor(
     private readonly ctx: Pick<
       RendererContext<TData>,
@@ -63,6 +64,32 @@ export class RowDragController<TData> {
       btn.removeAttribute('aria-disabled');
       btn.title = this.ctx.t('rowDragHandle');
     }
+  }
+
+  /** ColDef.rowDrag: a grip that drags the row to another place (Alt+Arrow keys too) */
+  decorateCell(
+    cell: HTMLDivElement,
+    node: RowNode<TData>,
+    col: ResolvedColDef<TData, unknown>,
+  ): void {
+    if (col.rowDrag && !node.isGroupRow && !cell.querySelector(':scope > .st-row-drag-handle')) {
+      cell.prepend(this.createRowDragHandle(node.id));
+    }
+  }
+
+  /**
+   * A render reuses rendered rows: when a displayed column has grips, their blocked state is
+   * synced on each reused row element (read once for the render).
+   */
+  syncReusedRows(
+    cols: readonly ResolvedColDef<TData, unknown>[],
+  ): ((rowEl: HTMLElement) => void) | null {
+    if (!cols.some((c) => c.rowDrag)) return null;
+    const rowDragBlocked = this.deps.getRowDragBlockedReason();
+    return (rowEl) => {
+      const grip = rowEl.querySelector<HTMLButtonElement>('.st-row-drag-handle');
+      if (grip) this.syncRowDragHandle(grip, rowDragBlocked);
+    };
   }
 
   /** The grip of a `rowDrag` cell. */

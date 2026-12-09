@@ -215,6 +215,7 @@ function validateColDef(
   def: Record<string, unknown>,
   where: string,
   columnTypes: Record<string, unknown> | undefined,
+  missingModule: ((key: string) => string | undefined) | undefined,
 ): void {
   const pinned = def.pinned;
   if (pinned !== undefined && pinned !== null && pinned !== 'left' && pinned !== 'right') {
@@ -262,23 +263,41 @@ function validateColDef(
       );
     }
   }
+
+  if (!missingModule) return;
+  for (const key of Object.keys(def)) {
+    const value = def[key];
+    if (value === undefined || value === false) continue;
+    const id = missingModule(key);
+    if (id !== undefined) {
+      warnOnce(
+        `Column option "${key}" on ${where} needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+      );
+    }
+  }
 }
 
 /**
  * Checks column definitions, `defaultColDef` and the `columnTypes` presets: `pinned`,
- * `filter` and `type` values. Warns once per problem; changes nothing.
+ * `filter` and `type` values, and with `missingModule` (the id of the absent module that owns
+ * a column key, if any; see missing-features.ts) the keys of absent modules that are set
+ * (undefined and false, which leave the feature off, do not warn). Warns once per problem;
+ * changes nothing.
  */
 export function validateColumnDefs(
   columnDefs: unknown,
   defaultColDef: unknown,
   columnTypes: unknown,
+  missingModule?: (key: string) => string | undefined,
 ): void {
   if (!optionValidationEnabled()) return;
   const types = isRecord(columnTypes) ? columnTypes : undefined;
-  if (isRecord(defaultColDef)) validateColDef(defaultColDef, 'defaultColDef', types);
+  if (isRecord(defaultColDef)) {
+    validateColDef(defaultColDef, 'defaultColDef', types, missingModule);
+  }
   if (types) {
     for (const [name, preset] of Object.entries(types)) {
-      if (isRecord(preset)) validateColDef(preset, `column type "${name}"`, types);
+      if (isRecord(preset)) validateColDef(preset, `column type "${name}"`, types, missingModule);
     }
   }
   if (!Array.isArray(columnDefs)) return;
@@ -290,7 +309,7 @@ export function validateColumnDefs(
         visit(item.children, `${itemPath}.children`);
         return;
       }
-      validateColDef(item, describeColumn(item, `columnDefs${itemPath}`), types);
+      validateColDef(item, describeColumn(item, `columnDefs${itemPath}`), types, missingModule);
     });
   };
   visit(columnDefs, '');
@@ -394,13 +413,15 @@ const FEATURE_OFF_VALUES: Readonly<Record<string, unknown>> = { layout: 'table' 
  * after it, for `columnTypes`. `knownKeys` are the option names. `missingModule` gives the id
  * of the absent module that owns an option, if any (see missing-features.ts): setting such an
  * option warns, while undefined and false, which leave the feature off, do not (nor do the
- * values of FEATURE_OFF_VALUES). Changes nothing.
+ * values of FEATURE_OFF_VALUES). `missingColumnModule` does the same for the column keys (see
+ * validateColumnDefs). Changes nothing.
  */
 export function validateGridOptions(
   options: object,
   merged: object,
   knownKeys: ReadonlySet<string>,
   missingModule?: (key: string) => string | undefined,
+  missingColumnModule?: (key: string) => string | undefined,
 ): void {
   if (!optionValidationEnabled() || !isRecord(options)) return;
   for (const key of Object.keys(options)) {
@@ -419,7 +440,7 @@ export function validateGridOptions(
   if ('columnDefs' in options || 'defaultColDef' in options || 'columnTypes' in options) {
     // The whole set: new columnTypes can make the existing columns' types unknown
     const all = merged as Record<string, unknown>;
-    validateColumnDefs(all.columnDefs, all.defaultColDef, all.columnTypes);
+    validateColumnDefs(all.columnDefs, all.defaultColDef, all.columnTypes, missingColumnModule);
   }
   if ('initialSortModel' in options)
     validateSortModel(options.initialSortModel, 'initialSortModel');
