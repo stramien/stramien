@@ -29,12 +29,9 @@ import type {
   ScrollAlign,
   ServerSideDatasource,
   SortModelItem,
-  TreeExpansionChangedEvent,
-  TreeExpansionChangeSource,
   VirtualizationConfig,
 } from '../api/types.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
-import { PIVOT_GROUP_COL_ID } from '../columns/group-column.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { resolveCellEditor } from '../editing/cell-editors.js';
@@ -48,17 +45,14 @@ import {
   getCellSetKey,
   getFormattedCellValue,
   getRawCellValue,
-  groupKeyLabel,
   matchesColumnFilter,
   normalizeFilterModel,
   parseLocalDate,
   resolveColumnFilterType,
   sameCellValue,
-  setFieldValue,
 } from '../pipeline/filter-engine.js';
 import type { PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
-import type { TreeBuildConfig } from '../pipeline/tree-model.js';
 import {
   ALL_ROWS_CHANGED,
   type CellChangePatch,
@@ -85,6 +79,7 @@ import { exportExcel, getDataAsExcel } from './excel-export.js';
 import { ExportController, type ExportHost } from './export-controller.js';
 import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
+import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
@@ -522,13 +517,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private loading = false;
   private errorMessage: string | null = null;
   private expandedRowIds = new Set<string>();
-  private treeExpandedOverrides = new Map<string, boolean>();
-  private treeExpandAllMode: 'all' | 'none' | null = null;
-  private treeFilterCollapsedIds = new Set<string>();
-  /** The group columns the tree expansion state belongs to (see syncRowGroupState). */
-  private rowGroupKey = '';
-  /** Reasons already warned about for ignored row grouping (once per grid). */
-  private readonly rowGroupWarnings = new Set<'treeData' | 'serverSide'>();
   /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
   private unsafeRowHrefWarned = false;
   private pinnedTopRows: TData[] = [];
@@ -621,7 +609,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
     this.columnController.setResponsivePinning(options.responsivePinning);
     this.columnController.setFitColumns(Boolean(options.fitColumns));
-    this.syncAutoGroupConfig();
+    this.hierarchy.syncAutoGroupConfig();
     this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       this.resolveColumnDefs(),
@@ -645,7 +633,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.rowModel.setMode(options.rowModelType ?? 'clientSide');
     this.rowModel.setSearchSyntax(options.searchSyntax !== false);
     this.rowModel.setLocale(options.locale);
-    this.syncRowGroupEnv();
+    this.hierarchy.syncRowGroupEnv();
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
       Boolean(options.pagination) && !this.serverSide.isCursorSource(),
@@ -679,8 +667,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getFilteredRowCount: () => this.rowModel.getFilteredCount(),
       getVisibleRowCount: () => this.rowModel.getVisibleRowCount(),
       getTotalRowCount: () => this.rowModel.getTotalCount(),
-      isTreeDataEnabled: () => this.isHierarchyActive(),
-      isRowGroupingActive: () => this.isRowGroupingActive(),
+      isTreeDataEnabled: () => this.hierarchy.isHierarchyActive(),
+      isRowGroupingActive: () => this.hierarchy.isRowGroupingActive(),
       canRowGroup: () => !this.options.treeData && this.rowModel.getMode() === 'clientSide',
       getRowGroupColumnIds: () => this.columnController.getRowGroupColumnIds(),
       isColumnGroupHidden: (colId) => this.columnController.isGroupHidden(colId),
@@ -703,13 +691,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         return rows ? { rows, pivot } : null;
       },
       onSetColumnAggFunc: (colId, aggFunc) => this.api.setColumnAggFunc(colId, aggFunc),
-      getTreeColumnId: () => this.resolveTreeColumnId(),
+      getTreeColumnId: () => this.hierarchy.resolveTreeColumnId(),
       getTreeShowChildCount: () => this.options.treeShowChildCount !== false,
       getTreeIndentPx: () => this.options.treeIndentPx ?? 22,
       getTreeToggleLabel: () => this.options.treeToggleLabel,
       isSingleClickEdit: (col) => col.singleClickEdit ?? this.options.singleClickEdit ?? false,
       onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
-      getTreeExpandAllControl: () => this.resolveTreeExpandAllControl(),
+      getTreeExpandAllControl: () => this.hierarchy.resolveTreeExpandAllControl(),
       isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
       beforeRender: () => this.find.syncIfStale(),
       getFillHandleDirection: () => {
@@ -735,7 +723,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onSetCellRange: (anchor, focus) => this.cellRange.set(anchor, focus),
       onClearCellRange: () => this.cellRange.set(null),
       onPasteCells: (text, focused) => this.clipboard.handlePaste(text, focused),
-      getTreeExpandAllState: () => this.getTreeExpandAllState(),
+      getTreeExpandAllState: () => this.hierarchy.getTreeExpandAllState(),
       onExpandAllTreeNodes: () => this.api.expandAllTreeNodes(),
       onCollapseAllTreeNodes: () => this.api.collapseAllTreeNodes(),
       onSetTreeNodeExpanded: (rowId, expanded) => this.api.setTreeNodeExpanded(rowId, expanded),
@@ -794,7 +782,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           ? fv({ values: [...values], colDef: col, api: this.api })
           : values;
       },
-      getGroupKeyLabel: (node) => this.groupRowLabel(node),
+      getGroupKeyLabel: (node) => this.hierarchy.groupRowLabel(node),
       getMountAdapter: () => this.options.componentMountAdapter,
       getLoading: () => this.loading,
       getErrorMessage: () => this.errorMessage,
@@ -851,7 +839,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           galleryFields: Math.max(0, Math.floor(g.fields ?? 3)),
           minCardWidth: Math.max(120, g.minCardWidth ?? 220),
           imageHeight: Math.max(40, g.imageHeight ?? 150),
-          hierarchical: Boolean(this.options.treeData) || this.isRowGroupingActive(),
+          hierarchical: Boolean(this.options.treeData) || this.hierarchy.isRowGroupingActive(),
         };
       },
       getFilterPanelConfig: () => {
@@ -1022,30 +1010,11 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     });
   }
 
-  private isTreeDataActive(): boolean {
-    return Boolean(
-      this.options.treeData &&
-        typeof this.options.getDataPath === 'function' &&
-        this.rowModel.getMode() === 'clientSide',
-    );
-  }
-
   /** Whether a row can show a detail panel. Group rows built for row grouping / tree data
    * have no data row to show details of. */
   private isMasterRow(node: RowNode<TData>): boolean {
     if (node.isGroupRow) return false;
     return this.options.isRowMaster ? this.options.isRowMaster(node.data, node) : true;
-  }
-
-  /**
-   * Rows grouped by the grid: group columns set, or pivot mode (which groups without them
-   * too), with client-side rows and no tree data.
-   */
-  private isRowGroupingActive(): boolean {
-    return (
-      this.columnController.getActiveRowGroupColumnIds().length > 0 ||
-      this.columnController.isPivotActive()
-    );
   }
 
   /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
@@ -1062,7 +1031,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getApi: () => this.api,
       rows: () => this.rowModel,
       columns: () => this.columnController,
-      isRowGroupingActive: () => this.isRowGroupingActive(),
+      isRowGroupingActive: () => this.hierarchy.isRowGroupingActive(),
       downloadBlob: (blob, fileName) => downloadBlob(blob, fileName),
     };
   }
@@ -1089,6 +1058,24 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     };
   }
 
+  // ---------------------------------------------------------------- Row grouping and tree data
+
+  /** Row grouping, tree data and the automatic group column (after `pivot`, which it uses). */
+  private readonly hierarchy = new HierarchyController<TData>(this.createHierarchyHost());
+
+  private createHierarchyHost(): HierarchyHost<TData> {
+    return {
+      options: () => this.options,
+      columnController: this.columnController,
+      rowModel: this.rowModel,
+      pivot: this.pivot,
+      getApi: () => this.api,
+      t: this.t,
+      emitTreeExpansionChanged: (payload) => this.emit('treeExpansionChanged', payload),
+      warn: (message) => console.warn(message),
+    };
+  }
+
   // ---------------------------------------------------------------- Find
 
   private readonly find = new FindController<TData>(this.createFindHost());
@@ -1105,17 +1092,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getView: () => this.renderer,
       getRows: () => {
         if (this.rowModel.getMode() !== 'clientSide') return this.rowModel.getDisplayedNodes();
-        return this.isHierarchyActive()
+        return this.hierarchy.isHierarchyActive()
           ? this.rowModel.getTreeOrderedNodes()
           : this.rowModel.getSortedNodes();
       },
       getNodeById: (id) => this.rowModel.getNodeById(id),
       isClientSideHierarchy: () =>
-        this.rowModel.getMode() === 'clientSide' && this.isHierarchyActive(),
+        this.rowModel.getMode() === 'clientSide' && this.hierarchy.isHierarchyActive(),
       getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
       getGroupLabelColumnId: () =>
-        this.isHierarchyActive() && this.isRowGroupingActive() ? this.resolveTreeColumnId() : null,
-      groupRowLabel: (node) => this.groupRowLabel(node),
+        this.hierarchy.isHierarchyActive() && this.hierarchy.isRowGroupingActive()
+          ? this.hierarchy.resolveTreeColumnId()
+          : null,
+      groupRowLabel: (node) => this.hierarchy.groupRowLabel(node),
       spanCoverage: () => this.cellRange.spanCoverage(),
       expandAncestors: (rowIds) => {
         for (const id of rowIds) this.api.setTreeNodeExpanded(id, true);
@@ -1169,9 +1158,9 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       },
       rows: this.rowModel,
       getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
-      isRowGroupingActive: () => this.isRowGroupingActive(),
-      resolveTreeColumnId: () => this.resolveTreeColumnId(),
-      groupRowLabel: (node) => this.groupRowLabel(node),
+      isRowGroupingActive: () => this.hierarchy.isRowGroupingActive(),
+      resolveTreeColumnId: () => this.hierarchy.resolveTreeColumnId(),
+      groupRowLabel: (node) => this.hierarchy.groupRowLabel(node),
       edits: this.edit,
       clipboard: browserClipboard,
     };
@@ -1265,92 +1254,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     };
   }
 
-  /** Tree data or row grouping: rows form a hierarchy built by the tree model. */
-  private isHierarchyActive(): boolean {
-    return this.isTreeDataActive() || this.isRowGroupingActive();
-  }
-
-  /**
-   * Tells the column controller whether grouping can apply (not with tree data or the
-   * server-side row model) and whether grouped columns hide. Returns true when the displayed
-   * columns changed.
-   */
-  private syncRowGroupEnv(): boolean {
-    const groupsChanged = this.columnController.setRowGroupEnv(
-      !this.options.treeData && this.rowModel.getMode() === 'clientSide',
-      this.options.groupHideGroupedColumns !== false,
-    );
-    const pivot = this.isPivotActive();
-    const pivotChanged = this.columnController.setPivotActive(pivot);
-    if (pivotChanged) {
-      // A new pivot starts from fresh columns and expansion
-      this.pivot.resetBuild();
-      this.treeExpandedOverrides.clear();
-      this.treeExpandAllMode = null;
-    }
-    return groupsChanged || pivotChanged;
-  }
-
-  /**
-   * Before a recompute: forgets tree expansion state that belonged to other group columns
-   * (group row ids only encode the group keys), and warns once when configured grouping is
-   * ignored.
-   */
-  private syncRowGroupState(): void {
-    const key = this.columnController.getActiveRowGroupColumnIds().join('\u0001');
-    if (key !== this.rowGroupKey) {
-      this.rowGroupKey = key;
-      this.treeExpandedOverrides.clear();
-      this.treeExpandAllMode = null;
-      this.treeFilterCollapsedIds.clear();
-    }
-    if (this.columnController.getRowGroupColumnIds().length === 0) return;
-    const reason = this.options.treeData
-      ? 'treeData'
-      : this.rowModel.getMode() === 'serverSide'
-        ? 'serverSide'
-        : null;
-    if (!reason || this.rowGroupWarnings.has(reason)) return;
-    this.rowGroupWarnings.add(reason);
-    console.warn(
-      reason === 'treeData'
-        ? 'Stramien: row grouping (ColDef.rowGroup) is ignored while treeData is on.'
-        : 'Stramien: row grouping (ColDef.rowGroup) needs the client-side row model; it is ignored with rowModelType "serverSide".',
-    );
-  }
-
-  /** Where the expand/collapse-all control shows, or `null` when it is off or not a tree. */
-  private resolveTreeExpandAllControl(): { header: boolean; toolbar: boolean } | null {
-    const opt = this.options.treeExpandAllControl;
-    if (!opt || !this.isHierarchyActive()) return null;
-    return {
-      header: opt === true || opt === 'header' || opt === 'both',
-      toolbar: opt === 'toolbar' || opt === 'both',
-    };
-  }
-
-  /** Whether any tree node can be expanded, and whether all of them are. */
-  private getTreeExpandAllState(): { expandable: boolean; allExpanded: boolean } {
-    const expandable = this.rowModel.getExpandableTreeNodeIds().length;
-    const expanded = this.rowModel.getExpandedTreeNodeIds().length;
-    return { expandable: expandable > 0, allExpanded: expandable > 0 && expanded >= expandable };
-  }
-
-  private emitTreeExpansionChanged(
-    source: TreeExpansionChangeSource,
-    expanded: boolean,
-    node?: RowNode<TData>,
-  ): void {
-    const payload: TreeExpansionChangedEvent<TData> = {
-      api: this.api,
-      source,
-      node,
-      expanded,
-      expandedIds: this.rowModel.getExpandedTreeNodeIds(),
-    };
-    this.emit('treeExpansionChanged', payload);
-  }
-
   private hasActiveFilter(): boolean {
     return (
       Object.keys(this.filterModel).length > 0 ||
@@ -1375,179 +1278,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     if (this.rowModel.getMode() === 'serverSide') return null;
     if (!doesExternalFilterPass || !isExternalFilterPresent?.()) return null;
     return (node) => doesExternalFilterPass(node);
-  }
-
-  /** Hands `autoGroupColumn` and `treeColumnId` to the column controller. */
-  private syncAutoGroupConfig(): void {
-    this.columnController.setAutoGroupConfig(
-      this.options.autoGroupColumn,
-      this.options.treeColumnId,
-      this.groupKeyText,
-    );
-  }
-
-  /**
-   * The text a row group key at `level` shows: the translated `blankValue` for `(Blank)`, the
-   * translated label of a `booleanColumn()` key, and the number of an unformatted number column
-   * in the grid's `locale` (keys stay the same in every language and locale, so group ids and
-   * their expanded state survive a switch). Tree data paths show as they are, apart from
-   * `(Blank)`.
-   */
-  private readonly groupKeyText = (key: string, level: number): string => {
-    let col: ResolvedColDef<TData, unknown> | undefined;
-    if (!this.isTreeDataActive()) {
-      const id = this.columnController.getActiveRowGroupColumnIds()[level];
-      col = id === undefined ? undefined : this.columnController.getColumn(id);
-    }
-    return groupKeyLabel(col, key, this.t, this.options.locale);
-  };
-
-  /** The text a group row's key shows (see {@link groupKeyText}); `''` without a key. */
-  private groupRowLabel(node: RowNode<TData>): string {
-    const key = node.treeGroupKey;
-    return key === undefined ? '' : this.groupKeyText(key, node.treeLevel ?? 0);
-  }
-
-  /** The grouping and row count the automatic group column was last sized for. */
-  private autoGroupSizedFor = '';
-
-  /**
-   * Sizes the automatic group column to its longest key: the text it shows at its level's
-   * indent, plus the toggle, the child count and the padding, and at least its header. Only
-   * when the grouping or the locale changes (or the first rows arrive), so data updates and
-   * filters do not move it.
-   * jsdom and SSR cannot measure text, so this estimates about 7.5px a character at the default
-   * font size. Returns true when the width changed.
-   */
-  private syncAutoGroupWidth(): boolean {
-    const cc = this.columnController;
-    const col = cc.getColumn(AUTO_GROUP_COL_ID);
-    if (!col || this.rowModel.getMode() !== 'clientSide') return false;
-    const nodes = this.rowModel.getAllNodes();
-    const groupCols = cc
-      .getActiveRowGroupColumnIds()
-      .map((id) => cc.getColumn(id))
-      .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-    const key = `${groupCols.map((c) => c.colId).join('\u0001')}\u0002${col.headerName}\u0002${nodes.length > 0}\u0002${this.options.locale ?? ''}`;
-    if (key === this.autoGroupSizedFor) return false;
-    this.autoGroupSizedFor = key;
-    const charPx = 7.5;
-    const indent = this.options.treeIndentPx ?? 22;
-    const showCount = this.options.treeShowChildCount !== false;
-    const digits = String(nodes.length).length;
-    // Toggle and its gap, cell padding; the count badge when shown
-    const chrome = 24 + 24 + (showCount ? 16 + digits * 8 : 0);
-    let widest = col.headerName.length * charPx + 48;
-    groupCols.forEach((group, level) => {
-      let longest = 0;
-      for (const node of nodes) {
-        const raw = getRawCellValue(node, group, this.api);
-        const len = groupKeyLabel(
-          group,
-          getCellSetKey(node, group, raw, this.api),
-          this.t,
-          this.options.locale,
-        ).length;
-        if (len > longest) longest = len;
-      }
-      widest = Math.max(widest, level * indent + longest * charPx + chrome);
-    });
-    return cc.setAutoGroupContentWidth(Math.min(400, Math.ceil(widest)));
-  }
-
-  /**
-   * The column that shows the hierarchy: in pivot mode its group column; with row grouping the
-   * automatic group column while it is in effect (`autoGroupColumn`); otherwise `treeColumnId`
-   * when it is displayed, or the first displayed data column (with row grouping, the first one
-   * that is not grouped).
-   */
-  private resolveTreeColumnId(): string | null {
-    if (!this.isHierarchyActive()) return null;
-    if (this.columnController.isPivotActive()) return PIVOT_GROUP_COL_ID;
-    if (this.columnController.isAutoGroupInEffect()) return AUTO_GROUP_COL_ID;
-    const displayed = this.columnController
-      .getDisplayedColumnsFlat()
-      .filter((c) => !isUtilityColumn(c));
-    if (this.options.treeColumnId) {
-      const explicit = displayed.find((c) => c.colId === this.options.treeColumnId);
-      if (explicit) return explicit.colId;
-    }
-    const groupIds = this.columnController.getActiveRowGroupColumnIds();
-    const first = displayed.find((c) => !groupIds.includes(c.colId)) ?? displayed[0];
-    return first?.colId ?? null;
-  }
-
-  private buildTreeConfig(): TreeBuildConfig<TData> | null {
-    if (!this.isHierarchyActive()) return null;
-    const treeColId = this.resolveTreeColumnId();
-    const treeColDef = treeColId ? this.columnController.getColumn(treeColId) : undefined;
-    let getPath: TreeBuildConfig<TData>['getPath'];
-    let fillGroupData: TreeBuildConfig<TData>['fillGroupData'];
-    let groupSort: TreeBuildConfig<TData>['groupSort'];
-    if (this.isTreeDataActive()) {
-      const getDataPath = this.options.getDataPath!;
-      getPath = (node) => getDataPath(node.data);
-    } else {
-      // Row grouping: one path segment per group column (its displayed text, `(Blank)` for
-      // empty values, as in set filters) plus the row id. Group row ids derive from the
-      // length-prefixed group keys, so they are unique and stay stable across data updates.
-      const groupCols = this.columnController
-        .getActiveRowGroupColumnIds()
-        .map((id) => this.columnController.getColumn(id))
-        .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-      const pivot = this.columnController.isPivotActive();
-      // Pivot mode without group columns: every row in one Total group
-      const totalKey = pivot && groupCols.length === 0 ? this.t('pivotTotal') : null;
-      getPath = (node) => {
-        const path: string[] = totalKey === null ? [] : [totalKey];
-        for (const col of groupCols) {
-          const raw = getRawCellValue(node, col, this.api);
-          path.push(getCellSetKey(node, col, raw, this.api));
-        }
-        path.push(node.id);
-        return path;
-      };
-      // Group rows carry their (and their ancestors') grouped values, so sorting by a grouped
-      // column orders the groups and a visible grouped column shows its value
-      fillGroupData = (data, level, descendants, groupData) => {
-        const first = descendants[0];
-        if (!first) return;
-        for (let i = 0; i <= level && i < groupCols.length; i++) {
-          const col = groupCols[i]!;
-          const raw = getRawCellValue(first, col, this.api);
-          groupData[col.colId] = raw;
-          if (col.field) setFieldValue(data, col.field, raw);
-        }
-        if (pivot) {
-          // The pivot group column's value: this level's key, which it sorts by
-          const col = groupCols[level];
-          const raw = col ? getRawCellValue(first, col, this.api) : undefined;
-          (data as Record<string, unknown>)[PIVOT_GROUP_COL_ID] = col
-            ? getCellSetKey(first, col, raw, this.api)
-            : totalKey;
-        }
-      };
-      // The column that shows the group keys sorts each level by its grouped column
-      if (treeColId === PIVOT_GROUP_COL_ID || treeColId === AUTO_GROUP_COL_ID) {
-        groupSort = {
-          colId: treeColId,
-          columnForLevel: (level) => (totalKey === null ? groupCols[level] : undefined),
-        };
-      }
-    }
-    const pivotActive = this.columnController.isPivotActive();
-    return {
-      getPath,
-      fillGroupData,
-      groupSort,
-      treeColDef: pivotActive ? undefined : treeColDef,
-      hideLeafRows: pivotActive,
-      resolveColumns: pivotActive ? (rows) => this.pivot.resolvePivotColumns(rows) : undefined,
-      groupDefaultExpanded: this.options.groupDefaultExpanded ?? 0,
-      expandAllMode: this.treeExpandAllMode,
-      expandedOverrides: this.treeExpandedOverrides,
-      filterCollapsedIds: this.treeFilterCollapsedIds,
-    };
   }
 
   private buildPinnedTopRenderRows(): PinnedRenderRow<TData>[] {
@@ -1854,7 +1584,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.externalFilterOn ||
       Boolean(this.options.pagination) ||
       Boolean(this.options.treeData) ||
-      this.isRowGroupingActive();
+      this.hierarchy.isRowGroupingActive();
     return blocked ? this.t('rowDragBlocked') : null;
   }
 
@@ -2029,19 +1759,19 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private recomputeAndRender(keepRows = false): void {
     if (this.destroyed) return;
     const columnsChanged = this.syncInferredColumns();
-    this.syncRowGroupState();
-    const groupWidthChanged = this.syncAutoGroupWidth();
+    this.hierarchy.syncRowGroupState();
+    const groupWidthChanged = this.hierarchy.syncAutoGroupWidth();
     this.applyExternalFilter();
     // Pivot rows and columns follow the filtered rows: those render from scratch
     let reuse = keepRows && !columnsChanged && !groupWidthChanged && !this.isPivotActive();
-    const aggBefore = reuse ? this.snapshotTreeAggregates() : null;
+    const aggBefore = reuse ? this.hierarchy.snapshotTreeAggregates() : null;
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
       this.filterModel,
       this.quickFilterText,
       this.sortModel,
       this.api,
-      this.buildTreeConfig(),
+      this.hierarchy.buildTreeConfig(),
     );
     if (this.hasPendingPageToApply()) {
       this.rowModel.setCurrentPage(this.pendingPage!);
@@ -2059,7 +1789,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     let cellChanges: Map<string, CellChangePatch> | undefined;
     if (reuse && aggBefore) {
       cellChanges = new Map();
-      this.addTreeAggregateChanges(cellChanges, aggBefore);
+      this.hierarchy.addTreeAggregateChanges(cellChanges, aggBefore);
     }
     this.renderer.renderAll(reuse ? 'data' : 'full', cellChanges);
     if (selectionPruned) this.emitSelectionChanged();
@@ -2232,10 +1962,10 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.recomputeAndRender();
       return;
     }
-    this.syncRowGroupState();
-    const aggBefore = cellChanges ? this.snapshotTreeAggregates() : null;
+    this.hierarchy.syncRowGroupState();
+    const aggBefore = cellChanges ? this.hierarchy.snapshotTreeAggregates() : null;
     // The first rows of a grouped grid size its automatic group column
-    this.pivot.columnsChanged = this.syncAutoGroupWidth();
+    this.pivot.columnsChanged = this.hierarchy.syncAutoGroupWidth();
     this.applyExternalFilter();
     this.rowModel.recompute(
       this.columnController.getAllColumns(),
@@ -2243,7 +1973,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.quickFilterText,
       this.sortModel,
       this.api,
-      this.buildTreeConfig(),
+      this.hierarchy.buildTreeConfig(),
     );
     const selectionPruned = this.syncSelectionAndExpansion();
     if (this.pivot.columnsChanged) {
@@ -2256,7 +1986,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.emitModelUpdated();
       return;
     }
-    if (cellChanges && aggBefore) this.addTreeAggregateChanges(cellChanges, aggBefore);
+    if (cellChanges && aggBefore) this.hierarchy.addTreeAggregateChanges(cellChanges, aggBefore);
     this.find.refresh('data');
     if (this.syncRowNumberWidth()) {
       // A digit more: the column widens, so everything moves
@@ -2280,7 +2010,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    */
   private recomputeExpansion(): void {
     if (this.destroyed) return;
-    const config = this.buildTreeConfig();
+    const config = this.hierarchy.buildTreeConfig();
     if (
       !config ||
       this.hasPendingPageToApply() ||
@@ -2298,50 +2028,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       this.renderer.renderDataUpdate(undefined, 'expand');
     }
     this.emitModelUpdated();
-  }
-
-  /**
-   * Tree data / row grouping: aggregated values of the displayed rows with children, by row
-   * and column.
-   * Group rows are rebuilt with the same ids when their descendants change, so a patch that
-   * only follows changed leaves would leave their aggregates stale.
-   */
-  private snapshotTreeAggregates(): Map<string, unknown[]> | null {
-    if (!this.isHierarchyActive()) return null;
-    const aggCols = this.columnController.getAllColumns().filter((c) => c.aggFunc);
-    if (aggCols.length === 0) return null;
-    const out = new Map<string, unknown[]>();
-    for (const node of this.rowModel.getDisplayedNodes()) {
-      if (!node.isGroupRow && !node.hasChildren) continue;
-      out.set(
-        node.id,
-        aggCols.map((c) => getRawCellValue(node, c, this.api)),
-      );
-    }
-    return out;
-  }
-
-  /** Marks the aggregate cells (and rows) whose values differ from the snapshot. */
-  private addTreeAggregateChanges(
-    cellChanges: Map<string, CellChangePatch>,
-    before: Map<string, unknown[]>,
-  ): void {
-    const aggCols = this.columnController.getAllColumns().filter((c) => c.aggFunc);
-    for (const node of this.rowModel.getDisplayedNodes()) {
-      if (!node.isGroupRow && !node.hasChildren) continue;
-      const prev = before.get(node.id);
-      let rowChanged = !prev;
-      aggCols.forEach((col, i) => {
-        const value = getRawCellValue(node, col, this.api);
-        if (prev && sameCellValue(prev[i], value)) return;
-        rowChanged = true;
-        const key = `${node.id}\u0001${col.colId}`;
-        if (!cellChanges.has(key)) cellChanges.set(key, {});
-      });
-      if (rowChanged && !cellChanges.has(`${node.id}\u0001`)) {
-        cellChanges.set(`${node.id}\u0001`, {});
-      }
-    }
   }
 
   private handleRowClick(node: RowNode<TData>, event: MouseEvent): void {
@@ -2410,8 +2096,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
    */
   private rowLinkColumnId(): string | undefined {
     if (!this.options.getRowHref) return undefined;
-    if (this.isHierarchyActive()) {
-      const treeColId = this.resolveTreeColumnId();
+    if (this.hierarchy.isHierarchyActive()) {
+      const treeColId = this.hierarchy.resolveTreeColumnId();
       if (treeColId !== AUTO_GROUP_COL_ID) return treeColId ?? undefined;
     }
     // The first column with text: not a picture (imageColumn) or buttons (actionsColumn)
@@ -2993,7 +2679,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           (partial.quickFilterText ?? '') !== prevQuickFilter
         ) {
           this.quickFilterText = partial.quickFilterText ?? '';
-          this.treeFilterCollapsedIds.clear();
+          this.hierarchy.clearFilterCollapsed();
           this.resetPage();
           structuralChange = true;
           if (this.rowModel.getMode() === 'serverSide') {
@@ -3005,24 +2691,22 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           ('treeData' in partial && Boolean(partial.treeData) !== Boolean(prev.treeData)) ||
           changed('groupDefaultExpanded')
         ) {
-          this.treeExpandedOverrides.clear();
-          this.treeExpandAllMode = null;
-          this.treeFilterCollapsedIds.clear();
+          this.hierarchy.resetExpansion();
           structuralChange = true;
         } else if (changed('getDataPath') || changed('treeColumnId')) {
-          if (this.isHierarchyActive()) {
+          if (this.hierarchy.isHierarchyActive()) {
             structuralChange = true;
           }
         }
         if (changed('treeColumnId') || changed('autoGroupColumn', shallowEqual)) {
-          this.syncAutoGroupConfig();
-          if (this.isRowGroupingActive()) structuralChange = true;
+          this.hierarchy.syncAutoGroupConfig();
+          if (this.hierarchy.isRowGroupingActive()) structuralChange = true;
         }
 
         // treeData, the row model type and groupHideGroupedColumns decide whether row grouping
         // applies and which columns it hides
-        if (this.syncRowGroupEnv()) structuralChange = true;
-        if (changed('groupHideGroupedColumns') && this.isRowGroupingActive()) {
+        if (this.hierarchy.syncRowGroupEnv()) structuralChange = true;
+        if (changed('groupHideGroupedColumns') && this.hierarchy.isRowGroupingActive()) {
           structuralChange = true;
         }
         if (this.isPivotActive() && (changed('pivotRowTotals') || changed('pivotMaxColumns'))) {
@@ -3145,7 +2829,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setQuickFilter: (text: string) => {
         if (text === this.quickFilterText) return;
         this.quickFilterText = text;
-        this.treeFilterCollapsedIds.clear();
+        this.hierarchy.clearFilterCollapsed();
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderToolbar();
@@ -3170,7 +2854,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         const next = normalizeFilters(model);
         if (sameEditValue(next, this.filterModel)) return;
         this.filterModel = next;
-        this.treeFilterCollapsedIds.clear();
+        this.hierarchy.clearFilterCollapsed();
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
@@ -3195,7 +2879,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           next[colId] = normalizeFilterModel(copyPlain(model));
         }
         this.filterModel = next;
-        this.treeFilterCollapsedIds.clear();
+        this.hierarchy.clearFilterCollapsed();
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderHeader();
@@ -3213,7 +2897,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
 
       onFilterChanged: () => {
         if (this.rowModel.getMode() === 'serverSide') return;
-        this.treeFilterCollapsedIds.clear();
+        this.hierarchy.clearFilterCollapsed();
         this.resetPage();
         this.recomputeAndRender(true);
         this.renderer.announce(
@@ -3242,7 +2926,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         if (!hadFilters) return;
         this.filterModel = {};
         this.quickFilterText = '';
-        this.treeFilterCollapsedIds.clear();
+        this.hierarchy.clearFilterCollapsed();
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
@@ -3634,7 +3318,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           if (Array.isArray(state.pivot.columns)) {
             this.columnController.setPivotColumns(state.pivot.columns);
           }
-          this.syncRowGroupEnv();
+          this.hierarchy.syncRowGroupEnv();
           pivotChanged =
             modeBefore !== this.options.pivotMode ||
             columnsBefore !== this.columnController.getPivotColumnIds().join('\u0001');
@@ -3706,7 +3390,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.sortModel = [];
         this.filterModel = {};
         this.quickFilterText = '';
-        this.treeFilterCollapsedIds.clear();
+        this.hierarchy.clearFilterCollapsed();
         this.resetPage();
         if (this.rowModel.getMode() === 'serverSide') {
           this.renderer.renderAll();
@@ -3746,8 +3430,8 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           );
           this.selectionController.setRetainMissing(true);
           this.options.rowModelType = 'serverSide';
-          const columnsChanged = this.syncRowGroupEnv();
-          this.syncRowGroupState();
+          const columnsChanged = this.hierarchy.syncRowGroupEnv();
+          this.hierarchy.syncRowGroupState();
           if (columnsChanged) this.renderer.renderAll();
           void this.serverSide.fetchServerSideRows();
         }
@@ -3800,60 +3484,41 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getExpandedRowIds: () => [...this.expandedRowIds],
 
       setTreeNodeExpanded: (rowId: string, expanded: boolean) => {
-        if (!this.isHierarchyActive()) return;
+        if (!this.hierarchy.isHierarchyActive()) return;
         const node = this.rowModel.getNodeById(rowId);
         if (!node?.hasChildren) return;
         if (Boolean(node.expanded) === expanded) return;
-        if (this.hasActiveFilter()) {
-          if (expanded) {
-            this.treeFilterCollapsedIds.delete(rowId);
-            this.treeExpandedOverrides.set(rowId, true);
-          } else {
-            this.treeFilterCollapsedIds.add(rowId);
-            this.treeExpandedOverrides.set(rowId, false);
-          }
-        } else {
-          this.treeExpandedOverrides.set(rowId, expanded);
-        }
+        this.hierarchy.setNodeExpanded(rowId, expanded, this.hasActiveFilter());
         this.recomputeExpansion();
         const updated = this.rowModel.getNodeById(rowId) ?? node;
-        const label = this.groupRowLabel(updated) || updated.id;
+        const label = this.hierarchy.groupRowLabel(updated) || updated.id;
         this.renderer.announce(this.t(expanded ? 'nodeExpanded' : 'nodeCollapsed', { label }));
         const payload = { api: this.api, node: updated, data: updated.data, expanded };
         this.emit('treeNodeToggled', payload);
-        this.emitTreeExpansionChanged('node', expanded, updated);
+        this.hierarchy.emitTreeExpansionChanged('node', expanded, updated);
       },
 
       toggleTreeNodeExpanded: (rowId: string) => {
-        if (!this.isHierarchyActive()) return;
+        if (!this.hierarchy.isHierarchyActive()) return;
         const node = this.rowModel.getNodeById(rowId);
         if (!node?.hasChildren) return;
         this.api.setTreeNodeExpanded(rowId, !node.expanded);
       },
 
       expandAllTreeNodes: () => {
-        if (!this.isHierarchyActive()) return;
-        this.treeExpandAllMode = 'all';
-        this.treeExpandedOverrides.clear();
-        this.treeFilterCollapsedIds.clear();
+        if (!this.hierarchy.isHierarchyActive()) return;
+        this.hierarchy.expandAll();
         this.recomputeExpansion();
         this.renderer.announce(this.t('expandedAll'));
-        this.emitTreeExpansionChanged('expandAll', true);
+        this.hierarchy.emitTreeExpansionChanged('expandAll', true);
       },
 
       collapseAllTreeNodes: () => {
-        if (!this.isHierarchyActive()) return;
-        this.treeExpandAllMode = 'none';
-        this.treeExpandedOverrides.clear();
-        this.treeFilterCollapsedIds.clear();
-        if (this.hasActiveFilter()) {
-          for (const id of this.rowModel.getExpandableTreeNodeIds()) {
-            this.treeFilterCollapsedIds.add(id);
-          }
-        }
+        if (!this.hierarchy.isHierarchyActive()) return;
+        this.hierarchy.collapseAll(this.hasActiveFilter());
         this.recomputeExpansion();
         this.renderer.announce(this.t('collapsedAll'));
-        this.emitTreeExpansionChanged('collapseAll', false);
+        this.hierarchy.emitTreeExpansionChanged('collapseAll', false);
       },
 
       getExpandedTreeNodeIds: () => this.rowModel.getExpandedTreeNodeIds(),
@@ -3861,7 +3526,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setRowGroupColumns: (colIds: string[]) => {
         if (!this.columnController.setRowGroupColumns(colIds)) return;
         if (this.rowModel.getMode() === 'serverSide') {
-          this.syncRowGroupState();
+          this.hierarchy.syncRowGroupState();
           this.renderer.renderAll();
         } else {
           this.recomputeAndRender();
@@ -3874,7 +3539,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       setPivotMode: (pivotMode: boolean) => {
         if (Boolean(this.options.pivotMode) === pivotMode) return;
         this.options.pivotMode = pivotMode;
-        this.syncRowGroupEnv();
+        this.hierarchy.syncRowGroupEnv();
         this.recomputeAndRender();
         this.pivot.emitPivotChanged();
         this.emitStateChanged();
