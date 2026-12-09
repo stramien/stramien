@@ -46,8 +46,7 @@ import { isUtilityColumn } from '../columns/utility-columns.js';
 import { resolveCellEditor } from '../editing/cell-editors.js';
 import { fillSeries } from '../editing/fill-series.js';
 import { sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
-import { buildCsvString, downloadBlob, downloadCsvFile } from '../export/csv-exporter.js';
-import { buildExcelFile, buildExcelFileCompressed, XLSX_MIME } from '../export/xlsx-exporter.js';
+import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
 import { aggregate, averageForFormatter, isNumericCell } from '../pipeline/aggregate.js';
 import {
@@ -71,7 +70,6 @@ import {
   type CellChangePatch,
   type CellFlashDirection,
   DomRenderer,
-  type ExportOutcome,
   type PinnedRenderRow,
   type RenderBodyMode,
 } from '../renderer/dom-renderer.js';
@@ -89,6 +87,8 @@ import {
   type ClipboardHost,
 } from './clipboard-controller.js';
 import { EditController, type EditHost } from './edit-controller.js';
+import { exportExcel, getDataAsExcel } from './excel-export.js';
+import { ExportController, type ExportHost } from './export-controller.js';
 import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
@@ -825,13 +825,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       onClearAllFilters: () => this.withSource('ui', () => this.api.clearAllFilters()),
       onExportCsv: () => {
         const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
-        return this.exportCsv(cfg);
+        return this.exporter.exportCsv(cfg);
       },
       onExportExcel: () => {
         const cfg =
           typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
         // A failure is already logged; the renderer announces it and handles the rejection
-        return this.exportExcel(cfg);
+        return exportExcel(this.exporter, cfg);
       },
       isExportOnlySelected: (kind) => {
         const cfg = kind === 'csv' ? this.options.csvExport : this.options.excelExport;
@@ -1053,79 +1053,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   /**
-   * The columns exports choose from, in on-screen order: all of them (hidden ones are left out
-   * unless asked for), or in pivot mode the pivot table's columns.
-   */
-  private getExportColumns(): ResolvedColDef<TData, unknown>[] {
-    return this.columnController.isPivotActive()
-      ? this.columnController.getDisplayedColumnsFlat()
-      : this.columnController.getAllColumnsInDisplayOrder();
-  }
-
-  /** Downloads the export rows as CSV; returns the file name and how many rows it holds. */
-  private exportCsv(params?: CsvExportParams): ExportOutcome | null {
-    if (typeof document === 'undefined' || typeof Blob === 'undefined') return null;
-    const name = params?.fileName ?? 'export.csv';
-    const fileName = name.endsWith('.csv') ? name : `${name}.csv`;
-    downloadCsvFile(this.api.getDataAsCsv(params), fileName);
-    return { rowCount: this.countExportRows(params?.onlySelected), fileName };
-  }
-
-  /**
-   * Builds the workbook of the export rows and downloads it. The rows are read at once; the
-   * deflating runs in the background and the promise settles when the download starts. A
-   * failure (a value getter that throws, a writer error) is logged and rejects the promise.
-   */
-  private exportExcel(params?: ExcelExportParams): Promise<ExportOutcome | null> {
-    if (typeof Blob === 'undefined') return Promise.resolve(null);
-    const name = params?.fileName ?? 'export.xlsx';
-    const fileName = /\.xlsx$/i.test(name) ? name : `${name}.xlsx`;
-    let rowCount = 0;
-    let building: Promise<Uint8Array>;
-    try {
-      rowCount = this.countExportRows(params?.onlySelected);
-      building = buildExcelFileCompressed(
-        this.getExportRows(),
-        this.getExportColumns(),
-        this.api,
-        params,
-      );
-    } catch (err) {
-      building = Promise.reject(err);
-    }
-    return building
-      .then((bytes) => {
-        downloadBlob(new Blob([bytes as BlobPart], { type: XLSX_MIME }), fileName);
-        return { rowCount, fileName };
-      })
-      .catch((err: unknown) => {
-        console.error('[stramien] Excel export failed.', err);
-        throw err;
-      });
-  }
-
-  /** How many rows an export writes, not counting the header. */
-  private countExportRows(onlySelected?: boolean): number {
-    const rows = this.getExportRows();
-    return onlySelected ? rows.filter((r) => r.selected).length : rows.length;
-  }
-
-  /**
-   * The rows CSV and Excel export write: with row grouping the data rows in group order,
-   * collapsed groups included, and no group rows (the grouped columns, exported even while
-   * hidden by grouping, carry the keys); with server-side rows the loaded ones.
-   */
-  private getExportRows(): RowNode<TData>[] {
-    if (this.rowModel.getMode() === 'serverSide') return this.rowModel.getDisplayedNodes();
-    // Pivot mode: the pivot table, every group row in order (the data rows are not in it)
-    if (this.columnController.isPivotActive()) return this.rowModel.getTreeOrderedNodes();
-    if (this.isRowGroupingActive()) {
-      return this.rowModel.getTreeOrderedNodes().filter((n) => !n.isGroupRow);
-    }
-    return this.rowModel.getSortedNodes();
-  }
-
-  /**
    * Rows grouped by the grid: group columns set, or pivot mode (which groups without them
    * too), with client-side rows and no tree data.
    */
@@ -1139,6 +1066,20 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
   private isPivotActive(): boolean {
     return this.pivot.isPivotActive();
+  }
+
+  // ---------------------------------------------------------------- Export
+
+  private readonly exporter = new ExportController<TData>(this.createExportHost());
+
+  private createExportHost(): ExportHost<TData> {
+    return {
+      getApi: () => this.api,
+      rows: () => this.rowModel,
+      columns: () => this.columnController,
+      isRowGroupingActive: () => this.isRowGroupingActive(),
+      downloadBlob: (blob, fileName) => downloadBlob(blob, fileName),
+    };
   }
 
   // ---------------------------------------------------------------- Pivot
@@ -3955,25 +3896,16 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.emitStateChanged();
       },
 
-      getDataAsCsv: (params?: CsvExportParams) =>
-        buildCsvString(this.getExportRows(), this.getExportColumns(), this.api, params),
+      getDataAsCsv: (params?: CsvExportParams) => this.exporter.getDataAsCsv(params),
 
       exportDataAsCsv: (params?: CsvExportParams) => {
-        this.exportCsv(params);
+        this.exporter.exportCsv(params);
       },
 
-      getDataAsExcel: (params?: ExcelExportParams) => {
-        const bytes = buildExcelFile(
-          this.getExportRows(),
-          this.getExportColumns(),
-          this.api,
-          params,
-        );
-        return new Blob([bytes as BlobPart], { type: XLSX_MIME });
-      },
+      getDataAsExcel: (params?: ExcelExportParams) => getDataAsExcel(this.exporter, params),
 
       exportDataAsExcel: (params?: ExcelExportParams) => {
-        return this.exportExcel(params).then(() => undefined);
+        return exportExcel(this.exporter, params).then(() => undefined);
       },
 
       setServerSideDatasource: (
