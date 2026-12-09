@@ -8,7 +8,6 @@ import type {
   GridEventSource,
   GridLayout,
   GridOptions,
-  GridPlugin,
   GridThemeMode,
   RowNode,
   SortModelItem,
@@ -35,19 +34,20 @@ import {
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
-import { type AppearanceApiKey, appearanceApi } from './api/appearance-api.js';
-import { type ColumnsApiKey, columnsApi } from './api/columns-api.js';
-import { type EditingApiKey, editingApi } from './api/editing-api.js';
-import { type ExpansionApiKey, expansionApi } from './api/expansion-api.js';
-import { type ExportApiKey, exportApi } from './api/export-api.js';
-import { type FindApiKey, findApi } from './api/find-api.js';
-import { type GroupingApiKey, groupingApi } from './api/grouping-api.js';
-import { type RowsApiKey, rowsApi } from './api/rows-api.js';
-import { type SelectionApiKey, selectionApi } from './api/selection-api.js';
-import { type ServerSideApiKey, serverSideApi } from './api/server-side-api.js';
-import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
-import { type StateApiKey, stateApi } from './api/state-api.js';
-import { type ViewApiKey, viewApi } from './api/view-api.js';
+import { appearanceApi } from './api/appearance-api.js';
+import { columnsApi } from './api/columns-api.js';
+import { editingApi } from './api/editing-api.js';
+import { expansionApi } from './api/expansion-api.js';
+import { exportApi } from './api/export-api.js';
+import { findApi } from './api/find-api.js';
+import { groupingApi } from './api/grouping-api.js';
+import { lifecycleApi } from './api/lifecycle-api.js';
+import { rowsApi } from './api/rows-api.js';
+import { selectionApi } from './api/selection-api.js';
+import { serverSideApi } from './api/server-side-api.js';
+import { sortFilterApi } from './api/sort-filter-api.js';
+import { stateApi } from './api/state-api.js';
+import { viewApi } from './api/view-api.js';
 import { markRowChanged } from './cell-diff.js';
 import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
 import {
@@ -76,7 +76,7 @@ import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { buildRendererCallbacks } from './renderer-callbacks.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
 import { type TransactionHost, TransactionQueue } from './transactions.js';
-import { applyOptionsUpdate, KNOWN_OPTION_KEYS } from './update-options.js';
+import { KNOWN_OPTION_KEYS } from './update-options.js';
 import {
   optionValidationEnabled,
   validateColumnIds,
@@ -216,8 +216,11 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   pinnedBottomRows: TData[] = [];
   /** @internal */
   destroyed = false;
-  /** Set when `destroy()` has finished: from then on API calls other than reads are no-ops. */
-  private apiClosed = false;
+  /**
+   * @internal Set when `destroy()` has finished: from then on API calls other than reads are
+   * no-ops.
+   */
+  apiClosed = false;
   private apiClosedWarned = false;
   /**
    * True until the constructor has fired `gridReady`. Events raised while the grid is being
@@ -225,8 +228,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    */
   private constructing = true;
   private heldEvents: (() => void)[] = [];
-  /** The `gridReady` payload once it is fired, for `api.on('gridReady')` added later. */
-  private readyPayload: GridEventMap<TData>['gridReady'] | null = null;
+  /** @internal The `gridReady` payload once it is fired, for `api.on('gridReady')` added later. */
+  readyPayload: GridEventMap<TData>['gridReady'] | null = null;
   /**
    * A restored page of client-side rows (`initialState` or `applyState`), applied after the
    * rows are next filtered and sorted. It waits while the grid has no rows, so a page restored
@@ -1056,7 +1059,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     }
   }
 
-  private stopRefreshTimers(): void {
+  /** @internal */
+  stopRefreshTimers(): void {
     for (const timer of this.refreshTimers) clearInterval(timer);
     this.refreshTimers = [];
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
@@ -1337,74 +1341,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   }
 
   private createApi(): GridApi<TData> {
-    // The members not built by an api builder yet. The Omit makes a member a builder also
-    // builds an excess-property error: in the spread below it would override the builder.
-    const rest: Omit<
-      GridApi<TData>,
-      | RowsApiKey
-      | SortFilterApiKey
-      | FindApiKey
-      | ViewApiKey
-      | ColumnsApiKey
-      | SelectionApiKey
-      | EditingApiKey
-      | StateApiKey
-      | ExportApiKey
-      | ServerSideApiKey
-      | ExpansionApiKey
-      | GroupingApiKey
-      | AppearanceApiKey
-    > = {
-      updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      registerPlugin: (plugin: GridPlugin<TData>) => this.plugins.registerPluginInternal(plugin),
-
-      on: (event, listener) => {
-        // gridReady fires once, inside createGrid: a listener added after that gets it on
-        // the next microtask (unless it is removed or the grid destroyed before then)
-        const ready = this.readyPayload;
-        if (event === 'gridReady' && ready) {
-          let active = true;
-          queueMicrotask(() => {
-            if (!active || this.destroyed) return;
-            try {
-              (listener as (payload: GridEventMap<TData>['gridReady']) => void)(ready);
-            } catch (err) {
-              console.error('[stramien] gridReady listener failed.', err);
-            }
-          });
-          return () => {
-            active = false;
-          };
-        }
-        const off = this.eventBus.on(event, listener);
-        if (event === 'rowsNearEnd') this.renderer.scheduleVisibleEndCheck();
-        return off;
-      },
-
-      destroy: () => {
-        if (this.destroyed) return;
-        this.destroyed = true;
-        this.plugins.destroyAll();
-        this.stopRefreshTimers();
-        this.transactions.clear();
-        this.serverSide.invalidateServerRequests();
-        this.eventBus.clear();
-        this.renderer.destroy();
-        // An api reference the app keeps must not hold the data set
-        this.options.rowData = [];
-        this.rowModel.clear();
-        this.pinnedTopRows = [];
-        this.pinnedBottomRows = [];
-        this.options.pinnedTopRowData = undefined;
-        this.options.pinnedBottomRowData = undefined;
-        this.find.destroy();
-        this.pivot.destroy();
-        this.undoRedoStack.clear();
-        this.apiClosed = true;
-      },
-    };
-    return this.guardApi({
+    // Typed as the whole api so that a member no builder builds does not compile
+    const api: GridApi<TData> = {
       ...rowsApi(this),
       ...sortFilterApi(this),
       ...findApi(this),
@@ -1418,8 +1356,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...expansionApi(this),
       ...groupingApi(this),
       ...appearanceApi(this),
-      ...rest,
-    });
+      ...lifecycleApi(this),
+    };
+    return this.guardApi(api);
   }
 
   /**

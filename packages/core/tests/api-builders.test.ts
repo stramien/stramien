@@ -6,6 +6,7 @@ import { EXPANSION_API_KEYS, expansionApi } from '../src/core/api/expansion-api.
 import { EXPORT_API_KEYS, exportApi } from '../src/core/api/export-api.js';
 import { FIND_API_KEYS, findApi } from '../src/core/api/find-api.js';
 import { GROUPING_API_KEYS, groupingApi } from '../src/core/api/grouping-api.js';
+import { LIFECYCLE_API_KEYS, lifecycleApi } from '../src/core/api/lifecycle-api.js';
 import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
 import { SELECTION_API_KEYS, selectionApi } from '../src/core/api/selection-api.js';
 import { SERVER_SIDE_API_KEYS, serverSideApi } from '../src/core/api/server-side-api.js';
@@ -63,6 +64,7 @@ const BUILDERS: Record<string, Builder> = {
   expansionApi: { keys: EXPANSION_API_KEYS, build: expansionApi },
   groupingApi: { keys: GROUPING_API_KEYS, build: groupingApi },
   appearanceApi: { keys: APPEARANCE_API_KEYS, build: appearanceApi },
+  lifecycleApi: { keys: LIFECYCLE_API_KEYS, build: lifecycleApi },
 };
 
 describe('api builders', () => {

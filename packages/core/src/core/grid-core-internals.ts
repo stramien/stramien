@@ -68,7 +68,11 @@ export interface GridCoreInternals<TData> {
   /** Master rows whose detail panel is open. */
   readonly expandedRowIds: Set<string>;
   /** Set when `destroy()` starts. */
-  readonly destroyed: boolean;
+  destroyed: boolean;
+  /** Set when `destroy()` has finished: from then on API calls other than reads are no-ops. */
+  apiClosed: boolean;
+  /** The `gridReady` payload once it is fired, for `api.on('gridReady')` added later. */
+  readonly readyPayload: GridEventMap<TData>['gridReady'] | null;
   /**
    * A restored page of client-side rows (`initialState` or `applyState`), applied after the
    * rows are next filtered and sorted; changing the page or the filters drops it.
@@ -113,6 +117,8 @@ export interface GridCoreInternals<TData> {
   /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
   isPivotActive(): boolean;
   applyAppearance(): void;
+  /** Stops the `ColDef.refreshInterval` timers. */
+  stopRefreshTimers(): void;
   /** Whether a column filter, the quick filter or the external filter is in effect. */
   hasActiveFilter(): boolean;
   /**
