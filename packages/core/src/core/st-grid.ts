@@ -1,5 +1,4 @@
 import type {
-  AggFunc,
   ColumnDefItem,
   ColumnInsights,
   FilterModel,
@@ -42,6 +41,7 @@ import { type EditingApiKey, editingApi } from './api/editing-api.js';
 import { type ExpansionApiKey, expansionApi } from './api/expansion-api.js';
 import { type ExportApiKey, exportApi } from './api/export-api.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
+import { type GroupingApiKey, groupingApi } from './api/grouping-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SelectionApiKey, selectionApi } from './api/selection-api.js';
 import { type ServerSideApiKey, serverSideApi } from './api/server-side-api.js';
@@ -1352,55 +1352,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       | ExportApiKey
       | ServerSideApiKey
       | ExpansionApiKey
+      | GroupingApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      setRowGroupColumns: (colIds: string[]) => {
-        if (!this.columnController.setRowGroupColumns(colIds)) return;
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.hierarchy.syncRowGroupState();
-          this.renderer.renderAll();
-        } else {
-          this.recomputeAndRender();
-        }
-        this.emitStateChanged();
-      },
-
-      getRowGroupColumns: () => this.columnController.getRowGroupColumnIds(),
-
-      setPivotMode: (pivotMode: boolean) => {
-        if (Boolean(this.options.pivotMode) === pivotMode) return;
-        this.options.pivotMode = pivotMode;
-        this.hierarchy.syncRowGroupEnv();
-        this.recomputeAndRender();
-        this.pivot.emitPivotChanged();
-        this.emitStateChanged();
-      },
-
-      isPivotMode: () => Boolean(this.options.pivotMode),
-
-      setPivotColumns: (colIds: string[]) => {
-        if (!this.columnController.setPivotColumns(colIds)) return;
-        if (this.columnController.isPivotActive()) this.recomputeAndRender();
-        this.pivot.emitPivotChanged();
-        this.emitStateChanged();
-      },
-
-      getPivotColumns: () => this.columnController.getPivotColumnIds(),
-
-      setColumnAggFunc: (colId: string, aggFunc: AggFunc<TData> | null) => {
-        if (!this.columnController.setColumnAggFunc(colId, aggFunc)) return;
-        if (this.rowModel.getMode() === 'serverSide') this.renderer.renderAll();
-        else this.recomputeAndRender();
-        this.emitStateChanged();
-      },
-
-      getValueColumns: () => this.columnController.getValueColumnIds(),
-
-      getPivotResultColumns: () =>
-        this.columnController.isPivotActive()
-          ? [...this.columnController.getPivotGeneratedColumns()]
-          : [],
 
       setPinnedTopRowData: (rows: TData[]) => {
         this.pinnedTopRows = [...rows];
@@ -1516,6 +1470,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...exportApi(this),
       ...serverSideApi(this),
       ...expansionApi(this),
+      ...groupingApi(this),
       ...rest,
     });
   }

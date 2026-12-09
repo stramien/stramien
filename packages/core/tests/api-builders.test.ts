@@ -4,6 +4,7 @@ import { EDITING_API_KEYS, editingApi } from '../src/core/api/editing-api.js';
 import { EXPANSION_API_KEYS, expansionApi } from '../src/core/api/expansion-api.js';
 import { EXPORT_API_KEYS, exportApi } from '../src/core/api/export-api.js';
 import { FIND_API_KEYS, findApi } from '../src/core/api/find-api.js';
+import { GROUPING_API_KEYS, groupingApi } from '../src/core/api/grouping-api.js';
 import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
 import { SELECTION_API_KEYS, selectionApi } from '../src/core/api/selection-api.js';
 import { SERVER_SIDE_API_KEYS, serverSideApi } from '../src/core/api/server-side-api.js';
@@ -59,6 +60,7 @@ const BUILDERS: Record<string, Builder> = {
   exportApi: { keys: EXPORT_API_KEYS, build: exportApi },
   serverSideApi: { keys: SERVER_SIDE_API_KEYS, build: serverSideApi },
   expansionApi: { keys: EXPANSION_API_KEYS, build: expansionApi },
+  groupingApi: { keys: GROUPING_API_KEYS, build: groupingApi },
 };
 
 describe('api builders', () => {
