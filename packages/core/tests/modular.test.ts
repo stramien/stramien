@@ -33,6 +33,7 @@ import {
   type GridApi,
   type GridOptions,
   groupBarModule,
+  inferColumnsModule,
   masterDetailModule,
   paginationModule,
   pivotModule,
@@ -2172,6 +2173,95 @@ describe('cellEditing module', () => {
   it('with it, the editing options do not warn', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mount({ ...editable(), singleClickEdit: true }, [cellEditingModule]);
+    expect(warningsOf(warn)).toEqual([]);
+  });
+});
+
+// T09c: column inference is an opt-in module.
+describe('inferColumns module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  /** Rows with a number array (a sparkline when inferred), and no columnDefs. */
+  const inferred = (): Partial<GridOptions<Row>> => ({
+    columnDefs: undefined,
+    rowData: [
+      { id: 1, name: 'Grace', score: 30, trend: [1, 2, 3] },
+      { id: 2, name: 'Ada', score: 10, trend: [3, 2, 1] },
+    ] as (Row & { trend: number[] })[],
+  });
+  const headerIds = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLElement>('.st-header-cell[data-st-col-id]')].map(
+      (cell) => cell.dataset.stColId,
+    );
+  const inferenceWarnings = (warn: ReturnType<typeof vi.spyOn>) =>
+    warningsOf(warn).filter((m) => m.includes('"inferColumns" module'));
+
+  it('works alone: picks the columns from the data, and again when a transaction adds fields', () => {
+    const { api, el } = mount(inferred(), [inferColumnsModule]);
+    expect(headerIds(el)).toEqual(['id', 'name', 'score', 'trend']);
+    expect(bodyCell(el, 0, 'trend').querySelector('.st-sparkline-svg')).not.toBeNull();
+    expect(bodyCell(el, 1, 'name').textContent).toBe('Ada');
+    // A new field in the data: the data update renders everything again with the new column
+    api.applyTransaction({ add: [{ id: 3, name: 'Linus', score: 20, team: 'A' } as Row] });
+    expect(headerIds(el)).toEqual(['id', 'name', 'score', 'trend', 'team']);
+    expect(api.getTotalRowCount()).toBe(3);
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(inferColumnsModule);
+  });
+
+  it('without it, a grid without columnDefs shows no columns and warns once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount(inferred());
+    expect(headerIds(el)).toEqual([]);
+    expect(el.querySelector('.st-body-viewport .st-cell')).toBeNull();
+    // The rows are still there
+    expect(api.getTotalRowCount()).toBe(2);
+    api.applyTransaction({ add: [{ id: 3, name: 'Linus', score: 20, team: 'A' } as Row] });
+    api.updateOptions({ defaultColDef: { width: 120 } });
+    api.resetState();
+    expect(headerIds(el)).toEqual([]);
+    expect(api.getTotalRowCount()).toBe(3);
+    expect(inferenceWarnings(warn)).toEqual([
+      '[stramien] columnDefs is not set: picking the columns from the data needs the "inferColumns" module, which this grid was created without: pass it to createGridCore in the modules list, or set columnDefs. The grid shows no columns.',
+    ]);
+    // columnDefs set later: the columns show
+    api.updateOptions({ columnDefs: [{ field: 'name' }] });
+    expect(headerIds(el)).toEqual(['name']);
+    expect(inferenceWarnings(warn)).toHaveLength(1);
+  });
+
+  it('without it, columnDefs removed later leave no columns at the next recompute, and warn once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount();
+    const withModule = mount({}, [inferColumnsModule]);
+    for (const grid of [{ api, el }, withModule]) {
+      expect(headerIds(grid.el)).toEqual(['name', 'score']);
+      grid.api.updateOptions({ columnDefs: undefined });
+      // The next recompute (here a sort) picks the columns again
+      grid.api.setSortModel([{ colId: 'score', sort: 'asc' }]);
+    }
+    expect(headerIds(el)).toEqual([]);
+    expect(api.getTotalRowCount()).toBe(3);
+    api.updateOptions({ defaultColDef: { width: 120 } });
+    api.resetState();
+    expect(headerIds(el)).toEqual([]);
+    expect(inferenceWarnings(warn)).toHaveLength(1);
+    // With the module they are picked from the data
+    expect(headerIds(withModule.el)).toEqual(['id', 'name', 'score']);
+  });
+
+  it('without it, a grid with columnDefs does not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { el } = mount();
+    expect(headerIds(el)).toEqual(['name', 'score']);
+    expect(inferenceWarnings(warn)).toEqual([]);
+  });
+
+  it('with it, a grid without columnDefs does not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount(inferred(), [inferColumnsModule]);
     expect(warningsOf(warn)).toEqual([]);
   });
 });

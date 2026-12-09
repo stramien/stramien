@@ -14,7 +14,6 @@ import type {
 } from '../api/types.js';
 import { spanCoverage } from '../columns/col-span.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
-import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
@@ -61,12 +60,18 @@ import { EditController, type EditHost } from './edit-controller.js';
 import { ExportController, type ExportHost } from './export-controller.js';
 import type { FindPort } from './find-port.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
-import { type AfterRecomputeStage, type GridModule, ModuleRegistry } from './grid-module.js';
+import {
+  type AfterRecomputeStage,
+  type ColumnInferencePort,
+  type GridModule,
+  ModuleRegistry,
+} from './grid-module.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
 import {
   dropMissingOptions,
   fillMissingFeatures,
   type ModuleMethodName,
+  missingColumnInference,
   missingColumnOptionModule,
   missingOptionModule,
   missingOptionValueModule,
@@ -136,10 +141,14 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
   options: GridOptions<TData>;
   /** @internal */
   readonly eventBus = new EventBus<GridEventMap<TData>>();
-  /** Columns picked from the data (no `columnDefs`), with their signature. */
   /** @internal `layout`, or the user's choice from `layoutToggle`. */
   layout: GridLayout = 'table';
-  private inferredColumns: { signature: string; defs: ColumnDefItem<TData>[] } | null = null;
+  /**
+   * Columns picked from the data (no `columnDefs`): the column inference module
+   * (features/infer-columns.ts) gives them. Without it, such a grid shows no columns and warns
+   * once (see missingColumnInference). Set once the modules' core halves are set up.
+   */
+  private readonly columnInference: ColumnInferencePort<TData>;
   /** @internal Built-in text, with the `localeText` overrides. */
   readonly t: Translate = createTranslator(() => this.options.localeText);
   /** @internal */
@@ -308,6 +317,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     this.cellRange = this.modules.cellRange();
     this.find = this.modules.find();
     this.serverSide = this.modules.serverSide();
+    this.columnInference = this.modules.columnInference() ?? missingColumnInference<TData>();
     this.afterRecomputeStages = this.modules.afterRecomputeStages();
     this.api = this.createApi();
 
@@ -817,26 +827,15 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
 
   /**
    * The column definitions in use: `columnDefs`, or columns picked from the data when it is
-   * left out. Inferred columns keep their objects while the data has the same fields and
-   * types, so the user's widths and order stay.
+   * left out (see ColumnInferencePort; without the column inference module, no columns).
    * @internal
    */
   resolveColumnDefs(): ColumnDefItem<TData>[] {
     if (this.options.columnDefs !== undefined) {
-      this.inferredColumns = null;
+      this.columnInference.reset();
       return this.options.columnDefs;
     }
-    // Only a sample is looked at: no need to map every row on each recompute
-    const nodes = this.rowModel.getAllNodes();
-    const sample =
-      nodes.length > 0
-        ? nodes.slice(0, 100).map((n) => n.data)
-        : (this.options.rowData ?? []).slice(0, 100);
-    const defs = inferColumnDefs<TData>(sample);
-    const signature = inferredColumnsSignature(defs as ColumnDefItem<unknown>[]);
-    if (this.inferredColumns?.signature === signature) return this.inferredColumns.defs;
-    this.inferredColumns = { signature, defs };
-    return defs;
+    return this.columnInference.resolve();
   }
 
   /**
@@ -846,9 +845,10 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
    */
   syncInferredColumns(): boolean {
     if (this.options.columnDefs !== undefined) return false;
-    const before = this.inferredColumns?.signature;
+    const before = this.columnInference.current;
     const defs = this.resolveColumnDefs();
-    if (this.inferredColumns?.signature === before) return false;
+    // The same fields and types give the same definitions (see ColumnInferencePort.resolve)
+    if (defs === before) return false;
     this.columnController.setRowNumbers(this.options.rowNumbers);
     this.columnController.setColumnDefs(
       defs,

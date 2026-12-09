@@ -1,5 +1,5 @@
-import type { ColDef, GridApi, GridLayout } from '../api/types.js';
-import type { OptionKey } from './grid-module.js';
+import type { ColDef, ColumnDefItem, GridApi, GridLayout } from '../api/types.js';
+import type { ColumnInferencePort, OptionKey } from './grid-module.js';
 import { optionValidationEnabled } from './validate-options.js';
 
 /**
@@ -293,4 +293,33 @@ export function restoredLayout(
   if (layout === undefined || id === undefined) return layout;
   if (layout !== 'table') warnMissingState(source, 'layout', id, warned);
   return undefined;
+}
+
+/**
+ * The column inference of a grid without the column inference module (`inferColumns`): a grid
+ * without `columnDefs` shows no columns, and warns once in development. `resolve` returns the
+ * same empty array each time, so only a change to or from `columnDefs` changes the columns.
+ */
+export function missingColumnInference<TData>(): ColumnInferencePort<TData> {
+  const none: ColumnDefItem<TData>[] = [];
+  let current: ColumnDefItem<TData>[] | null = null;
+  let warned = false;
+  return {
+    get current() {
+      return current;
+    },
+    resolve() {
+      if (!warned && optionValidationEnabled()) {
+        warned = true;
+        console.warn(
+          '[stramien] columnDefs is not set: picking the columns from the data needs the "inferColumns" module, which this grid was created without: pass it to createGridCore in the modules list, or set columnDefs. The grid shows no columns.',
+        );
+      }
+      current = none;
+      return none;
+    },
+    reset() {
+      current = null;
+    },
+  };
 }

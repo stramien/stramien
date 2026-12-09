@@ -101,6 +101,7 @@ export const OPT_IN_MARKERS = {
   'st-floating-summary-clear': 'floatingFiltersModule',
   'st-filter-scrim': 'filterPanelModule',
   'st-large-editor-footer': 'cellEditingModule',
+  'st-sparkline': 'inferColumnsModule',
 };
 
 /**

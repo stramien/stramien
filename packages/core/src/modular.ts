@@ -219,6 +219,7 @@ export {
 } from './features/filter-ui.js';
 export { findModule } from './features/find.js';
 export { groupBarModule } from './features/group-bar.js';
+export { inferColumnsModule } from './features/infer-columns.js';
 export { masterDetailModule } from './features/master-detail.js';
 export { paginationModule } from './features/pagination.js';
 export { pivotModule } from './features/pivot.js';

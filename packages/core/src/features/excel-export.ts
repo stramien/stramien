@@ -101,8 +101,12 @@ export function excelExportApi<TData>(
   };
 }
 
-/** What the module's core half gives: the core's hooks and what its renderer half reads. */
-interface ExcelExportCore extends CoreFeature<unknown> {
+/**
+ * What the module's core half gives: the core's hooks and what its renderer half reads. Written
+ * once for every row type, like the module (see AnyRowGridModule).
+ */
+// biome-ignore lint/suspicious/noExplicitAny: shared by grids of any row type
+interface ExcelExportCore extends CoreFeature<any> {
   api: Pick<GridApi<unknown>, ExcelExportApiKey>;
   /** `excelExport` is set: the toolbar button and the default context menu item show. */
   isEnabled(): boolean;

@@ -769,3 +769,53 @@ describe('cell editor hook', () => {
     expect(log).toEqual(['editor:destroy', 'editor:suspend']);
   });
 });
+
+describe('column inference hook', () => {
+  /** An inference that records its calls in `log` and picks `defs`. */
+  const inference = (name: string, log: string[] = [], defs = [{ field: 'name' as const }]) => {
+    let current: typeof defs | null = null;
+    return {
+      name,
+      get current() {
+        return current;
+      },
+      resolve() {
+        log.push(`${name}:resolve`);
+        current = defs;
+        return defs;
+      },
+      reset() {
+        log.push(`${name}:reset`);
+        current = null;
+      },
+    };
+  };
+
+  it("is the first module's, or null without one", () => {
+    const first = inference('first');
+    const registry = new ModuleRegistry<Row>([
+      { id: 'plain' },
+      { id: 'a', core: () => ({ columnInference: first }) },
+      { id: 'b', core: () => ({ columnInference: inference('second') }) },
+    ]);
+    registry.setupCore(coreHost);
+    expect(registry.columnInference()).toBe(first);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupCore(coreHost);
+    expect(none.columnInference()).toBeNull();
+  });
+
+  it('the grid takes its columns from it without columnDefs, and resets it with them', () => {
+    const log: string[] = [];
+    const grid = new GridCore<Row>(host(), { ...options(), columnDefs: undefined }, [
+      { id: 'infer', core: () => ({ columnInference: inference('infer', log) }) },
+    ]);
+    expect(log[0]).toBe('infer:resolve');
+    expect(grid.columnController.getAllColumns().map((c) => c.colId)).toEqual(['name']);
+    log.length = 0;
+    grid.api.updateOptions({ columnDefs: [{ field: 'id' }] });
+    expect(log).toEqual(['infer:reset']);
+    expect(grid.columnController.getAllColumns().map((c) => c.colId)).toEqual(['id']);
+    grid.api.destroy();
+  });
+});

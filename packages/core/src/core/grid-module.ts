@@ -1,5 +1,6 @@
 import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
 import type {
+  ColumnDefItem,
   ContextMenuBuiltInItem,
   GridApi,
   GridOptions,
@@ -103,7 +104,8 @@ export interface ContextMenuBuiltIn {
  * The pagination module's pager reads the page from `rowModel` and its page sizes from
  * `options`, and turns the page through `api`. The filter panel module counts the rows of each
  * checkbox value with the app's external filter (`getExternalFilter`), the `filterModel` and
- * the `quickFilterText`.
+ * the `quickFilterText`. The column inference module samples the rows (`rowModel`, else the
+ * `options`' `rowData`).
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -200,6 +202,23 @@ export interface AfterRecomputeStage {
   settleDirty(): void;
 }
 
+/**
+ * Columns picked from the data for a grid without `columnDefs` (the column inference module).
+ * The core applies them (GridCore.resolveColumnDefs and syncInferredColumns); without a
+ * module that gives this, such a grid shows no columns.
+ */
+export interface ColumnInferencePort<TData> {
+  /**
+   * The column definitions picked from the current data. While the data has the same fields
+   * and types, the same array as `current`, so the user's widths and order stay.
+   */
+  resolve(): ColumnDefItem<TData>[];
+  /** What `resolve` returned last (null before the first call and after a reset). */
+  readonly current: ColumnDefItem<TData>[] | null;
+  /** The grid has `columnDefs`: the next `resolve` picks the columns afresh. */
+  reset(): void;
+}
+
 /** The stages of the client-side row pipeline a module's core half adds. */
 export interface CorePipelineStages<TData> {
   /** Generates pivot mode's columns during the tree build (see ResolveColumnsStage). */
@@ -212,8 +231,8 @@ export interface CorePipelineStages<TData> {
  * What a module's core half gives the grid core.
  *
  * Wired so far: api methods, the `resolveColumns` and `afterRecompute` pipeline stages, the
- * selected block of cells, find, the server-side rows, default context menu items and
- * `destroy`. Other hook kinds
+ * selected block of cells, find, the server-side rows, the column inference, default context
+ * menu items and `destroy`. Other hook kinds
  * are each added here by the first step that moves a feature needing them, together with the
  * code that runs them, so no field exists that the core would silently ignore.
  */
@@ -246,6 +265,12 @@ export interface CoreFeature<TData> {
    * GridCore.serverSide). The first module's rows are the grid's.
    */
   serverSide?: ServerSidePort;
+  /**
+   * The columns of a grid without `columnDefs`, picked from the data (`inferColumns`), which
+   * the core's column definitions, recompute, `updateOptions` and `resetState` read (see
+   * GridCore.resolveColumnDefs). The first module's inference is the grid's.
+   */
+  columnInference?: ColumnInferencePort<TData>;
   /**
    * Built-in items this module adds to the context menu's default items, after the core's own
    * (read each time the menu opens). The renderer half renders them (see
@@ -815,6 +840,14 @@ export class ModuleRegistry<TData> {
   serverSide(): ServerSidePort | null {
     for (const { feature } of this.coreFeatures) {
       if (feature.serverSide) return feature.serverSide;
+    }
+    return null;
+  }
+
+  /** The first module's column inference, or null without one (see GridCore.resolveColumnDefs). */
+  columnInference(): ColumnInferencePort<TData> | null {
+    for (const { feature } of this.coreFeatures) {
+      if (feature.columnInference) return feature.columnInference;
     }
     return null;
   }
