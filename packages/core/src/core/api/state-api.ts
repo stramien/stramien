@@ -45,6 +45,29 @@ export type StateApiHost<TData> = Pick<
   | 'emitStateChanged'
 >;
 
+/**
+ * What the rendered cells take from the columns and the layout: their order, widths, pinning,
+ * visibility and aggregation, the row group and pivot columns, and the layout. applyState
+ * keeps the rendered rows only while this stays the same.
+ */
+function renderedColumnsKey<TData>(host: StateApiHost<TData>): string {
+  return JSON.stringify([
+    host.layout,
+    Boolean(host.options.pivotMode),
+    host.columnController.getRowGroupColumnIds(),
+    host.columnController.getPivotColumnIds(),
+    host.columnController
+      .getAllColumns()
+      .map((c) => [
+        c.colId,
+        c.width,
+        c.pinned,
+        c.hide,
+        typeof c.aggFunc === 'function' ? 'fn' : (c.aggFunc ?? null),
+      ]),
+  ]);
+}
+
 export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>, StateApiKey> {
   return {
     getLayout: () => host.layout,
@@ -78,6 +101,7 @@ export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>,
     applyState: (restored: PartialGridState) => {
       // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
       const state = normalizeStateWithWarning(restored, host.stateWarnings);
+      const columnsBefore = renderedColumnsKey(host);
       if (state.layout) host.layout = state.layout;
       if (state.columns) {
         host.columnController.applyColumnState(state.columns);
@@ -134,7 +158,8 @@ export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>,
         host.renderer.renderAll();
         void host.serverSide.fetchServerSideRows();
       } else {
-        host.recomputeAndRender();
+        // Only the sort, filters or page changed: rows that stay displayed keep their DOM
+        host.recomputeAndRender(!pivotChanged && renderedColumnsKey(host) === columnsBefore);
       }
       host.validateModelColumnIds(
         'applyState',

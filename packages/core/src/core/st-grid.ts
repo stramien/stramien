@@ -776,7 +776,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     if (!node || fromIndex === toIndex) return;
     if (this.options.rowDragManaged) {
       if (this.rowDragBlockedReason()) return;
-      if (this.rowModel.moveRow(rowId, toIndex)) this.recomputeAndRender();
+      // The rows and columns stay: every row keeps its DOM and is only re-indexed
+      if (this.rowModel.moveRow(rowId, toIndex)) this.recomputeAndRender(true);
     }
     this.renderer.announce(
       this.t('rowMoved', {
@@ -938,9 +939,10 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   }
 
   /**
-   * Recomputes the rows and renders everything again. `keepRows` (sort and filter changes):
-   * rows that stay displayed keep their DOM and mounted cell renderers and are only
-   * re-indexed, unless the columns change on the way (see runPipeline).
+   * Recomputes the rows and renders everything again. `keepRows` (sort and filter changes,
+   * a managed row drag, applyState without column changes): rows that stay displayed keep
+   * their DOM and mounted cell renderers and are only re-indexed, unless the columns change
+   * on the way (see runPipeline).
    * @internal
    */
   recomputeAndRender(keepRows = false): void {

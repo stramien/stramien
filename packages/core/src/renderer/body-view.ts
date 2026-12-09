@@ -132,6 +132,7 @@ export interface BodyViewDeps<TData>
     | 'mountedHandleMap'
     | 'createBodyCell'
     | 'patchSingleCellElement'
+    | 'trackMountedHandle'
     | 'syncRowNumberCell'
     | 'applyRowSpans'
     | 'destroyMountedComponents'
@@ -334,12 +335,7 @@ export class BodyView<TData> {
     const handleKey = `${entry.rowId}\u0001${col.colId}`;
     this.bodyCells.patchSingleCellElement(cellEl, entry.node, col, handleKey, flash);
     entry.heightDirty = true;
-    if (
-      this.bodyCells.mountedHandleMap.has(handleKey) &&
-      !entry.cellHandleKeys.includes(handleKey)
-    ) {
-      entry.cellHandleKeys.push(handleKey);
-    }
+    this.bodyCells.trackMountedHandle(entry, handleKey);
     return true;
   }
 
@@ -989,9 +985,6 @@ export class BodyView<TData> {
           patch?.flash,
         );
         cellElsByColId.set(col.colId, cellEl);
-        if (this.bodyCells.mountedHandleMap.has(handleKey)) {
-          cellHandleKeys.push(handleKey);
-        }
         rowEl.appendChild(cellEl);
       });
       if (win) {

@@ -56,6 +56,11 @@ export interface BodyCellRow<TData> {
   /** The row's index in the displayed rows. */
   readonly rowIdx: number;
   readonly cellElsByColId: Map<string, HTMLDivElement>;
+  /**
+   * Handle keys of the framework components mounted in the row's cells, so evicting the row
+   * destroys them (see `BodyCells.trackMountedHandle`).
+   */
+  readonly cellHandleKeys: string[];
   /** Whether a cell of the row spans columns (`colSpan`), so spans must be undone. */
   hasSpans?: boolean;
 }
@@ -231,8 +236,20 @@ export class BodyCells<TData> {
       this.deps.editor().activateEditableCell(entry.rowId, col.colId, e.target);
     });
 
-    this.populateBodyCellContent(cell, node, col, `${node.id}\u0001${col.colId}`);
+    const handleKey = `${node.id}\u0001${col.colId}`;
+    this.populateBodyCellContent(cell, node, col, handleKey);
+    this.trackMountedHandle(entry, handleKey);
     return cell;
+  }
+
+  /**
+   * Registers the framework component mounted for a cell, if any, with the cell's row, so
+   * evicting the row destroys it.
+   */
+  trackMountedHandle(entry: Pick<BodyCellRow<TData>, 'cellHandleKeys'>, handleKey: string): void {
+    if (this.mountedHandleMap.has(handleKey) && !entry.cellHandleKeys.includes(handleKey)) {
+      entry.cellHandleKeys.push(handleKey);
+    }
   }
 
   populateBodyCellContent(

@@ -188,4 +188,32 @@ describe('column virtualization', () => {
     api.autoSizeAllColumns();
     expect(renderedCols().length).toBeLessThan(COLS);
   });
+
+  it('destroys a component mounted in a cell that scrolled in when its row leaves', () => {
+    const FW = { fw: true };
+    const live = new Set<string>();
+    const { api, scrollTo } = setup(
+      {
+        componentMountAdapter: {
+          canMount: (r) => r === FW,
+          mount: (_el, _r, p) => {
+            const key = `${p.node.id}:${p.colDef.field}`;
+            live.add(key);
+            return { destroy: () => live.delete(key) };
+          },
+        },
+      },
+      { cellRenderer: FW as never },
+    );
+    expect(live.has('r0:c15')).toBe(false);
+    scrollTo(1500);
+    expect(live.has('r0:c15')).toBe(true);
+
+    // r0 leaves the rendered rows: every component of its cells goes with it
+    api.setQuickFilter('1:');
+    expect([...live].filter((k) => k.startsWith('r0:'))).toEqual([]);
+    expect(live.has('r1:c15')).toBe(true);
+    api.destroy();
+    expect(live.size).toBe(0);
+  });
 });

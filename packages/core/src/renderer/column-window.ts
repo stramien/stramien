@@ -292,12 +292,9 @@ export class ColumnWindowController<TData, TRow extends ColumnWindowRow = Column
     const cells = desired.map((col, i) => {
       const existing = entry.cellElsByColId.get(col.colId);
       if (existing) return existing;
+      // createBodyCell registers a component it mounts with the row
       const cell = this.deps.createBodyCell(entry, col, centerOffset + start + i);
       entry.cellElsByColId.set(col.colId, cell);
-      const key = `${entry.rowId}\u0001${col.colId}`;
-      if (this.deps.mountedHandleMap.has(key) && !entry.cellHandleKeys.includes(key)) {
-        entry.cellHandleKeys.push(key);
-      }
       return cell;
     });
     this.deps.reconcileZoneChildren(rowEl, cells);

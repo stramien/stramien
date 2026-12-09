@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ComponentMountAdapter, createGrid, type GridOptions } from '../src/index.js';
+import {
+  type ComponentMountAdapter,
+  createGrid,
+  type GridOptions,
+  type PartialGridState,
+} from '../src/index.js';
 import { StramienGridCore } from '../src/internal.js';
 
 // renderer-23 (C16, C88): pinned rows and rows that stay displayed across sort and filter
@@ -409,4 +414,195 @@ describe('reused rows match a fresh render', () => {
       apiB.destroy();
     });
   }
+
+  it('managed row drag: the moved order renders as a fresh grid would', () => {
+    const base: GridOptions<Item> = {
+      rowData: items(),
+      getRowId: (p) => String(p.data.id),
+      columnDefs: [{ field: 'id', rowDrag: true }, { field: 'name' }, { field: 'v' }],
+      rowDragManaged: true,
+      rowNumbers: true,
+      rowSelection: { mode: 'multiple', checkboxes: true },
+    };
+    const a = host();
+    const apiA = createGrid<Item>(a, base);
+    const cell = a.querySelector<HTMLElement>(
+      '.st-body-viewport .st-row[data-st-row-id="2"] .st-cell[data-st-col-id="name"]',
+    )!;
+    cell.focus();
+    cell.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+    );
+    const moved = apiA.getDisplayedRows().map((n) => n.data);
+    expect(moved.map((d) => d.id).slice(0, 4)).toEqual([0, 1, 3, 2]);
+    const b = host();
+    const apiB = createGrid<Item>(b, { ...base, rowData: moved });
+    expect(bodyHtml(a)).toBe(bodyHtml(b));
+    apiA.destroy();
+    apiB.destroy();
+  });
+
+  const stateCases: Record<string, [Partial<GridOptions<Item>>, PartialGridState]> = {
+    'sort and quick filter': [
+      {},
+      { sortModel: [{ colId: 'v', sort: 'desc' }], quickFilterText: 'n1' },
+    ],
+    // The same order: only a width changes
+    'column widths': [
+      {},
+      {
+        columns: [
+          { colId: 'id', pinned: null, hide: false },
+          { colId: 'name', width: 260, pinned: null, hide: false },
+          { colId: 'v', pinned: null, hide: false },
+        ],
+        sortModel: [{ colId: 'v', sort: 'asc' }],
+      },
+    ],
+    'hidden, pinned and moved columns': [
+      {},
+      {
+        columns: [
+          { colId: 'v', pinned: 'left', hide: false },
+          { colId: 'id', pinned: null, hide: true },
+          { colId: 'name', pinned: null, hide: false },
+        ],
+        sortModel: [{ colId: 'v', sort: 'asc' }],
+      },
+    ],
+    'row group columns': [
+      { groupDefaultExpanded: -1 },
+      { rowGroupColumns: ['v'], sortModel: [{ colId: 'name', sort: 'asc' }] },
+    ],
+    // Page 0 shows rows 0-4, page 1 of 4 rows shows 4-7: row 4 stays, at a new index
+    'a page of another size that keeps a row': [
+      { pagination: true, paginationPageSize: 5 },
+      { quickFilterText: 'n', pagination: { currentPage: 1, pageSize: 4 } },
+    ],
+    'the gallery layout': [{ layoutToggle: true }, { layout: 'gallery', quickFilterText: 'n1' }],
+  };
+
+  for (const [name, [options, state]] of Object.entries(stateCases)) {
+    it(`applyState: ${name}`, () => {
+      const base: GridOptions<Item> = {
+        rowData: items(),
+        getRowId: (p) => String(p.data.id),
+        columnDefs: [{ field: 'id' }, { field: 'name' }, { field: 'v', aggFunc: 'sum' }],
+        ...options,
+      };
+      const a = host();
+      const apiA = createGrid<Item>(a, base);
+      apiA.applyState(state);
+      const b = host();
+      const apiB = createGrid<Item>(b, { ...base, initialState: state });
+      expect(bodyHtml(a)).toBe(bodyHtml(b));
+      apiA.destroy();
+      apiB.destroy();
+    });
+  }
+});
+
+describe('a managed row drag and applyState keep rows that stay displayed', () => {
+  interface Row {
+    id: number;
+    name: string;
+  }
+  const FW = { fw: true };
+
+  function setup(options: Partial<GridOptions<Row>> = {}) {
+    const counts = { mounts: 0, destroys: 0 };
+    const adapter: ComponentMountAdapter = {
+      canMount: (r) => r === FW,
+      mount: (el, _r, p) => {
+        counts.mounts++;
+        el.textContent = `M${String(p.value)}`;
+        return {
+          destroy: () => {
+            counts.destroys++;
+          },
+        };
+      },
+    };
+    const el = host();
+    const api = createGrid<Row>(el, {
+      rowData: Array.from({ length: 10 }, (_, i) => ({ id: i, name: `n${10 - i}` })),
+      getRowId: (p) => String(p.data.id),
+      columnDefs: [
+        { field: 'id', sortable: true, rowDrag: true },
+        { field: 'name', cellRenderer: FW as never },
+      ],
+      componentMountAdapter: adapter,
+      ...options,
+    });
+    const rowEl = (id: string) =>
+      el.querySelector<HTMLElement>(`.st-body-center .st-row[data-st-row-id="${id}"]`);
+    return { el, api, counts, rowEl };
+  }
+
+  it('a managed row drag keeps every row element and mounted cell renderer', () => {
+    const { el, api, counts, rowEl } = setup({ rowDragManaged: true });
+    const before = new Set(el.querySelectorAll('.st-row'));
+    const row2 = rowEl('2')!;
+    const cell = row2.querySelector<HTMLElement>('.st-cell[data-st-col-id="name"]')!;
+    cell.focus();
+    cell.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }),
+    );
+    expect(
+      api
+        .getDisplayedRows()
+        .map((n) => n.id)
+        .slice(0, 4),
+    ).toEqual(['0', '1', '3', '2']);
+    const after = [...el.querySelectorAll('.st-row')];
+    expect(after.filter((r) => before.has(r))).toHaveLength(before.size);
+    expect(counts).toMatchObject({ mounts: 10, destroys: 0 });
+    expect(rowEl('2')).toBe(row2);
+    expect(row2.dataset.stRowIndex).toBe('3');
+    // The moved row keeps the focus
+    expect((document.activeElement as HTMLElement).closest('.st-row')).toBe(row2);
+    api.destroy();
+  });
+
+  it('applyState of a sort and a filter keeps the rows that stay', () => {
+    const { api, counts, rowEl } = setup();
+    const row3 = rowEl('3')!;
+    api.applyState({
+      sortModel: [{ colId: 'id', sort: 'desc' }],
+      filterModel: { id: { filterType: 'number', operator: 'lessThan', value: 5 } },
+    });
+    expect(api.getDisplayedRows().map((n) => n.id)).toEqual(['4', '3', '2', '1', '0']);
+    expect(rowEl('3')).toBe(row3);
+    expect(row3.dataset.stRowIndex).toBe('1');
+    expect(counts).toMatchObject({ mounts: 10, destroys: 5 });
+    api.destroy();
+  });
+
+  it('applyState of a saved state with unchanged columns keeps the rows too', () => {
+    const { api, counts, rowEl } = setup();
+    const saved = { ...api.getState(), sortModel: [{ colId: 'id', sort: 'desc' as const }] };
+    const row3 = rowEl('3')!;
+    api.applyState(saved);
+    expect(rowEl('3')).toBe(row3);
+    expect(counts).toMatchObject({ mounts: 10, destroys: 0 });
+    api.destroy();
+  });
+
+  it('applyState that resizes a column renders the rows again', () => {
+    const { el, api, rowEl } = setup();
+    const row3 = rowEl('3')!;
+    // The same order: only the width changes
+    api.applyState({
+      columns: [
+        { colId: 'id', pinned: null, hide: false },
+        { colId: 'name', width: 260, pinned: null, hide: false },
+      ],
+    });
+    expect(rowEl('3')).not.toBe(row3);
+    const cell = el.querySelector<HTMLElement>(
+      '.st-body-center .st-row[data-st-row-id="3"] .st-cell[data-st-col-id="name"]',
+    );
+    expect(cell?.style.width).toBe('260px');
+    api.destroy();
+  });
 });

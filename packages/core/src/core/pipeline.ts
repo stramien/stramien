@@ -46,9 +46,10 @@ export interface PipelineRun {
    */
   mode: 'full' | 'data';
   /**
-   * Full mode (sort and filter changes): rows that stay displayed keep their DOM and mounted
-   * cell renderers and are only re-indexed, unless the columns change on the way. Group rows
-   * are rebuilt, so their changed aggregates are patched.
+   * Full mode (sort and filter changes, a managed row drag, applyState without column
+   * changes): rows that stay displayed keep their DOM and mounted cell renderers and are
+   * only re-indexed, unless the columns change on the way. Group rows are rebuilt, so their
+   * changed aggregates are patched.
    */
   keepRows?: boolean;
   /** Data mode: the changed cells to patch; changed group aggregates are added to it. */

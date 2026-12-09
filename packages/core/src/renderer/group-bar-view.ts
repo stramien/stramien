@@ -89,6 +89,8 @@ export class GroupBarView<TData> {
     const focusKey = this.el.contains(active) ? active?.dataset.stFocus : undefined;
 
     const el = this.el;
+    // A narrow grid's bar scrolls sideways: emptying it scrolls it back to the start
+    const scrollLeft = el.scrollLeft;
     el.replaceChildren();
     el.hidden = false;
     el.setAttribute('aria-label', t('groupBarLabel'));
@@ -148,6 +150,8 @@ export class GroupBarView<TData> {
       });
     }
 
+    // Before the focus, which scrolls the focused control into view
+    if (scrollLeft) el.scrollLeft = scrollLeft;
     if (focusKey) this.focus(focusKey);
   }
 
