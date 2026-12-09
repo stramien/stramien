@@ -280,6 +280,7 @@ export type UpdateOptionsHost<TData> = Pick<
   | 'cellRange'
   | 'plugins'
   | 'serverSide'
+  | 'missingModule'
   | 'resetPage'
   | 'currentPageSize'
   | 'resolveColumnDefs'
@@ -302,7 +303,12 @@ export function applyOptionsUpdate<TData>(
   partial: Partial<GridOptions<TData>>,
 ): void {
   if (optionValidationEnabled()) {
-    validateGridOptions(partial, { ...host.options, ...partial }, KNOWN_OPTION_KEYS);
+    validateGridOptions(
+      partial,
+      { ...host.options, ...partial },
+      KNOWN_OPTION_KEYS,
+      host.missingModule,
+    );
   }
   // Most options can change how cells read (formats, locale texts): the next transaction
   // counts every find match again. Only options that leave the cell text as it is (pinned

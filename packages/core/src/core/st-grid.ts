@@ -74,6 +74,7 @@ import { FindController, type FindHost } from './find-controller.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 import { type GridModule, ModuleRegistry } from './grid-module.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
+import { fillMissingFeatures, missingOptionModule } from './missing-features.js';
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
 import { reflattenExpansion, runPipeline } from './pipeline.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
@@ -244,6 +245,10 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
   /** @internal The grid's modules (set up in the constructor, in a fixed order). */
   readonly modules: ModuleRegistry<TData>;
 
+  /** @internal The absent module that owns option `key`, if any (see missing-features.ts). */
+  readonly missingModule = (key: string): string | undefined =>
+    missingOptionModule(key, (id) => this.modules.has(id));
+
   /**
    * @param modules The optional features this grid runs (see grid-module.ts), set up in this
    *   order except that a module comes after the modules it requires.
@@ -255,7 +260,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
   ) {
     this.modules = new ModuleRegistry<TData>(modules);
     // Development only: warns about misconfigurations TypeScript would catch
-    validateGridOptions(options, options, KNOWN_OPTION_KEYS);
+    validateGridOptions(options, options, KNOWN_OPTION_KEYS, this.missingModule);
     this.options = { ...options };
     this.pivot.modeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
@@ -1300,6 +1305,8 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       ...appearanceApi(this),
       ...lifecycleApi(this),
     };
+    // Methods of absent modules answer with a stub (missing-features.ts), guarded like the rest
+    fillMissingFeatures(api, (id) => this.modules.has(id));
     return guardApi(this, api);
   }
 }

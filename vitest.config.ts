@@ -10,6 +10,10 @@ export default defineConfig({
         replacement: fileURLToPath(new URL('./packages/core/src/internal.ts', import.meta.url)),
       },
       {
+        find: /^@stramien\/core\/modular$/,
+        replacement: fileURLToPath(new URL('./packages/core/src/modular.ts', import.meta.url)),
+      },
+      {
         find: /^@stramien\/core\/locales$/,
         replacement: fileURLToPath(new URL('./packages/core/src/locales.ts', import.meta.url)),
       },

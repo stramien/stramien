@@ -385,16 +385,27 @@ export function validateColumnIds(
  * suggestion for typos), `rowSelection`, the column definitions, `initialSortModel` and
  * `initialFilterModel`.
  * `options` holds the keys to check (all options, or an update); `merged` is the whole set
- * after it, for `columnTypes`. `knownKeys` are the option names. Changes nothing.
+ * after it, for `columnTypes`. `knownKeys` are the option names. `missingModule` gives the id
+ * of the absent module that owns an option, if any (see missing-features.ts): setting such an
+ * option warns, while undefined and false, which leave the feature off, do not. Changes nothing.
  */
 export function validateGridOptions(
   options: object,
   merged: object,
   knownKeys: ReadonlySet<string>,
+  missingModule?: (key: string) => string | undefined,
 ): void {
   if (!optionValidationEnabled() || !isRecord(options)) return;
   for (const key of Object.keys(options)) {
     if (!knownKeys.has(key)) warnOnce(unknownOptionMessage(key, knownKeys));
+    const value = options[key];
+    if (!missingModule || value === undefined || value === false) continue;
+    const id = missingModule(key);
+    if (id !== undefined) {
+      warnOnce(
+        `Grid option "${key}" needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+      );
+    }
   }
   if ('rowSelection' in options) validateRowSelection(options.rowSelection);
   if ('columnDefs' in options || 'defaultColDef' in options || 'columnTypes' in options) {

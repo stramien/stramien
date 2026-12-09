@@ -19,6 +19,11 @@ import {
   percentColumn,
   type ServerSideDatasource,
 } from '../../src/index.js';
+import {
+  createGridCore,
+  type GridApi as ModularGridApi,
+  type GridOptions as ModularGridOptions,
+} from '../../src/modular.js';
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -120,3 +125,18 @@ export type FullPagination = Expect<
 >;
 // @ts-expect-error the page size is a number
 api.applyState({ pagination: { pageSize: '50' } });
+
+// C77: `@stramien/core/modular` gets its own bundled .d.ts, so its GridApi and GridOptions must
+// stay interchangeable with the root entry's: an api from createGridCore goes where code
+// typed against `@stramien/core` expects one, and back.
+type Assignable<A, B> = [A] extends [B] ? true : false;
+export type ModularApiToRoot = Expect<Assignable<ModularGridApi<Sale>, GridApi<Sale>>>;
+export type RootApiToModular = Expect<Assignable<GridApi<Sale>, ModularGridApi<Sale>>>;
+export type ModularOptionsToRoot = Expect<Assignable<ModularGridOptions<Sale>, GridOptions<Sale>>>;
+export type RootOptionsToModular = Expect<Assignable<GridOptions<Sale>, ModularGridOptions<Sale>>>;
+export const modularApi: GridApi<Sale> = createGridCore<Sale>(el, serverOptions);
+export const modularApiNoModules: ModularGridApi<Sale> = createGridCore(el, {
+  rowData: rows,
+  columnDefs: [{ field: 'region' }],
+});
+export const modularApiEmptyModules: GridApi<Sale> = createGridCore<Sale>(el, pageSizeOnly, []);

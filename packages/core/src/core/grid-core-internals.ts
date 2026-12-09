@@ -108,6 +108,11 @@ export interface GridCoreInternals<TData> {
   readonly exporter: ExportController<TData>;
   /** The grid's modules: their core halves and the hooks those give. */
   readonly modules: ModuleRegistry<TData>;
+  /**
+   * The id of the absent module that owns option `key`, or undefined (see
+   * missing-features.ts). The option checks warn when such an option is set.
+   */
+  readonly missingModule: (key: string) => string | undefined;
 
   // ---------------------------------------------------------------- Helpers
   /** Back to the first page, dropping a restored page that is still waiting for rows. */

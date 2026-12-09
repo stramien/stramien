@@ -27,6 +27,10 @@
 // 93.23 kB gzip; tag pre-split 415.99 kB min, 117.18 kB gzip.
 // At T02 (the module registry and the GridCore/StramienGridCore split, no feature moved yet):
 // 461,910 B min, 129,439 B gzip, 108,192 B brotli, all eight markers present.
+// At T03 (the modular entry and the absent-module stubs, every feature still in the core):
+// createGrid 462,707 B min, 129,797 B gzip, 108,218 B brotli; createGridCore from the modular
+// entry with no modules 462,651 B min, 129,612 B gzip, 108,425 B brotli. All eight markers are
+// present in both, because no feature has moved into a module yet.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -75,6 +79,11 @@ export const PROBES = [
     name: '@stramien/core: createGrid',
     entry: 'packages/core/src/index.ts',
     imports: '{ createGrid }',
+  },
+  {
+    name: '@stramien/core/modular: createGridCore (no modules)',
+    entry: 'packages/core/src/modular.ts',
+    imports: '{ createGridCore }',
   },
 ];
 
