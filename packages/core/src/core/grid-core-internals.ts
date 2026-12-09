@@ -1,20 +1,35 @@
 import type {
   ColumnDefItem,
+  ColumnInsights,
+  FilterModel,
   GridApi,
   GridDensity,
   GridEventMap,
+  GridEventSource,
   GridLayout,
   GridOptions,
   GridThemeMode,
   RowNode,
+  SortModelItem,
 } from '../api/types.js';
 import type { ColumnController } from '../columns/column-controller.js';
 import type { UndoRedoStack } from '../editing/undo-redo-stack.js';
+import type { Translate } from '../i18n/locale-text.js';
 import type { RowModel } from '../pipeline/row-model.js';
-import type { CellChangePatch, DomRenderer, RenderBodyMode } from '../renderer/dom-renderer.js';
+import type {
+  CellChangePatch,
+  DomRenderer,
+  PinnedRenderRow,
+  RenderBodyMode,
+} from '../renderer/dom-renderer.js';
 import type { SelectionController } from '../selection/selection-controller.js';
+import type { EventBus } from '../state/event-bus.js';
 import type { CellRangeController } from './cell-range-controller.js';
+import type { ClipboardController } from './clipboard-controller.js';
+import type { FacetValue, FilterPanelColumn } from './column-facets.js';
 import type { EditController } from './edit-controller.js';
+import type { ExportController } from './export-controller.js';
+import type { FillController } from './fill-controller.js';
 import type { FindController } from './find-controller.js';
 import type { HierarchyController } from './hierarchy-controller.js';
 import type { PivotController } from './pivot-controller.js';
@@ -46,6 +61,14 @@ export interface GridCoreInternals<TData> {
   /** Whether the last filtering applied the external filter. */
   readonly externalFilterOn: boolean;
   readonly api: GridApi<TData>;
+  readonly sortModel: SortModelItem[];
+  readonly filterModel: FilterModel;
+  /** Master rows whose detail panel is open. */
+  readonly expandedRowIds: ReadonlySet<string>;
+  /** Set when `destroy()` starts. */
+  readonly destroyed: boolean;
+  /** Built-in text, with the `localeText` overrides. */
+  readonly t: Translate;
 
   // ---------------------------------------------------------------- Collaborators
   readonly columnController: ColumnController<TData>;
@@ -61,6 +84,10 @@ export interface GridCoreInternals<TData> {
   readonly cellRange: CellRangeController<TData>;
   readonly plugins: PluginHostController<TData>;
   readonly serverSide: ServerSideLoader<TData>;
+  readonly eventBus: EventBus<GridEventMap<TData>>;
+  readonly fill: FillController<TData>;
+  readonly clipboard: ClipboardController<TData>;
+  readonly exporter: ExportController<TData>;
 
   // ---------------------------------------------------------------- Helpers
   /** Back to the first page, dropping a restored page that is still waiting for rows. */
@@ -85,4 +112,31 @@ export interface GridCoreInternals<TData> {
   emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void;
   emitThemeChanged(theme: GridThemeMode): void;
   emitLocaleTextChanged(): void;
+  /** Runs `run` with `source` as the `source` of the sort, filter and column events it fires. */
+  withSource<R>(source: GridEventSource, run: () => R): R;
+  buildPinnedTopRenderRows(): PinnedRenderRow<TData>[];
+  buildPinnedBottomRenderRows(): PinnedRenderRow<TData>[];
+  /** `filterPanel`: the columns with a section, and the kind of control each gets. */
+  filterPanelColumns(): FilterPanelColumn<TData>[];
+  /** `filterPanel` checkboxes with their counts. */
+  computeFacetValues(colIds: string[]): Record<string, FacetValue[]>;
+  /** `api.getColumnInsights` and the column menu's summary. */
+  computeColumnInsights(colId: string): ColumnInsights | null;
+  /** Whether a row can show a detail panel. */
+  isMasterRow(node: RowNode<TData>): boolean;
+  /** Why rows cannot be dragged now (`rowDragManaged`), or null. */
+  rowDragBlockedReason(): string | null;
+  handleRowDragEnd(rowId: string, fromIndex: number, toIndex: number): void;
+  /** Classes from `getRowClass` and `rowClassRules` for a body row. */
+  resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[];
+  /** The rows the header checkbox selects (`selectAll` scope). */
+  getSelectionScopeNodes(): RowNode<TData>[];
+  handleRowClick(node: RowNode<TData>, event: MouseEvent): void;
+  handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void;
+  handleToggleHeaderCheckbox(): void;
+  /** `getRowHref` of a row, if its URL is safe. */
+  rowHref(node: RowNode<TData>): string | undefined;
+  /** The column whose cells show the row link. */
+  rowLinkColumnId(): string | undefined;
+  openInNewTab(href: string): void;
 }

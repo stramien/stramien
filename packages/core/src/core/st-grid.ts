@@ -8,7 +8,6 @@ import type {
   CursorDatasource,
   ExcelExportParams,
   FilterModel,
-  GlobalSearchConfig,
   GridApi,
   GridDensity,
   GridEventMap,
@@ -27,17 +26,15 @@ import type {
   ScrollAlign,
   ServerSideDatasource,
   SortModelItem,
-  VirtualizationConfig,
 } from '../api/types.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
-import { resolveCellEditor } from '../editing/cell-editors.js';
 import { fillSeries } from '../editing/fill-series.js';
 import { sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import { getRawCellValue, normalizeFilterModel } from '../pipeline/filter-engine.js';
+import { normalizeFilterModel } from '../pipeline/filter-engine.js';
 import type { PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
 import {
@@ -78,6 +75,7 @@ import { HierarchyController, type HierarchyHost } from './hierarchy-controller.
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
+import { buildRendererCallbacks } from './renderer-callbacks.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
 import { type TransactionHost, TransactionQueue } from './transactions.js';
 import { applyOptionsUpdate, KNOWN_OPTION_KEYS } from './update-options.js';
@@ -121,38 +119,6 @@ function normalizeFilters(model: FilterModel): FilterModel {
 /** Kept here for code that imports them from the grid. */
 export { MAX_DIFFED_CHANGES } from './cell-diff.js';
 export { OPTION_EFFECT, type OptionEffect } from './update-options.js';
-
-function normalizeVirtualization(
-  input?: boolean | VirtualizationConfig,
-): Required<VirtualizationConfig> {
-  if (input === false) {
-    return { enabled: false, overscan: 8, threshold: 60, columns: false };
-  }
-  if (input === true || input === undefined) {
-    return { enabled: true, overscan: 8, threshold: 60, columns: true };
-  }
-  return {
-    enabled: input.enabled ?? true,
-    overscan: Math.max(1, input.overscan ?? 8),
-    threshold: Math.max(0, input.threshold ?? 60),
-    columns: input.columns ?? true,
-  };
-}
-
-function normalizeGlobalSearch(
-  input: boolean | GlobalSearchConfig | undefined,
-  t: Translate,
-): Required<GlobalSearchConfig> | null {
-  if (!input) return null;
-  const config = input === true ? {} : input;
-  return {
-    enabled: config.enabled ?? true,
-    placeholder: config.placeholder ?? t('searchPlaceholder'),
-    debounceMs: config.debounceMs ?? 150,
-    showResultCount: config.showResultCount ?? true,
-    ariaLabel: config.ariaLabel ?? t('searchLabel'),
-  };
-}
 
 /**
  * The `GridOptions` handler that goes with each grid event. Typed so that a new event without
@@ -226,13 +192,14 @@ type ClosedApiResults<TData> = {
 export class StramienGridCore<TData = Record<string, unknown>> implements GridCoreInternals<TData> {
   /** @internal */
   options: GridOptions<TData>;
-  private readonly eventBus = new EventBus<GridEventMap<TData>>();
+  /** @internal */
+  readonly eventBus = new EventBus<GridEventMap<TData>>();
   /** Columns picked from the data (no `columnDefs`), with their signature. */
   /** @internal `layout`, or the user's choice from `layoutToggle`. */
   layout: GridLayout = 'table';
   private inferredColumns: { signature: string; defs: ColumnDefItem<TData>[] } | null = null;
-  /** Built-in text, with the `localeText` overrides. */
-  private readonly t: Translate = createTranslator(() => this.options.localeText);
+  /** @internal Built-in text, with the `localeText` overrides. */
+  readonly t: Translate = createTranslator(() => this.options.localeText);
   /** @internal */
   readonly columnController = new ColumnController<TData>();
   /** @internal */
@@ -243,15 +210,23 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   readonly undoRedoStack: UndoRedoStack;
   /** @internal The cell value pipeline and the undo/redo steps (constructed with the stack). */
   readonly edit: EditController<TData>;
-  /** The fill handle's fill (constructed with the cell value pipeline it writes through). */
-  private readonly fill: FillController<TData>;
-  /** Copy and paste (constructed with the cell value pipeline a paste writes through). */
-  private readonly clipboard: ClipboardController<TData>;
+  /**
+   * The fill handle's fill (constructed with the cell value pipeline it writes through).
+   * @internal
+   */
+  readonly fill: FillController<TData>;
+  /**
+   * Copy and paste (constructed with the cell value pipeline a paste writes through).
+   * @internal
+   */
+  readonly clipboard: ClipboardController<TData>;
   /** @internal */
   readonly renderer: DomRenderer<TData>;
 
-  private sortModel: SortModelItem[] = [];
-  private filterModel: FilterModel = {};
+  /** @internal */
+  sortModel: SortModelItem[] = [];
+  /** @internal */
+  filterModel: FilterModel = {};
   /** The `source` of the sort, filter and column events fired now (see withSource). */
   private changeSource: GridEventSource = 'api';
   /** @internal */
@@ -264,14 +239,16 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   loading = false;
   /** @internal */
   errorMessage: string | null = null;
-  private expandedRowIds = new Set<string>();
+  /** @internal */
+  expandedRowIds = new Set<string>();
   /** Set once a `getRowHref` URL with an unsafe scheme was ignored and warned about. */
   private unsafeRowHrefWarned = false;
   /** @internal */
   pinnedTopRows: TData[] = [];
   /** @internal */
   pinnedBottomRows: TData[] = [];
-  private destroyed = false;
+  /** @internal */
+  destroyed = false;
   /** Set when `destroy()` has finished: from then on API calls other than reads are no-ops. */
   private apiClosed = false;
   private apiClosedWarned = false;
@@ -394,287 +371,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       );
     }
 
-    this.renderer = new DomRenderer<TData>(container, {
-      getApi: () => this.api,
-      translate: this.t,
-      getColumnsByZone: () => this.columnController.getDisplayedColumnsByZone(),
-      getHeaderGroupRows: () => this.columnController.getHeaderGroupRows(),
-      getDisplayedColumnsFlat: () => this.columnController.getDisplayedColumnsFlat(),
-      getAllColumns: () => this.columnController.getAllColumns(),
-      hasAutoHeightColumns: () => this.columnController.hasAutoHeightColumns(),
-      getDisplayedRows: () => this.rowModel.getDisplayedNodes(),
-      getPinnedTopRows: () => this.buildPinnedTopRenderRows(),
-      getPinnedBottomRows: () => this.buildPinnedBottomRenderRows(),
-      getFilteredRowCount: () => this.rowModel.getFilteredCount(),
-      getVisibleRowCount: () => this.rowModel.getVisibleRowCount(),
-      getTotalRowCount: () => this.rowModel.getTotalCount(),
-      isTreeDataEnabled: () => this.hierarchy.isHierarchyActive(),
-      isRowGroupingActive: () => this.hierarchy.isRowGroupingActive(),
-      canRowGroup: () => !this.options.treeData && this.rowModel.getMode() === 'clientSide',
-      getRowGroupColumnIds: () => this.columnController.getRowGroupColumnIds(),
-      isColumnGroupHidden: (colId) => this.columnController.isGroupHidden(colId),
-      onSetRowGroupColumns: (colIds) => this.api.setRowGroupColumns(colIds),
-      isPivotMode: () => Boolean(this.options.pivotMode),
-      getPivotColumnIds: () => this.columnController.getPivotColumnIds(),
-      onSetPivotColumns: (colIds) => this.api.setPivotColumns(colIds),
-      onSetPivotMode: (pivotMode) => this.api.setPivotMode(pivotMode),
-      getGroupBar: () => {
-        if (this.options.treeData || this.rowModel.getMode() !== 'clientSide') return null;
-        const rowsShow = this.options.rowGroupPanelShow ?? 'never';
-        const pivotShow = this.options.pivotPanelShow ?? 'never';
-        const pivot =
-          pivotShow === 'always' || (pivotShow === 'onlyWhenPivoting' && !!this.options.pivotMode);
-        const rows =
-          pivot ||
-          rowsShow === 'always' ||
-          (rowsShow === 'onlyWhenGrouping' &&
-            this.columnController.getRowGroupColumnIds().length > 0);
-        return rows ? { rows, pivot } : null;
-      },
-      onSetColumnAggFunc: (colId, aggFunc) => this.api.setColumnAggFunc(colId, aggFunc),
-      getTreeColumnId: () => this.hierarchy.resolveTreeColumnId(),
-      getTreeShowChildCount: () => this.options.treeShowChildCount !== false,
-      getTreeIndentPx: () => this.options.treeIndentPx ?? 22,
-      getTreeToggleLabel: () => this.options.treeToggleLabel,
-      isSingleClickEdit: (col) => col.singleClickEdit ?? this.options.singleClickEdit ?? false,
-      onToggleTreeNodeExpanded: (rowId) => this.api.toggleTreeNodeExpanded(rowId),
-      getTreeExpandAllControl: () => this.hierarchy.resolveTreeExpandAllControl(),
-      isCellSelectionEnabled: () => Boolean(this.options.cellSelection),
-      beforeRender: () => this.find.syncIfStale(),
-      getFillHandleDirection: () => {
-        const cfg = this.fill.handleConfig();
-        return cfg ? (cfg.direction ?? 'xy') : null;
-      },
-      onFillRange: (source, target, alt) => this.fill.apply(source, target, alt),
-      getFindSearchValue: () => this.find.getQuery(),
-      getFindBarConfig: () => {
-        const cfg = this.options.find;
-        return cfg ? (typeof cfg === 'object' ? cfg : {}) : null;
-      },
-      onFindInput: (text) => this.find.setQuery(text),
-      onFindNext: () => this.find.step(1),
-      onFindPrevious: () => this.find.step(-1),
-      hasColSpanColumns: () =>
-        this.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
-      isRowNumberCellSelection: () => {
-        const cfg = this.options.rowNumbers;
-        return Boolean(cfg) && !(typeof cfg === 'object' && cfg.suppressCellSelectionIntegration);
-      },
-      getCellRangeBounds: () => this.cellRange.getBounds(),
-      onSetCellRange: (anchor, focus) => this.cellRange.set(anchor, focus),
-      onClearCellRange: () => this.cellRange.set(null),
-      onPasteCells: (text, focused) => this.clipboard.handlePaste(text, focused),
-      getTreeExpandAllState: () => this.hierarchy.getTreeExpandAllState(),
-      onExpandAllTreeNodes: () => this.api.expandAllTreeNodes(),
-      onCollapseAllTreeNodes: () => this.api.collapseAllTreeNodes(),
-      onSetTreeNodeExpanded: (rowId, expanded) => this.api.setTreeNodeExpanded(rowId, expanded),
-      getSortModel: () => this.sortModel,
-      getFilterModel: () => this.filterModel,
-      getQuickFilterText: () => this.quickFilterText,
-      getLocale: () => this.options.locale,
-      getGlobalSearchConfig: () => normalizeGlobalSearch(this.options.globalSearch, this.t),
-      getColumnChooserEnabled: () => Boolean(this.options.columnChooser),
-      getCsvExportEnabled: () => Boolean(this.options.csvExport),
-      getExcelExportEnabled: () => Boolean(this.options.excelExport),
-      getVirtualizationConfig: () => normalizeVirtualization(this.options.virtualization),
-      getRowHeight: (node) => {
-        const fn = this.options.getRowHeight;
-        if (!fn || node.isGroupRow) return undefined;
-        const h = fn({ data: node.data, node, api: this.api });
-        return typeof h === 'number' && Number.isFinite(h) && h > 0 ? Math.round(h) : undefined;
-      },
-      hasRowHeightCallback: () => Boolean(this.options.getRowHeight),
-      getRowHref: (node) => this.rowHref(node),
-      getRowLinkColumnId: () => this.rowLinkColumnId(),
-      onOpenRowInNewTab: (node) => {
-        const href = this.rowHref(node);
-        if (href) this.openInNewTab(href);
-      },
-      getRowHeightPx: () =>
-        this.options.rowHeight ??
-        (this.density === 'compact' ? 30 : this.density === 'comfortable' ? 44 : 40),
-      getDetailRowHeight: () => this.options.detailRowHeight,
-      getDetailCellRenderer: () => this.options.detailCellRenderer,
-      isExpandOnRowClick: () => Boolean(this.options.masterDetail && this.options.expandOnRowClick),
-      isRowMaster: (node) => this.isMasterRow(node),
-      isRowExpanded: (rowId) => this.expandedRowIds.has(rowId),
-      hasExpandedRows: () => this.expandedRowIds.size > 0,
-      onToggleRowExpanded: (rowId) => this.api.toggleRowExpanded(rowId),
-      getSelectionConfig: () => this.selectionController.getConfig(),
-      getHeaderCheckboxState: () =>
-        this.selectionController.getHeaderCheckboxState(this.getSelectionScopeNodes()),
-      getPaginationState: () => this.rowModel.getPaginationState(),
-      getPageSizeSelector: () =>
-        this.options.paginationPageSizeSelector !== undefined
-          ? this.options.paginationPageSizeSelector
-          : [10, 25, 50, 100],
-      getDistinctValues: (colId) => {
-        const col = this.columnController.getColumn(colId);
-        if (!col) return [];
-        const fv = col.filterValues;
-        if (Array.isArray(fv)) return fv;
-        // The row model's cached list, not a copy: only the app's own function gets one
-        const values = this.rowModel.getDistinctValues(
-          col,
-          this.api,
-          Boolean(this.options.treeData),
-        );
-        return typeof fv === 'function'
-          ? fv({ values: [...values], colDef: col, api: this.api })
-          : values;
-      },
-      getGroupKeyLabel: (node) => this.hierarchy.groupRowLabel(node),
-      getMountAdapter: () => this.options.componentMountAdapter,
-      getLoading: () => this.loading,
-      getErrorMessage: () => this.errorMessage,
-      getNoRowsMessage: () => this.options.noRowsMessage ?? this.t('noRows'),
-      getNoMatchingRowsMessage: () =>
-        this.options.noMatchingRowsMessage ?? this.t('noMatchingRows'),
-      isCellEditable: (node, colDef) => this.edit.isCellEditable(node, colDef),
-      onQuickFilterInput: (text) => this.withSource('ui', () => this.api.setQuickFilter(text)),
-      onToggleSort: (colId, multiSort) =>
-        this.withSource('ui', () => this.api.toggleColumnSort(colId, multiSort)),
-      onColumnFilterChange: (colId, model) =>
-        this.withSource('ui', () => this.api.setColumnFilter(colId, model)),
-      onClearAllFilters: () => this.withSource('ui', () => this.api.clearAllFilters()),
-      onExportCsv: () => {
-        const cfg = typeof this.options.csvExport === 'object' ? this.options.csvExport : undefined;
-        return this.exporter.exportCsv(cfg);
-      },
-      onExportExcel: () => {
-        const cfg =
-          typeof this.options.excelExport === 'object' ? this.options.excelExport : undefined;
-        // A failure is already logged; the renderer announces it and handles the rejection
-        return exportExcel(this.exporter, cfg);
-      },
-      isExportOnlySelected: (kind) => {
-        const cfg = kind === 'csv' ? this.options.csvExport : this.options.excelExport;
-        return typeof cfg === 'object' && cfg !== null && Boolean(cfg.onlySelected);
-      },
-      onResetState: () => this.api.resetState(),
-      onRetryServerSide: () => this.api.refreshServerSide(),
-      onCommitCellEdit: (rowId, colId, value, textEditorType) =>
-        this.edit.handleCommitCellEdit(rowId, colId, value, textEditorType),
-      resolveCellEditor: (node, colDef) =>
-        resolveCellEditor(node, colDef, {
-          api: this.api,
-          registry: this.options.cellEditors,
-          mountAdapter: this.options.componentMountAdapter,
-        }),
-      onCopy: (rowIndex, colIndex) => this.clipboard.handleCopy(rowIndex, colIndex),
-      onContextMenuCopy: (rowIndex, colIndex, withHeaders) =>
-        this.clipboard.handleCopy(rowIndex, colIndex, { fromMenu: true, withHeaders }),
-      getPluginToolbarItems: () => this.plugins.collectPluginToolbarItems(),
-      getRowClasses: (node, rowIndex) => this.resolveRowClasses(node, rowIndex),
-      isLoadingSkeleton: () => this.options.loadingSkeleton !== false,
-      isAnimateRows: () => this.options.animateRows !== false,
-      getRowDragBlockedReason: () => this.rowDragBlockedReason(),
-      getViewLayout: () => {
-        const c = this.options.cardLayout;
-        const card = typeof c === 'object' ? c : {};
-        const g = this.options.galleryLayout ?? {};
-        return {
-          mode: this.layout,
-          breakpoint: c ? Math.max(0, card.breakpoint ?? 600) : null,
-          fields: Math.max(0, Math.floor(card.fields ?? 5)),
-          galleryFields: Math.max(0, Math.floor(g.fields ?? 3)),
-          minCardWidth: Math.max(120, g.minCardWidth ?? 220),
-          imageHeight: Math.max(40, g.imageHeight ?? 150),
-          hierarchical: Boolean(this.options.treeData) || this.hierarchy.isRowGroupingActive(),
-        };
-      },
-      getFilterPanelConfig: () => {
-        const f = this.options.filterPanel;
-        if (!f) return null;
-        const cfg = typeof f === 'object' ? f : {};
-        return { position: cfg.position ?? 'left', open: cfg.open ?? true };
-      },
-      getFilterPanelColumns: () => this.filterPanelColumns(),
-      getFacetValues: (colIds) => this.computeFacetValues(colIds),
-      getLayoutToggle: () => {
-        const t = this.options.layoutToggle;
-        if (!t) return null;
-        return Array.isArray(t) ? t : ['table', 'gallery'];
-      },
-      getLayout: () => this.layout,
-      onSetLayout: (layout) => this.api.setLayout(layout),
-      onCardLayoutChange: (on) => {
-        this.columnController.setForcePinningCollapsed(on);
-      },
-      onSetSortModel: (model) => this.withSource('ui', () => this.api.setSortModel(model)),
-      onRowDragEnd: (rowId, fromIndex, toIndex) => this.handleRowDragEnd(rowId, fromIndex, toIndex),
-      getCellRangeSummary: () =>
-        this.options.cellSelectionSummary === false ? null : this.cellRange.computeSummary(),
-      isCellRangeSummaryEnabled: () => this.cellRange.isSummaryEnabled(),
-      getColumnInsights: (colId) =>
-        this.options.columnMenuInsights === false ? null : this.computeColumnInsights(colId),
-      isTruncatedTextTooltipEnabled: () => this.options.truncatedTextTooltip !== false,
-      getContextMenuItems: (node, colDef, rowIndex) =>
-        this.plugins.resolveContextMenuItems(node, colDef, rowIndex),
-      onCellContextMenu: (node, colDef, rowIndex, event) => {
-        const payload = {
-          api: this.api,
-          node,
-          data: node.data,
-          colDef,
-          value: getRawCellValue(node, colDef, this.api),
-          rowIndex,
-          event,
-        };
-        this.emit('cellContextMenu', payload);
-      },
-      onUndo: () => this.api.undoCellEditing(),
-      onRedo: () => this.api.redoCellEditing(),
-      onRowClick: (node, event) => this.handleRowClick(node, event),
-      onCellClick: (node, colDef, value, event) => {
-        const payload = {
-          api: this.api,
-          node,
-          data: node.data,
-          colDef,
-          value,
-          rowIndex: node.rowIndex,
-          event,
-        };
-        this.emit('cellClicked', payload);
-      },
-      onToggleRowSelection: (node, shiftKey) => this.handleToggleRowSelection(node, shiftKey),
-      onToggleHeaderCheckbox: () => this.handleToggleHeaderCheckbox(),
-      onResizeColumn: (colId, width, finished) =>
-        this.withSource('ui', () => this.api.setColumnWidth(colId, width, finished)),
-      onAutoSizeColumn: (colId) => this.withSource('ui', () => this.api.autoSizeColumn(colId)),
-      onMoveColumn: (colId, toIndex, pinned) =>
-        this.withSource('ui', () => this.api.moveColumn(colId, toIndex, pinned)),
-      previewColumnMove: (colId, toIndex, pinned) =>
-        this.columnController.previewMove(colId, toIndex, pinned),
-      isPinningCollapsed: () => this.columnController.isPinningCollapsed(),
-      onPinColumn: (colId, pinned) =>
-        this.withSource('ui', () => this.api.setColumnPinned(colId, pinned)),
-      onSetColumnVisible: (colId, visible) =>
-        this.withSource('ui', () => this.api.setColumnVisible(colId, visible)),
-      onSizeColumnsToFit: () => this.api.sizeColumnsToFit(),
-      onGoToPage: (page) => this.api.goToPage(page),
-      onSetPageSize: (size) => this.api.setPageSize(size),
-      onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
-        this.serverSide.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
-      wantsVisibleRowsEnd: () =>
-        !this.destroyed &&
-        (this.serverSide.loadsMoreOnScroll() ||
-          (!this.options.pagination &&
-            this.rowModel.getMode() === 'clientSide' &&
-            (Boolean(this.options.onRowsNearEnd) || this.eventBus.hasListeners('rowsNearEnd')))),
-      onRetryLoadMore: () => this.serverSide.loadMoreRows(),
-      onViewportResize: () => {
-        // The width columns can fill: without the pinned zones' borders and a scrollbar
-        const width = this.renderer.getColumnFitWidth();
-        const { widthsChanged, zonesChanged } = this.columnController.setViewportWidth(width);
-        if (zonesChanged) {
-          this.renderer.renderAll();
-        } else if (widthsChanged) {
-          this.renderer.updateColumnWidthsOnly();
-        }
-      },
-    });
+    this.renderer = new DomRenderer<TData>(container, buildRendererCallbacks(this));
 
     this.applyAppearance();
 
@@ -752,9 +449,12 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     });
   }
 
-  /** Whether a row can show a detail panel. Group rows built for row grouping / tree data
-   * have no data row to show details of. */
-  private isMasterRow(node: RowNode<TData>): boolean {
+  /**
+   * Whether a row can show a detail panel. Group rows built for row grouping / tree data
+   * have no data row to show details of.
+   * @internal
+   */
+  isMasterRow(node: RowNode<TData>): boolean {
     if (node.isGroupRow) return false;
     return this.options.isRowMaster ? this.options.isRowMaster(node.data, node) : true;
   }
@@ -766,7 +466,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
 
   // ---------------------------------------------------------------- Export
 
-  private readonly exporter = new ExportController<TData>(this.createExportHost());
+  /** @internal */
+  readonly exporter = new ExportController<TData>(this.createExportHost());
 
   private createExportHost(): ExportHost<TData> {
     return {
@@ -1049,11 +750,13 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     return (node) => doesExternalFilterPass(node);
   }
 
-  private buildPinnedTopRenderRows(): PinnedRenderRow<TData>[] {
+  /** @internal */
+  buildPinnedTopRenderRows(): PinnedRenderRow<TData>[] {
     return buildPinnedTopRenderRows(this.pinnedTopRows);
   }
 
-  private buildPinnedBottomRenderRows(): PinnedRenderRow<TData>[] {
+  /** @internal */
+  buildPinnedBottomRenderRows(): PinnedRenderRow<TData>[] {
     return buildPinnedBottomRenderRows(this.pinnedBottomRows, this.options.pinnedBottomSummary, {
       rowModel: this.rowModel,
       columns: this.columnController,
@@ -1062,13 +765,13 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     });
   }
 
-  /** `filterPanel`: the columns with a section, and the kind of control each gets. */
-  private filterPanelColumns(): FilterPanelColumn<TData>[] {
+  /** @internal `filterPanel`: the columns with a section, and the kind of control each gets. */
+  filterPanelColumns(): FilterPanelColumn<TData>[] {
     return filterPanelColumns(this.options.filterPanel, this.columnController.getAllColumns());
   }
 
-  /** `filterPanel` checkboxes with their counts (see `computeFacetValues` in column-facets). */
-  private computeFacetValues(colIds: string[]): Record<string, FacetValue[]> {
+  /** @internal `filterPanel` checkboxes with their counts (see `computeFacetValues` in column-facets). */
+  computeFacetValues(colIds: string[]): Record<string, FacetValue[]> {
     const rows: FacetRows<TData> =
       this.rowModel.getMode() !== 'clientSide'
         ? {
@@ -1097,8 +800,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     );
   }
 
-  /** `api.getColumnInsights` and the column menu's summary. */
-  private computeColumnInsights(colId: string): ColumnInsights | null {
+  /** @internal `api.getColumnInsights` and the column menu's summary. */
+  computeColumnInsights(colId: string): ColumnInsights | null {
     return computeColumnInsights(
       colId,
       this.columnController.getAllColumns(),
@@ -1111,8 +814,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   /**
    * `rowDragManaged`: rows can only be moved where the order on screen is their own order.
    * Without it the app decides, so dragging is always on.
+   * @internal
    */
-  private rowDragBlockedReason(): string | null {
+  rowDragBlockedReason(): string | null {
     if (!this.options.rowDragManaged) return null;
     const blocked =
       this.rowModel.getMode() !== 'clientSide' ||
@@ -1126,7 +830,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     return blocked ? this.t('rowDragBlocked') : null;
   }
 
-  private handleRowDragEnd(rowId: string, fromIndex: number, toIndex: number): void {
+  /** @internal */
+  handleRowDragEnd(rowId: string, fromIndex: number, toIndex: number): void {
     const node = this.rowModel.getNodeById(rowId);
     if (!node || fromIndex === toIndex) return;
     if (this.options.rowDragManaged) {
@@ -1143,8 +848,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.emit('rowDragEnd', payload);
   }
 
-  /** Classes from `getRowClass` and `rowClassRules` for a body row. */
-  private resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[] {
+  /** @internal Classes from `getRowClass` and `rowClassRules` for a body row. */
+  resolveRowClasses(node: RowNode<TData>, rowIndex: number): string[] {
     const { getRowClass, rowClassRules } = this.options;
     if (!getRowClass && !rowClassRules) return [];
     const params = { data: node.data, node, rowIndex, api: this.api };
@@ -1195,8 +900,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   /**
    * Runs `run` with `source` as the `source` of the sort, filter and column events it fires.
    * The grid's own controls change the grid through the API, inside `withSource('ui', …)`.
+   * @internal
    */
-  private withSource<R>(source: GridEventSource, run: () => R): R {
+  withSource<R>(source: GridEventSource, run: () => R): R {
     const previous = this.changeSource;
     this.changeSource = source;
     try {
@@ -1222,7 +928,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       : this.rowModel.getPaginationState().pageSize;
   }
 
-  private getSelectionScopeNodes(): RowNode<TData>[] {
+  /** @internal */
+  getSelectionScopeNodes(): RowNode<TData>[] {
     const scope = this.selectionController.getConfig()?.selectAll ?? 'filtered';
     if (scope === 'all') return this.rowModel.getAllNodes();
     if (scope === 'currentPage') {
@@ -1475,7 +1182,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.emitModelUpdated();
   }
 
-  private handleRowClick(node: RowNode<TData>, event: MouseEvent): void {
+  /** @internal */
+  handleRowClick(node: RowNode<TData>, event: MouseEvent): void {
     const payload = {
       api: this.api,
       node,
@@ -1515,8 +1223,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * `getRowHref` of a row; group rows the grid builds have none. A URL with a scheme other
    * than http(s), mailto, tel or one in `allowedUrlSchemes` (a `javascript:` URL from row
    * data) is ignored, so neither the link nor `window.open` gets it.
+   * @internal
    */
-  private rowHref(node: RowNode<TData>): string | undefined {
+  rowHref(node: RowNode<TData>): string | undefined {
     const fn = this.options.getRowHref;
     if (!fn || node.isGroupRow) return undefined;
     const href = fn({ data: node.data, node, api: this.api });
@@ -1531,15 +1240,17 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     return undefined;
   }
 
-  private openInNewTab(href: string): void {
+  /** @internal */
+  openInNewTab(href: string): void {
     window.open(href, '_blank', 'noopener');
   }
 
   /**
    * The column whose cells show the row link: the hierarchy column, else the first one. The
    * automatic group column is blank on data rows, so with it they link in the first other one.
+   * @internal
    */
-  private rowLinkColumnId(): string | undefined {
+  rowLinkColumnId(): string | undefined {
     if (!this.options.getRowHref) return undefined;
     if (this.hierarchy.isHierarchyActive()) {
       const treeColId = this.hierarchy.resolveTreeColumnId();
@@ -1557,7 +1268,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       )?.colId;
   }
 
-  private handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void {
+  /** @internal */
+  handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void {
     // The model's current node for the row: group and pinned rows are not selectable
     const node = clicked.isGroupRow ? undefined : this.rowModel.getNodeById(clicked.id);
     if (!node || node.isGroupRow) return;
@@ -1575,7 +1287,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     }
   }
 
-  private handleToggleHeaderCheckbox(): void {
+  /** @internal */
+  handleToggleHeaderCheckbox(): void {
     const scopeNodes = this.getSelectionScopeNodes();
     const state = this.selectionController.getHeaderCheckboxState(scopeNodes);
     const changed =
