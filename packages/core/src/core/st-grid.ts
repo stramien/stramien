@@ -1,6 +1,5 @@
 import type {
   AggFunc,
-  CellRangeParams,
   ColumnDefItem,
   ColumnInsights,
   CsvExportParams,
@@ -45,6 +44,7 @@ import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { type ColumnsApiKey, columnsApi } from './api/columns-api.js';
+import { type EditingApiKey, editingApi } from './api/editing-api.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SelectionApiKey, selectionApi } from './api/selection-api.js';
@@ -1342,32 +1342,16 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     // builds an excess-property error: in the spread below it would override the builder.
     const rest: Omit<
       GridApi<TData>,
-      RowsApiKey | SortFilterApiKey | FindApiKey | ViewApiKey | ColumnsApiKey | SelectionApiKey
+      | RowsApiKey
+      | SortFilterApiKey
+      | FindApiKey
+      | ViewApiKey
+      | ColumnsApiKey
+      | SelectionApiKey
+      | EditingApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
 
-      startEditingCell: ({ rowId, colId }) => {
-        this.renderer.startEditingCell(rowId, colId);
-      },
-
-      stopEditing: (cancel = false) => {
-        this.renderer.stopEditing(cancel);
-      },
-
-      undoCellEditing: () => {
-        const step = this.undoRedoStack.popUndo();
-        if (!step) return false;
-        return this.edit.applyEditStep(step, 'undo');
-      },
-
-      redoCellEditing: () => {
-        const step = this.undoRedoStack.popRedo();
-        if (!step) return false;
-        return this.edit.applyEditStep(step, 'redo');
-      },
-
-      getCellRange: () => this.cellRange.getRange(),
-      getCellRangeSummary: () => this.cellRange.computeSummary(),
       getLayout: () => this.layout,
       setLayout: (layout: GridLayout) => {
         if (layout === this.layout) return;
@@ -1375,26 +1359,6 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
         this.renderer.renderAll();
         this.emitStateChanged();
       },
-
-      setCellRange: (range: CellRangeParams | null) => {
-        if (!range) {
-          this.cellRange.set(null);
-          return;
-        }
-        const flat = this.columnController.getDisplayedColumnsFlat();
-        const startCol = flat.findIndex((c) => c.colId === range.startColId);
-        const endCol = flat.findIndex((c) => c.colId === range.endColId);
-        const rowCount = this.rowModel.getDisplayedNodes().length;
-        if (startCol === -1 || endCol === -1 || rowCount === 0) return;
-        const clampRow = (r: number) => Math.max(0, Math.min(rowCount - 1, r));
-        this.cellRange.set(
-          { rowIndex: clampRow(range.startRowIndex), colIndex: startCol },
-          { rowIndex: clampRow(range.endRowIndex), colIndex: endCol },
-        );
-      },
-
-      canUndo: () => this.undoRedoStack.canUndo(),
-      canRedo: () => this.undoRedoStack.canRedo(),
 
       getState: (): GridState => {
         const pag = this.rowModel.getPaginationState();
@@ -1796,6 +1760,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...viewApi(this),
       ...columnsApi(this),
       ...selectionApi(this),
+      ...editingApi(this),
       ...rest,
     });
   }
