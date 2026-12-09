@@ -3,6 +3,7 @@ import { sameEditValue } from '../../editing/undo-redo-stack.js';
 import { normalizeStateWithWarning } from '../../state/normalize-state.js';
 import { copyPlain, normalizeFilters } from '../copy-plain.js';
 import type { GridCoreInternals } from '../grid-core-internals.js';
+import { warnMissingState } from '../missing-features.js';
 
 /**
  * The `GridApi` methods {@link stateApi} builds: saving, restoring and resetting the grid
@@ -35,6 +36,7 @@ export type StateApiHost<TData> = Pick<
   | 'hierarchy'
   | 'pivot'
   | 'serverSide'
+  | 'missingModule'
   | 'resetPage'
   | 'resolveColumnDefs'
   | 'recomputeAndRender'
@@ -111,7 +113,12 @@ export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>,
       }
       // Before the sort: a sort can name generated pivot columns
       let pivotChanged = false;
-      if (state.pivot) {
+      const pivotModule = host.missingModule('pivotMode');
+      if (state.pivot && pivotModule) {
+        // Without the pivot module the pivot state is dropped; pivot columns alone change nothing
+        if (state.pivot.mode)
+          warnMissingState('applyState', 'pivot', pivotModule, host.stateWarnings);
+      } else if (state.pivot) {
         const columnsBefore = host.columnController.getPivotColumnIds().join('\u0001');
         const modeBefore = Boolean(host.options.pivotMode);
         host.options.pivotMode = Boolean(state.pivot.mode);

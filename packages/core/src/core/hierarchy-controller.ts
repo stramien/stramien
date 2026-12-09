@@ -34,7 +34,7 @@ import {
 import type { RowModel } from '../pipeline/row-model.js';
 import type { TreeBuildConfig } from '../pipeline/tree-model.js';
 import type { CellChangePatch } from '../renderer/dom-renderer.js';
-import type { PivotController } from './pivot-controller.js';
+import type { PivotState } from './pivot-state.js';
 
 /** What row grouping and tree data need from the grid. */
 export interface HierarchyHost<TData> {
@@ -42,7 +42,7 @@ export interface HierarchyHost<TData> {
   options(): GridOptions<TData>;
   readonly columnController: ColumnController<TData>;
   readonly rowModel: RowModel<TData>;
-  readonly pivot: PivotController<TData>;
+  readonly pivot: Pick<PivotState<TData>, 'isPivotActive' | 'resetBuild' | 'resolvePivotColumns'>;
   getApi(): GridApi<TData>;
   t: Translate;
   emitTreeExpansionChanged(payload: TreeExpansionChangedEvent<TData>): void;

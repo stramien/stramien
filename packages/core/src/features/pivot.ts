@@ -1,16 +1,20 @@
-import type {
-  GridApi,
-  GridOptions,
-  PivotChangedEvent,
-  ResolvedColDef,
-  RowNode,
-} from '../api/types.js';
+import type { GridApi, GridOptions, ResolvedColDef, RowNode } from '../api/types.js';
 import type { ColumnController } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
+import type { AnyRowGridModule, CoreFeature, CoreModuleHost } from '../core/grid-module.js';
 import type { Translate } from '../i18n/locale-text.js';
 import { groupKeyLabel } from '../pipeline/filter-engine.js';
 import { buildPivotColumns, type PivotBuild } from '../pipeline/pivot.js';
-import type { RowModel } from '../pipeline/row-model.js';
+
+/**
+ * Pivot mode as an opt-in module (`pivotModule`, options `pivotMode`, `pivotRowTotals`,
+ * `pivotMaxColumns` and `pivotPanelShow`): the generated pivot columns and the api methods
+ * `setPivotMode`, `isPivotMode`, `setPivotColumns`, `getPivotColumns` and
+ * `getPivotResultColumns`. This file is the only one that imports the pivot column builders,
+ * so a grid created without the module leaves them out of the bundle. Row grouping, which
+ * pivot mode builds on, stays in the core, and so do the column controller's pivot state and
+ * the core's pivot state (core/pivot-state.ts).
+ */
 
 /** The column controller members a pivot build reads and writes. */
 export type PivotColumnsPort<TData> = Pick<
@@ -27,62 +31,26 @@ export interface PivotHost<TData> {
   /** The options in effect (read on every call: `updateOptions` replaces the object). */
   options(): GridOptions<TData>;
   columns(): PivotColumnsPort<TData>;
-  rows(): Pick<RowModel<TData>, 'getMode'>;
   getApi(): GridApi<TData>;
   t: Translate;
-  emitPivotChanged(payload: PivotChangedEvent<TData>): void;
+  /** A recompute generated different pivot columns: the header must render again. */
+  markColumnsChanged(): void;
   warn(message: string): void;
 }
 
-/**
- * Pivot mode: whether it is in effect, the generated pivot columns (kept while their signature
- * holds), and the `pivotMode` option as last passed in.
- */
+/** The generated pivot columns, kept while their signature holds. */
 export class PivotController<TData> {
   /** The pivot columns of the last build, kept while their signature holds. */
   private pivotBuild: PivotBuild<TData> | null = null;
-  /** Set when a recompute generated different pivot columns: the header must render again. */
-  private pivotColumnsChanged = false;
   private pivotDropWarned = false;
   /** The column objects the pivot build used: new definitions replace them. */
   private pivotSources: ResolvedColDef<TData, unknown>[] = [];
-  /** The `pivotMode` option as last passed in; the mode in effect is `options.pivotMode`. */
-  private pivotModeOption: boolean | undefined;
 
   constructor(private readonly host: PivotHost<TData>) {}
 
   /** The pivot columns of the last build (null after a reset or destroy). */
   get build(): PivotBuild<TData> | null {
     return this.pivotBuild;
-  }
-
-  /** The `pivotMode` option as last passed in. */
-  get modeOption(): boolean | undefined {
-    return this.pivotModeOption;
-  }
-
-  set modeOption(value: boolean | undefined) {
-    this.pivotModeOption = value;
-  }
-
-  /**
-   * Whether a recompute generated different pivot columns (or, as a data-only recompute sets
-   * it, resized the automatic group column) since the flag was last set.
-   */
-  get columnsChanged(): boolean {
-    return this.pivotColumnsChanged;
-  }
-
-  set columnsChanged(value: boolean) {
-    this.pivotColumnsChanged = value;
-  }
-
-  /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
-  isPivotActive(): boolean {
-    const options = this.host.options();
-    return (
-      Boolean(options.pivotMode) && !options.treeData && this.host.rows().getMode() === 'clientSide'
-    );
   }
 
   /** A new pivot starts from fresh columns. */
@@ -167,18 +135,9 @@ export class PivotController<TData> {
       this.pivotBuild = build;
       this.pivotSources = sources;
       cc.setPivotGeneratedColumns(build.columns);
-      this.pivotColumnsChanged = true;
+      this.host.markColumnsChanged();
     }
     return cc.getAllColumns();
-  }
-
-  emitPivotChanged(): void {
-    const payload: PivotChangedEvent<TData> = {
-      api: this.host.getApi(),
-      pivotMode: Boolean(this.host.options().pivotMode),
-      pivotColumns: this.host.columns().getPivotColumnIds(),
-    };
-    this.host.emitPivotChanged(payload);
   }
 
   destroy(): void {
@@ -187,3 +146,97 @@ export class PivotController<TData> {
     this.pivotBuild = null;
   }
 }
+
+/** The `GridApi` methods {@link pivotApi} builds. */
+export const PIVOT_API_KEYS = [
+  'setPivotMode',
+  'isPivotMode',
+  'setPivotColumns',
+  'getPivotColumns',
+  'getPivotResultColumns',
+] as const satisfies readonly (keyof GridApi)[];
+
+export type PivotApiKey = (typeof PIVOT_API_KEYS)[number];
+
+/** What the pivot api reads, writes and calls on the grid core. */
+export type PivotApiHost<TData> = Pick<
+  CoreModuleHost<TData>,
+  'options' | 'columnController' | 'hierarchy' | 'pivot' | 'recomputeAndRender' | 'emitStateChanged'
+>;
+
+/** The api methods of pivot mode, which the module's core half contributes. */
+export function pivotApi<TData>(host: PivotApiHost<TData>): Pick<GridApi<TData>, PivotApiKey> {
+  return {
+    setPivotMode: (pivotMode: boolean) => {
+      if (Boolean(host.options.pivotMode) === pivotMode) return;
+      host.options.pivotMode = pivotMode;
+      host.hierarchy.syncRowGroupEnv();
+      host.recomputeAndRender();
+      host.pivot.emitPivotChanged();
+      host.emitStateChanged();
+    },
+
+    isPivotMode: () => Boolean(host.options.pivotMode),
+
+    setPivotColumns: (colIds: string[]) => {
+      if (!host.columnController.setPivotColumns(colIds)) return;
+      if (host.columnController.isPivotActive()) host.recomputeAndRender();
+      host.pivot.emitPivotChanged();
+      host.emitStateChanged();
+    },
+
+    getPivotColumns: () => host.columnController.getPivotColumnIds(),
+
+    getPivotResultColumns: () =>
+      host.columnController.isPivotActive()
+        ? [...host.columnController.getPivotGeneratedColumns()]
+        : [],
+  };
+}
+
+/**
+ * What the module's core half gives the core: written once for every row type, like the module
+ * (see AnyRowGridModule).
+ */
+// biome-ignore lint/suspicious/noExplicitAny: shared by grids of any row type
+interface PivotCore extends CoreFeature<any> {
+  // biome-ignore lint/suspicious/noExplicitAny: shared by grids of any row type
+  api: Pick<GridApi<any>, PivotApiKey>;
+}
+
+/**
+ * Pivot mode: pass it to `createGridCore` to get the `pivotMode` option, the pivot columns it
+ * generates and the pivot api methods. With `groupBarModule` too, the group bar shows the pivot
+ * switch and the pivot columns and values (`pivotPanelShow`). `createGrid` always has it.
+ */
+export const pivotModule: AnyRowGridModule<PivotCore> = {
+  id: 'pivot',
+  optionKeys: ['pivotMode', 'pivotRowTotals', 'pivotMaxColumns', 'pivotPanelShow'],
+  core: (host) => {
+    const controller = new PivotController({
+      options: () => host.options,
+      columns: () => host.columnController,
+      getApi: () => host.api,
+      t: host.t,
+      markColumnsChanged: () => {
+        host.pivot.columnsChanged = true;
+      },
+      warn: (message) => console.warn(message),
+    });
+    return {
+      api: pivotApi(host),
+      pipeline: {
+        resolveColumns: {
+          resolve: (rows) => {
+            controller.resolvePivotColumns(rows);
+          },
+          reset: () => controller.resetBuild(),
+          get build() {
+            return controller.build;
+          },
+        },
+      },
+      destroy: () => controller.destroy(),
+    };
+  },
+};

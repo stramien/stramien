@@ -10,17 +10,21 @@ import type { RendererContext } from './renderer-context.js';
 export interface GroupBarDeps<TData>
   extends Pick<
     RendererCallbacks<TData>,
-    | 'getGroupBar'
     | 'isPivotMode'
     | 'getRowGroupColumnIds'
     | 'getPivotColumnIds'
     | 'onSetRowGroupColumns'
     | 'onSetPivotColumns'
     | 'onSetPivotMode'
-    | 'onSetColumnAggFunc'
     | 'getAllColumns'
   > {
-  /** The bar element (`.st-group-bar`); DomRenderer creates and places it in its shell. */
+  /** Which parts of the group bar show (`rowGroupPanelShow`, `pivotPanelShow`), or null. */
+  getGroupBar(): { rows: boolean; pivot: boolean } | null;
+  onSetColumnAggFunc(colId: string, aggFunc: BuiltInAggFunc | null): void;
+  /**
+   * The bar element (`.st-group-bar`); the group bar module (features/group-bar.ts) creates
+   * it, and the renderer places it right after the toolbar.
+   */
   el: HTMLDivElement;
   /** The shared popover: the + lists and the aggregation menu open in it. */
   popoverHost: Pick<PopoverHost, 'open' | 'close'>;

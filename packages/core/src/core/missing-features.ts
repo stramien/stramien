@@ -30,6 +30,11 @@ export type ApiMethodName = keyof GridApi<unknown>;
 export const MODULE_METHODS = {
   getDataAsExcel: 'excelExport',
   exportDataAsExcel: 'excelExport',
+  setPivotMode: 'pivot',
+  isPivotMode: 'pivot',
+  setPivotColumns: 'pivot',
+  getPivotColumns: 'pivot',
+  getPivotResultColumns: 'pivot',
 } as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */
@@ -57,6 +62,9 @@ export type NeutralResults<M extends ApiMethodName> = {
 export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {
   getDataAsExcel: () => null,
   exportDataAsExcel: () => Promise.resolve(null),
+  isPivotMode: () => false,
+  getPivotColumns: () => [],
+  getPivotResultColumns: () => [],
 };
 
 /**
@@ -65,6 +73,11 @@ export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {
  */
 export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   excelExport: 'excelExport',
+  pivotMode: 'pivot',
+  pivotRowTotals: 'pivot',
+  pivotMaxColumns: 'pivot',
+  pivotPanelShow: 'pivot',
+  rowGroupPanelShow: 'groupBar',
 };
 
 /**
@@ -114,4 +127,38 @@ export function missingOptionModule(
 ): string | undefined {
   const id = Object.hasOwn(options, key) ? options[key] : undefined;
   return id !== undefined && !hasModule(id) ? id : undefined;
+}
+
+/**
+ * Deletes from `options`, a grid's own copy of its options, every option that `missingModule`
+ * (the grid's own, see GridCore.missingModule) says belongs to an absent module, so the core
+ * reads it as unset: such an option is ignored, as validate-options warns. Returns `options`.
+ */
+export function dropMissingOptions<T extends object>(
+  options: T,
+  missingModule: (key: string) => string | undefined,
+): T {
+  const target = options as Record<string, unknown>;
+  for (const key of Object.keys(MODULE_OPTIONS)) {
+    if (Object.hasOwn(target, key) && missingModule(key) !== undefined) delete target[key];
+  }
+  return options;
+}
+
+/**
+ * Development only: restored state (`initialState` or `applyState`) for a feature whose module
+ * is absent is dropped, with one warning per grid and state key, as for a column id that no
+ * column has. `warned` is the grid's set of restored-state warnings.
+ */
+export function warnMissingState(
+  source: string,
+  key: string,
+  id: string,
+  warned: Set<string>,
+): void {
+  if (!optionValidationEnabled() || warned.has(`module:${key}`)) return;
+  warned.add(`module:${key}`);
+  console.warn(
+    `[stramien] ${source}: the "${key}" state needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The state is ignored.`,
+  );
 }

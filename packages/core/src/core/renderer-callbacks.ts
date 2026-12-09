@@ -74,6 +74,7 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'loading'
   | 'openInNewTab'
   | 'options'
+  | 'pivot'
   | 'plugins'
   | 'quickFilterText'
   | 'renderer'
@@ -121,20 +122,10 @@ export function buildRendererCallbacks<TData>(
     getPivotColumnIds: () => host.columnController.getPivotColumnIds(),
     onSetPivotColumns: (colIds) => host.api.setPivotColumns(colIds),
     onSetPivotMode: (pivotMode) => host.api.setPivotMode(pivotMode),
-    getGroupBar: () => {
-      if (host.options.treeData || host.rowModel.getMode() !== 'clientSide') return null;
-      const rowsShow = host.options.rowGroupPanelShow ?? 'never';
-      const pivotShow = host.options.pivotPanelShow ?? 'never';
-      const pivot =
-        pivotShow === 'always' || (pivotShow === 'onlyWhenPivoting' && !!host.options.pivotMode);
-      const rows =
-        pivot ||
-        rowsShow === 'always' ||
-        (rowsShow === 'onlyWhenGrouping' &&
-          host.columnController.getRowGroupColumnIds().length > 0);
-      return rows ? { rows, pivot } : null;
-    },
-    onSetColumnAggFunc: (colId, aggFunc) => host.api.setColumnAggFunc(colId, aggFunc),
+    canPivot: () =>
+      host.pivot.isAvailable() &&
+      !host.options.treeData &&
+      host.rowModel.getMode() === 'clientSide',
     getTreeColumnId: () => host.hierarchy.resolveTreeColumnId(),
     getTreeShowChildCount: () => host.options.treeShowChildCount !== false,
     getTreeIndentPx: () => host.options.treeIndentPx ?? 22,

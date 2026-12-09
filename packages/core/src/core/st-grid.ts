@@ -19,7 +19,6 @@ import { fillSeries } from '../editing/fill-series.js';
 import { UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import type { PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
 import {
   type CellChangePatch,
@@ -75,13 +74,15 @@ import type { GridCoreInternals } from './grid-core-internals.js';
 import { type GridModule, ModuleRegistry } from './grid-module.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
 import {
+  dropMissingOptions,
   fillMissingFeatures,
   type ModuleMethodName,
   missingOptionModule,
+  warnMissingState,
 } from './missing-features.js';
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
 import { reflattenExpansion, runPipeline } from './pipeline.js';
-import { PivotController, type PivotHost } from './pivot-controller.js';
+import { PivotState, type PivotStateHost } from './pivot-state.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { buildRendererCallbacks } from './renderer-callbacks.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
@@ -265,7 +266,8 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     this.modules = new ModuleRegistry<TData>(modules);
     // Development only: warns about misconfigurations TypeScript would catch
     validateGridOptions(options, options, KNOWN_OPTION_KEYS, this.missingModule);
-    this.options = { ...options };
+    // An option of an absent module is ignored: the grid's copy leaves it out
+    this.options = dropMissingOptions({ ...options }, this.missingModule);
     this.pivot.modeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
     this.edit = new EditController<TData>(this.createEditHost());
@@ -311,7 +313,13 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     if (initialState.rowGroupColumns) {
       this.columnController.setRowGroupColumns(initialState.rowGroupColumns);
     }
-    if (initialState.pivot) {
+    const pivotModule = this.missingModule('pivotMode');
+    if (initialState.pivot && pivotModule) {
+      // Without the pivot module the pivot state is dropped; pivot columns alone change nothing
+      if (initialState.pivot.mode) {
+        warnMissingState('initialState', 'pivot', pivotModule, this.stateWarnings);
+      }
+    } else if (initialState.pivot) {
       this.options.pivotMode = Boolean(initialState.pivot.mode);
       this.columnController.setPivotColumns(initialState.pivot.columns ?? []);
     }
@@ -450,24 +458,29 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
 
   // ---------------------------------------------------------------- Pivot
 
-  /** @internal */
-  readonly pivot = new PivotController<TData>(this.createPivotHost());
+  /**
+   * @internal Whether pivot mode is in effect; the pivot module (features/pivot.ts) generates
+   * the pivot columns.
+   */
+  readonly pivot = new PivotState<TData>(this.createPivotHost());
 
-  /** @internal The pivot columns of the last build (null after destroy). */
+  /**
+   * @internal The pivot columns of the last build (null after destroy, or without the pivot
+   * module).
+   */
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
-  private get pivotBuild(): PivotBuild<TData> | null {
+  private get pivotBuild(): unknown {
     return this.pivot.build;
   }
 
-  private createPivotHost(): PivotHost<TData> {
+  private createPivotHost(): PivotStateHost<TData> {
     return {
       options: () => this.options,
       columns: () => this.columnController,
       rows: () => this.rowModel,
       getApi: () => this.api,
-      t: this.t,
+      stage: () => this.modules.resolveColumnsStage(),
       emitPivotChanged: (payload) => this.emit('pivotChanged', payload),
-      warn: (message) => console.warn(message),
     };
   }
 

@@ -5,9 +5,24 @@ import type { RendererCallbacks } from './dom-renderer.js';
 import type { ExportControls } from './export-controls.js';
 import type { FilterPanelHost } from './filter-panel-host.js';
 import type { FindView } from './find-view.js';
-import type { GroupBarView } from './group-bar-view.js';
 import type { RendererContext } from './renderer-context.js';
 import { SEARCH_ICON, svgIcon } from './svg-icon.js';
+
+/**
+ * A bar a module places under the toolbar (the group bar). The renderer puts its element right
+ * after the toolbar's, and the toolbar renders it first each time it renders itself.
+ */
+export interface ToolbarSlot {
+  /** The bar's element, created by the module. */
+  readonly el: HTMLElement;
+  render(): void;
+  /**
+   * Which column menu items the bar takes over while it shows (its element is not hidden):
+   * with `rows` the column menu leaves the row group items of the other columns to it, with
+   * `pivot` the pivot items. Null when it takes over none.
+   */
+  columnMenuTakeover?(): { rows: boolean; pivot: boolean } | null;
+}
 
 /** What the toolbar needs from the grid. */
 export type ToolbarViewDeps<TData> = Pick<
@@ -30,8 +45,8 @@ export type ToolbarViewDeps<TData> = Pick<
 > & {
   /** The toolbar element, created with the shell; the toolbar fills it. */
   el: HTMLDivElement;
-  /** The group bar, rendered with the toolbar. */
-  groupBar?: GroupBarView<TData> | null;
+  /** The modules' bars under the toolbar (the group bar), rendered with the toolbar. */
+  slots?: readonly ToolbarSlot[];
   /** The find box. */
   findView?: FindView<TData> | null;
   /** The layout toggle. */
@@ -85,7 +100,7 @@ export class ToolbarView<TData> {
   }
 
   render(): void {
-    this.deps.groupBar?.render();
+    for (const slot of this.deps.slots ?? []) slot.render();
     const config = this.deps.getGlobalSearchConfig();
     const showSearch = Boolean(config?.enabled);
     const showChooser = this.deps.getColumnChooserEnabled();

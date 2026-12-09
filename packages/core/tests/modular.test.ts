@@ -17,6 +17,8 @@ import {
   excelExportModule,
   type GridApi,
   type GridOptions,
+  groupBarModule,
+  pivotModule,
 } from '../src/modular.js';
 
 /**
@@ -460,5 +462,188 @@ describe('excelExport module', () => {
     rightClickCell(other.el);
     expect(only).toHaveLength(1);
     expect(other.el.querySelector('.st-context-menu .st-menu-item')).toBeNull();
+  });
+});
+
+// T05: pivot mode and the group bar are opt-in modules.
+const warningsOf = (warn: ReturnType<typeof vi.spyOn>) =>
+  warn.mock.calls.map((call) => String(call[0]));
+const menuItemLabels = (el: HTMLElement) =>
+  [
+    ...el.querySelectorAll<HTMLElement>('.st-popover:not(.st-context-menu) .st-menu-item-label'),
+  ].map((label) => label.textContent);
+const openColumnMenu = (el: HTMLElement, colId: string) =>
+  headerCell(el, colId).querySelector<HTMLButtonElement>('.st-menu-btn')!.click();
+
+describe('pivot module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  /** Pivoted by name: one generated column per name, summing the score. */
+  const pivoted: Partial<GridOptions<Row>> = {
+    columnDefs: [
+      { field: 'name', pivot: true, enablePivot: true },
+      { field: 'score', aggFunc: 'sum' },
+    ],
+    pivotMode: true,
+  };
+
+  it('works alone: pivotMode generates the pivot columns and the api reports them', () => {
+    const { api, el } = mount(pivoted, [pivotModule]);
+    expect(api.isPivotMode()).toBe(true);
+    expect(api.getPivotColumns()).toEqual(['name']);
+    const generated = api.getPivotResultColumns().map((col) => col.colId);
+    expect(generated.length).toBeGreaterThan(0);
+    for (const colId of generated) expect(headerCell(el, colId)).not.toBeNull();
+    expect(api.getState().pivot).toEqual({ mode: true, columns: ['name'] });
+    api.setPivotMode(false);
+    expect(api.getPivotResultColumns()).toEqual([]);
+    expect(renderedRowIds(el)).toEqual(['1', '2', '3']);
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(pivotModule);
+  });
+
+  it('without it, the api methods warn once and return the neutral value', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({ columnDefs: pivoted.columnDefs });
+    expect(api.isPivotMode()).toBe(false);
+    expect(api.isPivotMode()).toBe(false);
+    expect(api.getPivotColumns()).toEqual([]);
+    expect(api.getPivotResultColumns()).toEqual([]);
+    expect(api.setPivotMode(true)).toBeUndefined();
+    expect(api.setPivotColumns(['name'])).toBeUndefined();
+    expect(renderedRowIds(el)).toEqual(['1', '2', '3']);
+    const messages = warningsOf(warn);
+    for (const method of [
+      'isPivotMode',
+      'getPivotColumns',
+      'getPivotResultColumns',
+      'setPivotMode',
+      'setPivotColumns',
+    ]) {
+      expect(messages.filter((m) => m.includes(`api.${method}()`))).toHaveLength(1);
+    }
+    expect(messages.find((m) => m.includes('api.setPivotMode()'))).toContain('"pivot"');
+  });
+
+  it('without it, pivotMode warns once and is ignored', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({ ...pivoted, pivotRowTotals: 'after' });
+    api.updateOptions({ pivotMode: true });
+    const optionWarnings = warningsOf(warn).filter((m) => m.includes('needs the'));
+    expect(optionWarnings).toEqual([
+      '[stramien] Grid option "pivotMode" needs the "pivot" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "pivotRowTotals" needs the "pivot" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    // The data rows show as they are: no pivot rows or generated columns
+    expect(renderedRowIds(el)).toEqual(['1', '2', '3']);
+    expect(headerCell(el, 'name')).not.toBeNull();
+    expect(el.querySelector('.st-row-pivot-leaf, .st-row-pivot-subtotal')).toBeNull();
+    expect(api.getState().pivot?.mode).toBe(false);
+  });
+
+  it('without it, restored pivot state is dropped with one warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({
+      columnDefs: pivoted.columnDefs,
+      initialState: { pivot: { mode: true, columns: ['name'] } },
+    });
+    api.applyState({ pivot: { mode: true, columns: ['name'] } });
+    expect(renderedRowIds(el)).toEqual(['1', '2', '3']);
+    expect(api.getState().pivot?.mode).toBe(false);
+    const stateWarnings = warningsOf(warn).filter((m) => m.includes('"pivot" state'));
+    expect(stateWarnings).toEqual([
+      '[stramien] initialState: the "pivot" state needs the "pivot" module, which this grid was created without: pass it to createGridCore in the modules list. The state is ignored.',
+    ]);
+
+    // getState() of such a grid restores without a warning
+    const other = mount({ columnDefs: pivoted.columnDefs });
+    other.api.applyState(other.api.getState());
+    expect(warningsOf(warn).filter((m) => m.includes('"pivot" state'))).toHaveLength(1);
+  });
+
+  it('without it, the column menu offers no pivot items', () => {
+    const columnDefs = [
+      { field: 'name' as const, enablePivot: true, enableRowGroup: true },
+      { field: 'score' as const },
+    ];
+    const without = mount({ columnDefs });
+    openColumnMenu(without.el, 'name');
+    expect(menuItemLabels(without.el)).toContain('Group by Name');
+    expect(menuItemLabels(without.el).join('|')).not.toContain('Pivot');
+
+    const withIt = mount({ columnDefs }, [pivotModule]);
+    openColumnMenu(withIt.el, 'name');
+    expect(menuItemLabels(withIt.el)).toContain('Pivot by Name');
+  });
+});
+
+describe('groupBar module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const groupable: Partial<GridOptions<Row>> = {
+    columnDefs: [
+      { field: 'name', enableRowGroup: true, enablePivot: true },
+      { field: 'score', enableValue: true, aggFunc: 'sum' },
+    ],
+    rowGroupPanelShow: 'always',
+  };
+  const groupBar = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-group-bar');
+
+  it('works alone: the bar shows right after the toolbar and groups rows', () => {
+    const { api, el } = mount(groupable, [groupBarModule]);
+    const bar = groupBar(el)!;
+    expect(bar).not.toBeNull();
+    expect(bar.hidden).toBe(false);
+    expect(bar.getAttribute('role')).toBe('group');
+    expect(bar.previousElementSibling?.classList.contains('st-toolbar')).toBe(true);
+    expect(bar.querySelector('[data-zone="rows"]')).not.toBeNull();
+    bar.querySelector<HTMLButtonElement>('.st-group-bar-add')!.click();
+    el.querySelector<HTMLButtonElement>('.st-popover .st-menu-item')!.click();
+    expect(api.getRowGroupColumns()).toEqual(['name']);
+  });
+
+  it('the full grid runs it, at the same place in the shell', () => {
+    expect(ALL_MODULES).toContain(groupBarModule);
+    const el = host();
+    const full = createGrid<Row>(el, { columnDefs: [{ field: 'name' }], rowData: [] });
+    try {
+      const bar = groupBar(el)!;
+      expect(bar.hidden).toBe(true);
+      expect(bar.previousElementSibling?.classList.contains('st-toolbar')).toBe(true);
+      expect(bar.nextElementSibling?.classList.contains('st-toolbar')).toBe(false);
+    } finally {
+      full.destroy();
+      el.remove();
+    }
+  });
+
+  it('shows the pivot switch only with the pivot module', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const alone = mount({ ...groupable, pivotPanelShow: 'always' }, [groupBarModule]);
+    expect(groupBar(alone.el)!.hidden).toBe(false);
+    expect(groupBar(alone.el)!.querySelector('.st-group-bar-switch')).toBeNull();
+
+    const both = mount({ ...groupable, pivotPanelShow: 'always' }, [groupBarModule, pivotModule]);
+    const sw = groupBar(both.el)!.querySelector<HTMLButtonElement>('.st-group-bar-switch')!;
+    expect(sw).not.toBeNull();
+    sw.click();
+    expect(both.api.isPivotMode()).toBe(true);
+  });
+
+  it('without it, rowGroupPanelShow warns once and no bar is built', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount(groupable);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Grid option "rowGroupPanelShow" needs the "groupBar" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(groupBar(el)).toBeNull();
+    // Row grouping stays in the core, and so do the column menu's group items
+    openColumnMenu(el, 'name');
+    expect(menuItemLabels(el)).toContain('Group by Name');
+    api.setRowGroupColumns(['name']);
+    expect(api.getRowGroupColumns()).toEqual(['name']);
+    expect(api.getDisplayedRows().some((node) => node.isGroupRow)).toBe(true);
   });
 });

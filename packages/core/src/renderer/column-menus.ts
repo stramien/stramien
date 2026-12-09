@@ -3,7 +3,6 @@ import { columnAccessibleName } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { resolveColumnFilterType } from '../pipeline/filter-engine.js';
 import type { RendererCallbacks } from './dom-renderer.js';
-import type { GroupBarView } from './group-bar-view.js';
 import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
 import { enabledMenuItems, wireMenuKeys } from './menu-keys.js';
 import type { PopoverHost } from './popover-host.js';
@@ -36,7 +35,6 @@ export interface ColumnMenusDeps<TData>
     | 'onPinColumn'
     | 'onAutoSizeColumn'
     | 'onSizeColumnsToFit'
-    | 'getGroupBar'
     | 'canRowGroup'
     | 'getRowGroupColumnIds'
     | 'onSetRowGroupColumns'
@@ -55,10 +53,17 @@ export interface ColumnMenusDeps<TData>
     returnTo?: HeaderControlRole,
   ): void;
   /**
-   * The group bar, when the grid has one: while it shows, the column menu leaves the group
-   * and pivot items of the other columns to it.
+   * The group bar's element, when the grid has one: while it shows, the column menu leaves the
+   * group and pivot items of the other columns to it (see getGroupBar).
    */
-  groupBarView?: Pick<GroupBarView<TData>, 'el'>;
+  groupBarView?: { el: HTMLElement };
+  /** Which parts of the group bar show (`rowGroupPanelShow`, `pivotPanelShow`), or null. */
+  getGroupBar(): { rows: boolean; pivot: boolean } | null;
+  /**
+   * Pivot mode can apply: the grid runs the pivot module, client-side rows, no tree data.
+   * Without it, the pivot items show wherever row grouping can apply (canRowGroup).
+   */
+  canPivot?(): boolean;
 }
 
 /**
@@ -406,8 +411,8 @@ export class ColumnMenus<TData> {
 
     // Pivoting: "Pivot by" this column (which turns pivot mode on). While pivoted the source
     // columns are hidden, so every menu lists "Pivot by" each column that can still be added,
-    // "Stop pivoting by" every pivot column and "Leave pivot mode"
-    if (deps.canRowGroup()) {
+    // "Stop pivoting by" every pivot column and "Leave pivot mode". Only with the pivot module
+    if (deps.canPivot ? deps.canPivot() : deps.canRowGroup()) {
       const pivotMode = deps.isPivotMode();
       const pivotIds = deps.getPivotColumnIds();
       const allCols = deps.getAllColumns();

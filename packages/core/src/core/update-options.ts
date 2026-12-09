@@ -1,6 +1,7 @@
 import type { GridOptions } from '../api/types.js';
 import { normalizeSelectionConfig } from '../selection/selection-controller.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
+import { dropMissingOptions } from './missing-features.js';
 import { optionValidationEnabled, validateGridOptions } from './validate-options.js';
 
 function shallowEqual(a: unknown, b: unknown): boolean {
@@ -369,6 +370,8 @@ export function applyOptionsUpdate<TData>(
 
   host.options = { ...host.options, ...partial };
   if (keepPivotMode) host.options.pivotMode = currentPivotMode;
+  // An option of an absent module is ignored: the grid's copy leaves it out
+  dropMissingOptions(host.options, host.missingModule);
   // cellSelection switched off drops the selected block, so switching it back on does
   // not bring an old block back
   const cellSelectionOn = Boolean(host.options.cellSelection);

@@ -1,6 +1,5 @@
 import { type GridFocusPosition, KeyboardNavigationController } from '../a11y/keyboard-nav.js';
 import type {
-  BuiltInAggFunc,
   CellEditorType,
   CellRangeSummary,
   ColumnFilterModel,
@@ -56,7 +55,6 @@ import { FilterPanelHost } from './filter-panel-host.js';
 import { FilterPopover } from './filter-popover.js';
 import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
-import { GroupBarView } from './group-bar-view.js';
 import { HeaderView, setHeaderCellWidth } from './header-view.js';
 import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
 import { MasterDetailView } from './master-detail-view.js';
@@ -68,7 +66,7 @@ import { createRendererContext, type RendererContext } from './renderer-context.
 import { RowAnimator } from './row-animator.js';
 import { RowDragController } from './row-drag.js';
 import { RowHeights } from './row-heights.js';
-import { ToolbarView } from './toolbar-view.js';
+import { type ToolbarSlot, ToolbarView } from './toolbar-view.js';
 import { TreeRowDecorator } from './tree-rows.js';
 import { Viewport } from './viewport.js';
 
@@ -99,6 +97,8 @@ export interface RendererCallbacks<TData> {
   isRowGroupingActive: () => boolean;
   /** Row grouping can apply (client-side row model, no tree data). */
   canRowGroup: () => boolean;
+  /** Pivot mode can apply: the grid runs the pivot module, client-side rows, no tree data. */
+  canPivot: () => boolean;
   /** Configured group columns, outermost first. */
   getRowGroupColumnIds: () => string[];
   /** True when a column is hidden only because the rows are grouped by it. */
@@ -108,9 +108,6 @@ export interface RendererCallbacks<TData> {
   getPivotColumnIds: () => string[];
   onSetPivotColumns: (colIds: string[]) => void;
   onSetPivotMode: (pivotMode: boolean) => void;
-  /** Which parts of the group bar show (`rowGroupPanelShow`, `pivotPanelShow`), or null. */
-  getGroupBar: () => { rows: boolean; pivot: boolean } | null;
-  onSetColumnAggFunc: (colId: string, aggFunc: BuiltInAggFunc | null) => void;
   getTreeColumnId: () => string | null;
   getTreeShowChildCount: () => boolean;
   getTreeIndentPx: () => number;
@@ -342,12 +339,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private toolbarEl!: HTMLDivElement;
   /** The search box, result count and toolbar buttons, in `toolbarEl`. */
   private toolbarView!: ToolbarView<TData>;
-  /**
-   * rowGroupPanelShow / pivotPanelShow: the Rows, Columns and Values chips. Created with the
-   * shell, then handed to groupBarView, which owns it.
-   */
-  private groupBarEl!: HTMLDivElement;
-  private groupBarView!: GroupBarView<TData>;
+  /** The modules' bars under the toolbar (the group bar), placed right after `toolbarEl`. */
+  private toolbarSlots: readonly ToolbarSlot[] = [];
   /** The column chooser and the column menus; they open in the shared popover. */
   private columnMenus!: ColumnMenus<TData>;
   /** The filter of a column; it opens in the shared popover. */
@@ -494,7 +487,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     this.exportStatus = new ExportStatus<TData>(this.ctx);
     // The modules' renderer halves, before the views that run their hooks
-    this.modules.setupRenderer({ ...this.ctx, exportStatus: this.exportStatus });
+    this.modules.setupRenderer({
+      ...this.ctx,
+      exportStatus: this.exportStatus,
+      popoverHost: this.popoverHost,
+      isCardMode: () => this.card.active,
+    });
+    // Where buildShell placed the group bar before it was a module: right after the toolbar
+    this.toolbarSlots = this.modules.toolbarSlots();
+    this.toolbarEl.after(...this.toolbarSlots.map((slot) => slot.el));
     // First: the views built next take its row pool
     this.body = new BodyView<TData>(this.ctx, {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
@@ -787,26 +788,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
       runExport: () => this.exportControls.runCsv(),
       builtIn: (item) => this.modules.contextMenuBuiltIn(item),
     });
-    this.groupBarView = new GroupBarView<TData>(this.ctx, {
-      el: this.groupBarEl,
-      popoverHost: this.popoverHost,
-      isCardMode: () => this.card.active,
-      getGroupBar: () => this.callbacks.getGroupBar(),
-      isPivotMode: () => this.callbacks.isPivotMode(),
-      getRowGroupColumnIds: () => this.callbacks.getRowGroupColumnIds(),
-      getPivotColumnIds: () => this.callbacks.getPivotColumnIds(),
-      onSetRowGroupColumns: (colIds) => this.callbacks.onSetRowGroupColumns(colIds),
-      onSetPivotColumns: (colIds) => this.callbacks.onSetPivotColumns(colIds),
-      onSetPivotMode: (pivotMode) => this.callbacks.onSetPivotMode(pivotMode),
-      onSetColumnAggFunc: (colId, aggFunc) => this.callbacks.onSetColumnAggFunc(colId, aggFunc),
-      getAllColumns: () => this.callbacks.getAllColumns(),
-    });
+    // The bar whose items the column menu leaves to it while it shows (the group bar)
+    const groupBar = this.toolbarSlots.find((slot) => slot.columnMenuTakeover);
     this.columnMenus = new ColumnMenus<TData>(this.ctx, {
       popoverHost: this.popoverHost,
       headerCellFor: (colId) => this.headerView.headerCellFor(colId),
       openFilterPopover: (col, trigger, returnTo) =>
         this.filterPopover.open(col, trigger, returnTo),
-      groupBarView: this.groupBarView,
+      ...(groupBar ? { groupBarView: groupBar } : {}),
+      getGroupBar: () => groupBar?.columnMenuTakeover?.() ?? null,
       onResetState: () => this.callbacks.onResetState(),
       isPivotMode: () => this.callbacks.isPivotMode(),
       isColumnGroupHidden: (colId) => this.callbacks.isColumnGroupHidden(colId),
@@ -831,8 +821,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onPinColumn: (colId, pinned) => this.callbacks.onPinColumn(colId, pinned),
       onAutoSizeColumn: (colId) => this.callbacks.onAutoSizeColumn(colId),
       onSizeColumnsToFit: () => this.callbacks.onSizeColumnsToFit(),
-      getGroupBar: () => this.callbacks.getGroupBar(),
       canRowGroup: () => this.callbacks.canRowGroup(),
+      canPivot: () => this.callbacks.canPivot(),
       getRowGroupColumnIds: () => this.callbacks.getRowGroupColumnIds(),
       onSetRowGroupColumns: (colIds) => this.callbacks.onSetRowGroupColumns(colIds),
       getPivotColumnIds: () => this.callbacks.getPivotColumnIds(),
@@ -841,7 +831,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     this.toolbarView = new ToolbarView<TData>(this.ctx, {
       el: this.toolbarEl,
-      groupBar: this.groupBarView,
+      slots: this.toolbarSlots,
       findView: this.findView,
       cardLayout: this.card,
       columnMenus: this.columnMenus,
@@ -1101,11 +1091,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.toolbarEl.hidden = true;
     this.rootEl.appendChild(this.toolbarEl);
 
-    this.groupBarEl = document.createElement('div');
-    this.groupBarEl.className = 'st-group-bar';
-    this.groupBarEl.setAttribute('role', 'group');
-    this.groupBarEl.hidden = true;
-    this.rootEl.appendChild(this.groupBarEl);
+    // The modules' toolbar slots (the group bar) go here, right after the toolbar (see the
+    // constructor)
 
     // Main Grid Surface (ARIA role="grid")
     this.surfaceEl = document.createElement('div');

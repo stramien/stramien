@@ -206,6 +206,8 @@ export {
   downloadCsvFile,
 } from './export/csv-exporter.js';
 export { excelExportModule } from './features/excel-export.js';
+export { groupBarModule } from './features/group-bar.js';
+export { pivotModule } from './features/pivot.js';
 export {
   type CompleteLocaleText,
   DEFAULT_LOCALE_TEXT,

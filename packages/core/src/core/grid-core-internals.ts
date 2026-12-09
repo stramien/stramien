@@ -37,7 +37,7 @@ import type { FillController } from './fill-controller.js';
 import type { FindController } from './find-controller.js';
 import type { ModuleRegistry } from './grid-module.js';
 import type { HierarchyController } from './hierarchy-controller.js';
-import type { PivotController } from './pivot-controller.js';
+import type { PivotState } from './pivot-state.js';
 import type { PluginHostController } from './plugin-host.js';
 import type { ServerSideLoader } from './server-side-loader.js';
 import type { TransactionQueue } from './transactions.js';
@@ -95,7 +95,8 @@ export interface GridCoreInternals<TData> {
   readonly undoRedoStack: UndoRedoStack;
   readonly edit: EditController<TData>;
   readonly renderer: DomRenderer<TData>;
-  readonly pivot: PivotController<TData>;
+  /** Whether pivot mode is in effect (the pivot module generates its columns). */
+  readonly pivot: PivotState<TData>;
   readonly hierarchy: HierarchyController<TData>;
   readonly transactions: TransactionQueue<TData>;
   readonly find: FindController<TData>;

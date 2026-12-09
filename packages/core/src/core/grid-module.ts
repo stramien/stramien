@@ -1,8 +1,10 @@
-import type { ContextMenuBuiltInItem, GridApi, GridOptions } from '../api/types.js';
+import type { ContextMenuBuiltInItem, GridApi, GridOptions, RowNode } from '../api/types.js';
 import type { ContextMenuBuiltIn } from '../renderer/context-menu-view.js';
 import type { ExportControl, ExportStatusPort } from '../renderer/export-controls.js';
 import { type KeyHandler, orderKeyHandlers } from '../renderer/keyboard-controller.js';
+import type { PopoverHost } from '../renderer/popover-host.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
+import type { ToolbarSlot } from '../renderer/toolbar-view.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 
 /**
@@ -29,20 +31,51 @@ export type OptionKey = keyof GridOptions<unknown>;
  * What a module's core half may use of the grid core. The core passes itself, so the members
  * are live: `options` is the current options object after an `updateOptions`. The core half is
  * set up before the api is built, so read `api` when a hook runs, not during setup. `exporter`
- * gives the rows and columns every export writes, and saves a file.
+ * gives the rows and columns every export writes, and saves a file. `pivot` is the core's
+ * pivot state (whether pivot mode is in effect, and the flag that a recompute changed the
+ * columns); `hierarchy` brings row grouping up to date after a change of pivot mode.
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
-  'options' | 'api' | 't' | 'exporter'
+  | 'options'
+  | 'api'
+  | 't'
+  | 'exporter'
+  | 'columnController'
+  | 'rowModel'
+  | 'hierarchy'
+  | 'pivot'
+  | 'recomputeAndRender'
+  | 'emitStateChanged'
 >;
+
+/**
+ * A pipeline stage that generates columns from the rows, during the tree build: pivot mode's
+ * columns. The core runs it only while pivot mode is in effect; a grid whose modules give no
+ * such stage never pivots.
+ */
+export interface ResolveColumnsStage<TData> {
+  /** Generates the columns from the filtered rows and puts them in the column controller. */
+  resolve(rows: RowNode<TData>[]): void;
+  /** Forgets the generated columns: the next build starts from fresh ones. */
+  reset(): void;
+  /** What the last build made (null after a reset or destroy). Tests read it. */
+  readonly build: unknown;
+}
+
+/** The stages of the client-side row pipeline a module's core half adds. */
+export interface CorePipelineStages<TData> {
+  /** Generates pivot mode's columns during the tree build (see ResolveColumnsStage). */
+  resolveColumns?: ResolveColumnsStage<TData>;
+}
 
 /**
  * What a module's core half gives the grid core.
  *
- * Wired so far: api methods, default context menu items and `destroy`. The other hook kinds
- * (pipeline stages such as `resolveColumns` and `afterRecompute`) are each added here by the
- * first step that moves a feature needing them, together with the code that runs them, so no
- * field exists that the core would silently ignore.
+ * Wired so far: api methods, the `resolveColumns` pipeline stage, default context menu items
+ * and `destroy`. The other hook kinds (pipeline stages such as `afterRecompute`) are each added
+ * here by the first step that moves a feature needing them, together with the code that runs
+ * them, so no field exists that the core would silently ignore.
  */
 export interface CoreFeature<TData> {
   /**
@@ -51,6 +84,8 @@ export interface CoreFeature<TData> {
    * guarded like the core's own methods (see guardApi).
    */
   api?: Partial<GridApi<TData>>;
+  /** Stages of the client-side row pipeline. Of each kind the first module's stage runs. */
+  pipeline?: CorePipelineStages<TData>;
   /**
    * Built-in items this module adds to the context menu's default items, after the core's own
    * (read each time the menu opens). The renderer half renders them (see
@@ -64,22 +99,27 @@ export interface CoreFeature<TData> {
 /**
  * What a module's renderer half may use of the renderer: the grid's root element, its text,
  * its live region, its lifetime and the ownership checks that keep it out of nested grids,
+ * the anchor name its popovers position by, the shared popover, whether rows show as cards,
  * and the toolbar's export status that an export control reports to.
  */
 export type RendererModuleHost<TData> = Pick<
   RendererContext<TData>,
-  'rootEl' | 't' | 'announce' | 'signal' | 'isDestroyed' | 'ownsCell' | 'ownQuery'
+  'rootEl' | 't' | 'announce' | 'signal' | 'isDestroyed' | 'ownsCell' | 'ownQuery' | 'anchorName'
 > & {
   /** The toolbar text confirming the last export (see ExportControls). */
   exportStatus: ExportStatusPort;
+  /** The shared popover of the column menu, the filter and the column chooser. */
+  popoverHost: Pick<PopoverHost, 'open' | 'close'>;
+  /** Whether rows show as cards (read when a hook runs: the layout is set up later). */
+  isCardMode(): boolean;
 };
 
 /**
  * What a module's renderer half gives the renderer.
  *
- * Wired so far: key handlers, an export control, context menu built-ins and `destroy`. The
- * other hook kinds (cell and row decorators, after-render hooks, toolbar, header and footer
- * slots) are each added here by the first step that moves a feature needing them.
+ * Wired so far: key handlers, an export control, a toolbar slot, context menu built-ins and
+ * `destroy`. The other hook kinds (cell and row decorators, after-render hooks, header and
+ * footer slots) are each added here by the first step that moves a feature needing them.
  */
 // biome-ignore lint/correctness/noUnusedVariables: hooks added later take the row type
 export interface RendererFeature<TData> {
@@ -93,6 +133,11 @@ export interface RendererFeature<TData> {
    * ExportControls).
    */
   exportControl?: ExportControl;
+  /**
+   * A bar under the toolbar: its element goes right after the toolbar's, in module order, and
+   * it renders with the toolbar (see ToolbarSlot).
+   */
+  toolbarSlot?: ToolbarSlot;
   /**
    * Context menu items this module renders, by built-in item name (such as `'exportExcel'`).
    * Without the module, the menu leaves such an item out.
@@ -144,7 +189,12 @@ export type AnyRowGridModule<TCore extends CoreFeature<any> = CoreFeature<any>> 
 /** What the renderer takes of the registry: the renderer halves and their hooks. */
 export type RendererModulePort<TData> = Pick<
   ModuleRegistry<TData>,
-  'setupRenderer' | 'keyHandlers' | 'exportControls' | 'contextMenuBuiltIn' | 'destroyRenderer'
+  | 'setupRenderer'
+  | 'keyHandlers'
+  | 'exportControls'
+  | 'toolbarSlots'
+  | 'contextMenuBuiltIn'
+  | 'destroyRenderer'
 >;
 
 /**
@@ -240,6 +290,15 @@ export class ModuleRegistry<TData> {
     return methods;
   }
 
+  /** The first module's `resolveColumns` stage (pivot mode's columns), or null without one. */
+  resolveColumnsStage(): ResolveColumnsStage<TData> | null {
+    for (const { feature } of this.coreFeatures) {
+      const stage = feature.pipeline?.resolveColumns;
+      if (stage) return stage;
+    }
+    return null;
+  }
+
   /** The built-in items the modules add to the context menu's default items, in setup order. */
   defaultContextMenuItems(): ContextMenuBuiltInItem[] {
     const items: ContextMenuBuiltInItem[] = [];
@@ -256,6 +315,15 @@ export class ModuleRegistry<TData> {
       if (feature.exportControl) controls.push(feature.exportControl);
     }
     return controls;
+  }
+
+  /** The modules' toolbar slots, in setup order (see ToolbarSlot). */
+  toolbarSlots(): ToolbarSlot[] {
+    const slots: ToolbarSlot[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.toolbarSlot) slots.push(feature.toolbarSlot);
+    }
+    return slots;
   }
 
   /** The module's rendering of a built-in context menu item, or undefined without one. */

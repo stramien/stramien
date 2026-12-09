@@ -34,6 +34,10 @@
 // At T04 (Excel export is the first opt-in module): createGrid 464,294 B min, 130,102 B gzip,
 // 108,715 B brotli (+0.23% gzip over T03, from the module indirection); createGridCore with no
 // modules 450,497 B min, 125,269 B gzip, 104,751 B brotli, with xl/worksheets absent.
+// At T05 (pivot mode and the group bar are opt-in modules): createGrid 466,340 B min, 130,895 B
+// gzip, 109,219 B brotli (+0.61% gzip over T04, from the module indirection and the absent-module
+// handling); createGridCore with no modules 439,190 B min, 121,865 B gzip, 101,999 B brotli, with
+// xl/worksheets, __st_pivot_count__ and st-group-bar-zone absent.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -68,6 +72,8 @@ export const MARKERS = {
  */
 export const OPT_IN_MARKERS = {
   'xl/worksheets': 'excelExportModule',
+  __st_pivot_count__: 'pivotModule',
+  'st-group-bar-zone': 'groupBarModule',
 };
 
 /**
@@ -80,7 +86,8 @@ export const OPT_IN_MARKERS = {
 export const REJECTED_MARKERS = {
   pivot: 'locale-text, column-controller, normalize-state and many other core files contain it',
   sparkline: "validate-options' BUILT_IN_TYPE_NAMES and infer-columns contain it",
-  'st-group-bar': "DomRenderer's buildShell sets it, and buildShell stays in the core",
+  'st-group-bar':
+    'both group bar files contain it (the view and features/group-bar.ts, which creates the bar element); st-group-bar-zone is the group bar marker',
 };
 
 /**
