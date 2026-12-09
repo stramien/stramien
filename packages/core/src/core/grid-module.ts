@@ -764,13 +764,17 @@ export function resolveModuleOrder<TData>(
  * Runs the modules of one grid: sets up their core and renderer halves in a fixed order,
  * collects the hooks they give, and destroys them in reverse. Each setup and destroy is
  * isolated like a plugin's hooks (see PluginHostController.callPlugin): a module that throws
- * is logged, and a module whose setup failed is left out of the rest.
+ * is logged. One whose core setup throws is left out entirely, and so is every module that
+ * requires it. One whose renderer setup throws keeps its core half, which the grid has already
+ * wired in (api methods, ports); the modules that require it lose their renderer halves too.
  */
 export class ModuleRegistry<TData> {
   /** The modules in setup order (see resolveModuleOrder). */
   readonly modules: readonly GridModule<TData>[];
-  /** Modules whose setup threw: their other half is not set up. */
+  /** Modules left out entirely: their core setup threw, or a module they require was left out. */
   private readonly failed = new Set<string>();
+  /** Modules whose renderer half is left out: its setup threw, or that of a module they require. */
+  private readonly failedRenderer = new Set<string>();
   private coreFeatures: { id: string; feature: CoreFeature<TData> }[] = [];
   private rendererFeatures: { id: string; feature: RendererFeature<TData> }[] = [];
 
@@ -778,7 +782,7 @@ export class ModuleRegistry<TData> {
     this.modules = resolveModuleOrder(modules);
   }
 
-  /** Whether a module with this id is set up (and its setup has not failed). */
+  /** Whether a module with this id is set up (and was not left out; see `failed`). */
   has(id: string): boolean {
     return !this.failed.has(id) && this.modules.some((module) => module.id === id);
   }
@@ -786,7 +790,15 @@ export class ModuleRegistry<TData> {
   /** Sets up the core half of every module, in order. */
   setupCore(host: CoreModuleHost<TData>): void {
     for (const module of this.modules) {
-      if (!module.core || this.failed.has(module.id)) continue;
+      const broken = module.requires?.find((id) => this.failed.has(id));
+      if (broken) {
+        this.failed.add(module.id);
+        console.error(
+          `[stramien] module "${module.id}" requires module "${broken}", which failed in core setup; "${module.id}" was left out.`,
+        );
+        continue;
+      }
+      if (!module.core) continue;
       const feature = this.setup(module.id, 'core', () => module.core!(host));
       if (feature) this.coreFeatures.push({ id: module.id, feature });
     }
@@ -795,7 +807,16 @@ export class ModuleRegistry<TData> {
   /** Sets up the renderer half of every module, in order. */
   setupRenderer(host: RendererModuleHost<TData>): void {
     for (const module of this.modules) {
-      if (!module.renderer || this.failed.has(module.id)) continue;
+      if (this.failed.has(module.id)) continue;
+      const broken = module.requires?.find((id) => this.failedRenderer.has(id));
+      if (broken) {
+        this.failedRenderer.add(module.id);
+        console.error(
+          `[stramien] module "${module.id}" requires module "${broken}", which failed in renderer setup; the renderer half of "${module.id}" was left out.`,
+        );
+        continue;
+      }
+      if (!module.renderer) continue;
       const core = this.coreFeatures.find((entry) => entry.id === module.id)?.feature ?? {};
       const feature = this.setup(module.id, 'renderer', () => module.renderer!(host, core));
       if (feature) this.rendererFeatures.push({ id: module.id, feature });
@@ -1120,8 +1141,16 @@ export class ModuleRegistry<TData> {
     try {
       return run() ?? ({} as F);
     } catch (err) {
-      this.failed.add(id);
-      console.error(`[stramien] module "${id}" failed in ${half} setup and was left out.`, err);
+      if (half === 'core') {
+        this.failed.add(id);
+        console.error(`[stramien] module "${id}" failed in core setup and was left out.`, err);
+      } else {
+        this.failedRenderer.add(id);
+        console.error(
+          `[stramien] module "${id}" failed in renderer setup; its renderer half was left out.`,
+          err,
+        );
+      }
       return null;
     }
   }

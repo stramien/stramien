@@ -186,6 +186,56 @@ describe('module registry', () => {
     ]);
   });
 
+  it('leaves out a module whose required module failed in core setup', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log: string[] = [];
+    const registry = new ModuleRegistry<Row>([
+      recordingModule('broken', log, {
+        core: () => {
+          throw new Error('boom');
+        },
+      }),
+      recordingModule('dependent', log, { requires: ['broken'] }),
+      recordingModule('other', log),
+    ]);
+    registry.setupCore(coreHost);
+    registry.setupRenderer(rendererHost);
+    expect(log).toEqual(['other:core', 'other:renderer']);
+    expect(registry.has('dependent')).toBe(false);
+    expect(error).toHaveBeenCalledWith(
+      '[stramien] module "dependent" requires module "broken", which failed in core setup; "dependent" was left out.',
+    );
+  });
+
+  it('keeps the core half of a module whose renderer setup throws, and skips the renderer halves of its dependents', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const log: string[] = [];
+    const registry = new ModuleRegistry<Row>([
+      recordingModule('broken', log, {
+        renderer: () => {
+          throw new Error('boom');
+        },
+      }),
+      recordingModule('dependent', log, { requires: ['broken'] }),
+    ]);
+    registry.setupCore(coreHost);
+    registry.setupRenderer(rendererHost);
+    // The core halves are already wired into the grid (api, ports), so they stay set up
+    expect(registry.has('broken')).toBe(true);
+    expect(registry.has('dependent')).toBe(true);
+    expect(error).toHaveBeenCalledWith(
+      '[stramien] module "dependent" requires module "broken", which failed in renderer setup; the renderer half of "dependent" was left out.',
+    );
+    registry.destroyRenderer();
+    registry.destroyCore();
+    expect(log).toEqual([
+      'broken:core',
+      'dependent:core',
+      'dependent:core-destroy',
+      'broken:core-destroy',
+    ]);
+  });
+
   it('logs a destroy that throws and destroys the other modules', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const log: string[] = [];
@@ -369,7 +419,7 @@ describe('GridCore and StramienGridCore', () => {
       },
     ]);
     expect(error).toHaveBeenCalledWith(
-      '[stramien] module "broken" failed in renderer setup and was left out.',
+      '[stramien] module "broken" failed in renderer setup; its renderer half was left out.',
       expect.any(Error),
     );
     expect(el.querySelectorAll('.st-body-viewport .st-row')).toHaveLength(2);
