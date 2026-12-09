@@ -74,7 +74,11 @@ import { FindController, type FindHost } from './find-controller.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 import { type GridModule, ModuleRegistry } from './grid-module.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
-import { fillMissingFeatures, missingOptionModule } from './missing-features.js';
+import {
+  fillMissingFeatures,
+  type ModuleMethodName,
+  missingOptionModule,
+} from './missing-features.js';
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
 import { reflattenExpansion, runPipeline } from './pipeline.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
@@ -629,6 +633,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       getView: () => this.renderer,
       options: () => this.options,
       isClientSide: () => this.rowModel.getMode() === 'clientSide',
+      moduleContextMenuItems: () => this.modules.defaultContextMenuItems(),
       isDestroyed: () => this.destroyed,
     };
   }
@@ -1288,8 +1293,9 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
    * that calls other than reads do nothing once the grid is destroyed.
    */
   private createApi(): GridApi<TData> {
-    // Typed as the whole api so that a member no builder builds does not compile
-    const api: GridApi<TData> = {
+    // Typed as the whole api but the module-owned methods, so that a member no builder
+    // builds does not compile
+    const api: Omit<GridApi<TData>, ModuleMethodName> = {
       ...rowsApi(this),
       ...sortFilterApi(this),
       ...findApi(this),
@@ -1305,8 +1311,10 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       ...appearanceApi(this),
       ...lifecycleApi(this),
     };
-    // Methods of absent modules answer with a stub (missing-features.ts), guarded like the rest
+    // The methods the modules build; those of absent modules answer with a stub
+    // (missing-features.ts). Both are guarded like the rest
+    Object.assign(api, this.modules.apiMethods());
     fillMissingFeatures(api, (id) => this.modules.has(id));
-    return guardApi(this, api);
+    return guardApi(this, api as GridApi<TData>);
   }
 }

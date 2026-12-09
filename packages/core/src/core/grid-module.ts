@@ -1,4 +1,6 @@
-import type { GridOptions } from '../api/types.js';
+import type { ContextMenuBuiltInItem, GridApi, GridOptions } from '../api/types.js';
+import type { ContextMenuBuiltIn } from '../renderer/context-menu-view.js';
+import type { ExportControl, ExportStatusPort } from '../renderer/export-controls.js';
 import { type KeyHandler, orderKeyHandlers } from '../renderer/keyboard-controller.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
@@ -26,39 +28,58 @@ export type OptionKey = keyof GridOptions<unknown>;
 /**
  * What a module's core half may use of the grid core. The core passes itself, so the members
  * are live: `options` is the current options object after an `updateOptions`. The core half is
- * set up before the api is built, so read `api` when a hook runs, not during setup.
+ * set up before the api is built, so read `api` when a hook runs, not during setup. `exporter`
+ * gives the rows and columns every export writes, and saves a file.
  */
-export type CoreModuleHost<TData> = Pick<GridCoreInternals<TData>, 'options' | 'api' | 't'>;
+export type CoreModuleHost<TData> = Pick<
+  GridCoreInternals<TData>,
+  'options' | 'api' | 't' | 'exporter'
+>;
 
 /**
  * What a module's core half gives the grid core.
  *
- * Only `destroy` is wired so far. The other hook kinds (api methods, pipeline stages such as
- * `resolveColumns` and `afterRecompute`, context menu items) are each added here by the first
- * step that moves a feature needing them, together with the code that runs them, so no field
- * exists that the core would silently ignore.
+ * Wired so far: api methods, default context menu items and `destroy`. The other hook kinds
+ * (pipeline stages such as `resolveColumns` and `afterRecompute`) are each added here by the
+ * first step that moves a feature needing them, together with the code that runs them, so no
+ * field exists that the core would silently ignore.
  */
-// biome-ignore lint/correctness/noUnusedVariables: hooks added later take the row type
 export interface CoreFeature<TData> {
+  /**
+   * `GridApi` methods this module builds. Each must be listed in MODULE_METHODS
+   * (missing-features.ts), so a grid without the module answers it with a stub. They are
+   * guarded like the core's own methods (see guardApi).
+   */
+  api?: Partial<GridApi<TData>>;
+  /**
+   * Built-in items this module adds to the context menu's default items, after the core's own
+   * (read each time the menu opens). The renderer half renders them (see
+   * RendererFeature.contextMenuBuiltIns).
+   */
+  defaultContextMenuItems?(): readonly ContextMenuBuiltInItem[];
   /** Runs when the grid is destroyed, in the reverse of setup order. */
   destroy?(): void;
 }
 
 /**
  * What a module's renderer half may use of the renderer: the grid's root element, its text,
- * its live region, its lifetime and the ownership checks that keep it out of nested grids.
+ * its live region, its lifetime and the ownership checks that keep it out of nested grids,
+ * and the toolbar's export status that an export control reports to.
  */
 export type RendererModuleHost<TData> = Pick<
   RendererContext<TData>,
   'rootEl' | 't' | 'announce' | 'signal' | 'isDestroyed' | 'ownsCell' | 'ownQuery'
->;
+> & {
+  /** The toolbar text confirming the last export (see ExportControls). */
+  exportStatus: ExportStatusPort;
+};
 
 /**
  * What a module's renderer half gives the renderer.
  *
- * Only `keyHandlers` and `destroy` are wired so far. The other hook kinds (cell and row
- * decorators, after-render hooks, toolbar, header and footer slots, context menu built-ins)
- * are each added here by the first step that moves a feature needing them.
+ * Wired so far: key handlers, an export control, context menu built-ins and `destroy`. The
+ * other hook kinds (cell and row decorators, after-render hooks, toolbar, header and footer
+ * slots) are each added here by the first step that moves a feature needing them.
  */
 // biome-ignore lint/correctness/noUnusedVariables: hooks added later take the row type
 export interface RendererFeature<TData> {
@@ -67,12 +88,29 @@ export interface RendererFeature<TData> {
    * of KEY_HANDLER_ORDER (by id), whichever module gives them.
    */
   keyHandlers?: readonly KeyHandler[];
+  /**
+   * An export the toolbar offers: its button goes after the CSV button, in module order (see
+   * ExportControls).
+   */
+  exportControl?: ExportControl;
+  /**
+   * Context menu items this module renders, by built-in item name (such as `'exportExcel'`).
+   * Without the module, the menu leaves such an item out.
+   */
+  contextMenuBuiltIns?: Readonly<Partial<Record<ContextMenuBuiltInItem, ContextMenuBuiltIn>>>;
   /** Runs when the renderer is destroyed, in the reverse of setup order. */
   destroy?(): void;
 }
 
-/** One optional feature of the grid (see the top of this file). */
-export interface GridModule<TData = unknown> {
+/**
+ * One optional feature of the grid (see the top of this file). `TCore` is what its core half
+ * gives; its renderer half receives that same object, so the two halves of one grid can talk
+ * without any state on the module object, which every grid shares.
+ */
+export interface GridModule<
+  TData = unknown,
+  TCore extends CoreFeature<TData> = CoreFeature<TData>,
+> {
   /** Unique among the grid's modules; names the module in errors and in `requires`. */
   readonly id: string;
   /**
@@ -82,14 +120,31 @@ export interface GridModule<TData = unknown> {
   readonly requires?: readonly string[];
   /** The `GridOptions` keys that only take effect with this module. */
   readonly optionKeys?: readonly OptionKey[];
-  core?(host: CoreModuleHost<TData>): CoreFeature<TData>;
-  renderer?(host: RendererModuleHost<TData>): RendererFeature<TData>;
+  core?(host: CoreModuleHost<TData>): TCore;
+  /**
+   * @param core What this module's core half gave on this grid (an empty object for a module
+   *   without a core half).
+   */
+  renderer?(host: RendererModuleHost<TData>, core: TCore): RendererFeature<TData>;
 }
+
+/**
+ * A module as a feature file declares it: written once for every row type, so that it fits the
+ * module list of a grid of any row type (`createGridCore<Row>(el, options, [module])`).
+ * `GridApi` and `GridOptions` take the row type both in and out, so a module typed for one row
+ * type would fit no other.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: shared by grids of any row type
+export type AnyRowGridModule<TCore extends CoreFeature<any> = CoreFeature<any>> = GridModule<
+  // biome-ignore lint/suspicious/noExplicitAny: shared by grids of any row type
+  any,
+  TCore
+>;
 
 /** What the renderer takes of the registry: the renderer halves and their hooks. */
 export type RendererModulePort<TData> = Pick<
   ModuleRegistry<TData>,
-  'setupRenderer' | 'keyHandlers' | 'destroyRenderer'
+  'setupRenderer' | 'keyHandlers' | 'exportControls' | 'contextMenuBuiltIn' | 'destroyRenderer'
 >;
 
 /**
@@ -172,9 +227,48 @@ export class ModuleRegistry<TData> {
   setupRenderer(host: RendererModuleHost<TData>): void {
     for (const module of this.modules) {
       if (!module.renderer || this.failed.has(module.id)) continue;
-      const feature = this.setup(module.id, 'renderer', () => module.renderer!(host));
+      const core = this.coreFeatures.find((entry) => entry.id === module.id)?.feature ?? {};
+      const feature = this.setup(module.id, 'renderer', () => module.renderer!(host, core));
       if (feature) this.rendererFeatures.push({ id: module.id, feature });
     }
+  }
+
+  /** The api methods the modules' core halves build, in setup order (a later one wins). */
+  apiMethods(): Partial<GridApi<TData>> {
+    const methods: Partial<GridApi<TData>> = {};
+    for (const { feature } of this.coreFeatures) Object.assign(methods, feature.api);
+    return methods;
+  }
+
+  /** The built-in items the modules add to the context menu's default items, in setup order. */
+  defaultContextMenuItems(): ContextMenuBuiltInItem[] {
+    const items: ContextMenuBuiltInItem[] = [];
+    for (const { feature } of this.coreFeatures) {
+      if (feature.defaultContextMenuItems) items.push(...feature.defaultContextMenuItems());
+    }
+    return items;
+  }
+
+  /** The modules' export controls, in setup order (see ExportControls). */
+  exportControls(): ExportControl[] {
+    const controls: ExportControl[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.exportControl) controls.push(feature.exportControl);
+    }
+    return controls;
+  }
+
+  /** The module's rendering of a built-in context menu item, or undefined without one. */
+  contextMenuBuiltIn(item: string): ContextMenuBuiltIn | undefined {
+    for (const { feature } of this.rendererFeatures) {
+      const builtIns = feature.contextMenuBuiltIns;
+      // Own keys only: an item named like an Object.prototype member is no built-in
+      if (builtIns && Object.hasOwn(builtIns, item)) {
+        const builtIn = builtIns[item as ContextMenuBuiltInItem];
+        if (builtIn) return builtIn;
+      }
+    }
+    return undefined;
   }
 
   /**

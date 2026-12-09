@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   findMarkerFiles,
   MARKERS,
+  OPT_IN_MARKERS,
   PROBES,
   type ProbeResult,
   probeBundle,
@@ -51,6 +52,43 @@ describe('size probe markers', () => {
       expect(findMarkerFiles(marker).length).toBeGreaterThan(1);
     },
   );
+});
+
+describe('opt-in modules leave their feature out of the modular bundle', () => {
+  const modularProbe = PROBES.find(
+    (probe) => probe.name === '@stramien/core/modular: createGridCore (no modules)',
+  )!;
+  const optIn = Object.entries(OPT_IN_MARKERS);
+  let minimal: ProbeResult;
+
+  beforeAll(async () => {
+    minimal = await probeBundle(modularProbe);
+  }, 60_000);
+
+  it.each(optIn)('%s is absent from createGridCore with no modules', (marker) => {
+    expect(minimal.markers[marker]).toBe(false);
+  });
+
+  it.each(optIn)(
+    '%s is present once %s is imported',
+    async (marker, moduleExport) => {
+      const withModule = await probeBundle({
+        entry: modularProbe.entry,
+        imports: `{ createGridCore, ${moduleExport} }`,
+        markers: [marker],
+      });
+      expect(withModule.markers[marker]).toBe(true);
+    },
+    60_000,
+  );
+
+  it.each(optIn)('%s stays in the full createGrid bundle', (marker) => {
+    expect(full.markers[marker]).toBe(true);
+  });
+
+  it('the minimal bundle is smaller than the full one', () => {
+    expect(minimal.minBytes).toBeLessThan(full.minBytes);
+  });
 });
 
 describe('size probe numbers', () => {

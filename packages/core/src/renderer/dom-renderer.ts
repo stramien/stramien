@@ -49,7 +49,7 @@ import { ColumnDragController } from './column-drag.js';
 import { ColumnMenus } from './column-menus.js';
 import { ColumnWindowController } from './column-window.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
-import { ExportControls } from './export-controls.js';
+import { ExportControls, ExportStatus } from './export-controls.js';
 import { type CellBounds, FillHandleView } from './fill-handle-view.js';
 import type { FacetKind } from './filter-panel.js';
 import { FilterPanelHost } from './filter-panel-host.js';
@@ -164,7 +164,6 @@ export interface RendererCallbacks<TData> {
   getGlobalSearchConfig: () => Required<GlobalSearchConfig> | null;
   getColumnChooserEnabled: () => boolean;
   getCsvExportEnabled: () => boolean;
-  getExcelExportEnabled: () => boolean;
   getVirtualizationConfig: () => Required<VirtualizationConfig>;
   /** `getRowHeight` of this row in px, or undefined for the default row height. */
   getRowHeight: (node: RowNode<TData>) => number | undefined;
@@ -201,13 +200,8 @@ export interface RendererCallbacks<TData> {
   onClearAllFilters: () => void;
   /** Downloads the grid as CSV; returns what was written, for the confirmation. */
   onExportCsv: () => ExportOutcome | null;
-  /**
-   * Starts the Excel download; settles once the workbook is built and handed to the browser,
-   * and rejects (after logging) when it cannot be built.
-   */
-  onExportExcel: () => Promise<ExportOutcome | null>;
-  /** Whether that export's config has `onlySelected`, so its menu item names the selection. */
-  isExportOnlySelected: (kind: 'csv' | 'excel') => boolean;
+  /** Whether the CSV export's config has `onlySelected`, so its menu item names the selection. */
+  isExportOnlySelected: (kind: 'csv') => boolean;
   onResetState: () => void;
   onRetryServerSide: () => void;
   /**
@@ -458,8 +452,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private card!: CardLayout<TData>;
   /** `find`: the toolbar find box and the match highlights. */
   private findView: FindView<TData> | null = null;
-  /** `csvExport` / `excelExport`: the toolbar's export buttons and status. */
+  /** `csvExport` and the modules' exports: the toolbar's export buttons and status. */
   private exportControls!: ExportControls<TData>;
+  /** The toolbar text confirming the last export, which the modules' exports report to. */
+  private readonly exportStatus: ExportStatus<TData>;
   /** Holds the filter panel and the surface side by side. */
   private mainEl!: HTMLDivElement;
   /** `filterPanel`: the filter panel as a sidebar or a drawer, and its toolbar button. */
@@ -496,8 +492,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
       anchorName: this.anchorName,
       setNavPosition: (pos) => this.keyboardNav.setPosition(pos),
     });
+    this.exportStatus = new ExportStatus<TData>(this.ctx);
     // The modules' renderer halves, before the views that run their hooks
-    this.modules.setupRenderer(this.ctx);
+    this.modules.setupRenderer({ ...this.ctx, exportStatus: this.exportStatus });
     // First: the views built next take its row pool
     this.body = new BodyView<TData>(this.ctx, {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
@@ -736,9 +733,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     });
     this.exportControls = new ExportControls<TData>(this.ctx, {
       getCsvExportEnabled: () => this.callbacks.getCsvExportEnabled(),
-      getExcelExportEnabled: () => this.callbacks.getExcelExportEnabled(),
       onExportCsv: () => this.callbacks.onExportCsv(),
-      onExportExcel: () => this.callbacks.onExportExcel(),
+      status: this.exportStatus,
+      controls: this.modules.exportControls(),
     });
     this.filterPanelHost = new FilterPanelHost<TData>(this.ctx, {
       getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
@@ -787,7 +784,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getApi: () => this.callbacks.getApi(),
       closePopover: () => this.popoverHost.close(),
       focusGridCell: (pos, preventScroll) => this.keyboard.focusGridCell(pos, preventScroll),
-      runExport: (kind) => this.exportControls.run(kind),
+      runExport: () => this.exportControls.runCsv(),
+      builtIn: (item) => this.modules.contextMenuBuiltIn(item),
     });
     this.groupBarView = new GroupBarView<TData>(this.ctx, {
       el: this.groupBarEl,
@@ -851,8 +849,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       filterPanelHost: this.filterPanelHost,
       getGlobalSearchConfig: () => this.callbacks.getGlobalSearchConfig(),
       getColumnChooserEnabled: () => this.callbacks.getColumnChooserEnabled(),
-      getCsvExportEnabled: () => this.callbacks.getCsvExportEnabled(),
-      getExcelExportEnabled: () => this.callbacks.getExcelExportEnabled(),
       getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
       getLayoutToggle: () => this.callbacks.getLayoutToggle(),
       getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),

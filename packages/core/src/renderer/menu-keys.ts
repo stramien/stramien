@@ -1,9 +1,11 @@
-/** Whether a context menu entry renders as an item (not a separator or an unknown name). */
+/**
+ * Whether a context menu entry renders as an item of the core's own (not a separator or an
+ * unknown name). Built-in items a module renders, such as `'exportExcel'`, are not: the
+ * context menu asks the modules about those.
+ */
 export function isContextMenuEntry(item: unknown): boolean {
   if (typeof item === 'object') return item !== null;
-  return (
-    item === 'copy' || item === 'copyWithHeaders' || item === 'exportCsv' || item === 'exportExcel'
-  );
+  return item === 'copy' || item === 'copyWithHeaders' || item === 'exportCsv';
 }
 
 /** The items of a menu that can take focus, in order. */

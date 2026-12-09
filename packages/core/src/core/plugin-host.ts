@@ -26,12 +26,14 @@ export interface PluginHostDeps<TData> {
   /** The renderer (read on every call). */
   getView(): PluginViewPort;
   /** The options the context menu reads (read on every call). */
-  options(): Pick<
-    GridOptions<TData>,
-    'contextMenu' | 'getContextMenuItems' | 'csvExport' | 'excelExport'
-  >;
+  options(): Pick<GridOptions<TData>, 'contextMenu' | 'getContextMenuItems' | 'csvExport'>;
   /** Whether the rows are client-side (the built-in menu then offers CSV export). */
   isClientSide(): boolean;
+  /**
+   * The built-in items the grid's modules add to the default items, after the core's own (the
+   * Excel export's `'exportExcel'`, see grid-module.ts).
+   */
+  moduleContextMenuItems(): readonly ContextMenuBuiltInItem[];
   isDestroyed(): boolean;
 }
 
@@ -220,7 +222,7 @@ export class PluginHostController<TData> {
     if (this.deps.isClientSide() || this.deps.options().csvExport) {
       defaultItems.push('exportCsv');
     }
-    if (this.deps.options().excelExport) defaultItems.push('exportExcel');
+    defaultItems.push(...this.deps.moduleContextMenuItems());
     const api = this.deps.getApi();
     const items: ContextMenuItemDef<TData>[] | null | undefined = getContextMenuItems
       ? getContextMenuItems({

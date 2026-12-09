@@ -14,8 +14,6 @@ export type ToolbarViewDeps<TData> = Pick<
   RendererCallbacks<TData>,
   | 'getGlobalSearchConfig'
   | 'getColumnChooserEnabled'
-  | 'getCsvExportEnabled'
-  | 'getExcelExportEnabled'
   | 'getTreeExpandAllControl'
   | 'getLayoutToggle'
   | 'getFilterPanelConfig'
@@ -40,7 +38,7 @@ export type ToolbarViewDeps<TData> = Pick<
   cardLayout?: CardLayout<TData> | null;
   /** Opens the column chooser from its toolbar button. */
   columnMenus: ColumnMenus<TData>;
-  /** The CSV and Excel buttons and the export status. */
+  /** The export buttons (CSV, then the modules' exports) and the export status. */
   exportControls: ExportControls<TData>;
   /** The Filters button. */
   filterPanelHost: FilterPanelHost<TData>;
@@ -91,8 +89,7 @@ export class ToolbarView<TData> {
     const config = this.deps.getGlobalSearchConfig();
     const showSearch = Boolean(config?.enabled);
     const showChooser = this.deps.getColumnChooserEnabled();
-    const showExport = this.deps.getCsvExportEnabled();
-    const showExcel = this.deps.getExcelExportEnabled();
+    const showExports = this.deps.exportControls.anyEnabled();
     const showTreeButtons = Boolean(this.deps.getTreeExpandAllControl()?.toolbar);
     const layouts = this.deps.getLayoutToggle();
     const showLayouts = layouts !== null && layouts.length > 1;
@@ -104,8 +101,7 @@ export class ToolbarView<TData> {
       !findBar &&
       !showSearch &&
       !showChooser &&
-      !showExport &&
-      !showExcel &&
+      !showExports &&
       !showTreeButtons &&
       !showLayouts &&
       !showFilterToggle &&

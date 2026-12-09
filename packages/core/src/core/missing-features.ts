@@ -27,30 +27,45 @@ export type ApiMethodName = keyof GridApi<unknown>;
  * contributes belong here; methods the core builds itself never do. When the module is absent,
  * createApi fills the method with a stub (see fillMissingFeatures).
  */
-export const MODULE_METHODS = {} as const satisfies Partial<Record<ApiMethodName, string>>;
+export const MODULE_METHODS = {
+  getDataAsExcel: 'excelExport',
+  exportDataAsExcel: 'excelExport',
+} as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */
 export type ModuleMethodName = keyof typeof MODULE_METHODS;
 
 /**
+ * A neutral value for a method that returns `R`: a value of `R`, or null (a Blob nobody built),
+ * or for a promise a promise of null.
+ */
+type Neutral<R> = R | null | (R extends Promise<unknown> ? Promise<null> : never);
+
+/**
  * What the stub of each method in `M` that returns something gives: the neutral value (null,
  * false, undefined, [] or Promise.resolve(null)). Typed so that a module-owned method with a
  * result does not compile without its neutral value; a method that returns nothing needs none.
+ * A method returning `Promise<void>` returns something: its stub's promise resolves to null.
  */
 export type NeutralResults<M extends ApiMethodName> = {
-  [K in M as ReturnType<GridApi<unknown>[K]> extends void ? never : K]: () => ReturnType<
-    GridApi<unknown>[K]
+  [K in M as ReturnType<GridApi<unknown>[K]> extends void ? never : K]: () => Neutral<
+    ReturnType<GridApi<unknown>[K]>
   >;
 };
 
 /** The neutral value of each module-owned method that returns something. */
-export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {};
+export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {
+  getDataAsExcel: () => null,
+  exportDataAsExcel: () => Promise.resolve(null),
+};
 
 /**
  * The options a module owns: option key -> id of the module. The same keys as each module's
  * `optionKeys`. When the module is absent, setting one of them warns (see missingOptionModule).
  */
-export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {};
+export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
+  excelExport: 'excelExport',
+};
 
 /**
  * Fills `api` with a stub for every method in `methods` whose module is absent (`hasModule` is

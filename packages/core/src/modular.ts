@@ -205,6 +205,7 @@ export {
   buildTsvString,
   downloadCsvFile,
 } from './export/csv-exporter.js';
+export { excelExportModule } from './features/excel-export.js';
 export {
   type CompleteLocaleText,
   DEFAULT_LOCALE_TEXT,

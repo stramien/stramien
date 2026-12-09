@@ -31,6 +31,9 @@
 // createGrid 462,707 B min, 129,797 B gzip, 108,218 B brotli; createGridCore from the modular
 // entry with no modules 462,651 B min, 129,612 B gzip, 108,425 B brotli. All eight markers are
 // present in both, because no feature has moved into a module yet.
+// At T04 (Excel export is the first opt-in module): createGrid 464,294 B min, 130,102 B gzip,
+// 108,715 B brotli (+0.23% gzip over T03, from the module indirection); createGridCore with no
+// modules 450,497 B min, 125,269 B gzip, 104,751 B brotli, with xl/worksheets absent.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -55,6 +58,16 @@ export const MARKERS = {
   'st-find-box': 'renderer/find-view.ts',
   __st_pivot_count__: 'pipeline/pivot.ts',
   'st-sparkline': 'columns/column-types.ts',
+};
+
+/**
+ * Markers of features that are opt-in modules -> the modular entry's export of the module that
+ * brings each one in. bundle-probe.test.ts checks that each is absent from createGridCore with no
+ * modules and present once its module is imported. Each step that moves a feature into a module
+ * adds its marker here.
+ */
+export const OPT_IN_MARKERS = {
+  'xl/worksheets': 'excelExportModule',
 };
 
 /**

@@ -3,7 +3,6 @@ import { resolveCellEditor } from '../editing/cell-editors.js';
 import type { Translate } from '../i18n/locale-text.js';
 import { getRawCellValue } from '../pipeline/filter-engine.js';
 import type { RendererCallbacks } from '../renderer/dom-renderer.js';
-import { exportExcel } from './excel-export.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 
 function normalizeVirtualization(
@@ -179,7 +178,6 @@ export function buildRendererCallbacks<TData>(
     getGlobalSearchConfig: () => normalizeGlobalSearch(host.options.globalSearch, host.t),
     getColumnChooserEnabled: () => Boolean(host.options.columnChooser),
     getCsvExportEnabled: () => Boolean(host.options.csvExport),
-    getExcelExportEnabled: () => Boolean(host.options.excelExport),
     getVirtualizationConfig: () => normalizeVirtualization(host.options.virtualization),
     getRowHeight: (node) => {
       const fn = host.options.getRowHeight;
@@ -239,14 +237,8 @@ export function buildRendererCallbacks<TData>(
       const cfg = typeof host.options.csvExport === 'object' ? host.options.csvExport : undefined;
       return host.exporter.exportCsv(cfg);
     },
-    onExportExcel: () => {
-      const cfg =
-        typeof host.options.excelExport === 'object' ? host.options.excelExport : undefined;
-      // A failure is already logged; the renderer announces it and handles the rejection
-      return exportExcel(host.exporter, cfg);
-    },
-    isExportOnlySelected: (kind) => {
-      const cfg = kind === 'csv' ? host.options.csvExport : host.options.excelExport;
+    isExportOnlySelected: () => {
+      const cfg = host.options.csvExport;
       return typeof cfg === 'object' && cfg !== null && Boolean(cfg.onlySelected);
     },
     onResetState: () => host.api.resetState(),

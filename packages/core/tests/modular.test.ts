@@ -10,7 +10,14 @@ import {
 import { resetOptionWarnings } from '../src/core/validate-options.js';
 import { createGrid } from '../src/index.js';
 import { ALL_MODULES } from '../src/internal.js';
-import { createGridCore, type GridApi, type GridOptions } from '../src/modular.js';
+import {
+  type ContextMenuBuiltInItem,
+  type ContextMenuItemDef,
+  createGridCore,
+  excelExportModule,
+  type GridApi,
+  type GridOptions,
+} from '../src/modular.js';
 
 /**
  * C77: `@stramien/core/modular`. createGridCore makes a grid that runs only the feature modules
@@ -357,5 +364,101 @@ describe('the absent-module tables agree with the modules', () => {
       for (const key of module.optionKeys ?? []) fromModules[key] = module.id;
     }
     expect(MODULE_OPTIONS).toEqual(fromModules);
+  });
+});
+
+// T04: Excel export is the first opt-in module.
+describe('excelExport module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const excelBtn = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('.st-toolbar .st-export-excel-btn');
+  const rightClickCell = (el: HTMLElement) =>
+    el
+      .querySelector<HTMLElement>('.st-cell[data-st-col-id="name"]')!
+      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  const menuLabels = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLElement>('.st-context-menu .st-menu-item')].map(
+      (item) => item.textContent,
+    );
+  /** Options that open the context menu and record the default items it was given. */
+  const recordingMenu = (seen: ContextMenuBuiltInItem[][], items?: ContextMenuItemDef<Row>[]) =>
+    ({
+      contextMenu: true,
+      getContextMenuItems: ({ defaultItems }) => {
+        seen.push(defaultItems as ContextMenuBuiltInItem[]);
+        return items ?? defaultItems;
+      },
+    }) satisfies Partial<GridOptions<Row>>;
+
+  it('works alone: the api builds a workbook, the toolbar and the context menu offer it', () => {
+    const seen: ContextMenuBuiltInItem[][] = [];
+    const { api, el } = mount({ excelExport: true, ...recordingMenu(seen) }, [excelExportModule]);
+    const blob = api.getDataAsExcel();
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.size).toBeGreaterThan(0);
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(false);
+    expect(excelBtn(el)).not.toBeNull();
+    expect(excelBtn(el)!.hidden).toBe(false);
+    expect(excelBtn(el)!.textContent).toBe('Export Excel');
+    rightClickCell(el);
+    expect(seen.at(-1)).toContain('exportExcel');
+    expect(menuLabels(el)).toContain('Export all rows to Excel');
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(excelExportModule);
+  });
+
+  it('without it, the api methods warn once and return null', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api } = mount();
+    expect(api.getDataAsExcel()).toBeNull();
+    expect(api.getDataAsExcel()).toBeNull();
+    await expect(api.exportDataAsExcel()).resolves.toBeNull();
+    await expect(api.exportDataAsExcel()).resolves.toBeNull();
+    const messages = warn.mock.calls.map((call) => String(call[0]));
+    expect(messages.filter((m) => m.includes('api.getDataAsExcel()'))).toHaveLength(1);
+    expect(messages.filter((m) => m.includes('api.exportDataAsExcel()'))).toHaveLength(1);
+    expect(messages.find((m) => m.includes('api.exportDataAsExcel()'))).toContain('"excelExport"');
+  });
+
+  it('without it, excelExport: true warns once and shows no button', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { el, api } = mount({ excelExport: { fileName: 'people' } });
+    api.updateOptions({ excelExport: true });
+    const optionWarnings = warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((m) => m.includes('needs the'));
+    expect(optionWarnings).toEqual([
+      '[stramien] Grid option "excelExport" needs the "excelExport" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(excelBtn(el)).toBeNull();
+    // Excel was the toolbar's only content: the toolbar stays hidden
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
+  });
+
+  it('without it, the CSV button shows alone', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { el } = mount({ csvExport: true, excelExport: true });
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(false);
+    expect(el.querySelector<HTMLElement>('.st-export-csv-btn')!.hidden).toBe(false);
+    expect(excelBtn(el)).toBeNull();
+  });
+
+  it('without it, the context menu has no Excel item, even when asked for', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const seen: ContextMenuBuiltInItem[][] = [];
+    const { el } = mount({ excelExport: true, ...recordingMenu(seen) });
+    rightClickCell(el);
+    expect(seen.at(-1)).toEqual(['copy', 'copyWithHeaders', 'separator', 'exportCsv']);
+    expect(menuLabels(el).join('|')).not.toContain('Excel');
+
+    // An item list of only the Excel item opens no menu at all
+    const only: ContextMenuBuiltInItem[][] = [];
+    const other = mount({ excelExport: true, ...recordingMenu(only, ['exportExcel']) });
+    rightClickCell(other.el);
+    expect(only).toHaveLength(1);
+    expect(other.el.querySelector('.st-context-menu .st-menu-item')).toBeNull();
   });
 });

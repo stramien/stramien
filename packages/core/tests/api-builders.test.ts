@@ -13,6 +13,7 @@ import { SERVER_SIDE_API_KEYS, serverSideApi } from '../src/core/api/server-side
 import { SORT_FILTER_API_KEYS, sortFilterApi } from '../src/core/api/sort-filter-api.js';
 import { STATE_API_KEYS, stateApi } from '../src/core/api/state-api.js';
 import { VIEW_API_KEYS, viewApi } from '../src/core/api/view-api.js';
+import { EXCEL_EXPORT_API_KEYS, excelExportApi } from '../src/features/excel-export.js';
 import type { GridApi } from '../src/index.js';
 import { mountGrid } from './helpers.js';
 
@@ -60,6 +61,7 @@ const BUILDERS: Record<string, Builder> = {
   editingApi: { keys: EDITING_API_KEYS, build: editingApi },
   stateApi: { keys: STATE_API_KEYS, build: stateApi },
   exportApi: { keys: EXPORT_API_KEYS, build: exportApi },
+  excelExportApi: { keys: EXCEL_EXPORT_API_KEYS, build: excelExportApi },
   serverSideApi: { keys: SERVER_SIDE_API_KEYS, build: serverSideApi },
   expansionApi: { keys: EXPANSION_API_KEYS, build: expansionApi },
   groupingApi: { keys: GROUPING_API_KEYS, build: groupingApi },

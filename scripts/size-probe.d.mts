@@ -10,6 +10,9 @@ export declare const coreSrcDir: string;
 /** Marker string -> the one .ts file under packages/core/src (forward slashes) that contains it. */
 export declare const MARKERS: Readonly<Record<string, string>>;
 
+/** Markers of opt-in modules -> the modular entry's export of the module that brings each in. */
+export declare const OPT_IN_MARKERS: Readonly<Record<string, string>>;
+
 /** Draft markers that code staying in the core also contains, with the reason. */
 export declare const REJECTED_MARKERS: Readonly<Record<string, string>>;
 

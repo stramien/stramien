@@ -3,7 +3,6 @@ import type { ColumnController } from '../columns/column-controller.js';
 import { buildCsvString, downloadCsvFile } from '../export/csv-exporter.js';
 import type { RowModel } from '../pipeline/row-model.js';
 import type { ExportOutcome } from '../renderer/dom-renderer.js';
-import type { ExcelExportHost } from './excel-export.js';
 
 /** What exports need from the grid. */
 export interface ExportHost<TData> {
@@ -25,10 +24,10 @@ export interface ExportHost<TData> {
 }
 
 /**
- * CSV export and the row and column choice every export shares. Excel export lives in
- * `excel-export.ts` and reads the rows and columns through this controller.
+ * CSV export and the row and column choice every export shares. Excel export is a module
+ * (features/excel-export.ts) and reads the rows and columns through this controller.
  */
-export class ExportController<TData> implements ExcelExportHost<TData> {
+export class ExportController<TData> {
   constructor(private readonly host: ExportHost<TData>) {}
 
   getApi(): GridApi<TData> {

@@ -7,6 +7,17 @@ import { supportsNativePopover } from './dom-utils.js';
 import { enabledMenuItems, isContextMenuEntry, wireMenuKeys } from './menu-keys.js';
 import type { RendererContext } from './renderer-context.js';
 
+/**
+ * A built-in context menu item that a module renders (the Excel export's `'exportExcel'`, see
+ * RendererFeature.contextMenuBuiltIns). Without the module the menu leaves the item out.
+ */
+export interface ContextMenuBuiltIn {
+  /** The item's text, read each time the menu opens. */
+  label(): string;
+  /** Runs the item; the menu has closed. */
+  run(): void;
+}
+
 /** What the context menu needs from the grid. */
 export interface ContextMenuDeps<TData>
   extends Pick<
@@ -33,8 +44,10 @@ export interface ContextMenuDeps<TData>
   closePopover(): void;
   /** Focuses the body cell at `pos` (`preventScroll`: without scrolling it into view). */
   focusGridCell(pos: GridFocusPosition, preventScroll: boolean): void;
-  /** Runs the CSV or Excel export, as the toolbar buttons do. */
-  runExport(kind: 'csv' | 'excel'): void;
+  /** Runs the CSV export, as the toolbar button does. */
+  runExport(kind: 'csv'): void;
+  /** The modules' rendering of a built-in item, such as `'exportExcel'` (see grid-module.ts). */
+  builtIn?(item: string): ContextMenuBuiltIn | undefined;
 }
 
 /** Creates the context menu element (`.st-popover.st-context-menu`), closed. */
@@ -135,7 +148,7 @@ export class ContextMenuView<TData> {
     if (isUtilityColumn(col)) return false;
     const items = deps.getContextMenuItems(node, col, rowIndex);
     // Nothing to show (e.g. only separators): the browser's menu, and no selection change
-    if (!items?.some(isContextMenuEntry)) return false;
+    if (!items?.some((item) => isContextMenuEntry(item) || this.builtInFor(item))) return false;
 
     // Like a spreadsheet: a right-click outside the selected block selects the cell
     const range = deps.getCellRangeBounds();
@@ -203,6 +216,7 @@ export class ContextMenuView<TData> {
         lastWasSeparator = true;
         continue;
       }
+      const builtIn = this.builtInFor(item);
       let label: string;
       let run: () => void;
       let disabled = false;
@@ -227,13 +241,9 @@ export class ContextMenuView<TData> {
             : 'contextMenuExportCsv',
         );
         run = () => deps.runExport('csv');
-      } else if (item === 'exportExcel') {
-        label = t(
-          deps.isExportOnlySelected('excel')
-            ? 'contextMenuExportSelectedExcel'
-            : 'contextMenuExportExcel',
-        );
-        run = () => deps.runExport('excel');
+      } else if (builtIn) {
+        label = builtIn.label();
+        run = () => builtIn.run();
       } else if (typeof item === 'object' && item) {
         label = item.label;
         disabled = Boolean(item.disabled);
@@ -330,6 +340,11 @@ export class ContextMenuView<TData> {
   }
 
   /** Closes the context menu; `restoreFocus` returns focus to its cell (Escape, an item). */
+  /** The module's rendering of a built-in item (see ContextMenuBuiltIn), if any. */
+  private builtInFor(item: unknown): ContextMenuBuiltIn | undefined {
+    return typeof item === 'string' ? this.deps.builtIn?.(item) : undefined;
+  }
+
   close(restoreFocus: boolean): void {
     const cell = this.contextMenuCell;
     if (!cell) return;
