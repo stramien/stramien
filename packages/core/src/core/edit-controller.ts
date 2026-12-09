@@ -49,7 +49,7 @@ export interface EditHost<TData> {
   /** The undo/redo history; the grid constructs it and keeps clearing and limiting it. */
   undoRedoStack: UndoRedoStack;
   rowCaches(): EditRowCachesPort<TData>;
-  /** Adds the row-level entry for a row whose data changed (see the grid's `markRowChanged`). */
+  /** Adds the row-level entry for a row whose data changed (see `markRowChanged` in cell-diff.ts). */
   markRowChanged(changes: Map<string, CellChangePatch>, node: RowNode<TData>): void;
   /** Recomputes the rows after cell values changed in place and patches the changed cells. */
   recomputeDataOnly(changes: Map<string, CellChangePatch>): void;

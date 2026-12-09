@@ -21,7 +21,6 @@ import type {
   PartialGridState,
   PinnedDirection,
   RefreshCellsParams,
-  ResolvedColDef,
   RowDataTransaction,
   RowDataTransactionResult,
   RowNode,
@@ -38,13 +37,11 @@ import { fillSeries } from '../editing/fill-series.js';
 import { sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import { getRawCellValue, normalizeFilterModel, sameCellValue } from '../pipeline/filter-engine.js';
+import { getRawCellValue, normalizeFilterModel } from '../pipeline/filter-engine.js';
 import type { PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
 import {
-  ALL_ROWS_CHANGED,
   type CellChangePatch,
-  type CellFlashDirection,
   DomRenderer,
   type PinnedRenderRow,
   type RenderBodyMode,
@@ -56,6 +53,7 @@ import {
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { markRowChanged } from './cell-diff.js';
 import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
 import {
   browserClipboard,
@@ -80,6 +78,7 @@ import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
+import { type TransactionHost, TransactionQueue } from './transactions.js';
 import {
   optionValidationEnabled,
   validateColumnDefs,
@@ -367,20 +366,8 @@ function changesCellText(key: string, next: unknown, prev: unknown): boolean {
 /** Every option name, for the development-time check of unknown options. */
 const KNOWN_OPTION_KEYS: ReadonlySet<string> = new Set(Object.keys(OPTION_EFFECT));
 
-/** Cell values and data objects of all rows, captured before a data update. */
-interface CellSnapshot<TData> {
-  /** Column ids, in the order of each row's `values`. */
-  colIds: string[];
-  rows: Map<string, { data: TData; values: unknown[] }>;
-}
-
-/**
- * A data update that changes more cells than this stops comparing and refreshes every
- * rendered cell instead, without change flashes. Listing every change of a large data set
- * costs far more than redrawing the rows on screen. Rows that are only new objects (a refetch)
- * do not count, so a refetch that changes a few values still flashes them.
- */
-export const MAX_DIFFED_CHANGES = 20_000;
+/** Kept here for code that imports it from the grid. */
+export { MAX_DIFFED_CHANGES } from './cell-diff.js';
 
 function normalizeVirtualization(
   input?: boolean | VirtualizationConfig,
@@ -542,15 +529,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   private refreshColumns = new Map<number, Set<string>>();
   private refreshTimers: ReturnType<typeof setInterval>[] = [];
   private refreshSignature = '';
-  /** `applyTransactionAsync` queue, and the timer that applies it. */
-  private asyncQueue: Array<{
-    tx: RowDataTransaction<TData>;
-    callback?: (result: RowDataTransactionResult<TData>) => void;
-  }> = [];
-  private asyncTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly onAsyncVisibilityChange = () => {
-    if (document.visibilityState === 'visible') this.flushAsyncTransactions();
-  };
   private readonly onVisibilityChange = () => {
     if (document.visibilityState !== 'visible' || this.refreshColumns.size === 0) return;
     // Catch up on the ticks skipped while hidden
@@ -1073,6 +1051,24 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     };
   }
 
+  // ---------------------------------------------------------------- Transactions
+
+  private readonly transactions = new TransactionQueue<TData>(this.createTransactionHost());
+
+  private createTransactionHost(): TransactionHost<TData> {
+    return {
+      rows: () => this.rowModel,
+      columns: () => this.columnController,
+      options: () => this.options,
+      getApi: () => this.api,
+      isDestroyed: () => this.destroyed,
+      selectedIds: () => this.selectionController.getSelectedIds(),
+      markFindDirty: (ids) => this.find.markDirty(ids),
+      settleFindDirty: () => this.find.settleDirty(),
+      recomputeDataOnly: (changes) => this.recomputeDataOnly(changes),
+    };
+  }
+
   // ---------------------------------------------------------------- Find
 
   private readonly find = new FindController<TData>(this.createFindHost());
@@ -1173,7 +1169,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       getColumn: (id) => this.columnController.getColumn(id),
       undoRedoStack: this.undoRedoStack,
       rowCaches: () => this.rowModel,
-      markRowChanged: (changes, node) => this.markRowChanged(changes, node),
+      markRowChanged,
       recomputeDataOnly: (changes) => this.recomputeDataOnly(changes),
       emitCellValueChanged: (payload) => this.emit('cellValueChanged', payload),
       parsePastedValue: (node, col, oldValue, text, plain) =>
@@ -1626,98 +1622,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     return pruned;
   }
 
-  /**
-   * The columns whose cells a data change is diffed over. Pivot-generated columns are left
-   * out: data rows hold nothing in them (group rows are rebuilt), and with hundreds of pivot
-   * keys they would make every transaction read every row hundreds of times.
-   */
-  private diffedColumns(): ResolvedColDef<TData, unknown>[] {
-    return this.columnController
-      .getAllColumns()
-      .filter((c) => !isUtilityColumn(c) && c.pivotRole === undefined);
-  }
-
-  /** The cell values of `nodes` (every row by default), to diff after a data change. */
-  private snapshotCellValues(
-    nodes: readonly RowNode<TData>[] = this.rowModel.getAllNodes(),
-  ): CellSnapshot<TData> {
-    const dataCols = this.diffedColumns();
-    const rows = new Map<string, { data: TData; values: unknown[] }>();
-    for (const node of nodes) {
-      const values = new Array<unknown>(dataCols.length);
-      for (let i = 0; i < dataCols.length; i++) {
-        values[i] = getRawCellValue(node, dataCols[i]!, this.api);
-      }
-      rows.set(node.id, { data: node.data, values });
-    }
-    return { colIds: dataCols.map((c) => c.colId), rows };
-  }
-
-  /**
-   * Adds a row-level entry (empty column id) for a row whose data changed. The renderer then
-   * re-renders that row's cells that can read other fields of the row (see `dependsOnRowData`
-   * in the renderer) and its open detail panel. Only rendered rows are expanded to cells, so a
-   * full data replacement stays cheap.
-   */
-  private markRowChanged(changes: Map<string, CellChangePatch>, node: RowNode<TData>): void {
-    const key = `${node.id}\u0001`;
-    if (!changes.has(key)) changes.set(key, {});
-  }
-
-  /**
-   * The cells (and rows) of `nodes` (every row by default) whose values differ from the
-   * snapshot. Past `MAX_DIFFED_CHANGES` it stops and returns only `ALL_ROWS_CHANGED`: the
-   * renderer then refreshes every rendered cell.
-   */
-  private computeCellChanges(
-    prevSnapshot: CellSnapshot<TData>,
-    nodes: readonly RowNode<TData>[] = this.rowModel.getAllNodes(),
-  ): Map<string, CellChangePatch> {
-    const changes = new Map<string, CellChangePatch>();
-    if (prevSnapshot.rows.size === 0) return changes;
-
-    const dataCols = this.diffedColumns();
-    // The columns are the ones of the snapshot, unless they changed in between
-    const sameCols =
-      dataCols.length === prevSnapshot.colIds.length &&
-      dataCols.every((c, i) => c.colId === prevSnapshot.colIds[i]);
-    const prevIndexById = sameCols
-      ? null
-      : new Map(prevSnapshot.colIds.map((id, i) => [id, i] as const));
-    const flashEnabled = dataCols.map(
-      (col) => col.enableCellChangeFlash ?? this.options.enableCellChangeFlash ?? false,
-    );
-
-    let changedCells = 0;
-    for (const node of nodes) {
-      const prev = prevSnapshot.rows.get(node.id);
-      if (!prev) continue;
-      let rowChanged = prev.data !== node.data;
-      for (let i = 0; i < dataCols.length; i++) {
-        const col = dataCols[i]!;
-        const prevIdx = prevIndexById ? prevIndexById.get(col.colId) : i;
-        if (prevIdx === undefined) continue;
-        const prevVal = prev.values[prevIdx];
-        const nextVal = getRawCellValue(node, col, this.api);
-        if (sameCellValue(prevVal, nextVal)) continue;
-        let flash: CellFlashDirection | undefined;
-        if (flashEnabled[i]) {
-          flash = 'change';
-          const [a, b] = [prevVal, nextVal].map((v) => (v instanceof Date ? v.getTime() : v));
-          if (typeof a === 'number' && typeof b === 'number') {
-            flash = b > a ? 'up' : 'down';
-          }
-        }
-        changes.set(`${node.id}\u0001${col.colId}`, { flash });
-        changedCells++;
-        rowChanged = true;
-      }
-      if (rowChanged) this.markRowChanged(changes, node);
-      if (changedCells > MAX_DIFFED_CHANGES) return new Map([[ALL_ROWS_CHANGED, {}]]);
-    }
-    return changes;
-  }
-
   private recomputeDataOnly(
     cellChanges?: Map<string, CellChangePatch>,
     bodyMode?: RenderBodyMode,
@@ -1878,82 +1782,6 @@ export class StramienGridCore<TData = Record<string, unknown>> {
       )?.colId;
   }
 
-  /**
-   * Merges queued transactions into one: per row id, the last change wins (an add then a
-   * remove cancel out; a remove or update then an add replaces an existing row and adds a
-   * missing one). Null when they cannot merge: without `getRowId`, or with `addIndex`.
-   */
-  private mergeTransactions(txs: RowDataTransaction<TData>[]): RowDataTransaction<TData> | null {
-    const getRowId = this.options.getRowId;
-    if (!getRowId || txs.some((t) => t.addIndex !== undefined)) return null;
-    type Op = { kind: 'add' | 'update' | 'remove'; data: TData };
-    const ops = new Map<string, Op>();
-    const idOf = (data: TData, index: number) => String(getRowId({ data, index }));
-    for (const tx of txs) {
-      // The order applyTransaction applies a transaction in
-      (tx.remove ?? []).forEach((data, i) => {
-        const id = idOf(data, i);
-        if (ops.get(id)?.kind === 'add') ops.delete(id);
-        else ops.set(id, { kind: 'remove', data });
-      });
-      (tx.update ?? []).forEach((data, i) => {
-        const id = idOf(data, i);
-        const prev = ops.get(id)?.kind;
-        if (prev === 'remove') return;
-        ops.set(id, { kind: prev === 'add' ? 'add' : 'update', data });
-      });
-      (tx.add ?? []).forEach((data, i) => {
-        const id = idOf(data, i);
-        const prev = ops.get(id)?.kind;
-        // Removed (or updated) and added again: an existing row is replaced in place. A row
-        // the grid does not have is added, as applying the transactions one by one would.
-        const replaces =
-          (prev === 'remove' || prev === 'update') && this.rowModel.getNodeById(id) !== undefined;
-        ops.set(id, { kind: replaces ? 'update' : 'add', data });
-      });
-    }
-    const pick = (kind: Op['kind']) =>
-      [...ops.values()].filter((op) => op.kind === kind).map((op) => op.data);
-    return { add: pick('add'), update: pick('update'), remove: pick('remove') };
-  }
-
-  private scheduleAsyncFlush(): void {
-    if (this.asyncTimer !== null) return;
-    const wait = Math.max(0, this.options.asyncTransactionWaitMillis ?? 50);
-    this.asyncTimer = setTimeout(() => {
-      this.asyncTimer = null;
-      if (document.visibilityState === 'hidden') {
-        // Hold the queue while nobody sees it; apply it when the page shows again
-        document.addEventListener('visibilitychange', this.onAsyncVisibilityChange);
-        return;
-      }
-      this.flushAsyncTransactions();
-    }, wait);
-  }
-
-  private clearAsyncQueue(): void {
-    if (this.asyncTimer !== null) clearTimeout(this.asyncTimer);
-    this.asyncTimer = null;
-    this.asyncQueue = [];
-    document.removeEventListener('visibilitychange', this.onAsyncVisibilityChange);
-  }
-
-  private flushAsyncTransactions(): void {
-    const queue = this.asyncQueue;
-    this.clearAsyncQueue();
-    if (this.destroyed || queue.length === 0) return;
-    const merged = this.mergeTransactions(queue.map((q) => q.tx));
-    if (merged) {
-      const result = this.api.applyTransaction(merged);
-      for (const q of queue) q.callback?.(result);
-      return;
-    }
-    for (const q of queue) {
-      const result = this.api.applyTransaction(q.tx);
-      q.callback?.(result);
-    }
-  }
-
   private handleToggleRowSelection(clicked: RowNode<TData>, shiftKey: boolean): void {
     // The model's current node for the row: group and pinned rows are not selectable
     const node = clicked.isGroupRow ? undefined : this.rowModel.getNodeById(clicked.id);
@@ -2042,145 +1870,14 @@ export class StramienGridCore<TData = Record<string, unknown>> {
     this.emit('paginationChanged', payload);
   }
 
-  /**
-   * `applyTransaction`: patches the row model in place and reads only the rows the
-   * transaction names (their cells for change flashes and find matches), so one changed row
-   * costs about the same in a large data set as in a small one. Filtering, sorting and
-   * grouping still run over all rows.
-   */
-  private applyTransactionNow(tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> {
-    const plan =
-      this.rowModel.getMode() === 'clientSide'
-        ? this.rowModel.planTransaction(tx, this.options.getRowId)
-        : null;
-    if (!plan) return this.applyTransactionFully(tx);
-
-    const updated = [...new Set(plan.update.map((u) => u.node))];
-    const prevSnapshot = this.snapshotCellValues(updated);
-    const added = this.rowModel.patchRows(plan, this.selectionController.getSelectedIds());
-    this.options.rowData = this.rowModel.getAllNodes().map((n) => n.data);
-    const changes = this.computeCellChanges(prevSnapshot, updated);
-
-    // Find counts these rows again and keeps the counts of the others
-    const dirty = new Set<string>();
-    for (const node of plan.remove) dirty.add(node.id);
-    for (const node of updated) dirty.add(node.id);
-    for (const node of added) dirty.add(node.id);
-    this.find.markDirty(dirty);
-    try {
-      this.recomputeDataOnly(changes);
-    } finally {
-      // Not counted (a recompute path without find): these rows' cached counts are stale
-      this.find.settleDirty();
-    }
-
-    return {
-      add: added,
-      update: updated.sort((a, b) => a.sourceIndex - b.sourceIndex),
-      remove: plan.remove,
-    };
-  }
-
-  /**
-   * Applies a transaction by rebuilding every row node and diffing every cell, as
-   * `setRowData` does. Used when the rows cannot be patched in place (see
-   * `RowModel.planTransaction`).
-   */
-  private applyTransactionFully(tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> {
-    const prevSnapshot = this.snapshotCellValues();
-    const getRowId = this.options.getRowId;
-    const resolveId = (data: TData, fallbackIdx: number): string | null =>
-      getRowId ? String(getRowId({ data, index: fallbackIdx })) : null;
-
-    const currentNodes = this.rowModel.getAllNodes();
-    let nextRows = currentNodes.map((n) => n.data);
-    const idToIndex = new Map<string, number>();
-    currentNodes.forEach((node, idx) => {
-      idToIndex.set(node.id, idx);
-    });
-
-    const removedNodes: RowNode<TData>[] = [];
-    const updatedIds = new Set<string>();
-    // Without getRowId, updated rows are known by their object
-    const updatedData = new Set<TData>();
-    const addedData = tx.add ?? [];
-
-    // 1. Remove
-    if (tx.remove && tx.remove.length > 0) {
-      const removeIndices = new Set<number>();
-      tx.remove.forEach((item, i) => {
-        const id = resolveId(item, i);
-        const idx = id !== null ? idToIndex.get(id) : nextRows.indexOf(item);
-        if (idx !== undefined && idx >= 0) {
-          removeIndices.add(idx);
-          removedNodes.push(currentNodes[idx]!);
-        }
-      });
-      if (removeIndices.size > 0) {
-        nextRows = nextRows.filter((_, idx) => !removeIndices.has(idx));
-      }
-    }
-
-    // Rebuild index lookup after removals
-    const lookupAfterRemove = new Map<string, number>();
-    if (getRowId) {
-      nextRows.forEach((row, idx) => {
-        lookupAfterRemove.set(String(getRowId({ data: row, index: idx })), idx);
-      });
-    }
-
-    // 2. Update
-    if (tx.update && tx.update.length > 0) {
-      tx.update.forEach((item, i) => {
-        const id = resolveId(item, i);
-        const idx = id !== null ? lookupAfterRemove.get(id) : nextRows.indexOf(item);
-        if (idx !== undefined && idx >= 0) {
-          nextRows[idx] = item;
-          if (id !== null) updatedIds.add(id);
-          else updatedData.add(item);
-        }
-      });
-    }
-
-    // 3. Add
-    if (addedData.length > 0) {
-      const insertIdx =
-        tx.addIndex !== undefined
-          ? Math.max(0, Math.min(nextRows.length, tx.addIndex))
-          : nextRows.length;
-      // Avoid spreading large arrays into call arguments (stack overflow on big batches)
-      nextRows = [...nextRows.slice(0, insertIdx), ...addedData, ...nextRows.slice(insertIdx)];
-    }
-
-    this.options.rowData = nextRows;
-    this.rowModel.setRowData(
-      nextRows,
-      this.options.getRowId,
-      this.selectionController.getSelectedIds(),
-    );
-
-    const changes = this.computeCellChanges(prevSnapshot);
-    this.recomputeDataOnly(changes);
-
-    const addedSet = new Set(addedData);
-    const allAfter = this.rowModel.getAllNodes();
-    return {
-      add: allAfter.filter((n) => addedSet.has(n.data)),
-      update: allAfter.filter(
-        (n) => updatedIds.has(n.id) || (updatedData.has(n.data) && !addedSet.has(n.data)),
-      ),
-      remove: removedNodes,
-    };
-  }
-
   private createApi(): GridApi<TData> {
     return this.guardApi({
       setRowData: (rowData: TData[]) => {
         // The new data replaces what queued transactions would change
-        this.clearAsyncQueue();
+        this.transactions.clear();
         this.serverSide.resetRowsNearEnd();
         this.renderer.scheduleVisibleEndCheck();
-        const prevSnapshot = this.snapshotCellValues();
+        const prevSnapshot = this.transactions.snapshotCells();
         this.options.rowData = rowData;
         this.rowModel.setRowData(
           rowData,
@@ -2189,7 +1886,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         );
         // Undo steps for rows that left or got newer values would write stale values
         this.edit.pruneEditHistory();
-        const changes = this.computeCellChanges(prevSnapshot);
+        const changes = this.transactions.cellChanges(prevSnapshot);
         this.recomputeDataOnly(changes);
       },
 
@@ -2197,15 +1894,13 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         tx: RowDataTransaction<TData>,
         callback?: (result: RowDataTransactionResult<TData>) => void,
       ) => {
-        if (this.destroyed) return;
-        this.asyncQueue.push({ tx, callback });
-        this.scheduleAsyncFlush();
+        this.transactions.enqueue(tx, callback);
       },
 
-      flushAsyncTransactions: () => this.flushAsyncTransactions(),
+      flushAsyncTransactions: () => this.transactions.flush(),
 
       applyTransaction: (tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> =>
-        this.applyTransactionNow(tx),
+        this.transactions.apply(tx),
 
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
         validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
@@ -2277,7 +1972,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.rowModel.getMode() === 'clientSide' &&
           partial.rowData !== undefined &&
           partial.rowData !== prevRowData
-            ? this.snapshotCellValues()
+            ? this.transactions.snapshotCells()
             : null;
 
         this.options = { ...this.options, ...partial };
@@ -2495,7 +2190,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
             getRowIdChanged);
         if (rowDataChanged) {
           if (partial.rowData !== undefined) {
-            this.clearAsyncQueue();
+            this.transactions.clear();
             this.serverSide.resetRowsNearEnd();
             this.renderer.scheduleVisibleEndCheck();
           }
@@ -2549,7 +2244,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
           this.recomputeAndRender();
         } else {
           if (rowDataChanged) {
-            const changes = prevSnapshot ? this.computeCellChanges(prevSnapshot) : undefined;
+            const changes = prevSnapshot ? this.transactions.cellChanges(prevSnapshot) : undefined;
             this.recomputeDataOnly(changes);
           } else if (externalFilterChanged) {
             this.recomputeDataOnly();
@@ -3421,7 +3116,7 @@ export class StramienGridCore<TData = Record<string, unknown>> {
         this.destroyed = true;
         this.plugins.destroyAll();
         this.stopRefreshTimers();
-        this.clearAsyncQueue();
+        this.transactions.clear();
         this.serverSide.invalidateServerRequests();
         this.eventBus.clear();
         this.renderer.destroy();
