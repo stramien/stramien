@@ -19,7 +19,9 @@ import {
   contextMenuModule,
   createGridCore,
   excelExportModule,
+  type FindChangedEvent,
   fillHandleModule,
+  findModule,
   type GridApi,
   type GridOptions,
   groupBarModule,
@@ -776,13 +778,17 @@ describe('cellSelection module', () => {
   });
 
   it('without it, find still skips the cells a span covers', () => {
-    const { api } = mount({
-      columnDefs: [
-        { field: 'name', colSpan: ({ data }) => (data.id === 2 ? 2 : 1) },
-        { field: 'score' },
-      ],
-      findSearchValue: '10',
-    });
+    // Find is a module too (T08): only cellSelection is left out here
+    const { api } = mount(
+      {
+        columnDefs: [
+          { field: 'name', colSpan: ({ data }) => (data.id === 2 ? 2 : 1) },
+          { field: 'score' },
+        ],
+        findSearchValue: '10',
+      },
+      [findModule],
+    );
     // Ada's score (10) is covered by her name's span
     expect(api.findGetTotalMatches()).toBe(0);
     api.updateOptions({ findSearchValue: '20' });
@@ -1386,6 +1392,126 @@ describe('masterDetail module', () => {
   it('with it, masterDetail does not warn', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mount({ masterDetail: true, expandOnRowClick: true }, [masterDetailModule]);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+});
+
+// T08: find is an opt-in module.
+describe('find module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const findBox = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-toolbar .st-find-box');
+  const matchedRowIds = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLElement>('.st-body-viewport .st-cell.st-find-match')].map(
+      (cell) => cell.closest<HTMLElement>('[data-st-row-id]')?.dataset.stRowId,
+    );
+
+  it('works alone: the box, the matches, the highlights, the api and the event', () => {
+    const events: FindChangedEvent<Row>[] = [];
+    const { api, el } = mount(
+      {
+        find: { placeholder: 'Find it' },
+        findSearchValue: 'a',
+        onFindChanged: (e) => events.push(e),
+      },
+      [findModule],
+    );
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(false);
+    expect(findBox(el)!.hidden).toBe(false);
+    expect(findBox(el)!.querySelector<HTMLInputElement>('.st-find-input')!.placeholder).toBe(
+      'Find it',
+    );
+    // Grace (1), Ada (2)
+    expect(api.findGetTotalMatches()).toBe(3);
+    expect(api.findGetActiveMatch()?.node.id).toBe('1');
+    expect(matchedRowIds(el)).toEqual(['1', '2']);
+    expect(el.querySelectorAll('.st-cell.st-find-active')).toHaveLength(1);
+    api.findGoTo(3);
+    expect(api.findGetActiveMatch()?.node.id).toBe('2');
+    api.findNext();
+    api.findPrevious();
+    expect(api.findGetActiveMatch()?.matchNumber).toBe(3);
+    api.findClearActive();
+    expect(api.findGetActiveMatch()).toBeUndefined();
+    expect(events.at(-1)?.totalMatches).toBe(3);
+    // After a transaction and an option change the matches are counted again
+    api.applyTransaction({ update: [{ id: 3, name: 'Linda', score: 20 }] });
+    expect(api.findGetTotalMatches()).toBe(4);
+    api.updateOptions({ findSearchValue: 'ada' });
+    expect(api.findGetTotalMatches()).toBe(1);
+    expect(matchedRowIds(el)).toEqual(['2']);
+  });
+
+  it('typing in the box finds, and Enter steps to the next match', () => {
+    vi.useFakeTimers();
+    try {
+      const { api, el } = mount({ find: true }, [findModule]);
+      const input = findBox(el)!.querySelector<HTMLInputElement>('.st-find-input')!;
+      input.value = 'grace';
+      input.dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(200);
+      expect(api.findGetTotalMatches()).toBe(1);
+      expect(findBox(el)!.querySelector('.st-find-count')!.textContent).not.toBe('');
+      pressKey(input, { key: 'Enter' });
+      expect(api.findGetActiveMatch()?.node.id).toBe('1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(findModule);
+  });
+
+  it('without it, the api methods warn once; the getters find nothing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api } = mount();
+    api.findNext();
+    api.findPrevious();
+    api.findGoTo(1);
+    api.findClearActive();
+    api.findNext();
+    expect(api.findGetTotalMatches()).toBe(0);
+    expect(api.findGetActiveMatch()).toBeUndefined();
+    expect(warningsOf(warn).filter((m) => m.includes('"find" module'))).toEqual(
+      [
+        'findNext',
+        'findPrevious',
+        'findGoTo',
+        'findClearActive',
+        'findGetTotalMatches',
+        'findGetActiveMatch',
+      ].map(
+        (name) =>
+          `[stramien] api.${name}() needs the "find" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+      ),
+    );
+  });
+
+  it('without it, find warns and shows no box and no matches', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onFindChanged = vi.fn();
+    const { api, el } = mount({ find: true, findSearchValue: 'a', onFindChanged });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
+      ['find', 'findSearchValue', 'onFindChanged'].map(
+        (key) =>
+          `[stramien] Grid option "${key}" needs the "find" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+      ),
+    );
+    expect(el.querySelector('.st-find-box')).toBeNull();
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
+    expect(el.querySelector('.st-find-match')).toBeNull();
+    // Set later, it finds nothing either
+    api.updateOptions({ findSearchValue: 'Ada' });
+    api.applyTransaction({ update: [{ id: 3, name: 'Ada', score: 20 }] });
+    api.refreshCells();
+    expect(el.querySelector('.st-find-match')).toBeNull();
+    expect(onFindChanged).not.toHaveBeenCalled();
+  });
+
+  it('with it, find does not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount({ find: true, findSearchValue: 'a', onFindChanged: () => {} }, [findModule]);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
   });
 });

@@ -318,7 +318,7 @@ export function applyOptionsUpdate<TData>(
   // rows, the search input, paging, layout) keep the counts of the rows it does not name.
   const passedKeys = Object.keys(partial);
   if (passedKeys.length === 0 || !passedKeys.every((key) => KEEPS_CELL_TEXT.has(key))) {
-    host.find.invalidateCache();
+    host.find?.invalidateCache();
   }
   // The options before this update (the merge below makes a new object). A key passed
   // as undefined means "back to the default", but only when it was set before: an
@@ -671,5 +671,5 @@ export function applyOptionsUpdate<TData>(
   if ('plugins' in partial) {
     host.plugins.syncOptionPlugins(partial.plugins ?? []);
   }
-  if (queueFindValue !== null) host.find.setQuery(queueFindValue);
+  if (queueFindValue !== null) host.find?.setQuery(queueFindValue);
 }

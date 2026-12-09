@@ -90,7 +90,7 @@ export function appearanceApi<TData>(
       host.rowModel.quickFilterCache.clear();
       host.rowModel.invalidateDistinctValues();
       // The cells read something the grid does not see: cached find counts are stale
-      host.find.invalidateCache();
+      host.find?.invalidateCache();
       // What isRowSelectable reads may have changed: the header checkbox counts again
       host.selectionController.invalidateScope();
       host.renderer.refreshCells(

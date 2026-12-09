@@ -427,3 +427,105 @@ describe('row detail hook', () => {
     expect(none.rowDetail()).toBeNull();
   });
 });
+
+describe('find hooks', () => {
+  it('collects the afterRecompute stages in setup order; find is the first module’s', () => {
+    const stage = (name: string) => ({ name, run() {}, markDirty() {}, settleDirty() {} });
+    const findPort = (name: string) =>
+      ({ name, setQuery() {}, invalidateCache() {}, countedRows: null }) as const;
+    const first = stage('first');
+    const second = stage('second');
+    const firstFind = findPort('first');
+    const registry = new ModuleRegistry<Row>([
+      { id: 'a', core: () => ({ pipeline: { afterRecompute: first }, find: firstFind }) },
+      { id: 'plain' },
+      {
+        id: 'b',
+        core: () => ({ pipeline: { afterRecompute: second }, find: findPort('second') }),
+      },
+    ]);
+    registry.setupCore(coreHost);
+    expect(registry.afterRecomputeStages()).toEqual([first, second]);
+    expect(registry.find()).toBe(firstFind);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupCore(coreHost);
+    expect(none.afterRecomputeStages()).toEqual([]);
+    expect(none.find()).toBeNull();
+  });
+
+  it('collects the render hooks in setup order; the find box is the first module’s', () => {
+    const log: string[] = [];
+    const box = (name: string) => ({
+      name,
+      config: () => null,
+      createBox: () => document.createElement('div'),
+      sync() {},
+    });
+    const firstBox = box('first');
+    const registry = new ModuleRegistry<Row>([
+      {
+        id: 'a',
+        renderer: () => ({
+          findBox: firstBox,
+          beforeRender: () => log.push('a:before'),
+          afterRender: () => log.push('a:after'),
+          decorateCell: (_cell, rowId, colId) => log.push(`a:cell ${rowId}/${colId}`),
+        }),
+      },
+      { id: 'plain' },
+      {
+        id: 'b',
+        renderer: () => ({
+          findBox: box('second'),
+          beforeRender: () => log.push('b:before'),
+          afterRender: () => log.push('b:after'),
+          decorateCell: (_cell, rowId, colId) => log.push(`b:cell ${rowId}/${colId}`),
+        }),
+      },
+    ]);
+    registry.setupRenderer(rendererHost);
+    expect(registry.findBox()).toBe(firstBox);
+    for (const hook of registry.beforeRenders()) hook();
+    for (const hook of registry.afterRenders()) hook();
+    for (const decorate of registry.cellDecorators())
+      decorate(document.createElement('div'), '7', 'name');
+    expect(log).toEqual([
+      'a:before',
+      'b:before',
+      'a:after',
+      'b:after',
+      'a:cell 7/name',
+      'b:cell 7/name',
+    ]);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupRenderer(rendererHost);
+    expect(none.findBox()).toBeNull();
+    expect(none.beforeRenders()).toEqual([]);
+    expect(none.afterRenders()).toEqual([]);
+  });
+
+  it('the grid runs an afterRecompute stage after each recompute, with a transaction’s rows', () => {
+    const log: string[] = [];
+    const recording: GridModule<Row> = {
+      id: 'recording',
+      core: () => ({
+        pipeline: {
+          afterRecompute: {
+            run: (mode) => log.push(`run ${mode}`),
+            markDirty: (ids) => log.push(`dirty ${[...ids].join(',')}`),
+            settleDirty: () => log.push('settle'),
+          },
+        },
+      }),
+    };
+    const grid = new GridCore<Row>(host(), options(), [recording]);
+    expect(log).toEqual(['run full']);
+    log.length = 0;
+    grid.api.setSortModel([{ colId: 'name', sort: 'desc' }]);
+    expect(log).toEqual(['run full']);
+    log.length = 0;
+    grid.api.applyTransaction({ update: [{ id: 2, name: 'Grace Hopper' }] });
+    expect(log).toEqual(['dirty 2', 'run data', 'settle']);
+    grid.api.destroy();
+  });
+});

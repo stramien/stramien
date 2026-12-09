@@ -33,8 +33,8 @@ import type { ClipboardController } from './clipboard-controller.js';
 import type { FacetValue, FilterPanelColumn } from './column-facets.js';
 import type { EditController } from './edit-controller.js';
 import type { ExportController } from './export-controller.js';
-import type { FindController } from './find-controller.js';
-import type { ModuleRegistry } from './grid-module.js';
+import type { FindPort } from './find-port.js';
+import type { AfterRecomputeStage, ModuleRegistry } from './grid-module.js';
 import type { HierarchyController } from './hierarchy-controller.js';
 import type { PivotState } from './pivot-state.js';
 import type { PluginHostController } from './plugin-host.js';
@@ -98,7 +98,10 @@ export interface GridCoreInternals<TData> {
   readonly pivot: PivotState<TData>;
   readonly hierarchy: HierarchyController<TData>;
   readonly transactions: TransactionQueue<TData>;
-  readonly find: FindController<TData>;
+  /** Find (the find module gives it), or null without it. */
+  readonly find: FindPort | null;
+  /** The modules' stages that run after each recompute (find's recount), in setup order. */
+  readonly afterRecomputeStages: readonly AfterRecomputeStage[];
   /** The selected block of cells (the cell selection module gives it), or null without it. */
   readonly cellRange: CellRangePort | null;
   readonly plugins: PluginHostController<TData>;

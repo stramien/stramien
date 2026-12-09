@@ -34,7 +34,6 @@ export type LifecycleApiHost<TData> = UpdateOptionsHost<TData> &
     | 'transactions'
     | 'serverSide'
     | 'eventBus'
-    | 'find'
     | 'undoRedoStack'
     | 'stopRefreshTimers'
     | 'modules'
@@ -88,7 +87,6 @@ export function lifecycleApi<TData>(
       host.options.pinnedTopRowData = undefined;
       host.options.pinnedBottomRowData = undefined;
       host.modules.destroyCore();
-      host.find.destroy();
       host.undoRedoStack.clear();
       host.apiClosed = true;
     },

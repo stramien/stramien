@@ -83,7 +83,7 @@ export interface ColumnWindowDeps<TData, TRow extends ColumnWindowRow>
   syncTreeRowState(entry: TRow): void;
   /**
    * Runs after the window changed and the rows' center cells follow it, in this order: the
-   * cell range, the active-cell mark, the find highlights.
+   * cell range, the active-cell mark, the modules' after-render hooks (find's highlights).
    */
   afterWindowChange: Array<() => void>;
 }

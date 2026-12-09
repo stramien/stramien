@@ -57,7 +57,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'exporter'
   | 'filterModel'
   | 'filterPanelColumns'
-  | 'find'
   | 'handleRowClick'
   | 'handleToggleHeaderCheckbox'
   | 'handleToggleRowSelection'
@@ -112,15 +111,6 @@ export function buildRendererCallbacks<TData>(
     isSingleClickEdit: (col) => col.singleClickEdit ?? host.options.singleClickEdit ?? false,
     onToggleTreeNodeExpanded: (rowId) => host.api.toggleTreeNodeExpanded(rowId),
     getTreeExpandAllControl: () => host.hierarchy.resolveTreeExpandAllControl(),
-    beforeRender: () => host.find.syncIfStale(),
-    getFindSearchValue: () => host.find.getQuery(),
-    getFindBarConfig: () => {
-      const cfg = host.options.find;
-      return cfg ? (typeof cfg === 'object' ? cfg : {}) : null;
-    },
-    onFindInput: (text) => host.find.setQuery(text),
-    onFindNext: () => host.find.step(1),
-    onFindPrevious: () => host.find.step(-1),
     hasColSpanColumns: () =>
       host.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
     getTreeExpandAllState: () => host.hierarchy.getTreeExpandAllState(),

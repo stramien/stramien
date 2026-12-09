@@ -23,7 +23,7 @@ export interface FindViewPort {
 /** What find needs from the grid. */
 export interface FindHost<TData> {
   getApi(): GridApi<TData>;
-  /** The renderer, or undefined while the grid is still being built. */
+  /** The find view (the module's renderer half), or undefined until it is set up. */
   getView(): FindViewPort | undefined;
   /**
    * The rows find looks at: every client-side row that passes the filters, over all pages,

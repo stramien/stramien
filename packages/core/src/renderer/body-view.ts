@@ -7,7 +7,6 @@ import type { CellEditorController, SuspendedEdit } from './cell-editor.js';
 import type { ColumnWindowController } from './column-window.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr, isInControl, isInLink } from './dom-utils.js';
-import type { FindView } from './find-view.js';
 import type { KeyboardController } from './keyboard-controller.js';
 import {
   ALL_ROWS_CHANGED,
@@ -79,8 +78,12 @@ export interface BodyViewDeps<TData>
     | 'getRowHref'
     | 'onRowClick'
     | 'onOpenRowInNewTab'
-    | 'beforeRender'
   > {
+  /**
+   * Before rendering: lets the modules bring what they derive from the rows and columns up to
+   * date (see RendererFeature.beforeRender).
+   */
+  beforeRender(): void;
   bodyViewportEl: HTMLDivElement;
   bodyLeftEl: HTMLDivElement;
   /** The center zone's horizontal scroller. */
@@ -177,8 +180,11 @@ export interface BodyViewDeps<TData>
     KeyboardController<TData>,
     'setOwnTabStop' | 'hasBodyTabStop' | 'ownCellAt' | 'syncActiveCell'
   >;
-  /** `find`: the match highlights, drawn again after a render. */
-  findView(): Pick<FindView<TData>, 'state' | 'syncFindHighlights'> | null;
+  /**
+   * The modules' after-render hooks (find's highlights), run after a render. See
+   * RendererFeature.afterRender.
+   */
+  afterRender: readonly (() => void)[];
   /** Draws the selected cell block on the rendered body cells. */
   syncCellRange(): void;
   /** Writes the grid's aria-rowcount. */
@@ -262,10 +268,6 @@ export class BodyView<TData> {
 
   private get keyboard() {
     return this.deps.keyboard();
-  }
-
-  private get findView() {
-    return this.deps.findView();
   }
 
   /**
@@ -898,7 +900,7 @@ export class BodyView<TData> {
     this.deps.syncCellRange();
     // Rows may have left, been rebuilt or reused: the mark goes where focus is now
     this.keyboard.syncActiveCell(document.activeElement);
-    if (this.findView?.state) this.findView.syncFindHighlights();
+    for (const after of this.deps.afterRender) after();
     if (flipFrom) this.rowAnimator.animateRowMoves(flipFrom);
 
     return suspended;

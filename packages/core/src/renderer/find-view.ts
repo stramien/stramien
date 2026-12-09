@@ -1,5 +1,4 @@
 import { type FindActive, findTextRanges } from '../core/find.js';
-import type { RendererCallbacks } from './dom-renderer.js';
 import type { RendererContext } from './renderer-context.js';
 
 /** What find highlights: the text, the cells with matches and the active match. */
@@ -54,13 +53,18 @@ export interface FindRowCells {
 }
 
 /** What find needs from the grid. */
-export interface FindViewDeps<TData>
-  extends Pick<
-    RendererCallbacks<TData>,
-    'getFindSearchValue' | 'onFindInput' | 'onFindNext' | 'onFindPrevious'
-  > {
+export interface FindViewDeps {
+  /** The find text (`findSearchValue` or the find box). */
+  getFindSearchValue(): string;
+  onFindInput(text: string): void;
+  onFindNext(): void;
+  onFindPrevious(): void;
   /** The rendered body rows (the renderer's row pool), read only. */
-  rowPool: ReadonlyMap<string, FindRowCells>;
+  rowPool: Pick<ReadonlyMap<string, FindRowCells>, 'values'>;
+  /** Scrolls the unpinned columns so the column is in view (the row is already). */
+  scrollColumnIntoView(colId: string): void;
+  /** The rendered body cell of `rowId` and `colId`, or null when it is not rendered. */
+  findBodyCell(rowId: string, colId: string): HTMLElement | null;
 }
 
 /**
@@ -87,7 +91,7 @@ export class FindView<TData> {
 
   constructor(
     private readonly ctx: Pick<RendererContext<TData>, 'rootEl' | 't'>,
-    private readonly deps: FindViewDeps<TData>,
+    private readonly deps: FindViewDeps,
   ) {}
 
   /** The matches and the active match, or null when find is off. */
@@ -101,6 +105,18 @@ export class FindView<TData> {
     this.findState = state;
     this.syncFindHighlights(true);
     this.updateFindBar();
+  }
+
+  /** Scrolls the unpinned columns so a cell's column is in view (the row is already). */
+  scrollCellIntoView(rowId: string, colId: string): void {
+    this.deps.scrollColumnIntoView(colId);
+    // Rendering after the scroll may be asynchronous: highlight the cell once it is there
+    const cell = this.deps.findBodyCell(rowId, colId);
+    if (cell) {
+      this.applyFindToCell(cell, rowId, colId);
+      // The grid may reach below the window: bring the cell on screen, as a browser's find does
+      cell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   /**

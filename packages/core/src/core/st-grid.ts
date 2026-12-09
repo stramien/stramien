@@ -40,7 +40,6 @@ import { columnsApi } from './api/columns-api.js';
 import { editingApi } from './api/editing-api.js';
 import { expansionApi } from './api/expansion-api.js';
 import { exportApi } from './api/export-api.js';
-import { findApi } from './api/find-api.js';
 import { groupingApi } from './api/grouping-api.js';
 import { guardApi } from './api/guard-api.js';
 import { lifecycleApi } from './api/lifecycle-api.js';
@@ -68,9 +67,9 @@ import {
 import { copyPlain, normalizeFilters } from './copy-plain.js';
 import { EditController, type EditHost } from './edit-controller.js';
 import { ExportController, type ExportHost } from './export-controller.js';
-import { FindController, type FindHost } from './find-controller.js';
+import type { FindPort } from './find-port.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
-import { type GridModule, ModuleRegistry } from './grid-module.js';
+import { type AfterRecomputeStage, type GridModule, ModuleRegistry } from './grid-module.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
 import {
   dropMissingOptions,
@@ -241,7 +240,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     this.rowModel.quickFilterCache.clear();
     this.rowModel.invalidateDistinctValues(ids);
     // The cells read the clock: cached find counts are stale
-    this.find.invalidateCache();
+    this.find?.invalidateCache();
     this.renderer.refreshCells(undefined, ids);
   }
 
@@ -306,6 +305,8 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     // Before the api is built: the modules' core halves read it only when their hooks run
     this.modules.setupCore(this);
     this.cellRange = this.modules.cellRange();
+    this.find = this.modules.find();
+    this.afterRecomputeStages = this.modules.afterRecomputeStages();
     this.api = this.createApi();
 
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
@@ -371,7 +372,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     }
 
     this.recomputeAndRender();
-    if (options.findSearchValue) this.find.setQuery(options.findSearchValue);
+    if (options.findSearchValue) this.find?.setQuery(options.findSearchValue);
 
     if (options.plugins && options.plugins.length > 0) {
       this.plugins.syncOptionPlugins(options.plugins);
@@ -522,8 +523,12 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       getApi: () => this.api,
       isDestroyed: () => this.destroyed,
       selectedIds: () => this.selectionController.getSelectedIds(),
-      markFindDirty: (ids) => this.find.markDirty(ids),
-      settleFindDirty: () => this.find.settleDirty(),
+      markFindDirty: (ids) => {
+        for (const stage of this.afterRecomputeStages) stage.markDirty(ids);
+      },
+      settleFindDirty: () => {
+        for (const stage of this.afterRecomputeStages) stage.settleDirty();
+      },
       recomputeDataOnly: (changes, patchedRows) =>
         this.recomputeDataOnly(changes, undefined, patchedRows),
     };
@@ -531,40 +536,22 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
 
   // ---------------------------------------------------------------- Find
 
-  /** @internal */
-  readonly find = new FindController<TData>(this.createFindHost());
+  /**
+   * @internal Find (`find`, `findSearchValue`): the find module (features/find.ts) gives it;
+   * null without it. Set once the modules' core halves are set up.
+   */
+  readonly find: FindPort | null;
 
-  /** @internal The rows find last counted over (null after destroy). */
+  /**
+   * @internal The modules' stages that run after each recompute (find's recount, see
+   * runPipeline), in setup order. Set once the modules' core halves are set up.
+   */
+  readonly afterRecomputeStages: readonly AfterRecomputeStage[];
+
+  /** @internal The rows find last counted over (null after destroy, or without the find module). */
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: event-lifecycle.test.ts reads it
-  private get findRowsRef(): readonly RowNode<TData>[] | null {
-    return this.find.countedRows;
-  }
-
-  private createFindHost(): FindHost<TData> {
-    return {
-      getApi: () => this.api,
-      getView: () => this.renderer,
-      getRows: () => {
-        if (this.rowModel.getMode() !== 'clientSide') return this.rowModel.getDisplayedNodes();
-        return this.hierarchy.isHierarchyActive()
-          ? this.rowModel.getTreeOrderedNodes()
-          : this.rowModel.getSortedNodes();
-      },
-      getNodeById: (id) => this.rowModel.getNodeById(id),
-      isClientSideHierarchy: () =>
-        this.rowModel.getMode() === 'clientSide' && this.hierarchy.isHierarchyActive(),
-      getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
-      getGroupLabelColumnId: () =>
-        this.hierarchy.isHierarchyActive() && this.hierarchy.isRowGroupingActive()
-          ? this.hierarchy.resolveTreeColumnId()
-          : null,
-      groupRowLabel: (node) => this.hierarchy.groupRowLabel(node),
-      spanCoverage: () => this.spanCoverage(),
-      expandAncestors: (rowIds) => {
-        for (const id of rowIds) this.api.setTreeNodeExpanded(id, true);
-      },
-      emitFindChanged: (payload) => this.emit('findChanged', payload),
-    };
+  private get findRowsRef(): readonly unknown[] | null {
+    return this.find?.countedRows ?? null;
   }
 
   // ---------------------------------------------------------------- Cell range
@@ -576,7 +563,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
    */
   readonly cellRange: CellRangePort | null;
 
-  /** Which cells a column span covers, for find and paste (see spanCoverage in col-span). */
+  /** Which cells a column span covers, for paste (see spanCoverage in col-span). */
   private spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean {
     return spanCoverage(this.columnController, () => this.api);
   }
@@ -1258,7 +1245,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     const api: Omit<GridApi<TData>, ModuleMethodName> = {
       ...rowsApi(this),
       ...sortFilterApi(this),
-      ...findApi(this),
       ...viewApi(this),
       ...columnsApi(this),
       ...selectionApi(this),

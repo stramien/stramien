@@ -5,6 +5,7 @@ import { columnMenuModule } from './column-menu.js';
 import { contextMenuModule } from './context-menu.js';
 import { excelExportModule } from './excel-export.js';
 import { fillHandleModule } from './fill-handle.js';
+import { findModule } from './find.js';
 import { groupBarModule } from './group-bar.js';
 import { masterDetailModule } from './master-detail.js';
 import { pivotModule } from './pivot.js';
@@ -16,6 +17,9 @@ import { rowDragModule } from './row-drag.js';
  * renderer never import a feature.
  */
 export const ALL_MODULES: readonly GridModule[] = [
+  // First: its highlights go on a cell before the other modules' cell decorators (the fill
+  // handle) run, and it is destroyed after every other module, as before find was a module
+  findModule,
   excelExportModule,
   pivotModule,
   groupBarModule,

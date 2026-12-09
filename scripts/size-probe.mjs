@@ -85,6 +85,7 @@ export const OPT_IN_MARKERS = {
   '--st-gallery-cols': 'cardLayoutModule',
   'st-row-drop-line': 'rowDragModule',
   'st-detail-default-grid': 'masterDetailModule',
+  'st-find-box': 'findModule',
 };
 
 /**

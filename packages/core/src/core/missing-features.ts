@@ -45,6 +45,12 @@ export const MODULE_METHODS = {
   expandAllRows: 'masterDetail',
   collapseAllRows: 'masterDetail',
   getExpandedRowIds: 'masterDetail',
+  findNext: 'find',
+  findPrevious: 'find',
+  findGoTo: 'find',
+  findClearActive: 'find',
+  findGetTotalMatches: 'find',
+  findGetActiveMatch: 'find',
 } as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */
@@ -58,7 +64,7 @@ type Neutral<R> = R | null | (R extends Promise<unknown> ? Promise<null> : never
 
 /**
  * What the stub of each method in `M` that returns something gives: the neutral value (null,
- * false, undefined, [] or Promise.resolve(null)). Typed so that a module-owned method with a
+ * false, 0, undefined, [] or Promise.resolve(null)). Typed so that a module-owned method with a
  * result does not compile without its neutral value; a method that returns nothing needs none.
  * A method returning `Promise<void>` returns something: its stub's promise resolves to null.
  */
@@ -80,6 +86,9 @@ export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {
   // The rows of a grid without the module are a table
   getLayout: () => 'table',
   getExpandedRowIds: () => [],
+  // A grid without find has no matches
+  findGetTotalMatches: () => 0,
+  findGetActiveMatch: () => undefined,
 };
 
 /**
@@ -112,6 +121,9 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   detailCellRenderer: 'masterDetail',
   expandOnRowClick: 'masterDetail',
   onRowDetailToggled: 'masterDetail',
+  find: 'find',
+  findSearchValue: 'find',
+  onFindChanged: 'find',
 };
 
 /**

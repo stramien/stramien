@@ -21,7 +21,6 @@ import type {
 } from '../api/types.js';
 
 export { dependsOnRowData } from './body-cells.js';
-export type { FindRenderState } from './find-view.js';
 export type { PinnedRenderRow } from './pinned-rows-view.js';
 export type { CellChangePatch, CellFlashDirection, RenderBodyMode } from './render-types.js';
 export { ALL_ROWS_CHANGED } from './render-types.js';
@@ -42,7 +41,6 @@ import { ExportControls, ExportStatus } from './export-controls.js';
 import type { FacetKind } from './filter-panel.js';
 import { FilterPanelHost } from './filter-panel-host.js';
 import { FilterPopover } from './filter-popover.js';
-import { type FindRenderState, FindView } from './find-view.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
 import { HeaderView, setHeaderCellWidth } from './header-view.js';
 import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
@@ -100,18 +98,6 @@ export interface RendererCallbacks<TData> {
   getTreeExpandAllState: () => { expandable: boolean; allExpanded: boolean };
   onExpandAllTreeNodes: () => void;
   onCollapseAllTreeNodes: () => void;
-  /**
-   * Before rendering: lets the grid bring derived state up to date with changes that render
-   * without a recompute (columns hidden, moved or pinned; rows loaded).
-   */
-  beforeRender: () => void;
-  /** The find text (`findSearchValue` or the find box). */
-  getFindSearchValue: () => string;
-  /** The toolbar find box (`find`), or null. */
-  getFindBarConfig: () => { placeholder?: string } | null;
-  onFindInput: (text: string) => void;
-  onFindNext: () => void;
-  onFindPrevious: () => void;
   /** Whether a displayed column has `colSpan`. */
   hasColSpanColumns: () => boolean;
   onSetTreeNodeExpanded: (rowId: string, expanded: boolean) => void;
@@ -246,6 +232,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private bodyContextMenuHandlers: readonly ((event: MouseEvent) => void)[] = [];
   /** The modules' context menu closes (see closeContextMenu). */
   private contextMenuClosers: readonly (() => void)[] = [];
+  /** The modules' before-render hooks (see runBeforeRender). */
+  private beforeRenderHooks: readonly (() => void)[] = [];
   /** The filter of a column; it opens in the shared popover. */
   private filterPopover!: FilterPopover<TData>;
   /** The floating filter row, in the floating* elements created with the shell. */
@@ -335,8 +323,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * (TABLE_LAYOUT). Known once the modules' renderer halves are set up.
    */
   private layout: RowLayoutHook<TData> = TABLE_LAYOUT;
-  /** `find`: the toolbar find box and the match highlights. */
-  private findView: FindView<TData> | null = null;
   /** `csvExport` and the modules' exports: the toolbar's export buttons and status. */
   private exportControls!: ExportControls<TData>;
   /** The toolbar text confirming the last export, which the modules' exports report to. */
@@ -407,6 +393,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
       suppressNextRowClick: () => this.suppressNextRowClick(),
       navigate: (event, selection) => this.keyboard.navigate(event, selection),
       focusGridCell: (pos, preventScroll) => this.keyboard.focusGridCell(pos, preventScroll),
+      scrollColumnIntoView: (colId) => {
+        const zones = this.callbacks.getColumnsByZone();
+        const index = zones.center.findIndex((c) => c.colId === colId);
+        if (index !== -1) this.columnWindow.scrollColumnIntoView(zones.left.length + index);
+      },
       headerCellFor: (colId) => this.headerView.headerCellFor(colId),
       openFilterPopover: (col, trigger, returnTo) =>
         this.filterPopover.open(col, trigger, returnTo),
@@ -432,6 +423,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.contextMenuClosers = this.modules.contextMenuClosers();
     // The modules' row decorators (the row drag grips), which the body and its cells run
     const rowDecorators = this.modules.rowDecorators();
+    // What the modules derive from the rows and columns (find's matches), before each render
+    this.beforeRenderHooks = this.modules.beforeRenders();
+    // What the modules draw on the rendered cells again (find's highlights), after a render
+    // and after the column window changed
+    const afterRender = this.modules.afterRenders();
     // First: the views built next take its row pool
     this.body = new BodyView<TData>(this.ctx, {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
@@ -449,7 +445,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getRowHref: (node) => this.callbacks.getRowHref(node),
       onRowClick: (node, event) => this.callbacks.onRowClick(node, event),
       onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
-      beforeRender: () => this.callbacks.beforeRender(),
+      beforeRender: () => this.runBeforeRender(),
       bodyViewportEl: this.bodyViewportEl,
       bodyLeftEl: this.bodyLeftEl,
       bodyCenterEl: this.bodyCenterEl,
@@ -469,7 +465,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       card: () => this.layout,
       treeRows: () => this.treeRows,
       keyboard: () => this.keyboard,
-      findView: () => this.findView,
+      afterRender,
       syncCellRange: () => this.syncCellRange(),
       updateAriaRowCount: () => this.updateAriaRowCount(),
       headerAriaRowCount: () => this.headerAriaRowCount(),
@@ -534,7 +530,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       treeRows: this.treeRows,
       detail: this.rowDetail,
       rowPool: this.body.rowPool,
-      findView: () => this.findView,
       cellDecorators: this.modules.cellDecorators(),
       editor: () => this.cellEditor,
       checkboxCells: () => this.checkboxCells,
@@ -625,9 +620,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       afterWindowChange: [
         () => this.syncCellRange(),
         () => this.keyboard.syncActiveCell(document.activeElement),
-        () => {
-          if (this.findView?.state) this.findView.syncFindHighlights();
-        },
+        ...afterRender,
       ],
     });
     this.exportControls = new ExportControls<TData>(this.ctx, {
@@ -650,13 +643,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       liveRegionEl: this.liveRegionEl,
       renderAll: () => this.renderAll(),
     });
-    this.findView = new FindView<TData>(this.ctx, {
-      getFindSearchValue: () => this.callbacks.getFindSearchValue(),
-      onFindInput: (text) => this.callbacks.onFindInput(text),
-      onFindNext: () => this.callbacks.onFindNext(),
-      onFindPrevious: () => this.callbacks.onFindPrevious(),
-      rowPool: this.body.rowPool,
-    });
     this.paginationView = new PaginationView({
       el: this.paginationEl,
       t: this.ctx.t,
@@ -668,7 +654,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.toolbarView = new ToolbarView<TData>(this.ctx, {
       el: this.toolbarEl,
       slots: this.toolbarSlots,
-      findView: this.findView,
+      findBox: this.modules.findBox(),
       layoutToggle: this.modules.layoutToggle(),
       columnChooser: this.modules.columnChooser(),
       exportControls: this.exportControls,
@@ -677,7 +663,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
       getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
       getPluginToolbarItems: () => this.callbacks.getPluginToolbarItems(),
-      getFindBarConfig: () => this.callbacks.getFindBarConfig(),
       onQuickFilterInput: (text) => this.callbacks.onQuickFilterInput(text),
       onClearAllFilters: () => this.callbacks.onClearAllFilters(),
       onExpandAllTreeNodes: () => this.callbacks.onExpandAllTreeNodes(),
@@ -1257,7 +1242,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * `cellChanges`; `'full'` renders every body row again.
    */
   renderAll(bodyMode: RenderBodyMode = 'full', cellChanges?: Map<string, CellChangePatch>): void {
-    this.callbacks.beforeRender();
+    this.runBeforeRender();
     this.filterPanelHost.syncFilterPanel();
     this.layout.sync();
     this.syncGridRole();
@@ -1417,25 +1402,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyLoading.setLoadingState(loading);
   }
 
-  /** New matches or a new active match (`null`: find is off). Re-highlights the cells. */
-  setFindState(state: FindRenderState | null): void {
-    this.findView?.setFindState(state);
-  }
-
-  /** Scrolls the unpinned columns so a cell's column is in view (the row is already). */
-  scrollCellIntoView(rowId: string, colId: string): void {
-    const zones = this.callbacks.getColumnsByZone();
-    const index = zones.center.findIndex((c) => c.colId === colId);
-    if (index !== -1) this.columnWindow.scrollColumnIntoView(zones.left.length + index);
-    // Rendering after the scroll may be asynchronous: highlight the cell once it is there
-    const cell = this.body.findBodyCell(rowId, colId);
-    if (cell) {
-      this.findView?.applyFindToCell(cell, rowId, colId);
-      // The grid may reach below the window: bring the cell on screen, as a browser's find does
-      cell.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    }
-  }
-
   /** Starts editing a cell (`api.startEditingCell`); see CellEditorController. */
   startEditingCell(rowId: string, colId: string): boolean {
     return this.cellEditor.startEditingCell(rowId, colId);
@@ -1506,6 +1472,15 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private closeContextMenu(): void {
     for (const close of this.contextMenuClosers) close();
+  }
+
+  /**
+   * Before rendering: lets the modules bring what they derive from the rows and columns up to
+   * date with changes that render without a recompute (columns hidden, moved or pinned; rows
+   * loaded). See RendererFeature.beforeRender.
+   */
+  private runBeforeRender(): void {
+    for (const before of this.beforeRenderHooks) before();
   }
 
   /** Runs `fn` with every center column rendered (used to measure columns). */
@@ -1582,7 +1557,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   destroy(): void {
     this.destroyed = true;
     this.modules.destroyRenderer();
-    this.findView?.destroy();
     // Drop an open editor without committing: removing it would fire blur → commit
     this.cellEditor.suspend();
     this.viewport.cancelFrames();

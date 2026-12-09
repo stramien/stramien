@@ -1,9 +1,10 @@
 /*
  * The client-side row pipeline: filters, groups, aggregates, sorts and pages the rows again,
- * then brings selection, the cell range, find and the row number column up to date and
- * renders. One ordered list of stages serves both entry points on the core:
- * `recomputeAndRender` (mode 'full') and `recomputeDataOnly` (mode 'data'). The mode flags on
- * the stages keep the two paths' differences; each is marked where it applies.
+ * then brings selection, the cell range, the row number column and the modules'
+ * afterRecompute stages (find) up to date and renders. One ordered list of stages serves both
+ * entry points on the core: `recomputeAndRender` (mode 'full') and `recomputeDataOnly` (mode
+ * 'data'). The mode flags on the stages keep the two paths' differences; each is marked where
+ * it applies.
  */
 import type { CellChangePatch, RenderBodyMode } from '../renderer/dom-renderer.js';
 import type { PatchedRows } from '../selection/selection-controller.js';
@@ -24,7 +25,7 @@ export type PipelineHost<TData> = Pick<
   | 'hierarchy'
   | 'pivot'
   | 'cellRange'
-  | 'find'
+  | 'afterRecomputeStages'
   | 'renderer'
   | 'syncInferredColumns'
   | 'hasPendingPageToApply'
@@ -123,13 +124,10 @@ export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun<T
   if (!full && !renderEverything && run.cellChanges && aggBefore) {
     host.hierarchy.addTreeAggregateChanges(run.cellChanges, aggBefore);
   }
-  if (full) {
-    // A digit more or less resizes the row number column: every row renders again
-    if (host.syncRowNumberWidth()) reuse = false;
-    // Columns or formats may have changed: every cell is counted again
-    host.find.markAllDirty();
-  }
-  host.find.refresh('data');
+  // A digit more or less resizes the row number column: every row renders again
+  if (full && host.syncRowNumberWidth()) reuse = false;
+  // The modules' stages (find counts its matches again; see AfterRecomputeStage)
+  for (const stage of host.afterRecomputeStages) stage.run(run.mode);
   if (full) {
     let cellChanges: Map<string, CellChangePatch> | undefined;
     if (reuse && aggBefore) {

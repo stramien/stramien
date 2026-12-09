@@ -2,7 +2,6 @@ import type { GridLayout, GridPluginToolbarItem } from '../api/types.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import type { ExportControls } from './export-controls.js';
 import type { FilterPanelHost } from './filter-panel-host.js';
-import type { FindView } from './find-view.js';
 import type { RendererContext } from './renderer-context.js';
 import { SEARCH_ICON, svgIcon } from './svg-icon.js';
 
@@ -48,6 +47,20 @@ export interface LayoutToggleSlot {
   render(layouts: GridLayout[] | null): void;
 }
 
+/**
+ * The toolbar's find box (`find`), which a module gives (the find module, features/find.ts).
+ * The toolbar places it right after the global search box, and shows the toolbar for it while
+ * `config()` is not null.
+ */
+export interface FindBoxSlot {
+  /** `find`, resolved: the box's placeholder, or null for no box. */
+  config(): { placeholder?: string } | null;
+  /** Creates the box (hidden until `sync` shows it). */
+  createBox(): HTMLElement;
+  /** Shows or hides the box for `config`, with its placeholder, count and buttons. */
+  sync(config: { placeholder?: string } | null): void;
+}
+
 /** What the toolbar needs from the grid. */
 export type ToolbarViewDeps<TData> = Pick<
   RendererCallbacks<TData>,
@@ -55,7 +68,6 @@ export type ToolbarViewDeps<TData> = Pick<
   | 'getTreeExpandAllControl'
   | 'getFilterPanelConfig'
   | 'getPluginToolbarItems'
-  | 'getFindBarConfig'
   | 'onQuickFilterInput'
   | 'onClearAllFilters'
   | 'onExpandAllTreeNodes'
@@ -69,8 +81,8 @@ export type ToolbarViewDeps<TData> = Pick<
   el: HTMLDivElement;
   /** The modules' bars under the toolbar (the group bar), rendered with the toolbar. */
   slots?: readonly ToolbarSlot[];
-  /** The find box. */
-  findView?: FindView<TData> | null;
+  /** The find box, if any. */
+  findBox?: FindBoxSlot | null;
   /** The layout toggle, if any. */
   layoutToggle?: LayoutToggleSlot | null;
   /** The column chooser's button, if any. */
@@ -132,7 +144,7 @@ export class ToolbarView<TData> {
     const showLayouts = layouts !== null && layouts.length > 1;
     const showFilterToggle = this.deps.getFilterPanelConfig() !== null;
     const pluginToolbarItems = this.deps.getPluginToolbarItems();
-    const findBar = this.deps.getFindBarConfig();
+    const findBar = this.deps.findBox?.config() ?? null;
 
     if (
       !findBar &&
@@ -252,7 +264,7 @@ export class ToolbarView<TData> {
         ...exportEls,
       );
       this.pluginToolbarEl = pluginToolbarEl;
-      const findBox = this.deps.findView?.createFindBox();
+      const findBox = this.deps.findBox?.createBox();
       this.toolbarEl.append(box, ...(findBox ? [findBox] : []), meta);
 
       this.searchBoxEl = box;
@@ -269,7 +281,7 @@ export class ToolbarView<TData> {
     if (this.searchBoxEl) {
       this.searchBoxEl.hidden = !showSearch;
     }
-    this.deps.findView?.syncFindBox(findBar);
+    this.deps.findBox?.sync(findBar);
     this.deps.layoutToggle?.render(showLayouts ? layouts : null);
     this.deps.filterPanelHost.syncFilterPanelButton(showFilterToggle);
     if (this.searchInputEl && config) {

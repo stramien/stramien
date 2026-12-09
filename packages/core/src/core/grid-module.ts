@@ -22,9 +22,15 @@ import type {
   RowLayoutHook,
 } from '../renderer/render-types.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
-import type { ColumnChooserSlot, LayoutToggleSlot, ToolbarSlot } from '../renderer/toolbar-view.js';
+import type {
+  ColumnChooserSlot,
+  FindBoxSlot,
+  LayoutToggleSlot,
+  ToolbarSlot,
+} from '../renderer/toolbar-view.js';
 import type { VirtualHeightIndex } from '../renderer/virtual-height-index.js';
 import type { CellRangePort } from './cell-range-port.js';
+import type { FindPort } from './find-port.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 import type { PluginHostController } from './plugin-host.js';
 
@@ -128,19 +134,45 @@ export interface ResolveColumnsStage<TData> {
   readonly build: unknown;
 }
 
+/**
+ * A pipeline stage that runs after the rows were recomputed and selection and the cell range
+ * brought up to date, right before they render: find counts its matches again. Both modes of
+ * the pipeline run it at that place; the expansion shortcut (reflattenExpansion) does not, as
+ * it leaves every row and column as it was.
+ */
+export interface AfterRecomputeStage {
+  /**
+   * The rows were recomputed. `'full'`: the columns or formats may have changed too, so every
+   * row is looked at again; `'data'`: only the rows a transaction marked dirty, when one did.
+   */
+  run(mode: 'full' | 'data'): void;
+  /**
+   * A transaction is about to recompute: the next data run looks at only these rows again and
+   * keeps what it knew of the others.
+   */
+  markDirty(ids: ReadonlySet<string>): void;
+  /**
+   * The transaction's recompute is over (it may have thrown): when no run looked at its rows,
+   * what the stage knew of them is stale.
+   */
+  settleDirty(): void;
+}
+
 /** The stages of the client-side row pipeline a module's core half adds. */
 export interface CorePipelineStages<TData> {
   /** Generates pivot mode's columns during the tree build (see ResolveColumnsStage). */
   resolveColumns?: ResolveColumnsStage<TData>;
+  /** Runs after each recompute, before the rows render (see AfterRecomputeStage). */
+  afterRecompute?: AfterRecomputeStage;
 }
 
 /**
  * What a module's core half gives the grid core.
  *
- * Wired so far: api methods, the `resolveColumns` pipeline stage, the selected block of cells,
- * default context menu items and `destroy`. The other hook kinds (pipeline stages such as `afterRecompute`) are each added
- * here by the first step that moves a feature needing them, together with the code that runs
- * them, so no field exists that the core would silently ignore.
+ * Wired so far: api methods, the `resolveColumns` and `afterRecompute` pipeline stages, the
+ * selected block of cells, find, default context menu items and `destroy`. Other hook kinds
+ * are each added here by the first step that moves a feature needing them, together with the
+ * code that runs them, so no field exists that the core would silently ignore.
  */
 export interface CoreFeature<TData> {
   /**
@@ -149,7 +181,10 @@ export interface CoreFeature<TData> {
    * guarded like the core's own methods (see guardApi).
    */
   api?: Partial<GridApi<TData>>;
-  /** Stages of the client-side row pipeline. Of each kind the first module's stage runs. */
+  /**
+   * Stages of the client-side row pipeline. Of `resolveColumns` the first module's stage runs;
+   * every module's `afterRecompute` stage runs, in setup order.
+   */
   pipeline?: CorePipelineStages<TData>;
   /**
    * The selected block of body cells (`cellSelection`), which the core's copy, paste, context
@@ -157,6 +192,11 @@ export interface CoreFeature<TData> {
    * first module's block is the grid's.
    */
   cellRange?: CellRangePort;
+  /**
+   * Find (`find`, `findSearchValue`), which the core's option handling, `refreshCells` and the
+   * ticking columns call (see GridCore.find). The first module's find is the grid's.
+   */
+  find?: FindPort;
   /**
    * Built-in items this module adds to the context menu's default items, after the core's own
    * (read each time the menu opens). The renderer half renders them (see
@@ -177,7 +217,7 @@ export interface CoreFeature<TData> {
  * again after a detail panel changed size, the guarded destroy of a mounted component, the
  * rebuild after a layout switch, the cell under a pointer, the row click a gesture swallows, the pointer
  * gestures that destroy cancels, focus, the body's tab stop and the grid's own keyboard
- * navigation, and what the menus open or run: the header cells, the filter, the CSV
+ * navigation, scrolling a column into view, and what the menus open or run: the header cells, the filter, the CSV
  * export, the modules' context menu items and the bar that takes over column menu items. The
  * renderer half is set up before the body's views, so call the functions when a hook or
  * listener runs, not during setup.
@@ -245,6 +285,11 @@ export type RendererModuleHost<TData> = Pick<
   navigate(event: KeyboardEvent, selection: NavSelection): void;
   /** Focuses the body cell at `pos` (`preventScroll`: without scrolling it into view). */
   focusGridCell(pos: GridFocusPosition, preventScroll: boolean): void;
+  /**
+   * Scrolls the unpinned columns so the column is in view (nothing for a pinned or hidden
+   * column). The row is not scrolled.
+   */
+  scrollColumnIntoView(colId: string): void;
   /** This grid's header cell for a column, if the column is displayed. */
   headerCellFor(colId: string): HTMLElement | null;
   /**
@@ -297,8 +342,9 @@ export interface FooterSlot {
  * sync, a cell decorator, whether cells are multiselectable, context menu built-ins, the body's
  * context menu listener, a popup element and its close, the header's column menu button, the
  * toolbar's column chooser button, the rows' layout, the toolbar's layout toggle, a row
- * decorator, the rows' detail panels and `destroy`. The other hook kinds (other after-render hooks) are each added here
- * by the first step that moves a feature needing them.
+ * decorator, the rows' detail panels, the toolbar's find box, before- and after-render hooks
+ * and `destroy`. Other hook kinds are each added here by the first step that moves a feature
+ * needing them.
  */
 export interface RendererFeature<TData> {
   /**
@@ -325,10 +371,11 @@ export interface RendererFeature<TData> {
    */
   syncCellRange?(): void;
   /**
-   * Runs after a body cell's content was built or rebuilt (after its find highlight), in
-   * module order: puts back what the module keeps in the cell (the fill handle).
+   * Runs after a body cell's content was built or rebuilt, in module order: marks what the
+   * module shows in the cell (find's highlights) or puts back what it keeps there (the fill
+   * handle). `rowId` and `colId` name the cell, which may not be in its row yet.
    */
-  decorateCell?(cell: HTMLElement): void;
+  decorateCell?(cell: HTMLElement, rowId: string, colId: string): void;
   /**
    * Whether more than one cell can be selected at once now (a `cellSelection` block): the
    * grid is then `aria-multiselectable`, as with `rowSelection` `'multiple'`.
@@ -368,6 +415,20 @@ export interface RendererFeature<TData> {
   rowLayout?: RowLayoutHook<TData>;
   /** The toolbar's layout toggle (see LayoutToggleSlot). */
   layoutToggle?: LayoutToggleSlot;
+  /** The toolbar's find box (see FindBoxSlot). */
+  findBox?: FindBoxSlot;
+  /**
+   * Runs at the start of every render of the whole grid or of its body, in module order:
+   * brings what the module derives from the rows and columns up to date with changes that
+   * render without a recompute (columns hidden, moved or pinned; server-side rows loaded).
+   */
+  beforeRender?(): void;
+  /**
+   * Runs after the body rendered its rows and after the column window changed the rendered
+   * cells, after the cell range and the active-cell mark, in module order: draws what the
+   * module shows on the rendered cells again (find's highlights).
+   */
+  afterRender?(): void;
   /**
    * What the module puts in the body rows (`ColDef.rowDrag`'s grip, see RowDecorator): the
    * body cells and the body view run it, in module order.
@@ -441,6 +502,9 @@ export type RendererModulePort<TData> = Pick<
   | 'columnChooser'
   | 'rowLayout'
   | 'layoutToggle'
+  | 'findBox'
+  | 'beforeRenders'
+  | 'afterRenders'
   | 'rowDecorators'
   | 'rowDetail'
   | 'destroyRenderer'
@@ -548,6 +612,24 @@ export class ModuleRegistry<TData> {
     return null;
   }
 
+  /** The modules' `afterRecompute` stages, in setup order (see AfterRecomputeStage). */
+  afterRecomputeStages(): AfterRecomputeStage[] {
+    const stages: AfterRecomputeStage[] = [];
+    for (const { feature } of this.coreFeatures) {
+      const stage = feature.pipeline?.afterRecompute;
+      if (stage) stages.push(stage);
+    }
+    return stages;
+  }
+
+  /** The first module's find, or null without one (see GridCore.find). */
+  find(): FindPort | null {
+    for (const { feature } of this.coreFeatures) {
+      if (feature.find) return feature.find;
+    }
+    return null;
+  }
+
   /** The first module's selected block of cells, or null without one (see GridCore.cellRange). */
   cellRange(): CellRangePort | null {
     for (const { feature } of this.coreFeatures) {
@@ -603,11 +685,13 @@ export class ModuleRegistry<TData> {
   }
 
   /** The modules' cell decorators, in setup order (see RendererFeature.decorateCell). */
-  cellDecorators(): ((cell: HTMLElement) => void)[] {
-    const decorators: ((cell: HTMLElement) => void)[] = [];
+  cellDecorators(): ((cell: HTMLElement, rowId: string, colId: string) => void)[] {
+    const decorators: ((cell: HTMLElement, rowId: string, colId: string) => void)[] = [];
     for (const { feature } of this.rendererFeatures) {
       const decorate = feature.decorateCell;
-      if (decorate) decorators.push((cell) => decorate.call(feature, cell));
+      if (decorate) {
+        decorators.push((cell, rowId, colId) => decorate.call(feature, cell, rowId, colId));
+      }
     }
     return decorators;
   }
@@ -689,6 +773,34 @@ export class ModuleRegistry<TData> {
       if (feature.layoutToggle) return feature.layoutToggle;
     }
     return null;
+  }
+
+  /** The first module's toolbar find box, or null without one. */
+  findBox(): FindBoxSlot | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.findBox) return feature.findBox;
+    }
+    return null;
+  }
+
+  /** The modules' before-render hooks, in setup order (see RendererFeature.beforeRender). */
+  beforeRenders(): (() => void)[] {
+    const hooks: (() => void)[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      const before = feature.beforeRender;
+      if (before) hooks.push(() => before.call(feature));
+    }
+    return hooks;
+  }
+
+  /** The modules' after-render hooks, in setup order (see RendererFeature.afterRender). */
+  afterRenders(): (() => void)[] {
+    const hooks: (() => void)[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      const after = feature.afterRender;
+      if (after) hooks.push(() => after.call(feature));
+    }
+    return hooks;
   }
 
   /** The modules' row decorators, in setup order (see RendererFeature.rowDecorator). */
