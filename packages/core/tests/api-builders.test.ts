@@ -16,9 +16,9 @@ import { VIEW_API_KEYS, viewApi } from '../src/core/api/view-api.js';
 import type { GridApi } from '../src/index.js';
 import { mountGrid } from './helpers.js';
 
-// createApi() spreads the api builders and then the members still written in it. A key two
-// spreads both define is silent at compile time (the later one wins), so this test pins down
-// that the builders' keys do not overlap and that, with the rest, they make up the whole api.
+// createApi() spreads the api builders and writes no member itself. A key two spreads both
+// define is silent at compile time (the later one wins), so this test pins down that the
+// builders' keys do not overlap and that together they make up the whole api.
 
 /** The `GridApi` keys of `createGrid(...)` before createApi was split into builders. */
 const BASELINE_KEYS = `
@@ -109,5 +109,11 @@ describe('api builders', () => {
     const fromBuilders = Object.values(BUILDERS).flatMap((b) => b.keys as readonly string[]);
     const rest = BASELINE_KEYS.filter((k) => !fromBuilders.includes(k));
     expect(fromBuilders.length + rest.length).toBe(BASELINE_KEYS.length);
+  });
+
+  it('the builders alone make up the baseline api: nothing is left in createApi', () => {
+    const fromBuilders = Object.values(BUILDERS).flatMap((b) => b.keys as readonly string[]);
+    expect([...fromBuilders].sort()).toEqual([...BASELINE_KEYS].sort());
+    expect(BASELINE_KEYS.filter((k) => !fromBuilders.includes(k))).toEqual([]);
   });
 });

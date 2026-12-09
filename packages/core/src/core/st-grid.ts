@@ -41,6 +41,7 @@ import { expansionApi } from './api/expansion-api.js';
 import { exportApi } from './api/export-api.js';
 import { findApi } from './api/find-api.js';
 import { groupingApi } from './api/grouping-api.js';
+import { guardApi } from './api/guard-api.js';
 import { lifecycleApi } from './api/lifecycle-api.js';
 import { rowsApi } from './api/rows-api.js';
 import { selectionApi } from './api/selection-api.js';
@@ -121,41 +122,6 @@ const EVENT_OPTION = {
   [K in keyof GridEventMap]: `on${Capitalize<K>}` & keyof GridOptions;
 };
 
-/**
- * API methods that only read: they keep answering after `destroy()` (from the released, empty
- * data), without a warning. Every other method becomes a no-op. Keep in step with
- * {@link isReadMethod}.
- */
-type ReadMethodName =
-  | `get${string}`
-  | `is${string}`
-  | `has${string}`
-  | `can${string}`
-  | 'doesRowPassExternalFilter'
-  | 'findGetTotalMatches'
-  | 'findGetActiveMatch';
-
-function isReadMethod(name: string): boolean {
-  return (
-    /^(get|is|has|can)[A-Z]/.test(name) ||
-    name === 'doesRowPassExternalFilter' ||
-    name === 'findGetTotalMatches' ||
-    name === 'findGetActiveMatch'
-  );
-}
-
-/**
- * What each API method that is not a read and returns something gives after `destroy()`.
- * Typed so that a new method with a result does not compile without its empty value.
- */
-type ClosedApiResults<TData> = {
-  [K in keyof GridApi<TData> as K extends ReadMethodName | 'destroy'
-    ? never
-    : ReturnType<GridApi<TData>[K]> extends void
-      ? never
-      : K]: () => ReturnType<GridApi<TData>[K]>;
-};
-
 export class StramienGridCore<TData = Record<string, unknown>> implements GridCoreInternals<TData> {
   /** @internal */
   options: GridOptions<TData>;
@@ -221,7 +187,6 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * no-ops.
    */
   apiClosed = false;
-  private apiClosedWarned = false;
   /**
    * True until the constructor has fired `gridReady`. Events raised while the grid is being
    * built wait in `heldEvents` and fire right after `gridReady`, so that event comes first.
@@ -1340,6 +1305,10 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.emit('paginationChanged', payload);
   }
 
+  /**
+   * The public api: the members of every api builder (`core/api/`), wrapped by guardApi so
+   * that calls other than reads do nothing once the grid is destroyed.
+   */
   private createApi(): GridApi<TData> {
     // Typed as the whole api so that a member no builder builds does not compile
     const api: GridApi<TData> = {
@@ -1358,47 +1327,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...appearanceApi(this),
       ...lifecycleApi(this),
     };
-    return this.guardApi(api);
-  }
-
-  /**
-   * Wraps every API method that is not a read so that, once `destroy()` has finished, it does
-   * nothing and returns its empty value (see {@link ClosedApiResults}). The first such call logs
-   * one warning per grid. Reads keep answering from the released state.
-   */
-  private guardApi(api: GridApi<TData>): GridApi<TData> {
-    const closedResults: ClosedApiResults<TData> = {
-      applyTransaction: () => ({ add: [], update: [], remove: [] }),
-      ensureRowVisible: () => false,
-      ensureIndexVisible: () => false,
-      undoCellEditing: () => false,
-      redoCellEditing: () => false,
-      exportDataAsExcel: () => Promise.resolve(),
-      registerPlugin: () => () => {},
-      on: () => () => {},
-    };
-    const results = closedResults as Partial<Record<string, () => unknown>>;
-    const guarded: Record<string, unknown> = {};
-    for (const [name, method] of Object.entries(api) as [
-      string,
-      (...args: unknown[]) => unknown,
-    ][]) {
-      if (name === 'destroy' || isReadMethod(name)) {
-        guarded[name] = method;
-        continue;
-      }
-      guarded[name] = (...args: unknown[]) => {
-        if (!this.apiClosed) return method(...args);
-        if (!this.apiClosedWarned) {
-          this.apiClosedWarned = true;
-          console.warn(
-            `[stramien] api.${name}() was called after the grid was destroyed. API calls on a destroyed grid do nothing.`,
-          );
-        }
-        return results[name]?.();
-      };
-    }
-    return guarded as unknown as GridApi<TData>;
+    return guardApi(this, api);
   }
 }
 
