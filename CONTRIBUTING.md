@@ -5,7 +5,7 @@ Thanks for your interest in contributing to **Stramien**!
 ## Development Setup
 
 Requirements:
-- **Node.js** `>= 20`
+- **Node.js** `^22.22.3`, `^24.15.0` or `>= 26` (the `engines` field of the root `package.json`)
 - **pnpm** `10+` (`corepack enable`)
 
 ```bash
@@ -29,6 +29,11 @@ pnpm test
 | `pnpm typecheck` | Run TypeScript checks across all packages and demos, then `pnpm typecheck:tests` |
 | `pnpm typecheck:tests` | Typecheck every package's tests against the source (`tsconfig.test.json`). Part of `pnpm typecheck`, so CI runs it |
 | `pnpm lint` | Run Biome linter and formatter checks |
+| `pnpm check:demos` | Check that the four demos' copies of `showcases.ts` and `demo-data.ts` are byte-identical |
+| `pnpm check:docs` | Check that `docs/api.md` documents every `GridOptions` and `ColDef` key |
+| `pnpm check:packages` | Pack every package and run publint, attw and a `require()` check on the tarballs. Run `pnpm build` first |
+| `pnpm check:file-size` | Fail when a file under `packages/*/src` passes 800 lines (see [Architecture](#architecture)). `--update` lowers the baseline after a file shrank |
+| `pnpm size` | Check the bundle budgets in `.size-limit.json`. Run `pnpm build` first |
 | `pnpm changeset` | Add a changeset that says how your change bumps the version (see [Releasing](#releasing)) |
 | `pnpm release:version` | Apply the pending changesets: bump every `@stramien/*` package, the root and the demos to one version |
 | `pnpm release:check vX.Y.Z` | Check that a release tag matches every `package.json` (the publish workflow runs it too) |
@@ -38,7 +43,28 @@ pnpm test
 | `pnpm dev:vue` | Start the Vue 3 playground (`http://localhost:5174`) |
 | `pnpm dev:vanilla` | Start the Vanilla TypeScript playground |
 
-## Architecture Guidelines
+## Architecture
+
+[AGENTS.md](AGENTS.md) has the full rules for where code goes and what a new option, event or UI
+string has to be wired into. It is written for coding agents and people alike. In short:
+
+- **Optional features are modules.** Each lives in `packages/core/src/features/` as a
+  `GridModule` (`core/grid-module.ts`) with a core half and a renderer half. `createGrid` runs
+  all of them (`features/all.ts`); `createGridCore` from `@stramien/core/modular` runs only the
+  ones an app imports, so a bundler can leave the rest out.
+- **`GridCore` (`core/st-grid.ts`) and `DomRenderer` (`renderer/dom-renderer.ts`) coordinate.**
+  The work happens in controllers (`core/*-controller.ts`), views (`renderer/*-view.ts`) and
+  pure functions (`pipeline/`, `values/`). A view gets a `RendererContext` and only the callbacks
+  it needs.
+- **Files stay under 800 lines.** CI runs `pnpm check:file-size`. The files that were longer
+  when the check was added are listed in `scripts/file-size-baseline.json` and may not grow.
+  When you shrink one, run `pnpm check:file-size --update` and commit the lower number. Do not
+  raise a number to get a change through; split the file.
+- **Adding an option is checked by the compiler.** `OPTION_EFFECT` in
+  `core/update-options.ts` must classify every `GridOptions` key, and the Vue and Angular
+  components must have a prop and an input for it, or the typecheck fails.
+
+### More guidelines
 
 - **`@stramien/core` stays zero-dependency.** Keep all grid logic, data pipelines, DOM rendering, and theme tokens inside `packages/core`.
 - **Framework adapters stay thin.** `@stramien/angular`, `@stramien/react`, and `@stramien/vue` should delegate grid behavior to `@stramien/core` and focus on idiomatic reactivity and custom component/template mounting.
@@ -99,7 +125,7 @@ The lockfile pins the newest React, Vue, Angular and Node, so CI also tests the 
 
 1. Fork the repository and create a feature branch from `main`.
 2. Add or update unit tests in `packages/core/tests/` for new behavior or bug fixes (see [Writing Tests](#writing-tests)).
-3. Ensure `pnpm lint`, `pnpm build`, `pnpm test:coverage` (which runs `pnpm test` with the coverage thresholds), `pnpm test:browser`, `pnpm typecheck`, and `pnpm build:demos` all pass.
+3. Ensure `pnpm lint`, `pnpm build`, `pnpm test:coverage` (which runs `pnpm test` with the coverage thresholds), `pnpm test:browser`, `pnpm typecheck`, `pnpm build:demos`, `pnpm check:file-size` and `pnpm size` all pass.
 4. If the change affects users of a published package, run `pnpm changeset` and add an entry to the `[Unreleased]` section of `CHANGELOG.md` (see [Releasing](#releasing)).
 5. Open a pull request describing the change and why it helps.
 
