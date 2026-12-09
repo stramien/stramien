@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrid } from '../src/index.js';
+import { GROUPED_COLS, makeHost, STAFF, type Staff } from './fixtures/staff.js';
 
 interface Row {
   id: number;
@@ -96,6 +97,88 @@ describe('detail panels of changed rows', () => {
     api.applyTransaction({ update: [{ ...rows()[0]!, name: 'renamed' }] });
     expect(detail()).toBe('detail renamed');
     expect(el.querySelectorAll('.st-detail-row')).toHaveLength(1);
+    api.destroy();
+  });
+});
+
+describe('detail panels with a custom renderer', () => {
+  it('expands and collapses Master-Detail panels with custom renderer & 3-zone spacers', () => {
+    const el = makeHost();
+    const onRowDetailToggled = vi.fn();
+
+    const api = createGrid<Staff>(el, {
+      rowData: STAFF,
+      columnDefs: GROUPED_COLS,
+      getRowId: ({ data }) => String(data.id),
+      masterDetail: true,
+      detailCellRenderer: ({ data }) => {
+        const div = document.createElement('div');
+        div.className = 'custom-detail-box';
+        div.textContent = `Detail:${data.name}:${data.salary}`;
+        return div;
+      },
+      onRowDetailToggled,
+    });
+
+    // Expand toggle button is rendered in the detail chevron column
+    const firstToggle = el.querySelector<HTMLButtonElement>(
+      '.st-row[data-st-row-id="1"] .st-detail-toggle-btn',
+    )!;
+    expect(firstToggle).toBeTruthy();
+    expect(firstToggle.getAttribute('aria-expanded')).toBe('false');
+
+    // Click chevron -> expands row 1
+    firstToggle.click();
+    expect(api.getExpandedRowIds()).toEqual(['1']);
+    expect(onRowDetailToggled).toHaveBeenCalledWith(expect.objectContaining({ expanded: true }));
+    expect(el.querySelector('.st-detail-row .custom-detail-box')?.textContent).toBe(
+      'Detail:Alice:100000',
+    );
+    // Spacers exist in both left and center zones to keep alignment locked
+    expect(el.querySelectorAll('.st-detail-spacer[data-st-detail-for="1"]').length).toBe(2);
+
+    // Collapse all cleans up detail panel and spacers
+    api.collapseAllRows();
+    expect(api.getExpandedRowIds()).toEqual([]);
+    expect(el.querySelector('.st-detail-row')).toBeNull();
+    expect(el.querySelectorAll('.st-detail-spacer')).toHaveLength(0);
+
+    api.destroy();
+  });
+
+  it('expands detail panel on row click without selecting when expandOnRowClick is true', () => {
+    const el = makeHost();
+    const api = createGrid<Staff>(el, {
+      rowData: STAFF,
+      columnDefs: GROUPED_COLS,
+      getRowId: ({ data }) => String(data.id),
+      masterDetail: true,
+      expandOnRowClick: true,
+      rowSelection: 'multiple',
+      detailCellRenderer: ({ data }) => `Detail:${data.name}`,
+    });
+
+    const nameCell = el.querySelector<HTMLElement>(
+      '.st-row[data-st-row-id="1"] .st-cell[data-st-col-id="name"]',
+    )!;
+    // Clicking the row expands details and does NOT select the row
+    nameCell.click();
+    expect(api.getExpandedRowIds()).toEqual(['1']);
+    expect(api.getSelectedRows()).toHaveLength(0);
+
+    // Clicking the selection checkbox selects the row without collapsing the detail panel
+    const checkbox = el.querySelector<HTMLInputElement>(
+      '.st-row[data-st-row-id="1"] .st-checkbox',
+    )!;
+    checkbox.click();
+    expect(api.getSelectedRows()).toHaveLength(1);
+    expect(api.getExpandedRowIds()).toEqual(['1']);
+
+    // Clicking the row again collapses the detail panel without changing selection
+    nameCell.click();
+    expect(api.getExpandedRowIds()).toEqual([]);
+    expect(api.getSelectedRows()).toHaveLength(1);
+
     api.destroy();
   });
 });

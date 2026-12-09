@@ -7,6 +7,7 @@ import {
   type ServerSideDatasource,
   type ServerSideGetRowsRequest,
 } from '../src/index.js';
+import { COLS, makeHost, PRODUCTS, type Product } from './fixtures/products.js';
 
 type Row = { name: string };
 
@@ -364,5 +365,70 @@ describe('server-side row numbers', () => {
     });
     expect(rowNumberWidth(api)).toBe(rowNumberWidth(threeDigits.api));
     expect(rowNumberWidth(api)).toBeGreaterThan(twoDigits);
+  });
+});
+
+describe('server-side rows with pagination, search and retry', () => {
+  it('fetches rows asynchronously in serverSide mode, supports search/sort/page, and handles errors with retry', async () => {
+    const el = makeHost();
+    let shouldFail = false;
+
+    const getRows = vi.fn(async (req) => {
+      if (shouldFail) {
+        throw new Error('Backend 503');
+      }
+      const filtered = req.quickFilterText
+        ? PRODUCTS.filter((p) => p.name.toLowerCase().includes(req.quickFilterText.toLowerCase()))
+        : PRODUCTS;
+      return {
+        rows: filtered.slice(req.startRow, req.endRow),
+        totalRows: filtered.length,
+      };
+    });
+
+    const datasource: ServerSideDatasource<Product> = { getRows };
+
+    const api = createGrid<Product>(el, {
+      rowData: [],
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      rowModelType: 'serverSide',
+      serverSideDatasource: datasource,
+      pagination: true,
+      paginationPageSize: 2,
+    });
+
+    // Wait for initial async fetch
+    await vi.waitFor(() => {
+      expect(api.getDisplayedRows()).toHaveLength(2);
+    });
+    expect(api.getPaginationState()).toMatchObject({
+      totalRows: 4,
+      totalPages: 2,
+      currentPage: 0,
+    });
+
+    // Go to page 2
+    api.goToNextPage();
+    await vi.waitFor(() => {
+      expect(api.getDisplayedRows()[0]?.data.id).toBe(3);
+    });
+
+    // Trigger server error -> overlay displays error + Retry button
+    shouldFail = true;
+    api.setQuickFilter('Delta');
+    await vi.waitFor(() => {
+      expect(el.querySelector('.st-overlay')?.textContent).toContain('Backend 503');
+    });
+
+    // Retry recovers cleanly
+    shouldFail = false;
+    el.querySelector<HTMLButtonElement>('.st-overlay button')!.click();
+    await vi.waitFor(() => {
+      expect(api.getDisplayedRows()).toHaveLength(1);
+      expect(api.getDisplayedRows()[0]?.data.name).toBe('Delta Cloud');
+    });
+
+    api.destroy();
   });
 });

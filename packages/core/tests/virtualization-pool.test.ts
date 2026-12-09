@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ComponentMountAdapter, createGrid } from '../src/index.js';
 import { VirtualHeightIndex } from '../src/renderer/virtual-height-index.js';
+import { COLS, makeHost, type Product } from './fixtures/products.js';
 
 let hosts: HTMLElement[] = [];
 
@@ -705,5 +706,37 @@ describe('responsive pinning', () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe('large datasets', () => {
+  it('virtualizes large datasets so only a windowed slice of DOM rows is rendered', () => {
+    const bigData: Product[] = Array.from({ length: 5000 }, (_, i) => ({
+      id: i + 1,
+      name: `Product ${i + 1}`,
+      category: i % 2 === 0 ? 'Hardware' : 'Software',
+      price: 100 + (i % 500),
+    }));
+
+    const el = makeHost();
+    const api = createGrid<Product>(el, {
+      rowData: bigData,
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      pagination: false,
+      virtualization: { enabled: true, overscan: 5, threshold: 50 },
+    });
+
+    const renderedCenterRows = el.querySelectorAll('.st-body-center .st-row');
+    expect(api.getDisplayedRows()).toHaveLength(5000);
+    // Viewport defaults to 480px / 40px = 12 visible + 10 overscan = 22 rows (far fewer than 5000!)
+    expect(renderedCenterRows.length).toBeGreaterThan(10);
+    expect(renderedCenterRows.length).toBeLessThan(60);
+
+    // Bottom spacer accounts for remaining unrendered rows
+    const centerInner = el.querySelector<HTMLElement>('.st-body-center-inner')!;
+    expect(Number.parseInt(centerInner.style.paddingBottom, 10)).toBeGreaterThan(150000);
+
+    api.destroy();
   });
 });

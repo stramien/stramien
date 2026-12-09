@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ColumnController } from '../src/columns/column-controller.js';
 import { createGrid, type GridApi, type GridOptions, type GridState } from '../src/index.js';
 import { normalizeState } from '../src/state/normalize-state.js';
+import { COLS, makeHost, PRODUCTS, type Product } from './fixtures/products.js';
 
 type Row = { id: number; a: number; b: string; cat: string; d: string };
 
@@ -373,5 +374,53 @@ describe('applyColumnState refits the columns (C61)', () => {
       { colId: 'c', hide: false, pinned: null },
     ]);
     expect(visibleWidths(cc)).toEqual(['b:450', 'c:450']);
+  });
+});
+
+describe('saving, resetting and restoring the grid state', () => {
+  it('persists and restores full grid state (columns, sort, filter, search, pagination) and resets cleanly', () => {
+    const el = makeHost();
+    const onStateChanged = vi.fn();
+    const api = createGrid<Product>(el, {
+      rowData: PRODUCTS,
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      globalSearch: true,
+      columnChooser: true,
+      pagination: true,
+      paginationPageSize: 2,
+      onStateChanged,
+    });
+
+    api.setColumnWidth('name', 260);
+    api.setColumnPinned('price', 'right');
+    api.setColumnVisible('category', false);
+    api.setSortModel([{ colId: 'price', sort: 'desc' }]);
+    api.setQuickFilter('Hardware');
+
+    const snapshot = api.getState();
+    expect(onStateChanged).toHaveBeenCalled();
+    expect(snapshot.sortModel).toEqual([{ colId: 'price', sort: 'desc' }]);
+    expect(snapshot.quickFilterText).toBe('Hardware');
+    expect(snapshot.columns.find((c) => c.colId === 'name')?.width).toBe(260);
+    expect(snapshot.columns.find((c) => c.colId === 'category')?.hide).toBe(true);
+    expect(snapshot.columns.find((c) => c.colId === 'price')?.pinned).toBe('right');
+
+    // Reset layout & filters
+    api.resetState();
+    expect(api.getQuickFilter()).toBe('');
+    expect(api.getSortModel()).toEqual([]);
+    expect(api.getColumns().find((c) => c.colId === 'category')?.hide).toBe(false);
+
+    // Re-apply saved snapshot
+    api.applyState(snapshot);
+    expect(api.getQuickFilter()).toBe('Hardware');
+    expect(api.getColumns().find((c) => c.colId === 'name')?.width).toBe(260);
+    expect(api.getColumns().find((c) => c.colId === 'category')?.hide).toBe(true);
+
+    // Column chooser button is rendered in toolbar
+    expect(el.querySelector('.st-column-chooser-btn')).toBeTruthy();
+
+    api.destroy();
   });
 });

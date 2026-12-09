@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { actionsColumn, type ComponentMountAdapter, createGrid } from '../src/index.js';
 import { devices, grid } from './fixtures/device-tree.js';
+import { GROUPED_COLS, makeHost, STAFF, type Staff } from './fixtures/staff.js';
 
 interface Row {
   id: number;
@@ -300,6 +301,30 @@ describe('cellSubtitle', () => {
       ],
     });
     expect(cell('d1', 'name')!.querySelector('.st-cell-text-stacked')).not.toBeNull();
+    api.destroy();
+  });
+});
+
+describe('wrapText and autoHeight', () => {
+  it('applies text wrapping and auto-height classes across rows and cells', () => {
+    const el = makeHost();
+    const api = createGrid<Staff>(el, {
+      rowData: STAFF,
+      columnDefs: GROUPED_COLS,
+      getRowId: ({ data }) => String(data.id),
+    });
+
+    const rows = el.querySelectorAll('.st-body-center .st-row');
+    expect(rows.length).toBe(3);
+    for (const r of rows) {
+      expect(r.classList.contains('st-row-auto-height')).toBe(true);
+    }
+
+    const notesCell = el.querySelector('.st-cell[data-st-col-id="notes"]')!;
+    const deptCell = el.querySelector('.st-cell[data-st-col-id="dept"]')!;
+    expect(notesCell.classList.contains('st-cell-wrap')).toBe(true);
+    expect(deptCell.classList.contains('st-cell-wrap')).toBe(false);
+
     api.destroy();
   });
 });

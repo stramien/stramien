@@ -7,6 +7,7 @@ import {
   type ResolvedColDef,
   type RowNode,
 } from '../src/index.js';
+import { COLS, makeHost, PRODUCTS, type Product } from './fixtures/products.js';
 
 let hosts: HTMLElement[] = [];
 
@@ -64,5 +65,35 @@ describe('CSV export', () => {
     const api2 = createGrid(host(), { columnDefs: colDefs, rowData: [{ a: 1, b: 2, c: 3 }] });
     expect(api2.getDataAsCsv().split('\r\n')).toEqual(['C,B,A', '3,2,1']);
     api2.destroy();
+  });
+});
+
+describe('CSV export from the grid', () => {
+  it('exports RFC-4180 escaped CSV respecting filters, sort order, visibility, and onlySelected', () => {
+    const el = makeHost();
+    const api = createGrid<Product>(el, {
+      rowData: PRODUCTS,
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      rowSelection: 'multiple',
+      csvExport: true,
+    });
+
+    api.setSortModel([{ colId: 'id', sort: 'asc' }]);
+    api.setColumnVisible('category', false);
+
+    const csvAll = api.getDataAsCsv();
+    const lines = csvAll.split('\r\n');
+    expect(lines[0]).toBe('ID,Name,Price');
+    // Name contains comma and quotes -> properly RFC-4180 escaped
+    expect(lines[1]).toBe('1,"Alpha, ""Pro""",$120');
+
+    api.selectRow('2', true);
+    const csvSelected = api.getDataAsCsv({ onlySelected: true });
+    expect(csvSelected.split('\r\n')).toEqual(['ID,Name,Price', '2,Beta Suite,$250']);
+
+    expect(el.querySelector('.st-export-csv-btn')).toBeTruthy();
+
+    api.destroy();
   });
 });

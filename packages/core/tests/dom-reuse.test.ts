@@ -6,6 +6,7 @@ import {
   type PartialGridState,
 } from '../src/index.js';
 import { StramienGridCore } from '../src/internal.js';
+import { COLS, makeHost, PRODUCTS, type Product } from './fixtures/products.js';
 
 // renderer-23 (C16, C88): pinned rows and rows that stay displayed across sort and filter
 // keep their DOM and their mounted framework cells.
@@ -603,6 +604,56 @@ describe('a managed row drag and applyState keep rows that stay displayed', () =
       '.st-body-center .st-row[data-st-row-id="3"] .st-cell[data-st-col-id="name"]',
     );
     expect(cell?.style.width).toBe('260px');
+    api.destroy();
+  });
+});
+
+describe('row click selection keeps cell nodes', () => {
+  it('preserves cell DOM nodes on row click selection so double-clicking custom-rendered cells opens the editor reliably', () => {
+    const el = makeHost();
+    const rows = PRODUCTS.map((p) => ({ ...p }));
+    const api = createGrid<Product>(el, {
+      rowData: rows,
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      rowSelection: 'multiple',
+      componentMountAdapter: {
+        canMount: (_r, colId) => colId === 'price',
+        mount: (container, _r, params) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'custom-price-bar';
+          wrap.textContent = params.formattedValue;
+          container.appendChild(wrap);
+          return { destroy: () => wrap.remove() };
+        },
+      },
+    });
+
+    const priceCell = el.querySelector<HTMLElement>(
+      '.st-row[data-st-row-id="1"] .st-cell[data-st-col-id="price"]',
+    )!;
+    const customInner = priceCell.querySelector<HTMLElement>('.custom-price-bar')!;
+
+    // Simulate click 1 of double-click (toggles row selection)
+    customInner.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(api.getSelectedRows().map((r) => r.id)).toEqual([1]);
+    // Cell and custom component MUST stay mounted in-place so dblclick fires cleanly
+    expect(el.querySelector('.st-row[data-st-row-id="1"] .st-cell[data-st-col-id="price"]')).toBe(
+      priceCell,
+    );
+    expect(priceCell.querySelector('.custom-price-bar')).toBe(customInner);
+
+    // Simulate dblclick on the custom component child
+    customInner.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const editor = priceCell.querySelector<HTMLInputElement>('.st-cell-editor-input')!;
+    expect(editor).toBeTruthy();
+    expect(editor.value).toBe('120');
+
+    editor.value = '175';
+    editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(rows[0]!.price).toBe(175);
+    expect(priceCell.querySelector('.custom-price-bar')?.textContent).toBe('$175');
+
     api.destroy();
   });
 });

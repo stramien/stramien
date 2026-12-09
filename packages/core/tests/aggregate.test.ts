@@ -7,6 +7,7 @@ import {
   toAggregatableNumbers,
 } from '../src/pipeline/aggregate.js';
 import { getRawCellValue, setFieldValue } from '../src/values/cell-value.js';
+import { GROUPED_COLS, makeHost, STAFF, type Staff } from './fixtures/staff.js';
 
 type Row = Record<string, unknown> & { id: string; grp: string };
 
@@ -256,6 +257,55 @@ describe('pinned summary aggregation', () => {
     });
     api.setQuickFilter('zzz');
     expect(summaryText(el, 'v')).toBe('Avg 0');
+    api.destroy();
+  });
+});
+
+describe('pinned top rows and the pinned bottom summary', () => {
+  it('renders pinned top/bottom summary rows and auto-updates aggFunc values on filter & live edits', () => {
+    const el = makeHost();
+    const api = createGrid<Staff>(el, {
+      rowData: STAFF.map((s) => ({ ...s })),
+      columnDefs: GROUPED_COLS,
+      getRowId: ({ data }) => String(data.id),
+      pinnedTopRowData: [
+        { id: 0, name: 'Target', dept: 'All', salary: 150000, notes: 'Benchmark' },
+      ],
+      pinnedBottomSummary: { label: 'Total/Avg', labelColId: 'name' },
+    });
+
+    // Pinned top row rendered
+    const topRoot = el.querySelector<HTMLElement>('.st-pinned-top-root')!;
+    expect(topRoot.hidden).toBe(false);
+    expect(topRoot.querySelector('.st-cell[data-st-col-id="name"]')?.textContent).toBe('Target');
+    expect(topRoot.querySelector('.st-cell[data-st-col-id="salary"]')?.textContent).toBe(
+      '$150,000',
+    );
+
+    // Auto-aggregated pinned bottom summary row: count=3, avg=(100k+80k+120k)/3 = 100k
+    const bottomRoot = el.querySelector<HTMLElement>('.st-pinned-bottom-root')!;
+    expect(bottomRoot.hidden).toBe(false);
+    expect(bottomRoot.querySelector('.st-cell[data-st-col-id="id"]')?.textContent).toBe('3');
+    expect(bottomRoot.querySelector('.st-cell[data-st-col-id="name"]')?.textContent).toBe(
+      'Total/Avg',
+    );
+    expect(bottomRoot.querySelector('.st-cell[data-st-col-id="salary"]')?.textContent).toBe(
+      '$100,000',
+    );
+
+    // Filtering updates pinned bottom summary dynamically: Engineering only -> count=2, avg=$110,000
+    api.setQuickFilter('Engineering');
+    expect(bottomRoot.querySelector('.st-cell[data-st-col-id="id"]')?.textContent).toBe('2');
+    expect(bottomRoot.querySelector('.st-cell[data-st-col-id="salary"]')?.textContent).toBe(
+      '$110,000',
+    );
+
+    // Live transaction updates pinned bottom summary dynamically
+    api.applyTransaction({ update: [{ ...STAFF[0]!, salary: 140000 }] });
+    expect(bottomRoot.querySelector('.st-cell[data-st-col-id="salary"]')?.textContent).toBe(
+      '$130,000',
+    );
+
     api.destroy();
   });
 });

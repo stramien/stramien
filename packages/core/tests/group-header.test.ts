@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { type ColumnDefItem, createGrid, type GridApi } from '../src/index.js';
+import { GROUPED_COLS, makeHost, STAFF, type Staff } from './fixtures/staff.js';
 
 interface Row {
   id: number;
@@ -184,5 +185,44 @@ describe('column-group header cells (C14)', () => {
     expect(sales?.getAttribute('aria-colindex')).toBe('3');
     const totals = rowCells(top).find((c) => c.textContent === 'Totals');
     expect(totals?.getAttribute('aria-colindex')).toBe('6');
+  });
+});
+
+describe('column group widths', () => {
+  it('renders multi-level column header groups and recalculates group widths on resize & hide', () => {
+    const el = makeHost();
+    const api = createGrid<Staff>(el, {
+      rowData: STAFF,
+      columnDefs: GROUPED_COLS,
+      getRowId: ({ data }) => String(data.id),
+    });
+
+    const groupRoot = el.querySelector<HTMLElement>('.st-header-groups-root')!;
+    expect(groupRoot.hidden).toBe(false);
+
+    const groupCells = Array.from(el.querySelectorAll<HTMLElement>('.st-header-group-cell'));
+    const identityGroup = groupCells.find((c) => c.textContent === 'Identity')!;
+    const workGroup = groupCells.find((c) => c.textContent === 'Work')!;
+
+    expect(identityGroup).toBeTruthy();
+    expect(identityGroup.style.width).toBe('210px'); // 70 + 140
+    expect(workGroup).toBeTruthy();
+    expect(workGroup.style.width).toBe('450px'); // 120 + 130 + 200
+
+    // Resizing a child updates parent group width immediately
+    api.setColumnWidth('salary', 180);
+    const updatedWork = Array.from(el.querySelectorAll<HTMLElement>('.st-header-group-cell')).find(
+      (c) => c.textContent === 'Work',
+    )!;
+    expect(updatedWork.style.width).toBe('500px'); // 120 + 180 + 200
+
+    // Hiding a child shrinks parent group
+    api.setColumnVisible('dept', false);
+    const shrunkWork = Array.from(el.querySelectorAll<HTMLElement>('.st-header-group-cell')).find(
+      (c) => c.textContent === 'Work',
+    )!;
+    expect(shrunkWork.style.width).toBe('380px'); // 180 + 200
+
+    api.destroy();
   });
 });

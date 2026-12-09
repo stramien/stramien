@@ -8,6 +8,7 @@ import {
   type GridOptions,
 } from '../src/index.js';
 import { grid } from './fixtures/device-tree.js';
+import { COLS, makeHost, PRODUCTS, type Product } from './fixtures/products.js';
 
 interface Setting {
   path: string[];
@@ -623,6 +624,63 @@ describe('singleClickEdit', () => {
     api.stopEditing(true);
     cell('d1', 'type')!.click();
     expect(cell('d1', 'type')!.classList.contains('st-cell-editing')).toBe(false);
+    api.destroy();
+  });
+});
+
+describe('inline editing with validation and undo', () => {
+  it('supports inline cell editing with validation, cellValueChanged event, and Undo/Redo', () => {
+    const el = makeHost();
+    const onCellValueChanged = vi.fn();
+    const rows = PRODUCTS.map((p) => ({ ...p }));
+    const api = createGrid<Product>(el, {
+      rowData: rows,
+      columnDefs: COLS,
+      getRowId: ({ data }) => String(data.id),
+      enableCellChangeFlash: true,
+      onCellValueChanged,
+    });
+
+    const priceCell = el.querySelector<HTMLElement>(
+      '.st-row[data-st-row-id="2"] .st-cell[data-st-col-id="price"]',
+    )!;
+    priceCell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+
+    const input = priceCell.querySelector<HTMLInputElement>('.st-cell-editor-input')!;
+    expect(input).toBeTruthy();
+    expect(input.value).toBe('250');
+
+    // Invalid value triggers validation error and keeps editor open
+    input.value = '-10';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(priceCell.querySelector('.st-cell-editor-error')?.textContent).toBe(
+      'Price must be >= 0',
+    );
+    expect(rows[1]!.price).toBe(250);
+
+    // Valid value commits cleanly
+    input.value = '300';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(rows[1]!.price).toBe(300);
+    expect(onCellValueChanged).toHaveBeenCalledWith(
+      expect.objectContaining({
+        colId: 'price',
+        oldValue: 250,
+        newValue: 300,
+        source: 'edit',
+      }),
+    );
+
+    // Undo reverts value
+    expect(api.canUndo()).toBe(true);
+    expect(api.undoCellEditing()).toBe(true);
+    expect(rows[1]!.price).toBe(250);
+    expect(api.canRedo()).toBe(true);
+
+    // Redo reapplies value
+    expect(api.redoCellEditing()).toBe(true);
+    expect(rows[1]!.price).toBe(300);
+
     api.destroy();
   });
 });
