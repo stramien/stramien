@@ -299,8 +299,8 @@ describe('(d) find counts', () => {
 });
 
 describe('(e) the pivot branch of a data recompute (C78)', () => {
-  it.fails('a transaction that adds a pivot key keeps the find count and row-number width current', () => {
-    type Sale = { id: number; region: string; year: string; sales: number };
+  type Sale = { id: number; region: string; year: string; sales: number };
+  function setup() {
     const { api } = mountGrid<Sale>({
       // 99 regions: 99 pivot rows, two digits (the row number column's narrowest)
       rowData: Array.from({ length: 99 }, (_, i) => ({
@@ -326,9 +326,22 @@ describe('(e) the pivot branch of a data recompute (C78)', () => {
 
     // A hundredth region (three digits) under a new pivot key
     api.applyTransaction({ add: [{ id: 100, region: 'R100', year: '2021', sales: 100 }] });
+    return { api, rowNumberWidth, twoDigits };
+  }
+
+  it('a transaction that adds a pivot key keeps the displayed rows and find count current', () => {
+    const { api } = setup();
 
     expect(api.getDisplayedRows()).toHaveLength(100);
     expect(api.findGetTotalMatches()).toBe(1);
+  });
+
+  // Fails today: the pivot branch returns before the row number column is
+  // sized again. Only this check lives under it.fails, so the checks above
+  // keep guarding the rows and the find count.
+  it.fails('a transaction that adds a pivot key widens the row number column', () => {
+    const { rowNumberWidth, twoDigits } = setup();
+
     expect(rowNumberWidth()).toBeGreaterThan(twoDigits);
   });
 });
