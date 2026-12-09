@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Charts:** `ChartDatum.isOther` marks the pie and donut "Other" slice.
 
 ### Changed
-- **Bundle size:** the default `createGrid` entry grew from about 117 kB to about 136 kB gzip (+16%) during the module split. The React, Vue and Angular adapters ship this entry. `@stramien/core/modular` with no modules is about 86 kB gzip.
+- **Bundle size:** the default `createGrid` entry grew from about 93 kB to about 136 kB gzip since 0.20.0: about 24 kB from the fixes in this release (locale formatting, accessibility, validation, the new options) and 19 kB from splitting the grid into modules. The React, Vue and Angular adapters ship this entry. `@stramien/core/modular` with no modules is about 86 kB gzip, so an app that needs few features can come in under 0.20.0.
 - **Errors in event handlers** (`on*` options and `api.on` listeners) are caught and logged with `console.error`, and the other listeners still run. Errors thrown by a cell renderer's, editor's or detail component's `destroy()` are logged with the row and column instead of swallowed.
 - **Lifecycle:** after `destroy()`, API methods that change something do nothing (the first call warns) and read methods answer with no rows. `destroy()` releases the row data, row nodes, find matches and undo history. `gridReady` now fires before every other event, and the first `modelUpdated` right after it.
 - **Excel export:** `api.exportDataAsExcel()` returns a `Promise<void>` that rejects when the file can't be built; code that ignores it sees an unhandled rejection. Exports stop at Excel's 1,048,576 rows with a warning and refuse more than 16,384 columns. A failed toolbar or context-menu export is announced.
