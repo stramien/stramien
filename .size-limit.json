@@ -18,6 +18,44 @@
     "limit": "90 kB"
   },
   {
+    "name": "@stramien/react: StramienGrid",
+    "path": "packages/react/dist/index.js",
+    "import": "{ StramienGrid }",
+    "ignore": [
+      "react",
+      "react-dom"
+    ],
+    "limit": "113 kB"
+  },
+  {
+    "name": "@stramien/react/modular: StramienGrid (no modules)",
+    "path": "packages/react/dist/modular.js",
+    "import": "{ StramienGrid }",
+    "ignore": [
+      "react",
+      "react-dom"
+    ],
+    "limit": "75 kB"
+  },
+  {
+    "name": "@stramien/vue: StramienGrid",
+    "path": "packages/vue/dist/index.js",
+    "import": "{ StramienGrid }",
+    "ignore": [
+      "vue"
+    ],
+    "limit": "114.5 kB"
+  },
+  {
+    "name": "@stramien/vue/modular: StramienGrid (no modules)",
+    "path": "packages/vue/dist/modular.js",
+    "import": "{ StramienGrid }",
+    "ignore": [
+      "vue"
+    ],
+    "limit": "76.5 kB"
+  },
+  {
     "name": "@stramien/charts",
     "path": "packages/charts/dist/index.js",
     "import": "*",
