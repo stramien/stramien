@@ -20,7 +20,6 @@ import type {
   PinnedDirection,
   RefreshCellsParams,
   RowNode,
-  ScrollAlign,
   ServerSideDatasource,
   SortModelItem,
 } from '../api/types.js';
@@ -49,6 +48,7 @@ import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
+import { type ViewApiKey, viewApi } from './api/view-api.js';
 import { markRowChanged } from './cell-diff.js';
 import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
 import {
@@ -234,8 +234,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * A restored page of client-side rows (`initialState` or `applyState`), applied after the
    * rows are next filtered and sorted. It waits while the grid has no rows, so a page restored
    * before the data loads is not lost; changing the page or the filters drops it.
+   * @internal
    */
-  private pendingPage: number | undefined;
+  pendingPage: number | undefined;
   /** Warnings about invalid restored state given so far, so each is given once. */
   private readonly stateWarnings = new Set<string>();
   /** `ColDef.refreshInterval` timers: interval → column ids, and their timer handles. */
@@ -1322,7 +1323,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     this.emit('sortChanged', payload);
   }
 
-  private emitPaginationChanged(): void {
+  /** @internal */
+  emitPaginationChanged(): void {
     const state = this.rowModel.getPaginationState();
     const payload = {
       api: this.api,
@@ -1337,7 +1339,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   private createApi(): GridApi<TData> {
     // The members not built by an api builder yet. The Omit makes a member a builder also
     // builds an excess-property error: in the spread below it would override the builder.
-    const rest: Omit<GridApi<TData>, RowsApiKey | SortFilterApiKey | FindApiKey> = {
+    const rest: Omit<GridApi<TData>, RowsApiKey | SortFilterApiKey | FindApiKey | ViewApiKey> = {
       setColumnDefs: (columnDefs: ColumnDefItem<TData>[]) => {
         validateColumnDefs(columnDefs, this.options.defaultColDef, this.options.columnTypes);
         this.options.columnDefs = columnDefs;
@@ -1355,87 +1357,6 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       },
 
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      ensureRowVisible: (rowId: string, align?: ScrollAlign) => {
-        const node = this.rowModel.getNodeById(String(rowId));
-        const index = node ? this.rowModel.getSortedNodes().indexOf(node) : -1;
-        return index >= 0 && this.api.ensureIndexVisible(index, align);
-      },
-
-      ensureIndexVisible: (index: number, align?: ScrollAlign) => {
-        if (this.destroyed || !Number.isInteger(index) || index < 0) return false;
-        let pageIndex = index;
-        const paging = this.rowModel.getPaginationState();
-        // Client-side pages are slices of the sorted rows; server-side, only the loaded page
-        if (paging.enabled && this.rowModel.getMode() === 'clientSide') {
-          if (index >= this.rowModel.getSortedNodes().length) return false;
-          const page = Math.floor(index / paging.pageSize);
-          if (page !== paging.currentPage) this.api.goToPage(page);
-          pageIndex = index - page * paging.pageSize;
-        }
-        return this.renderer.scrollRowIntoView(pageIndex, align ?? 'auto');
-      },
-
-      getScrollPosition: () => this.renderer.getScrollPosition(),
-
-      setScrollPosition: (position: { top?: number; left?: number }) => {
-        if (this.destroyed) return;
-        this.renderer.setScrollPosition(position);
-      },
-
-      goToPage: (pageIndex: number) => {
-        this.pendingPage = undefined;
-        if (!this.rowModel.setCurrentPage(pageIndex)) return;
-        if (this.cellRange.hasRange()) this.cellRange.set(null, undefined, false);
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderPagination();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.renderer.updateHeaderCheckboxState();
-          this.renderer.renderBody();
-          this.renderer.renderPagination();
-        }
-        const state = this.rowModel.getPaginationState();
-        this.renderer.announce(
-          this.t('pageOf', { page: state.currentPage + 1, total: state.totalPages }),
-        );
-        this.emitPaginationChanged();
-        this.emitStateChanged();
-      },
-
-      goToNextPage: () => {
-        const state = this.rowModel.getPaginationState();
-        this.api.goToPage(state.currentPage + 1);
-      },
-
-      goToPreviousPage: () => {
-        const state = this.rowModel.getPaginationState();
-        this.api.goToPage(state.currentPage - 1);
-      },
-
-      goToFirstPage: () => this.api.goToPage(0),
-
-      goToLastPage: () => {
-        const state = this.rowModel.getPaginationState();
-        this.api.goToPage(Math.max(0, state.totalPages - 1));
-      },
-
-      setPageSize: (pageSize: number) => {
-        this.pendingPage = undefined;
-        if (!this.rowModel.setPageSize(pageSize)) return;
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderPagination();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.renderer.updateHeaderCheckboxState();
-          this.renderer.renderBody();
-          this.renderer.renderPagination();
-        }
-        this.emitPaginationChanged();
-        this.emitStateChanged();
-      },
-
-      getPaginationState: () => this.rowModel.getPaginationState(),
 
       // The automatic group column only while it shows the hierarchy
       getColumns: () =>
@@ -2025,6 +1946,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...rowsApi(this),
       ...sortFilterApi(this),
       ...findApi(this),
+      ...viewApi(this),
       ...rest,
     });
   }

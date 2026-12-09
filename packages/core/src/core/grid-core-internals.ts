@@ -67,6 +67,11 @@ export interface GridCoreInternals<TData> {
   readonly expandedRowIds: ReadonlySet<string>;
   /** Set when `destroy()` starts. */
   readonly destroyed: boolean;
+  /**
+   * A restored page of client-side rows (`initialState` or `applyState`), applied after the
+   * rows are next filtered and sorted; changing the page or the filters drops it.
+   */
+  pendingPage: number | undefined;
   /** Built-in text, with the `localeText` overrides. */
   readonly t: Translate;
 
@@ -112,6 +117,7 @@ export interface GridCoreInternals<TData> {
   emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void;
   emitFilterChanged(): void;
   emitSortChanged(): void;
+  emitPaginationChanged(): void;
   emitStateChanged(): void;
   /**
    * Development only: warns about column ids in the sort model, the filter model and restored
