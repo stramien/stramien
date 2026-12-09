@@ -199,6 +199,8 @@ export {
   type InferColumnDefsOptions,
   inferColumnDefs,
 } from './columns/infer-columns.js';
+/** The type of an optional feature module, as `createGridCore` and the adapters' `modules` take it. */
+export type { GridModule } from './core/grid-module.js';
 export {
   buildCsvString,
   buildHtmlTable,

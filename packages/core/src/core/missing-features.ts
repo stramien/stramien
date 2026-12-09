@@ -187,7 +187,7 @@ export function fillMissingFeatures(
       if (!warned.has(name) && optionValidationEnabled()) {
         warned.add(name);
         console.warn(
-          `[stramien] api.${name}() needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+          `[stramien] api.${name}() needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The call does nothing.`,
         );
       }
       return result?.();
@@ -274,7 +274,7 @@ export function warnMissingState(
   if (!optionValidationEnabled() || warned.has(`module:${key}`)) return;
   warned.add(`module:${key}`);
   console.warn(
-    `[stramien] ${source}: the "${key}" state needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The state is ignored.`,
+    `[stramien] ${source}: the "${key}" state needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The state is ignored.`,
   );
 }
 
@@ -312,7 +312,7 @@ export function missingColumnInference<TData>(): ColumnInferencePort<TData> {
       if (!warned && optionValidationEnabled()) {
         warned = true;
         console.warn(
-          '[stramien] columnDefs is not set: picking the columns from the data needs the "inferColumns" module, which this grid was created without: pass it to createGridCore in the modules list, or set columnDefs. The grid shows no columns.',
+          '[stramien] columnDefs is not set: picking the columns from the data needs the "inferColumns" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component), or set columnDefs. The grid shows no columns.',
         );
       }
       current = none;

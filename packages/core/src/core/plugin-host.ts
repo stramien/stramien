@@ -188,7 +188,7 @@ export class PluginHostController<TData> {
     if (this.deps.hasModule('contextMenu') || !optionValidationEnabled()) return;
     this.menuWarned.add(plugin.id);
     console.warn(
-      `[stramien] plugin "${plugin.id}": getContextMenuItems needs the "contextMenu" module, which this grid was created without: pass it to createGridCore in the modules list. Its items are not shown.`,
+      `[stramien] plugin "${plugin.id}": getContextMenuItems needs the "contextMenu" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). Its items are not shown.`,
     );
   }
 

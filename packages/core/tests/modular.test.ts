@@ -328,7 +328,7 @@ describe('options of absent modules', () => {
     withTableEntries({ options: { rowNumbers: 'fakeModule' } }, () => {
       mount({ rowNumbers: true });
       expect(optionWarnings(warn)).toEqual([
-        '[stramien] Grid option "rowNumbers" needs the "fakeModule" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+        '[stramien] Grid option "rowNumbers" needs the "fakeModule" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
       ]);
     });
   });
@@ -479,7 +479,7 @@ describe('excelExport module', () => {
       .map((call) => String(call[0]))
       .filter((m) => m.includes('needs the'));
     expect(optionWarnings).toEqual([
-      '[stramien] Grid option "excelExport" needs the "excelExport" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "excelExport" needs the "excelExport" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(excelBtn(el)).toBeNull();
     // Excel was the toolbar's only content: the toolbar stays hidden
@@ -581,8 +581,8 @@ describe('pivot module', () => {
     api.updateOptions({ pivotMode: true });
     const optionWarnings = warningsOf(warn).filter((m) => m.includes('needs the'));
     expect(optionWarnings).toEqual([
-      '[stramien] Grid option "pivotMode" needs the "pivot" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
-      '[stramien] Grid option "pivotRowTotals" needs the "pivot" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "pivotMode" needs the "pivot" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
+      '[stramien] Grid option "pivotRowTotals" needs the "pivot" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     // The data rows show as they are: no pivot rows or generated columns
     expect(renderedRowIds(el)).toEqual(['1', '2', '3']);
@@ -602,7 +602,7 @@ describe('pivot module', () => {
     expect(api.getState().pivot?.mode).toBe(false);
     const stateWarnings = warningsOf(warn).filter((m) => m.includes('"pivot" state'));
     expect(stateWarnings).toEqual([
-      '[stramien] initialState: the "pivot" state needs the "pivot" module, which this grid was created without: pass it to createGridCore in the modules list. The state is ignored.',
+      '[stramien] initialState: the "pivot" state needs the "pivot" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The state is ignored.',
     ]);
 
     // getState() of such a grid restores without a warning
@@ -685,7 +685,7 @@ describe('groupBar module', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { api, el } = mount(groupable, [columnMenuModule]);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Grid option "rowGroupPanelShow" needs the "groupBar" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "rowGroupPanelShow" needs the "groupBar" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(groupBar(el)).toBeNull();
     // Row grouping stays in the core, and so do the column menu's group items
@@ -790,8 +790,8 @@ describe('cellSelection module', () => {
     });
     api.updateOptions({ cellSelection: { handle: { mode: 'fill' } } });
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Grid option "cellSelection" needs the "cellSelection" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
-      '[stramien] Grid option "cellSelectionSummary" needs the "cellSelection" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "cellSelection" needs the "cellSelection" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
+      '[stramien] Grid option "cellSelectionSummary" needs the "cellSelection" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(statusStrip(el)).toBeNull();
     expect(el.querySelector('.st-fill-handle')).toBeNull();
@@ -988,9 +988,9 @@ describe('contextMenu module', () => {
     api.updateOptions({ contextMenu: false });
     api.updateOptions({ contextMenu: true });
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
-      ['contextMenu', 'getContextMenuItems', 'onCellContextMenu'].map(
+      ['contextMenu', 'getContextMenuItems'].map(
         (key) =>
-          `[stramien] Grid option "${key}" needs the "contextMenu" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+          `[stramien] Grid option "${key}" needs the "contextMenu" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
       ),
     );
   });
@@ -1006,7 +1006,7 @@ describe('contextMenu module', () => {
     expect(getContextMenuItems).not.toHaveBeenCalled();
     const pluginWarnings = warningsOf(warn).filter((m) => m.includes('plugin "'));
     expect(pluginWarnings).toEqual([
-      '[stramien] plugin "menu-plugin": getContextMenuItems needs the "contextMenu" module, which this grid was created without: pass it to createGridCore in the modules list. Its items are not shown.',
+      '[stramien] plugin "menu-plugin": getContextMenuItems needs the "contextMenu" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). Its items are not shown.',
     ]);
 
     // With the module the plugin's items show, without a warning
@@ -1103,7 +1103,7 @@ describe('columnMenu module', () => {
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
       ['columnChooser', 'columnMenuInsights'].map(
         (key) =>
-          `[stramien] Grid option "${key}" needs the "columnMenu" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+          `[stramien] Grid option "${key}" needs the "columnMenu" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
       ),
     );
     expect(chooserBtn(el)).toBeNull();
@@ -1172,7 +1172,7 @@ describe('cardLayout module', () => {
     expect(warningsOf(warn).filter((m) => m.includes('"cardLayout" module'))).toEqual(
       ['setLayout', 'getLayout'].map(
         (name) =>
-          `[stramien] api.${name}() needs the "cardLayout" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+          `[stramien] api.${name}() needs the "cardLayout" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The call does nothing.`,
       ),
     );
   });
@@ -1189,7 +1189,7 @@ describe('cardLayout module', () => {
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
       ['layout', 'cardLayout', 'galleryLayout', 'layoutToggle'].map(
         (key) =>
-          `[stramien] Grid option "${key}" needs the "cardLayout" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+          `[stramien] Grid option "${key}" needs the "cardLayout" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
       ),
     );
     const root = gridRoot(el);
@@ -1220,7 +1220,7 @@ describe('cardLayout module', () => {
     expect(gridRoot(el).classList.contains('st-card-layout')).toBe(false);
     const stateWarnings = warningsOf(warn).filter((m) => m.includes('"layout" state'));
     expect(stateWarnings).toEqual([
-      '[stramien] initialState: the "layout" state needs the "cardLayout" module, which this grid was created without: pass it to createGridCore in the modules list. The state is ignored.',
+      '[stramien] initialState: the "layout" state needs the "cardLayout" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The state is ignored.',
     ]);
     // A restored table changes nothing and does not warn
     const other = mount({ initialState: { layout: 'table' } });
@@ -1270,9 +1270,8 @@ describe('rowDrag module', () => {
     const onRowDragEnd = vi.fn();
     const { api, el } = mount({ columnDefs: dragColumns, rowDragManaged: true, onRowDragEnd });
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Grid option "rowDragManaged" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
-      '[stramien] Grid option "onRowDragEnd" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
-      '[stramien] Column option "rowDrag" on column "drag" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "rowDragManaged" needs the "rowDrag" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
+      '[stramien] Column option "rowDrag" on column "drag" needs the "rowDrag" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(el.querySelector('.st-row-drag-handle')).toBeNull();
     // The column itself stays, empty
@@ -1292,7 +1291,7 @@ describe('rowDrag module', () => {
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
     api.setColumnDefs([{ field: 'name', rowDrag: true }, { field: 'score' }]);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Column option "rowDrag" on column "name" needs the "rowDrag" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Column option "rowDrag" on column "name" needs the "rowDrag" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
   });
 
@@ -1379,7 +1378,7 @@ describe('masterDetail module', () => {
         'getExpandedRowIds',
       ].map(
         (name) =>
-          `[stramien] api.${name}() needs the "masterDetail" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+          `[stramien] api.${name}() needs the "masterDetail" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The call does nothing.`,
       ),
     );
   });
@@ -1402,10 +1401,9 @@ describe('masterDetail module', () => {
         'detailRowHeight',
         'detailCellRenderer',
         'expandOnRowClick',
-        'onRowDetailToggled',
       ].map(
         (key) =>
-          `[stramien] Grid option "${key}" needs the "masterDetail" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+          `[stramien] Grid option "${key}" needs the "masterDetail" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
       ),
     );
     expect(api.getColumns().map((col) => col.colId)).toEqual(['name', 'score']);
@@ -1515,7 +1513,7 @@ describe('find module', () => {
         'findGetActiveMatch',
       ].map(
         (name) =>
-          `[stramien] api.${name}() needs the "find" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+          `[stramien] api.${name}() needs the "find" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The call does nothing.`,
       ),
     );
   });
@@ -1525,9 +1523,9 @@ describe('find module', () => {
     const onFindChanged = vi.fn();
     const { api, el } = mount({ find: true, findSearchValue: 'a', onFindChanged });
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
-      ['find', 'findSearchValue', 'onFindChanged'].map(
+      ['find', 'findSearchValue'].map(
         (key) =>
-          `[stramien] Grid option "${key}" needs the "find" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+          `[stramien] Grid option "${key}" needs the "find" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
       ),
     );
     expect(el.querySelector('.st-find-box')).toBeNull();
@@ -1704,7 +1702,7 @@ describe('serverSide module', () => {
     expect(warningsOf(warn).filter((m) => m.includes('"serverSide" module'))).toEqual(
       ['setServerSideDatasource', 'refreshServerSide'].map(
         (name) =>
-          `[stramien] api.${name}() needs the "serverSide" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+          `[stramien] api.${name}() needs the "serverSide" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The call does nothing.`,
       ),
     );
   });
@@ -1715,8 +1713,8 @@ describe('serverSide module', () => {
     const { api, el } = mountServer({ serverSideDatasource: offset.ds }, []);
     await settle();
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Grid option "rowModelType": "serverSide" needs the "serverSide" module, which this grid was created without: pass it to createGridCore in the modules list. The grid loads no rows and shows the error overlay.',
-      '[stramien] Grid option "serverSideDatasource" needs the "serverSide" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "rowModelType": "serverSide" needs the "serverSide" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The grid loads no rows and shows the error overlay.',
+      '[stramien] Grid option "serverSideDatasource" needs the "serverSide" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(offset.requests).toEqual([]);
     expect(api.getDisplayedRows()).toEqual([]);
@@ -1867,8 +1865,8 @@ describe('pagination module', () => {
     const { api } = mount({ ...paged, paginationPageSizeSelector: [2, 5] });
     mount(paged);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Grid option "pagination": true needs the "pagination" module, which this grid was created without: pass it to createGridCore in the modules list. The rows are still paged, but no pager shows.',
-      '[stramien] Grid option "paginationPageSizeSelector" needs the "pagination" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "pagination": true needs the "pagination" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The rows are still paged, but no pager shows.',
+      '[stramien] Grid option "paginationPageSizeSelector" needs the "pagination" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(api.getPaginationState().enabled).toBe(true);
   });
@@ -2023,7 +2021,7 @@ describe('filter UI modules', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { el } = mount(floating);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Column option "floatingFilter" on column "name" needs the "floatingFilters" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Column option "floatingFilter" on column "name" needs the "floatingFilters" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(floatingRow(el)).toBeNull();
     // The header row and three rows
@@ -2050,7 +2048,7 @@ describe('filter UI modules', () => {
     const { api, el } = mount({ filterPanel: true });
     api.updateOptions({ filterPanel: { position: 'right' } });
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
-      '[stramien] Grid option "filterPanel" needs the "filterPanel" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "filterPanel" needs the "filterPanel" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.',
     ]);
     expect(panel(el)).toBeNull();
     expect(filtersBtn(el)).toBeNull();
@@ -2165,7 +2163,7 @@ describe('cellEditing module', () => {
     expect(warningsOf(warn).filter((m) => m.includes('"cellEditing" module'))).toEqual(
       ['startEditingCell', 'stopEditing'].map(
         (name) =>
-          `[stramien] api.${name}() needs the "cellEditing" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+          `[stramien] api.${name}() needs the "cellEditing" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The call does nothing.`,
       ),
     );
   });
@@ -2224,7 +2222,7 @@ describe('inferColumns module', () => {
     expect(headerIds(el)).toEqual([]);
     expect(api.getTotalRowCount()).toBe(3);
     expect(inferenceWarnings(warn)).toEqual([
-      '[stramien] columnDefs is not set: picking the columns from the data needs the "inferColumns" module, which this grid was created without: pass it to createGridCore in the modules list, or set columnDefs. The grid shows no columns.',
+      '[stramien] columnDefs is not set: picking the columns from the data needs the "inferColumns" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component), or set columnDefs. The grid shows no columns.',
     ]);
     // columnDefs set later: the columns show
     api.updateOptions({ columnDefs: [{ field: 'name' }] });

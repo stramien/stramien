@@ -271,7 +271,7 @@ function validateColDef(
     const id = missingModule(key);
     if (id !== undefined) {
       warnOnce(
-        `Column option "${key}" on ${where} needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+        `Column option "${key}" on ${where} needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
       );
     }
   }
@@ -446,15 +446,19 @@ export function validateGridOptions(
         ? MISSING_VALUE_EFFECTS[key]
         : 'The option stays set.';
       warnOnce(
-        `Grid option "${key}": ${JSON.stringify(value)} needs the "${valueId}" module, which this grid was created without: pass it to createGridCore in the modules list. ${effect}`,
+        `Grid option "${key}": ${JSON.stringify(value)} needs the "${valueId}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). ${effect}`,
       );
     }
     if (!missingModule || value === undefined || value === false) continue;
     if (Object.hasOwn(FEATURE_OFF_VALUES, key) && FEATURE_OFF_VALUES[key] === value) continue;
+    // An event handler of an absent module does no harm: its event never fires. The React, Vue
+    // and Angular components pass a handler for every event, so a warning here would fire on
+    // every grid they create.
+    if (/^on[A-Z]/.test(key)) continue;
     const id = missingModule(key);
     if (id !== undefined) {
       warnOnce(
-        `Grid option "${key}" needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+        `Grid option "${key}" needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
       );
     }
   }
