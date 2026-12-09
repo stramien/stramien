@@ -358,12 +358,12 @@ export class ContextMenuView<TData> {
     menu.style.top = `${top}px`;
   }
 
-  /** Closes the context menu; `restoreFocus` returns focus to its cell (Escape, an item). */
   /** The module's rendering of a built-in item (see ContextMenuBuiltIn), if any. */
   private builtInFor(item: unknown): ContextMenuBuiltIn | undefined {
     return typeof item === 'string' ? this.deps.builtIn?.(item) : undefined;
   }
 
+  /** Closes the context menu; `restoreFocus` returns focus to its cell (Escape, an item). */
   close(restoreFocus: boolean): void {
     const cell = this.contextMenuCell;
     if (!cell) return;

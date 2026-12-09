@@ -183,7 +183,11 @@ describe('a grid nested in a detail panel', () => {
 });
 
 // The outer grid's lookups by class or column id stay in its own zones: the nested grid
-// has the same column ids, the same row ids and the same classes
+// has the same column ids, the same row ids and the same classes.
+// Only the fill preview test fails without the scoped lookups. The others pin today's
+// behaviour: the header lookups search headerRootEl, which never holds a detail panel, and
+// the spacer fallback in master-detail-view.ts is not reached while the outer row is pooled.
+// They guard against a lookup moving to the whole grid root later.
 describe('DOM lookups of a grid with a nested grid', () => {
   const ownOf = (root: Element, selector: string) =>
     [...root.querySelectorAll<HTMLElement>(selector)].filter((n) => !n.closest('.st-detail-row'));
