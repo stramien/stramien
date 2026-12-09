@@ -147,6 +147,7 @@ export const nl: CompleteLocaleText = {
   filterGreaterThanOrEqual: 'Groter dan of gelijk aan',
   filterInRange: 'Tussen',
   rowNumberHeader: 'Rijnummer',
+  detailColumnHeader: 'Rijdetails',
   findPlaceholder: 'Zoeken…',
   findLabel: 'Zoeken in tabel',
   findPrevious: 'Vorige treffer',

@@ -150,6 +150,7 @@ export const de: CompleteLocaleText = {
   filterGreaterThanOrEqual: 'Größer oder gleich',
   filterInRange: 'Zwischen',
   rowNumberHeader: 'Zeilennummer',
+  detailColumnHeader: 'Zeilendetails',
   findPlaceholder: 'Suchen…',
   findLabel: 'In Tabelle suchen',
   findPrevious: 'Vorheriger Treffer',

@@ -74,3 +74,11 @@ export function capEditorValues(
 
 /** Pause in typing (ms) after which the set filter's search rebuilds its list. */
 export const SET_FILTER_SEARCH_DEBOUNCE_MS = 150;
+
+/** Text for screen readers only (`.st-sr-only`). */
+export function srOnlyText(text: string): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.className = 'st-sr-only';
+  span.textContent = text;
+  return span;
+}

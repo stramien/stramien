@@ -160,9 +160,14 @@ export class BodyLoadingStates<TData> {
       }
     }
     if (!append) {
-      const sr = document.createElement('span');
+      // A row with one cell, as in the overlay: the rowgroup may hold only rows
+      const sr = document.createElement('div');
       sr.className = 'st-sr-only';
-      sr.textContent = this.ctx.t('loading');
+      sr.setAttribute('role', 'row');
+      const cell = document.createElement('div');
+      cell.setAttribute('role', 'gridcell');
+      cell.textContent = this.ctx.t('loading');
+      sr.appendChild(cell);
       deps.bodyCenterInnerEl.appendChild(sr);
       this.skeletonEls.push(sr);
     }
