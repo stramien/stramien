@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+// Bundle probe for @stramien/core (C77). Bundles a SOURCE entry, never dist, with the esbuild that
+// tsup already brings into node_modules (nothing is downloaded), so it needs no build and never
+// skips. For each probe it writes a one-line module in os.tmpdir() that re-exports the probed names
+// from the entry, bundles it with --bundle --minify --format=esm, and reports the minified, gzip and
+// brotli bytes and which marker strings the bundle contains.
+//
+//   node scripts/size-probe.mjs                      every probe in PROBES
+//   node scripts/size-probe.mjs --entry packages/core/src/index.ts --import "{ createGrid }"
+//   node scripts/size-probe.mjs --json               the same numbers as JSON
+//
+// A marker is a string literal that only one optional feature's source file contains. When a
+// feature becomes an opt-in module, its marker must be absent from a bundle that leaves the module
+// out and present in the full one. bundle-probe.test.ts checks the two preconditions that keep this
+// from passing vacuously: each marker occurs in exactly one .ts file under packages/core/src (the one
+// named in MARKERS), and today's createGrid bundle contains it.
+//
+// The numbers are not size-limit's. size-limit (.size-limit.json) bundles dist with rolldown, does
+// not define process.env.NODE_ENV, and reports brotli by default. This probe bundles source with
+// esbuild and defines process.env.NODE_ENV as "production" explicitly (esbuild would also do that by
+// itself for a minified browser build), so validate-options' development checks are dropped. Compare
+// probe numbers with probe numbers, and set size-limit limits from size-limit's own output.
+//
+// Baseline at T01 (esbuild 0.28.2, createGrid from src/index.ts): 459,614 B min, 128,676 B gzip,
+// 107,585 B brotli; size-limit on dist reported 103.08 kB brotli for the same import, over its
+// 96 kB limit. The same probe on earlier source: main at 0.20.0 (C77's measurement) 340.11 kB min,
+// 93.23 kB gzip; tag pre-split 415.99 kB min, 117.18 kB gzip.
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+
+export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const coreSrcDir = join(repoRoot, 'packages', 'core', 'src');
+
+/**
+ * Marker string -> the one source file (relative to packages/core/src, with forward slashes) that
+ * contains it. Only .ts files count: the same class names also occur in styles/st-grid.css, which is
+ * not part of the JS bundle. When a later step moves a feature file, update its path here.
+ */
+export const MARKERS = {
+  'xl/worksheets': 'export/xlsx-writer.ts',
+  'st-fill-handle-cell': 'renderer/fill-handle-view.ts',
+  'st-group-bar-zone': 'renderer/group-bar-view.ts',
+  'st-context-menu': 'renderer/context-menu-view.ts',
+  '--st-gallery-cols': 'renderer/card-layout.ts',
+  'st-find-box': 'renderer/find-view.ts',
+  __st_pivot_count__: 'pipeline/pivot.ts',
+  'st-sparkline': 'columns/column-types.ts',
+};
+
+/**
+ * Markers from the first draft that can never be absent, because code that stays in the core also
+ * contains them. Kept here so nobody adds them back. bundle-probe.test.ts checks that each still
+ * occurs in more than one file; if a later step moves the code out of the core so that one no
+ * longer does (st-group-bar when the group bar's shell element moves into its module), delete the
+ * entry here rather than changing the test.
+ */
+export const REJECTED_MARKERS = {
+  pivot: 'locale-text, column-controller, normalize-state and many other core files contain it',
+  sparkline: "validate-options' BUILT_IN_TYPE_NAMES and infer-columns contain it",
+  'st-group-bar': "DomRenderer's buildShell sets it, and buildShell stays in the core",
+};
+
+/**
+ * The bundles the probe measures by default. `entry` is relative to the repo root; `imports` is the
+ * export list the probe module re-exports from it.
+ */
+export const PROBES = [
+  {
+    name: '@stramien/core: createGrid',
+    entry: 'packages/core/src/index.ts',
+    imports: '{ createGrid }',
+  },
+];
+
+/** The esbuild tsup uses to build the packages, resolved through tsup's own dependencies. */
+export function loadEsbuild() {
+  const requireFromRoot = createRequire(join(repoRoot, 'package.json'));
+  return createRequire(requireFromRoot.resolve('tsup/package.json'))('esbuild');
+}
+
+/** Every .ts file under `dir` (recursive), except tests and declaration files. */
+function sourceFiles(dir) {
+  const files = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...sourceFiles(path));
+    else if (
+      entry.name.endsWith('.ts') &&
+      !entry.name.endsWith('.test.ts') &&
+      !entry.name.endsWith('.d.ts')
+    ) {
+      files.push(path);
+    }
+  }
+  return files;
+}
+
+/**
+ * The .ts files under packages/core/src (relative, forward slashes, sorted) whose text contains
+ * `marker`.
+ */
+export function findMarkerFiles(marker, srcDir = coreSrcDir) {
+  return sourceFiles(srcDir)
+    .filter((file) => readFileSync(file, 'utf8').includes(marker))
+    .map((file) => relative(srcDir, file).split(sep).join('/'))
+    .sort();
+}
+
+/**
+ * Bundles `imports` from `entry` (absolute, or relative to the repo root) and measures the result.
+ * Resolves to `{ esbuildVersion, minBytes, gzipBytes, brotliBytes, markers }`, where `markers` maps
+ * each requested marker to whether the minified bundle contains it.
+ */
+export async function probeBundle({ entry, imports, markers = Object.keys(MARKERS) }) {
+  const esbuild = loadEsbuild();
+  const entryPath = resolve(repoRoot, entry);
+  const workDir = mkdtempSync(join(tmpdir(), 'stramien-size-probe-'));
+  try {
+    const probeFile = join(workDir, 'probe.mjs');
+    // Re-exporting keeps the names alive, the way an app that uses them would
+    const specifier = JSON.stringify(entryPath.split(sep).join('/'));
+    writeFileSync(probeFile, `export ${imports} from ${specifier};\n`);
+    const result = await esbuild.build({
+      entryPoints: [probeFile],
+      bundle: true,
+      minify: true,
+      format: 'esm',
+      platform: 'browser',
+      define: { 'process.env.NODE_ENV': '"production"' },
+      write: false,
+      logLevel: 'silent',
+    });
+    const code = result.outputFiles[0].contents;
+    const text = new TextDecoder().decode(code);
+    return {
+      esbuildVersion: esbuild.version,
+      minBytes: code.byteLength,
+      gzipBytes: gzipSync(code, { level: 9 }).byteLength,
+      brotliBytes: brotliCompressSync(code, {
+        params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
+      }).byteLength,
+      markers: Object.fromEntries(markers.map((marker) => [marker, text.includes(marker)])),
+    };
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+function parseArgs(argv) {
+  const args = { json: false, entry: undefined, imports: undefined };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--json') args.json = true;
+    else if (arg === '--entry') args.entry = argv[++i];
+    else if (arg === '--import') args.imports = argv[++i];
+    else throw new Error(`Unknown argument: ${arg}`);
+  }
+  if (args.imports && !args.entry) throw new Error('--import needs --entry');
+  return args;
+}
+
+const kB = (bytes) => `${(bytes / 1000).toFixed(2)} kB`;
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const probes = args.entry
+    ? [{ name: args.entry, entry: args.entry, imports: args.imports ?? '*' }]
+    : PROBES;
+  const results = [];
+  for (const probe of probes) {
+    const imports = probe.imports === '*' ? '* as probed' : probe.imports;
+    results.push({ ...probe, ...(await probeBundle({ entry: probe.entry, imports })) });
+  }
+  if (args.json) {
+    console.log(JSON.stringify(results, null, 2));
+    return;
+  }
+  for (const result of results) {
+    console.log(`${result.name} (esbuild ${result.esbuildVersion})`);
+    console.log(`  ${result.imports} from ${result.entry}`);
+    console.log(
+      `  min ${kB(result.minBytes)}  gzip ${kB(result.gzipBytes)}  brotli ${kB(result.brotliBytes)}`,
+    );
+    for (const [marker, present] of Object.entries(result.markers)) {
+      console.log(`  ${present ? 'present' : 'absent '}  ${marker}`);
+    }
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
