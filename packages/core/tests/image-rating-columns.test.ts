@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGrid, imageColumn, ratingColumn } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Product = {
   id: number;
@@ -23,10 +24,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Product>(el, {
+  const { el, api } = mountGrid<Product>({
     rowData: products(),
     getRowId: ({ data }) => String(data.id),
     rowHeight: 64,

@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { type ColDef, createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import type { ColDef, GridApi, GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Sale = {
   id: number;
@@ -25,16 +26,8 @@ const COLUMNS: ColDef<Sale>[] = [
   { field: 'units', enableValue: true, allowedAggFuncs: ['sum', 'max'], defaultAggFunc: 'max' },
 ];
 
-const hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts.splice(0)) el.remove();
-});
-
 function setup(options: Partial<GridOptions<Sale>> = {}, columnDefs = COLUMNS) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Sale> = createGrid<Sale>(el, {
+  const { el, api } = mountGrid<Sale>({
     rowData: SALES.map((s) => ({ ...s })),
     getRowId: ({ data }) => String(data.id),
     columnDefs,
