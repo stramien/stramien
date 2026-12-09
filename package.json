@@ -36,6 +36,7 @@
     "check:packages": "node scripts/check-packages.mjs",
     "check:demos": "node scripts/check-demo-copies.mjs",
     "check:docs": "node scripts/check-api-docs.mjs",
+    "check:file-size": "node scripts/check-file-size.mjs",
     "changeset": "changeset",
     "release:version": "changeset version && node scripts/release-versions.mjs sync",
     "release:check": "node scripts/release-versions.mjs check",

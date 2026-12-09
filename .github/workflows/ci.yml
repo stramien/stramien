@@ -56,6 +56,12 @@ jobs:
         if: ${{ matrix.node == 24 }}
         run: pnpm check:docs
 
+      # No file under packages/*/src may pass 800 lines, and the files already longer may not
+      # grow (scripts/file-size-baseline.json)
+      - name: Check source file sizes
+        if: ${{ matrix.node == 24 }}
+        run: pnpm check:file-size
+
       - name: Build libraries
         run: pnpm build
 
