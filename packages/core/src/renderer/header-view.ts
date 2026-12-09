@@ -124,7 +124,7 @@ export class HeaderView<TData> {
   constructor(
     private readonly ctx: Pick<
       RendererContext<TData>,
-      't' | 'announce' | 'signal' | 'trackGesture' | 'isDestroyed' | 'setNavPosition'
+      't' | 'announce' | 'signal' | 'trackGesture' | 'isDestroyed' | 'setNavPosition' | 'ownQuery'
     >,
     private readonly deps: HeaderViewDeps<TData>,
   ) {
@@ -313,7 +313,7 @@ export class HeaderView<TData> {
     // the first header cell
     const stop =
       (this.headerTabStopColId !== null ? this.headerCellFor(this.headerTabStopColId) : null) ??
-      this.deps.headerRootEl.querySelector<HTMLElement>('.st-header-cell');
+      this.ctx.ownQuery<HTMLElement>(this.deps.headerRootEl, '.st-header-cell');
     if (stop) this.deps.setOwnTabStop(stop);
 
     if (focusedControl) this.restoreHeaderFocus(focusedControl.colId, focusedControl.role);
@@ -332,9 +332,13 @@ export class HeaderView<TData> {
     return { colId, role: 'cell' };
   }
 
-  /** This grid's header cell for a column, if the column is displayed. */
+  /**
+   * This grid's header cell for a column, if the column is displayed (never the header cell
+   * of a grid nested in this one, which may have the same column ids).
+   */
   headerCellFor(colId: string): HTMLElement | null {
-    return this.deps.headerRootEl.querySelector<HTMLElement>(
+    return this.ctx.ownQuery<HTMLElement>(
+      this.deps.headerRootEl,
       `.st-header-cell[data-st-col-id="${escapeAttr(colId)}"]`,
     );
   }

@@ -38,7 +38,7 @@ export class ColumnDragController<TData> {
   constructor(
     private readonly ctx: Pick<
       RendererContext<TData>,
-      'rootEl' | 'signal' | 'trackGesture' | 'isDestroyed'
+      'rootEl' | 'signal' | 'trackGesture' | 'isDestroyed' | 'ownQuery'
     >,
     private readonly deps: ColumnDragDeps<TData>,
   ) {}
@@ -170,7 +170,9 @@ export class ColumnDragController<TData> {
     };
 
     const markSource = (on: boolean) => {
-      const el = this.deps.headerRootEl.querySelector<HTMLElement>(
+      // This grid's own header cell, not one of a grid nested in it with the same column id
+      const el = this.ctx.ownQuery<HTMLElement>(
+        this.deps.headerRootEl,
         `.st-header-cell[data-st-col-id="${escapeAttr(colId)}"]`,
       );
       el?.classList.toggle('st-dragging', on);

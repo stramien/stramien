@@ -182,6 +182,122 @@ describe('a grid nested in a detail panel', () => {
   });
 });
 
+// The outer grid's lookups by class or column id stay in its own zones: the nested grid
+// has the same column ids, the same row ids and the same classes
+describe('DOM lookups of a grid with a nested grid', () => {
+  const ownOf = (root: Element, selector: string) =>
+    [...root.querySelectorAll<HTMLElement>(selector)].filter((n) => !n.closest('.st-detail-row'));
+
+  it("syncs only its own tree expand-all chevron, not the nested grid's", () => {
+    const treeRows = (prefix: string) => [
+      { id: '0', name: `${prefix}0`, qty: 1, path: ['0'] },
+      { id: '1', name: `${prefix}1`, qty: 2, path: ['0', '1'] },
+      { id: '2', name: `${prefix}2`, qty: 3, path: ['2'] },
+    ];
+    const tree = {
+      treeData: true,
+      getDataPath: (d: { path: string[] }) => d.path,
+      getRowId: ({ data }: { data: { id: string } }) => data.id,
+      treeColumnId: 'name',
+      treeExpandAllControl: 'header',
+    };
+    const { el, outer, innerRoot } = setup(
+      { ...tree, rowData: treeRows('o') },
+      { ...tree, rowData: treeRows('in') },
+    );
+    const innerBtn = () => innerRoot().querySelector<HTMLButtonElement>('.st-tree-expand-all-btn')!;
+    const [outerBtn] = ownOf(el, '.st-tree-expand-all-btn');
+    expect(innerBtn()).toBeTruthy();
+    expect(outerBtn).toBeTruthy();
+    expect(innerBtn().getAttribute('aria-expanded')).toBe('false');
+    outer.expandAllTreeNodes();
+    expect(ownOf(el, '.st-tree-expand-all-btn')[0]?.getAttribute('aria-expanded')).toBe('true');
+    expect(innerBtn().getAttribute('aria-expanded')).toBe('false');
+    expect(innerBtn().getAttribute('aria-label')).toBe('Expand all');
+  });
+
+  it("sizes only its own detail spacers, not the nested grid's for the same row id", () => {
+    const { el, outer, inner, innerRoot } = setup(
+      { detailRowHeight: 150 },
+      {
+        masterDetail: true,
+        detailRowHeight: 70,
+        detailCellRenderer: () => 'inner details',
+      },
+    );
+    inner().setRowExpanded('0', true);
+    const innerSpacers = () =>
+      [...innerRoot().querySelectorAll<HTMLElement>('.st-detail-spacer[data-st-detail-for="0"]')]
+        .filter((sp) => sp.closest('.st-grid') === innerRoot())
+        .map((sp) => sp.style.height);
+    expect(innerSpacers().length).toBeGreaterThan(0);
+    expect(new Set(innerSpacers())).toEqual(new Set(['70px']));
+    // The outer grid lays out its rows and panels again
+    outer.setRowExpanded('1', true);
+    outer.setColumnWidth('name', 260);
+    expect(new Set(innerSpacers())).toEqual(new Set(['70px']));
+    const outerSpacers = ownOf(el, '.st-detail-spacer[data-st-detail-for="0"]');
+    expect(outerSpacers.length).toBeGreaterThan(0);
+    expect(new Set(outerSpacers.map((sp) => sp.style.height))).toEqual(new Set(['150px']));
+  });
+
+  it('marks find matches only in its own cells', () => {
+    const { el, outer, innerRoot } = setup({}, { findSearchValue: 'in1' });
+    const innerMarks = () => innerRoot().querySelectorAll('.st-find-match').length;
+    expect(innerMarks()).toBe(1);
+    // The outer find text is in the nested grid's cells, not in the outer data
+    outer.updateOptions({ findSearchValue: 'in' });
+    expect(ownOf(el, '.st-find-match')).toHaveLength(0);
+    expect(innerMarks()).toBe(1);
+    outer.updateOptions({ findSearchValue: 'o2' });
+    expect(ownOf(el, '.st-find-match')).toHaveLength(1);
+    expect(innerMarks()).toBe(1);
+  });
+
+  it("clears only its own fill preview when its fill drag ends, not the nested grid's", () => {
+    const fill = { cellSelection: { handle: { mode: 'fill' } } };
+    const { el, outer, innerCell } = setup(fill, fill);
+    // As a fill drag in progress in the nested grid leaves them
+    innerCell(1, 0).classList.add('st-fill-preview');
+    innerCell(2, 0).classList.add('st-fill-clear');
+    const outerCell = (row: number) =>
+      el.querySelector<HTMLElement>(
+        `.st-row[data-st-row-id="${row}"] .st-cell[data-st-col-id="name"]`,
+      )!;
+    mouse('mousedown', outerCell(1));
+    mouse('mouseup', outerCell(1));
+    const [handle] = ownOf(el, '.st-fill-handle');
+    expect(handle).toBeTruthy();
+    handle!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    outerCell(2).dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+    expect(ownOf(el, '.st-fill-preview')).toHaveLength(1);
+    outerCell(2).dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    expect(outer.getRowNode('2')?.data?.name).toBe('o1');
+    expect(ownOf(el, '.st-fill-preview, .st-fill-clear')).toHaveLength(0);
+    expect(innerCell(1, 0).classList.contains('st-fill-preview')).toBe(true);
+    expect(innerCell(2, 0).classList.contains('st-fill-clear')).toBe(true);
+  });
+
+  it('finds its own header cell by column id, not the nested grid header cell', () => {
+    const { el, innerRoot } = setup({
+      columnDefs: [{ field: 'name', width: 200, sortable: true }],
+    });
+    const outerHeader = () => ownOf(el, '.st-header-cell[data-st-col-id="name"]')[0]!;
+    const innerHeader = innerRoot().querySelector<HTMLElement>(
+      '.st-header-cell[data-st-col-id="name"]',
+    )!;
+    expect(innerHeader).toBeTruthy();
+    outerHeader().focus();
+    // Sorting renders the header again; focus goes back to the outer grid's header cell
+    key(outerHeader(), 'Enter');
+    expect(outerHeader().getAttribute('aria-sort')).toBe('ascending');
+    expect(innerHeader.getAttribute('aria-sort')).not.toBe('ascending');
+    expect(document.activeElement).toBe(outerHeader());
+    expect(outerHeader().getAttribute('tabindex')).toBe('0');
+    expect(innerRoot().contains(document.activeElement)).toBe(false);
+  });
+});
+
 describe('a plain detail panel', () => {
   it('keeps the tab stop of its own content when the grid moves focus', () => {
     const el = document.createElement('div');

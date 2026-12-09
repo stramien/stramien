@@ -69,7 +69,10 @@ export class FillHandleView<TData> {
   } | null = null;
 
   constructor(
-    private readonly ctx: Pick<RendererContext<TData>, 'rootEl' | 't' | 'signal' | 'ownQuery'>,
+    private readonly ctx: Pick<
+      RendererContext<TData>,
+      'rootEl' | 't' | 'signal' | 'ownQuery' | 'ownsCell'
+    >,
     private readonly deps: FillHandleDeps<TData>,
   ) {}
 
@@ -177,8 +180,9 @@ export class FillHandleView<TData> {
     drag.cleanup();
     this.fillDrag = null;
     this.ctx.rootEl.classList.remove('st-fill-dragging');
+    // This grid's own cells: a grid nested in a detail panel keeps its own fill preview
     for (const cell of this.ctx.rootEl.querySelectorAll('.st-fill-preview, .st-fill-clear')) {
-      cell.classList.remove('st-fill-preview', 'st-fill-clear');
+      if (this.ctx.ownsCell(cell)) cell.classList.remove('st-fill-preview', 'st-fill-clear');
     }
     this.sync(this.deps.getCellRangeBounds());
   }

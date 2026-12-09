@@ -183,12 +183,15 @@ export class TreeRowDecorator<TData> {
     return btn;
   }
 
-  /** Updates the header expand/collapse-all chevron in place (it keeps focus). */
+  /**
+   * Updates the header expand/collapse-all chevron in place (it keeps focus). Only this
+   * grid's own chevron: never the one of a grid nested in it.
+   */
   syncExpandAllHeader(): void {
     for (const btn of this.deps.headerRootEl.querySelectorAll<HTMLButtonElement>(
       '.st-tree-expand-all-btn',
     )) {
-      this.syncExpandAllButton(btn);
+      if (this.ctx.ownsCell(btn)) this.syncExpandAllButton(btn);
     }
   }
 

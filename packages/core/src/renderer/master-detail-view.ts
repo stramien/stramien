@@ -299,11 +299,12 @@ export class MasterDetailView<TData> implements DetailHeightContributor {
         ? [entry.leftSpacerEl, entry.centerSpacerEl, entry.rightSpacerEl].filter(
             (sp): sp is HTMLDivElement => sp !== null,
           )
-        : Array.from(
+        : // This grid's own spacers: a grid nested in a panel has its own, maybe for the same id
+          Array.from(
             this.deps.bodyViewportEl.querySelectorAll<HTMLElement>(
               `.st-detail-spacer[data-st-detail-for="${escapeAttr(rowId)}"]`,
             ),
-          );
+          ).filter((sp) => this.ctx.ownsCell(sp));
       for (const sp of spacers) {
         if (sp.style.height !== `${measured}px`) {
           sp.style.height = `${measured}px`;
@@ -323,7 +324,8 @@ export class MasterDetailView<TData> implements DetailHeightContributor {
         entry?.leftSpacerEl ??
         entry?.centerSpacerEl ??
         entry?.rightSpacerEl ??
-        this.deps.bodyViewportEl.querySelector<HTMLElement>(
+        this.ctx.ownQuery<HTMLElement>(
+          this.deps.bodyViewportEl,
           `.st-detail-spacer[data-st-detail-for="${escapeAttr(rowId)}"]`,
         );
       if (refSpacer) {
