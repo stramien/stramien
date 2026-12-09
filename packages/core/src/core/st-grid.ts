@@ -20,7 +20,6 @@ import type {
   GridThemeMode,
   PartialGridState,
   PinnedDirection,
-  PinnedSummaryConfig,
   RefreshCellsParams,
   ResolvedColDef,
   RowDataTransaction,
@@ -39,18 +38,7 @@ import { fillSeries } from '../editing/fill-series.js';
 import { sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
-import { aggregate, averageForFormatter, isNumericCell } from '../pipeline/aggregate.js';
-import {
-  filterRowNodes,
-  getCellSetKey,
-  getFormattedCellValue,
-  getRawCellValue,
-  matchesColumnFilter,
-  normalizeFilterModel,
-  parseLocalDate,
-  resolveColumnFilterType,
-  sameCellValue,
-} from '../pipeline/filter-engine.js';
+import { getRawCellValue, normalizeFilterModel, sameCellValue } from '../pipeline/filter-engine.js';
 import type { PivotBuild } from '../pipeline/pivot.js';
 import { RowModel } from '../pipeline/row-model.js';
 import {
@@ -74,12 +62,21 @@ import {
   ClipboardController,
   type ClipboardHost,
 } from './clipboard-controller.js';
+import {
+  computeColumnInsights,
+  computeFacetValues,
+  type FacetRows,
+  type FacetValue,
+  type FilterPanelColumn,
+  filterPanelColumns,
+} from './column-facets.js';
 import { EditController, type EditHost } from './edit-controller.js';
 import { exportExcel, getDataAsExcel } from './excel-export.js';
 import { ExportController, type ExportHost } from './export-controller.js';
 import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
+import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
@@ -1281,293 +1278,62 @@ export class StramienGridCore<TData = Record<string, unknown>> {
   }
 
   private buildPinnedTopRenderRows(): PinnedRenderRow<TData>[] {
-    return this.pinnedTopRows.map((data, idx) => ({
-      id: `__st_pinned_top_${idx}`,
-      data,
-    }));
+    return buildPinnedTopRenderRows(this.pinnedTopRows);
   }
 
   private buildPinnedBottomRenderRows(): PinnedRenderRow<TData>[] {
-    const out: PinnedRenderRow<TData>[] = this.pinnedBottomRows.map((data, idx) => ({
-      id: `__st_pinned_bottom_${idx}`,
-      data,
-    }));
-
-    const summaryCfg = this.normalizePinnedSummary(this.options.pinnedBottomSummary);
-    if (summaryCfg) {
-      out.push(this.computeAutoSummaryRow(summaryCfg));
-    }
-    return out;
-  }
-
-  private normalizePinnedSummary(
-    input?: boolean | PinnedSummaryConfig,
-  ): Required<PinnedSummaryConfig> | null {
-    if (!input) return null;
-    if (input === true) {
-      return { enabled: true, label: this.t('summaryLabel'), labelColId: '', scope: 'filtered' };
-    }
-    if (input.enabled === false) return null;
-    return {
-      enabled: true,
-      label: input.label ?? this.t('summaryLabel'),
-      labelColId: input.labelColId ?? '',
-      scope: input.scope ?? 'filtered',
-    };
-  }
-
-  private computeAutoSummaryRow(cfg: Required<PinnedSummaryConfig>): PinnedRenderRow<TData> {
-    const nodes =
-      cfg.scope === 'all'
-        ? this.rowModel.getAllNodes()
-        : cfg.scope === 'displayed'
-          ? this.rowModel.getDisplayedNodes().filter((n) => !n.isGroupRow)
-          : this.rowModel.getRealFilteredNodes();
-
-    const cols = this.columnController.getDataColumns();
-    const visibleCols = this.columnController
-      .getDisplayedColumnsFlat()
-      .filter((c) => !isUtilityColumn(c));
-    const labelColId = cfg.labelColId || visibleCols[0]?.colId || '';
-    const formattedCells: Record<string, string> = {};
-
-    if (labelColId) {
-      formattedCells[labelColId] = cfg.label;
-    }
-
-    const dummyNode: RowNode<TData> = {
-      id: '__st_auto_summary__',
-      data: {} as TData,
-      sourceIndex: -1,
-      rowIndex: -1,
-      selected: false,
-    };
-
-    for (const col of cols) {
-      if (!col.aggFunc) continue;
-      const aggValue = aggregate(col, nodes, this.api);
-
-      if (col.summaryFormatter) {
-        formattedCells[col.colId] = col.summaryFormatter({
-          value: aggValue,
-          colDef: col,
-          api: this.api,
-        });
-      } else if (col.aggFunc === 'count') {
-        formattedCells[col.colId] = String(aggValue ?? 0);
-      } else if (col.aggFunc === 'avg' && typeof aggValue === 'number') {
-        // At most two decimals (0.33, not 0.333333…), unless the formatter fixes its own
-        formattedCells[col.colId] = getFormattedCellValue(
-          dummyNode,
-          col,
-          averageForFormatter(col, aggValue),
-          this.api,
-        );
-      } else {
-        formattedCells[col.colId] = getFormattedCellValue(dummyNode, col, aggValue, this.api);
-      }
-    }
-
-    return {
-      id: '__st_auto_summary__',
-      formattedCells,
-    };
+    return buildPinnedBottomRenderRows(this.pinnedBottomRows, this.options.pinnedBottomSummary, {
+      rowModel: this.rowModel,
+      columns: this.columnController,
+      api: this.api,
+      t: this.t,
+    });
   }
 
   /** `filterPanel`: the columns with a section, and the kind of control each gets. */
-  private filterPanelColumns(): Array<{
-    col: ResolvedColDef<TData, unknown>;
-    kind: 'set' | 'number' | 'date' | 'text';
-  }> {
-    const f = this.options.filterPanel;
-    const listed = typeof f === 'object' && f.columns ? f.columns : null;
-    const all = this.columnController.getAllColumns();
-    const pick = listed
-      ? listed
-          .map((id) => all.find((c) => c.colId === id))
-          .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c))
-      : all;
-    const out: Array<{
-      col: ResolvedColDef<TData, unknown>;
-      kind: 'set' | 'number' | 'date' | 'text';
-    }> = [];
-    for (const col of pick) {
-      if (isUtilityColumn(col)) continue;
-      const type = resolveColumnFilterType(col);
-      if (!type) continue;
-      if (type === 'text' && !listed) continue;
-      out.push({
-        col,
-        kind: type === 'set' || type === 'number' || type === 'date' ? type : 'text',
-      });
-    }
-    return out;
+  private filterPanelColumns(): FilterPanelColumn<TData>[] {
+    return filterPanelColumns(this.options.filterPanel, this.columnController.getAllColumns());
   }
 
-  /**
-   * `filterPanel` checkboxes: each value of these columns with the number of rows that pass
-   * the search and every other column's filter (a column's own filter doesn't narrow its own
-   * counts). One pass over the rows: a row failing no filter counts for every column, a row
-   * failing only one column's filter counts for that column. Server-side rows give the
-   * known values without counts.
-   */
-  private computeFacetValues(
-    colIds: string[],
-  ): Record<string, Array<{ key: string; count: number | null }>> {
-    const cols = colIds
-      .map((id) => this.columnController.getAllColumns().find((c) => c.colId === id))
-      .filter((c): c is ResolvedColDef<TData, unknown> => Boolean(c));
-    const out: Record<string, Array<{ key: string; count: number | null }>> = {};
-    if (this.rowModel.getMode() !== 'clientSide') {
-      for (const col of cols) {
-        out[col.colId] = this.renderer
-          ? this.rowModel
-              .getDistinctValues(col, this.api, false)
-              .map((key) => ({ key, count: null }))
-          : [];
-      }
-      return out;
-    }
-    const allCols = this.columnController.getAllColumns();
-    const external = this.getExternalFilter();
-    const nodes = this.rowModel
-      .getAllNodes()
-      .filter((n) => !n.isGroupRow && (!external || external(n)));
-    const searched = this.quickFilterText.trim()
-      ? filterRowNodes(
-          nodes,
-          allCols,
-          {},
-          this.quickFilterText,
-          this.api,
-          this.options.searchSyntax !== false,
-          null,
-          this.options.locale,
-          this.rowModel.quickFilterCache,
-        )
-      : nodes;
-    const active = Object.entries(this.filterModel)
-      .map(([colId, model]) => ({ colId, col: allCols.find((c) => c.colId === colId), model }))
-      .filter(
-        (
-          e,
-        ): e is { colId: string; col: ResolvedColDef<TData, unknown>; model: ColumnFilterModel } =>
-          Boolean(e.col && e.model),
-      );
-    const counts = new Map<string, Map<string, number>>(cols.map((c) => [c.colId, new Map()]));
-    const keyOf = (node: RowNode<TData>, col: ResolvedColDef<TData, unknown>) =>
-      getCellSetKey(node, col, getRawCellValue(node, col, this.api), this.api);
-    for (const node of searched) {
-      let failedCol: string | null = null;
-      let failures = 0;
-      for (const { colId, col, model } of active) {
-        if (!matchesColumnFilter(node, col, model, this.api)) {
-          failures++;
-          failedCol = colId;
-          if (failures > 1) break;
-        }
-      }
-      if (failures > 1) continue;
-      for (const col of cols) {
-        if (failures === 1 && failedCol !== col.colId) continue;
-        const key = keyOf(node, col);
-        const m = counts.get(col.colId)!;
-        m.set(key, (m.get(key) ?? 0) + 1);
-      }
-    }
-    for (const col of cols) {
-      const m = counts.get(col.colId)!;
-      // Values the set filter offers (filterValues) show too, with 0 when no row has them
-      const fv = col.filterValues;
-      const offered = Array.isArray(fv)
-        ? fv
-        : typeof fv === 'function'
-          ? fv({ values: [...m.keys()], colDef: col, api: this.api })
-          : [];
-      for (const v of offered) if (!m.has(v)) m.set(v, 0);
-      out[col.colId] = [...m.entries()].map(([key, count]) => ({ key, count }));
-    }
-    return out;
+  /** `filterPanel` checkboxes with their counts (see `computeFacetValues` in column-facets). */
+  private computeFacetValues(colIds: string[]): Record<string, FacetValue[]> {
+    const rows: FacetRows<TData> =
+      this.rowModel.getMode() !== 'clientSide'
+        ? {
+            clientSide: false,
+            distinctValues: this.renderer
+              ? (col) => this.rowModel.getDistinctValues(col, this.api, false)
+              : null,
+          }
+        : {
+            clientSide: true,
+            nodes: this.rowModel.getAllNodes(),
+            externalFilter: this.getExternalFilter(),
+          };
+    return computeFacetValues(
+      colIds,
+      this.columnController.getAllColumns(),
+      rows,
+      this.filterModel,
+      {
+        text: this.quickFilterText,
+        searchSyntax: this.options.searchSyntax !== false,
+        locale: this.options.locale,
+        cache: this.rowModel.quickFilterCache,
+      },
+      this.api,
+    );
   }
 
   /** `api.getColumnInsights` and the column menu's summary. */
   private computeColumnInsights(colId: string): ColumnInsights | null {
-    if (this.rowModel.getMode() !== 'clientSide') return null;
-    const col = this.columnController.getAllColumns().find((c) => c.colId === colId);
-    if (!col || isUtilityColumn(col)) return null;
-    const nodes = this.rowModel.getRealFilteredNodes().filter((n) => !n.isGroupRow);
-    const distinct = new Set<string>();
-    let empty = 0;
-    let numCount = 0;
-    let sum = 0;
-    let min: { key: number; raw: unknown } | null = null;
-    let max: { key: number; raw: unknown } | null = null;
-    const isDate = col.dataType === 'date';
-    const toKey = (raw: unknown): number | null => {
-      if (isDate) {
-        if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw.getTime();
-        if (typeof raw === 'number') return raw;
-        if (typeof raw === 'string') {
-          const d = parseLocalDate(raw) ?? new Date(raw);
-          return Number.isNaN(d.getTime()) ? null : d.getTime();
-        }
-        return null;
-      }
-      return isNumericCell(raw, col) ? Number(raw) : null;
-    };
-    for (const node of nodes) {
-      const raw = getRawCellValue(node, col, this.api);
-      if (raw === null || raw === undefined || raw === '' || (Array.isArray(raw) && !raw.length)) {
-        empty++;
-        continue;
-      }
-      distinct.add(
-        raw instanceof Date
-          ? String(raw.getTime())
-          : typeof raw === 'object'
-            ? JSON.stringify(raw)
-            : String(raw),
-      );
-      const key = toKey(raw);
-      if (key === null) continue;
-      numCount++;
-      sum += key;
-      if (!min || key < min.key) min = { key, raw };
-      if (!max || key > max.key) max = { key, raw };
-    }
-    const filtered = this.hasActiveFilter();
-    const out: ColumnInsights = {
-      rowCount: nodes.length,
-      emptyCount: empty,
-      distinctCount: distinct.size,
-      filtered,
-    };
-    // Numbers and dates only when (nearly) all values are: a text column with one number
-    // in it is not a number column
-    const nonEmpty = nodes.length - empty;
-    if (min && max && numCount >= Math.max(1, nonEmpty * 0.9)) {
-      const dummyNode: RowNode<TData> = {
-        id: '__st_insights__',
-        data: {} as TData,
-        sourceIndex: -1,
-        rowIndex: -1,
-        selected: false,
-      };
-      const format = (raw: unknown) => {
-        try {
-          return getFormattedCellValue(dummyNode, col, raw, this.api);
-        } catch {
-          return String(raw);
-        }
-      };
-      out.min = format(min.raw);
-      out.max = format(max.raw);
-      if (!isDate) {
-        const avg = sum / numCount;
-        out.avg = format(averageForFormatter(col, avg));
-      }
-    }
-    return out;
+    return computeColumnInsights(
+      colId,
+      this.columnController.getAllColumns(),
+      this.rowModel.getMode() === 'clientSide' ? this.rowModel.getRealFilteredNodes() : null,
+      () => this.hasActiveFilter(),
+      this.api,
+    );
   }
 
   /**
