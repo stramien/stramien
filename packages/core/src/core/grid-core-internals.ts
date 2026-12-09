@@ -66,7 +66,7 @@ export interface GridCoreInternals<TData> {
   /** The `source` of the sort, filter and column events fired now (see withSource). */
   readonly changeSource: GridEventSource;
   /** Master rows whose detail panel is open. */
-  readonly expandedRowIds: ReadonlySet<string>;
+  readonly expandedRowIds: Set<string>;
   /** Set when `destroy()` starts. */
   readonly destroyed: boolean;
   /**
@@ -113,6 +113,13 @@ export interface GridCoreInternals<TData> {
   /** Pivot mode in effect: `pivotMode` on, client-side rows, no tree data. */
   isPivotActive(): boolean;
   applyAppearance(): void;
+  /** Whether a column filter, the quick filter or the external filter is in effect. */
+  hasActiveFilter(): boolean;
+  /**
+   * Tree data / row grouping, after the expansion state changed: flattens the tree the last
+   * recompute built again, or falls back to `recomputeDataOnly`.
+   */
+  recomputeExpansion(): void;
   /** Recomputes the rows and renders everything again. */
   recomputeAndRender(keepRows?: boolean): void;
   /** Recomputes the rows for a data change and patches the rendered cells. */

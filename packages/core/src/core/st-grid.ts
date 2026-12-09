@@ -39,6 +39,7 @@ import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { type ColumnsApiKey, columnsApi } from './api/columns-api.js';
 import { type EditingApiKey, editingApi } from './api/editing-api.js';
+import { type ExpansionApiKey, expansionApi } from './api/expansion-api.js';
 import { type ExportApiKey, exportApi } from './api/export-api.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
@@ -692,7 +693,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     };
   }
 
-  private hasActiveFilter(): boolean {
+  /** @internal */
+  hasActiveFilter(): boolean {
     return (
       Object.keys(this.filterModel).length > 0 ||
       this.quickFilterText.trim().length > 0 ||
@@ -1128,8 +1130,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * such tree, it was built with another filter state (an external filter switched on or off
    * without `onFilterChanged`) or another tree column (a column moved or hidden), or a
    * restored page still waits for its rows.
+   * @internal
    */
-  private recomputeExpansion(): void {
+  recomputeExpansion(): void {
     if (this.destroyed) return;
     const config = this.hierarchy.buildTreeConfig();
     if (
@@ -1348,88 +1351,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       | StateApiKey
       | ExportApiKey
       | ServerSideApiKey
+      | ExpansionApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      setRowExpanded: (rowId: string, expanded: boolean) => {
-        const node = this.rowModel.getNodeById(rowId);
-        if (!node) return;
-        const already = this.expandedRowIds.has(rowId);
-        if (already === expanded) return;
-        if (expanded) {
-          if (!this.isMasterRow(node)) return;
-          this.expandedRowIds.add(rowId);
-        } else {
-          this.expandedRowIds.delete(rowId);
-        }
-        this.renderer.renderBody(undefined, 'expand');
-        const payload = { api: this.api, node, data: node.data, expanded };
-        this.emit('rowDetailToggled', payload);
-      },
-
-      toggleRowExpanded: (rowId: string) => {
-        this.api.setRowExpanded(rowId, !this.expandedRowIds.has(rowId));
-      },
-
-      expandAllRows: () => {
-        let changed = false;
-        for (const node of this.rowModel.getDisplayedNodes()) {
-          if (!this.isMasterRow(node)) continue;
-          if (!this.expandedRowIds.has(node.id)) {
-            this.expandedRowIds.add(node.id);
-            changed = true;
-          }
-        }
-        if (changed) this.renderer.renderBody(undefined, 'expand');
-      },
-
-      collapseAllRows: () => {
-        if (this.expandedRowIds.size === 0) return;
-        this.expandedRowIds.clear();
-        this.renderer.renderBody(undefined, 'expand');
-      },
-
-      getExpandedRowIds: () => [...this.expandedRowIds],
-
-      setTreeNodeExpanded: (rowId: string, expanded: boolean) => {
-        if (!this.hierarchy.isHierarchyActive()) return;
-        const node = this.rowModel.getNodeById(rowId);
-        if (!node?.hasChildren) return;
-        if (Boolean(node.expanded) === expanded) return;
-        this.hierarchy.setNodeExpanded(rowId, expanded, this.hasActiveFilter());
-        this.recomputeExpansion();
-        const updated = this.rowModel.getNodeById(rowId) ?? node;
-        const label = this.hierarchy.groupRowLabel(updated) || updated.id;
-        this.renderer.announce(this.t(expanded ? 'nodeExpanded' : 'nodeCollapsed', { label }));
-        const payload = { api: this.api, node: updated, data: updated.data, expanded };
-        this.emit('treeNodeToggled', payload);
-        this.hierarchy.emitTreeExpansionChanged('node', expanded, updated);
-      },
-
-      toggleTreeNodeExpanded: (rowId: string) => {
-        if (!this.hierarchy.isHierarchyActive()) return;
-        const node = this.rowModel.getNodeById(rowId);
-        if (!node?.hasChildren) return;
-        this.api.setTreeNodeExpanded(rowId, !node.expanded);
-      },
-
-      expandAllTreeNodes: () => {
-        if (!this.hierarchy.isHierarchyActive()) return;
-        this.hierarchy.expandAll();
-        this.recomputeExpansion();
-        this.renderer.announce(this.t('expandedAll'));
-        this.hierarchy.emitTreeExpansionChanged('expandAll', true);
-      },
-
-      collapseAllTreeNodes: () => {
-        if (!this.hierarchy.isHierarchyActive()) return;
-        this.hierarchy.collapseAll(this.hasActiveFilter());
-        this.recomputeExpansion();
-        this.renderer.announce(this.t('collapsedAll'));
-        this.hierarchy.emitTreeExpansionChanged('collapseAll', false);
-      },
-
-      getExpandedTreeNodeIds: () => this.rowModel.getExpandedTreeNodeIds(),
 
       setRowGroupColumns: (colIds: string[]) => {
         if (!this.columnController.setRowGroupColumns(colIds)) return;
@@ -1591,6 +1515,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...stateApi(this),
       ...exportApi(this),
       ...serverSideApi(this),
+      ...expansionApi(this),
       ...rest,
     });
   }
