@@ -41,6 +41,7 @@ import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnDragController } from './column-drag.js';
 import { ColumnWindowController } from './column-window.js';
 import { ExportControls, ExportStatus } from './export-controls.js';
+import { observeGridSize } from './grid-size-observer.js';
 import { type HeaderFilterSlot, HeaderView, setHeaderCellWidth } from './header-view.js';
 import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
@@ -904,7 +905,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Body Viewport (3 zones)
     this.bodyViewportEl = document.createElement('div');
     this.bodyViewportEl.className = 'st-body-viewport';
-    this.bodyViewportEl.setAttribute('role', 'rowgroup');
     // The modules' context menu (the context menu module) listens here, in this place of the
     // listener order: the module is set up after the shell, so this listener runs its hooks
     this.bodyViewportEl.addEventListener('contextmenu', (e) => {
@@ -916,9 +916,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyCenterEl = document.createElement('div');
     this.bodyCenterEl.className = 'st-body-center';
     // Not a tab stop: it scrolls sideways, and when the body's tab stop sits in a pinned zone
-    // it holds none, so Chrome (and Firefox) would otherwise make the scroller itself an
-    // extra, unnamed stop after the body cell whose arrow keys scroll it natively
+    // it holds none, so Chrome and Firefox would make it an extra, unnamed stop. Focusable, it
+    // needs a role between the grid and its rows (ARIA): it is the rowgroup, not the viewport
     this.bodyCenterEl.tabIndex = -1;
+    this.bodyCenterEl.setAttribute('role', 'rowgroup');
     // That makes it focusable by a click, though: one beside the rows of a centre zone that
     // does not fill the width lets focus go, as it did before, instead of keeping it on the
     // scroller (where the arrow keys would scroll it)
@@ -1023,45 +1024,34 @@ export class DomRenderer<TData = Record<string, unknown>> {
 
     this.host.appendChild(this.rootEl);
 
-    if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver((entries) => {
-        // A size change can come with a different scroll container layout
-        this.viewport.invalidatePageLayout();
-        for (const entry of entries) {
-          if (entry.target === this.headerStackEl) {
-            this.viewport.syncStickyInset();
-            // Lets focused cells scroll clear of a sticky header (scroll-margin-top)
-            this.rootEl.style.setProperty(
-              '--st-header-stack-height',
-              `${Math.ceil(this.headerStackEl.getBoundingClientRect().height)}px`,
-            );
-            continue;
-          }
-          if (entry.target === this.bodyViewportEl) {
-            this.viewport.handleBodyViewportResize(Math.floor(entry.contentRect.height));
-            continue;
-          }
-          const width = Math.floor(entry.contentRect.width);
-          if (width > 0) {
-            this.rootEl.classList.toggle('st-narrow', width <= NARROW_GRID_WIDTH);
-            // Sidebar or drawer, by the grid's width
-            this.mainArea?.sync();
-            if (this.layout.sync(width)) {
-              // Column widths (fitColumns, flex) still follow the new width
-              this.callbacks.onViewportResize(width);
-              this.renderAll();
-              this.columnWindow.updateHorizontalScrollbar();
-              continue;
-            }
-            this.callbacks.onViewportResize(width);
-            this.columnWindow.updateHorizontalScrollbar();
-          }
-        }
-      });
-      this.resizeObserver.observe(this.surfaceEl);
-      this.resizeObserver.observe(this.bodyViewportEl);
-      this.resizeObserver.observe(this.headerStackEl);
-    }
+    this.resizeObserver = observeGridSize({
+      surfaceEl: this.surfaceEl,
+      bodyViewportEl: this.bodyViewportEl,
+      bodyCenterEl: this.bodyCenterEl,
+      headerStackEl: this.headerStackEl,
+      // A size change can come with a different scroll container layout
+      onAnyResize: () => this.viewport.invalidatePageLayout(),
+      onHeaderResize: () => {
+        this.viewport.syncStickyInset();
+        // Lets focused cells scroll clear of a sticky header (scroll-margin-top)
+        this.rootEl.style.setProperty(
+          '--st-header-stack-height',
+          `${Math.ceil(this.headerStackEl.getBoundingClientRect().height)}px`,
+        );
+      },
+      onBodyHeight: (height) => this.viewport.handleBodyViewportResize(height),
+      onColumnRoom: () => this.callbacks.onViewportResize(this.getViewportWidth()),
+      onGridWidth: (width) => {
+        this.rootEl.classList.toggle('st-narrow', width <= NARROW_GRID_WIDTH);
+        // Sidebar or drawer, by the grid's width
+        this.mainArea?.sync();
+        const layoutChanged = this.layout.sync(width);
+        // Column widths (fitColumns, flex) still follow the new width
+        this.callbacks.onViewportResize(width);
+        if (layoutChanged) this.renderAll();
+        this.columnWindow.updateHorizontalScrollbar();
+      },
+    });
   }
 
   applyAppearance(options: {

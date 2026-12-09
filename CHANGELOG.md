@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - A grid in a flex row or a `1fr` grid track (`min-width: auto`) now gets narrower when the window does, and its `flex` columns shrink with it. Before, the columns' width held the container open, so the grid scrolled sideways after the window narrowed. A master-detail grid there also no longer starts 41px too wide (the toggle column plus a border).
+- Columns fit again when the room for them changes while the grid keeps its width, for example when the zones lay out after the first fit on a page load. A master-detail grid mounted during the first page load stayed 41px too wide until the window was resized.
+- The grid's ARIA structure passes axe's `aria-required-children` check again (broken in 0.21.0, critical). The body's sideways scroller, focusable since 0.21.0, is now the rowgroup instead of an element without a role between the grid and its rows. The message of an empty grid (no rows, no matches, loading, an error) is a row with one gridcell, so its Clear filters and Retry buttons sit in a cell.
 - `GridModule` without a row type fits grids of every row type, as the built-in modules do, so `const modules: GridModule[] = [findModule]` can be shared by typed grids. Before, it meant `GridModule<unknown>`, which no typed grid accepted.
 
 ### Documentation

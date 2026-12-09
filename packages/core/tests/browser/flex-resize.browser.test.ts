@@ -3,6 +3,7 @@
  * when the grid narrows as they grow when it widens, also when the grid's host is a flex item
  * or a 1fr grid track (min-width: auto). There the columns' width used to hold the host open:
  * the grid could not get narrower, and a master-detail grid overflowed by its toggle column.
+ * They also fit again when the room for them changes while the grid's width does not.
  */
 import '../../src/styles/st-grid.css';
 import { describe, expect, it } from 'vitest';
@@ -126,4 +127,22 @@ describe('flex columns follow the width both ways', () => {
       }
     });
   }
+
+  it('fits again when the room for the columns changes while the grid keeps its width', async () => {
+    // On a first page load the zones can lay out after the grid's first fit (a stylesheet
+    // that arrives later): here the left zone, with the master-detail toggle, shows late
+    const late = document.createElement('style');
+    late.textContent = '.st-body-left { display: none; }';
+    document.head.appendChild(late);
+    try {
+      const host = makeHost(1024);
+      const { el } = mountGrid<Row>({ rowData, columnDefs, ...masterDetail }, host);
+      await expect.poll(() => titleWidth(el)).toBeGreaterThan(0);
+      await new Promise((r) => setTimeout(r, 100));
+      late.remove();
+      await expect.poll(() => overflow(el)).toBe(0);
+    } finally {
+      late.remove();
+    }
+  });
 });

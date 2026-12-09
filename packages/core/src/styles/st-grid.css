@@ -2140,23 +2140,23 @@
   }
 
   /* ================= Overlays ================= */
-  .st-overlay {
-    position: absolute;
-    inset: 0;
+  .st-overlay,
+  .st-overlay-cell {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 8px;
+  }
+
+  .st-overlay {
+    position: absolute;
+    inset: 0;
     padding: 24px;
     background-color: color-mix(in srgb, var(--st-bg) 88%, transparent);
     color: var(--st-text-secondary);
     text-align: center;
     z-index: 5;
-  }
-
-  .st-overlay[hidden] {
-    display: none;
   }
 
   /* ================= Popovers (Filter & Column Menu) ================= */

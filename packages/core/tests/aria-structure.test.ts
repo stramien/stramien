@@ -313,3 +313,40 @@ describe('aria-selected and aria-multiselectable (C153)', () => {
     api.destroy();
   });
 });
+
+describe('what the grid owns between itself and its rows', () => {
+  /**
+   * Elements with neither a role nor a tabindex are left out of the accessibility tree, and
+   * their children count as the grid's. One that is focusable is kept, without a role that a
+   * grid may contain, so it breaks the structure (axe: aria-required-children).
+   */
+  function focusableWithoutRole(surface: HTMLElement): string[] {
+    return [...surface.querySelectorAll<HTMLElement>('[tabindex]:not([role])')]
+      .filter((el) => el.querySelector('[role="row"], [role="gridcell"]'))
+      .map((el) => el.className);
+  }
+
+  it('has no focusable element without a role above the rows', () => {
+    const { surface } = setup();
+    expect(surface.querySelectorAll('[role="row"]').length).toBeGreaterThan(1);
+    expect(focusableWithoutRole(surface)).toEqual([]);
+    expect(surface.querySelector('.st-body-center')!.getAttribute('role')).toBe('rowgroup');
+  });
+
+  it('shows the message of an empty grid as a row with one cell', () => {
+    const { el, surface } = setup({ rowData: [] });
+    const overlay = el.querySelector<HTMLElement>('.st-overlay')!;
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.getAttribute('role')).toBe('row');
+    expect([...overlay.children].map((c) => c.getAttribute('role'))).toEqual(['gridcell']);
+    expect(focusableWithoutRole(surface)).toEqual([]);
+  });
+
+  it('puts the Clear filters button of a search without matches inside that cell', () => {
+    const { el } = setup({ quickFilterText: 'no such value' });
+    const button = el.querySelector<HTMLButtonElement>('.st-overlay button')!;
+    expect(button.textContent).toBe('Clear filters');
+    expect(button.parentElement!.getAttribute('role')).toBe('gridcell');
+    expect(button.closest('[role="row"]')).toBe(el.querySelector('.st-overlay'));
+  });
+});

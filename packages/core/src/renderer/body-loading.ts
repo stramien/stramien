@@ -53,11 +53,23 @@ export class BodyLoadingStates<TData> {
     private readonly deps: BodyLoadingDeps<TData>,
   ) {}
 
-  /** The error overlay, with a button that retries the server-side load. */
-  showError(errorMessage: string): void {
+  /**
+   * Shows the overlay with `nodes`. It is a row with one cell, so that inside the grid (role
+   * grid) its text and buttons sit where ARIA allows them.
+   */
+  private showOverlay(...nodes: Node[]): void {
     const { overlayEl } = this.deps;
     overlayEl.hidden = false;
-    overlayEl.replaceChildren();
+    overlayEl.setAttribute('role', 'row');
+    const cell = document.createElement('div');
+    cell.className = 'st-overlay-cell';
+    cell.setAttribute('role', 'gridcell');
+    cell.append(...nodes);
+    overlayEl.replaceChildren(cell);
+  }
+
+  /** The error overlay, with a button that retries the server-side load. */
+  showError(errorMessage: string): void {
     const msg = document.createElement('span');
     msg.textContent = errorMessage;
     const retryBtn = document.createElement('button');
@@ -65,7 +77,7 @@ export class BodyLoadingStates<TData> {
     retryBtn.className = 'st-btn st-btn-primary';
     retryBtn.textContent = this.ctx.t('retry');
     retryBtn.addEventListener('click', () => this.deps.onRetryServerSide());
-    overlayEl.append(msg, retryBtn);
+    this.showOverlay(msg, retryBtn);
   }
 
   /** The skeleton rows instead of an overlay (`loadingSkeleton`). */
@@ -76,12 +88,9 @@ export class BodyLoadingStates<TData> {
 
   /** The "Loading…" overlay. */
   showLoadingText(): void {
-    const { overlayEl } = this.deps;
-    overlayEl.hidden = false;
-    overlayEl.replaceChildren();
     const msg = document.createElement('span');
     msg.textContent = this.ctx.t('loading');
-    overlayEl.appendChild(msg);
+    this.showOverlay(msg);
   }
 
   /**
@@ -89,22 +98,19 @@ export class BodyLoadingStates<TData> {
    * offers to clear the filters.
    */
   showNoRows(totalRows: number): void {
-    const { overlayEl } = this.deps;
-    overlayEl.hidden = false;
-    overlayEl.replaceChildren();
     const msg = document.createElement('span');
     msg.textContent =
       totalRows > 0 ? this.deps.getNoMatchingRowsMessage() : this.deps.getNoRowsMessage();
-    overlayEl.appendChild(msg);
-
-    if (totalRows > 0) {
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.className = 'st-btn';
-      clearBtn.textContent = this.ctx.t('clearFilters');
-      clearBtn.addEventListener('click', () => this.deps.onClearAllFilters());
-      overlayEl.appendChild(clearBtn);
+    if (totalRows === 0) {
+      this.showOverlay(msg);
+      return;
     }
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'st-btn';
+    clearBtn.textContent = this.ctx.t('clearFilters');
+    clearBtn.addEventListener('click', () => this.deps.onClearAllFilters());
+    this.showOverlay(msg, clearBtn);
   }
 
   /**
