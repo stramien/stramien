@@ -4,8 +4,9 @@ import {
   type GridApi,
   type GridOptions,
   type RowDataTransaction,
+  type RowNode,
 } from '../src/index.js';
-import { StramienGridCore } from '../src/internal.js';
+import { SelectionController, StramienGridCore } from '../src/internal.js';
 
 // applyTransaction patches the row model in place and works only on the rows it names
 // (findings C50, C85). It must still give the same rows and find matches as replacing the
@@ -602,4 +603,146 @@ describe('applyTransaction cost', () => {
       ).toBeLessThan(full * budget);
     }
   }, 120_000);
+});
+
+describe('applyTransaction selection and rowData at the cost of the rows it names', () => {
+  function core(options: GridOptions<Row>) {
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    hosts.push(el);
+    return new StramienGridCore<Row>(el, options);
+  }
+  const options = (): GridOptions<Row> => ({
+    columnDefs: COLS,
+    rowData: makeRows(6),
+    getRowId: ({ data }) => String(data.id),
+    rowSelection: 'multiple',
+  });
+
+  it('does not sync the selection of every row', () => {
+    const grid = core(options());
+    grid.api.selectAll();
+    const sync = vi.spyOn(grid.selectionController, 'syncNodes');
+    grid.api.applyTransaction({
+      remove: [{ id: 1 } as Row],
+      update: [{ id: 2, name: 'two', city: 'x', score: 2 }],
+      add: [{ id: 9, name: 'nine', city: 'y', score: 9 }],
+    });
+    expect(sync).not.toHaveBeenCalled();
+    expect(grid.api.getSelectedRows().map((r) => r.id)).toEqual([0, 2, 3, 4, 5]);
+  });
+
+  it('removing a selected row reports the selection change before the model update', () => {
+    const grid = core(options());
+    grid.api.selectRow('3');
+    const log: string[] = [];
+    grid.api.on('selectionChanged', () => log.push('selectionChanged'));
+    grid.api.on('modelUpdated', () => log.push('modelUpdated'));
+    grid.api.applyTransaction({ remove: [{ id: 3 } as Row] });
+    expect(log).toEqual(['selectionChanged', 'modelUpdated']);
+    expect(grid.api.getSelectedRows()).toEqual([]);
+  });
+
+  it('a selected row removed and added again stays selected on its new node', () => {
+    const grid = core(options());
+    grid.api.selectRow('3');
+    const before = grid.api.getRowNode('3')!;
+    const log: string[] = [];
+    grid.api.on('selectionChanged', () => log.push('selectionChanged'));
+    grid.api.applyTransaction({
+      remove: [{ id: 3 } as Row],
+      add: [{ id: 3, name: 'three again', city: 'z', score: 3 }],
+    });
+    const after = grid.api.getRowNode('3')!;
+    expect(after).not.toBe(before);
+    expect(after.selected).toBe(true);
+    expect(log).toEqual([]);
+    // Deselecting clears the flag of the new node
+    grid.api.selectRow('3', false);
+    expect(after.selected).toBe(false);
+  });
+
+  it('keeps the same selection as a full sync with tree data', () => {
+    type TreeRow = Row & { path: string[] };
+    const rows = (): TreeRow[] => [
+      { id: 1, name: 'a', city: 'x', score: 1, path: ['top', 'a'] },
+      { id: 2, name: 'b', city: 'x', score: 2, path: ['top', 'b'] },
+      { id: 3, name: 'c', city: 'x', score: 3, path: ['other', 'c'] },
+    ];
+    const treeCore = () => {
+      const el = document.createElement('div');
+      document.body.appendChild(el);
+      hosts.push(el);
+      return new StramienGridCore<TreeRow>(el, {
+        columnDefs: [{ field: 'name' }, { field: 'city' }],
+        rowData: rows(),
+        getRowId: ({ data }) => String(data.id),
+        rowSelection: 'multiple',
+        treeData: true,
+        getDataPath: (d) => d.path,
+      });
+    };
+    const viaTx = treeCore();
+    const viaSet = treeCore();
+    const txEvents: number[] = [];
+    const setEvents: number[] = [];
+    viaTx.api.selectAll();
+    viaSet.api.selectAll();
+    viaTx.api.on('selectionChanged', (e) => txEvents.push(e.selectedNodes.length));
+    viaSet.api.on('selectionChanged', (e) => setEvents.push(e.selectedNodes.length));
+    const changed = { ...rows()[1]!, name: 'b2' };
+    viaTx.api.applyTransaction({ update: [changed] });
+    viaSet.api.setRowData(rows().map((r) => (r.id === 2 ? changed : r)));
+    expect(txEvents).toEqual(setEvents);
+    const ids = (grid: StramienGridCore<TreeRow>) =>
+      [...grid.selectionController.getSelectedIds()].sort();
+    expect(ids(viaTx)).toEqual(ids(viaSet));
+  });
+
+  it('drops an id selected since the last sync that is not a row of the data, as a full sync does', () => {
+    const nodes: RowNode<Row>[] = makeRows(4).map((data, i) => ({
+      id: String(i),
+      data,
+      sourceIndex: i,
+      rowIndex: i,
+      selected: false,
+    }));
+    const stray: RowNode<Row> = { ...nodes[0]!, id: 'stray', selected: false };
+    const ctrl = new SelectionController<Row>();
+    ctrl.setConfig({ mode: 'multiple' });
+    ctrl.syncNodes(nodes);
+    ctrl.selectAll([nodes[1]!, stray], nodes);
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    expect(ctrl.syncPatchedNodes(nodes, { removed: [], added: [] }, (id) => byId.get(id))).toBe(
+      true,
+    );
+    expect([...ctrl.getSelectedIds()]).toEqual(['1']);
+    expect(nodes.map((n) => n.selected)).toEqual([false, true, false, false]);
+  });
+
+  it('options.rowData reads the rows the transaction left, the same array on every read', () => {
+    const grid = core(options());
+    grid.api.applyTransaction({
+      remove: [{ id: 0 } as Row],
+      update: [{ id: 2, name: 'two', city: 'x', score: 2 }],
+      add: [{ id: 9, name: 'nine', city: 'y', score: 9 }],
+    });
+    // A later row drag does not change it
+    grid.rowModel.moveRow('9', 0);
+    const rowData = grid.options.rowData!;
+    expect(rowData.map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 9]);
+    expect(rowData[1]!.name).toBe('two');
+    expect(grid.options.rowData).toBe(rowData);
+    grid.options.rowData = [];
+    expect(grid.options.rowData).toEqual([]);
+  });
+
+  it('updateOptions with the original rowData after a transaction loads it again', () => {
+    const original = makeRows(6);
+    const api = mount<Row>({ ...options(), rowData: original });
+    api.applyTransaction({ remove: [{ id: 0 } as Row] });
+    expect(api.getTotalRowCount()).toBe(5);
+    api.updateOptions({ rowData: original });
+    expect(api.getTotalRowCount()).toBe(6);
+  });
 });

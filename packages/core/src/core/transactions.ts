@@ -8,6 +8,7 @@ import type {
 import type { ColumnController } from '../columns/column-controller.js';
 import type { RowModel } from '../pipeline/row-model.js';
 import type { CellChangePatch } from '../renderer/dom-renderer.js';
+import type { PatchedRows } from '../selection/selection-controller.js';
 import { type CellSnapshot, computeCellChanges, snapshotCellValues } from './cell-diff.js';
 
 /** What row data transactions need from the grid. */
@@ -19,7 +20,10 @@ export interface TransactionHost<TData> {
   >;
   /** The column controller (read on every call): the columns a data change is diffed over. */
   columns(): Pick<ColumnController<TData>, 'getAllColumns'>;
-  /** The current options; `rowData` is written back to them. */
+  /**
+   * The current options; `rowData` is written back to them. A transaction that patches the
+   * rows in place sets it to an array built on the first read (see setRowDataOnRead).
+   */
   options(): GridOptions<TData>;
   getApi(): GridApi<TData>;
   isDestroyed(): boolean;
@@ -29,8 +33,47 @@ export interface TransactionHost<TData> {
   markFindDirty(ids: ReadonlySet<string>): void;
   /** Drops the cached find counts of dirty rows a recompute did not count. */
   settleFindDirty(): void;
-  /** Filters, sorts, groups and renders the changed rows again (see the grid's method). */
-  recomputeDataOnly(changes: Map<string, CellChangePatch>): void;
+  /**
+   * Filters, sorts, groups and renders the changed rows again (see the grid's method).
+   * `patchedRows`: the rows a transaction patched in place removed and added, so selection is
+   * synced for those rows only.
+   */
+  recomputeDataOnly(changes: Map<string, CellChangePatch>, patchedRows?: PatchedRows<TData>): void;
+}
+
+/**
+ * Sets `options.rowData` to the data of `nodes` without copying every row now: the array is
+ * built on the first read, and that same array is returned by every read after it. Assigning
+ * `rowData` replaces it. `nodes` must be the row model's array as the transaction left it:
+ * the row model replaces that array instead of changing it, and a row's data changes only in
+ * a later transaction, which sets `rowData` again. So a read gives the rows the eager copy
+ * gave, and one changed row costs about the same in a large data set as in a small one. A
+ * spread of the options (updateOptions) reads it, and the copy holds a plain array.
+ */
+function setRowDataOnRead<TData>(
+  options: GridOptions<TData>,
+  nodes: readonly RowNode<TData>[],
+): void {
+  const settle = (rowData: TData[] | undefined): void => {
+    Object.defineProperty(options, 'rowData', {
+      value: rowData,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  };
+  Object.defineProperty(options, 'rowData', {
+    enumerable: true,
+    configurable: true,
+    get(): TData[] {
+      const rowData = nodes.map((n) => n.data);
+      settle(rowData);
+      return rowData;
+    },
+    set(rowData: TData[] | undefined) {
+      settle(rowData);
+    },
+  });
 }
 
 /**
@@ -166,9 +209,9 @@ export class TransactionQueue<TData> {
 
   /**
    * `applyTransaction`: patches the row model in place and reads only the rows the
-   * transaction names (their cells for change flashes and find matches), so one changed row
-   * costs about the same in a large data set as in a small one. Filtering, sorting and
-   * grouping still run over all rows.
+   * transaction names (their cells for change flashes and find matches, the selection of
+   * the rows it removes and adds), so one changed row costs about the same in a large data
+   * set as in a small one. Filtering, sorting and grouping still run over all rows.
    */
   apply(tx: RowDataTransaction<TData>): RowDataTransactionResult<TData> {
     const rowModel = this.host.rows();
@@ -181,7 +224,7 @@ export class TransactionQueue<TData> {
     const updated = [...new Set(plan.update.map((u) => u.node))];
     const prevSnapshot = this.snapshotCells(updated);
     const added = rowModel.patchRows(plan, this.host.selectedIds());
-    this.host.options().rowData = rowModel.getAllNodes().map((n) => n.data);
+    setRowDataOnRead(this.host.options(), rowModel.getAllNodes());
     const changes = this.cellChanges(prevSnapshot, updated);
 
     // Find counts these rows again and keeps the counts of the others
@@ -191,7 +234,7 @@ export class TransactionQueue<TData> {
     for (const node of added) dirty.add(node.id);
     this.host.markFindDirty(dirty);
     try {
-      this.host.recomputeDataOnly(changes);
+      this.host.recomputeDataOnly(changes, { removed: plan.remove, added });
     } finally {
       // Not counted (a recompute path without find): these rows' cached counts are stale
       this.host.settleFindDirty();

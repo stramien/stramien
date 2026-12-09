@@ -24,6 +24,7 @@ import type {
 } from '../renderer/dom-renderer.js';
 import type {
   HeaderCheckboxState,
+  PatchedRows,
   SelectionController,
 } from '../selection/selection-controller.js';
 import type { EventBus } from '../state/event-bus.js';
@@ -138,8 +139,10 @@ export interface GridCoreInternals<TData> {
   /**
    * Re-applies selection flags to the current nodes and forgets expanded rows that no longer
    * exist. Returns true when selected rows were dropped because they left the data set.
+   * `patchedRows`: after a transaction patched the rows in place, only the rows that can
+   * change are synced.
    */
-  syncSelectionAndExpansion(): boolean;
+  syncSelectionAndExpansion(patchedRows?: PatchedRows<TData>): boolean;
   /** The row number column grows with the digits of the row count; true when it resized. */
   syncRowNumberWidth(): boolean;
   /**
@@ -150,7 +153,11 @@ export interface GridCoreInternals<TData> {
   /** Recomputes the rows and renders everything again. */
   recomputeAndRender(keepRows?: boolean): void;
   /** Recomputes the rows for a data change and patches the rendered cells. */
-  recomputeDataOnly(cellChanges?: Map<string, CellChangePatch>, bodyMode?: RenderBodyMode): void;
+  recomputeDataOnly(
+    cellChanges?: Map<string, CellChangePatch>,
+    bodyMode?: RenderBodyMode,
+    patchedRows?: PatchedRows<TData>,
+  ): void;
   /** Fires a grid event to its option handler and the `api.on` listeners. */
   emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void;
   emitFilterChanged(): void;

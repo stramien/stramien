@@ -30,6 +30,7 @@ import {
 import {
   type HeaderCheckboxState,
   normalizeSelectionConfig,
+  type PatchedRows,
   SelectionController,
 } from '../selection/selection-controller.js';
 import { EventBus } from '../state/event-bus.js';
@@ -477,7 +478,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       selectedIds: () => this.selectionController.getSelectedIds(),
       markFindDirty: (ids) => this.find.markDirty(ids),
       settleFindDirty: () => this.find.settleDirty(),
-      recomputeDataOnly: (changes) => this.recomputeDataOnly(changes),
+      recomputeDataOnly: (changes, patchedRows) =>
+        this.recomputeDataOnly(changes, undefined, patchedRows),
     };
   }
 
@@ -1024,11 +1026,19 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   /**
    * Re-applies selection flags to the current nodes and forgets expanded rows that no longer
    * exist. Returns true when selected rows were dropped because they left the data set.
+   * `patchedRows`: after a transaction patched the rows in place, only the rows that can
+   * change are synced.
    * @internal
    */
-  syncSelectionAndExpansion(): boolean {
+  syncSelectionAndExpansion(patchedRows?: PatchedRows<TData>): boolean {
     const allNodes = this.rowModel.getAllNodes();
-    const pruned = this.selectionController.syncNodes(allNodes);
+    const pruned = patchedRows
+      ? this.selectionController.syncPatchedNodes(
+          allNodes,
+          patchedRows,
+          this.rowModel.dataNodeLookup(),
+        )
+      : this.selectionController.syncNodes(allNodes);
     if (this.rowModel.getMode() === 'clientSide' && this.expandedRowIds.size > 0) {
       for (const id of [...this.expandedRowIds]) {
         if (!this.rowModel.getNodeById(id)) this.expandedRowIds.delete(id);
@@ -1041,8 +1051,12 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * Recomputes the rows for a data change and patches the rendered cells (see runPipeline).
    * @internal
    */
-  recomputeDataOnly(cellChanges?: Map<string, CellChangePatch>, bodyMode?: RenderBodyMode): void {
-    runPipeline(this, { mode: 'data', cellChanges, bodyMode });
+  recomputeDataOnly(
+    cellChanges?: Map<string, CellChangePatch>,
+    bodyMode?: RenderBodyMode,
+    patchedRows?: PatchedRows<TData>,
+  ): void {
+    runPipeline(this, { mode: 'data', cellChanges, bodyMode, patchedRows });
   }
 
   /**

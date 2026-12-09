@@ -666,6 +666,16 @@ export class RowModel<TData = Record<string, unknown>> {
     return out.sort((a, b) => a.sourceIndex - b.sourceIndex);
   }
 
+  /**
+   * Finds the row of the data with an id without a scan of every row: what a search of
+   * `getAllNodes()` by id finds. Null when that is not certain: server-side rows (also left
+   * from before a switch to client-side) or rows sharing an id (see findNodesInOrder).
+   */
+  dataNodeLookup(): ((id: string) => RowNode<TData> | undefined) | null {
+    if (this.mode !== 'clientSide' || !this.clientIdsUnique) return null;
+    return (id) => this.nodeById.get(id);
+  }
+
   getExpandableTreeNodeIds(): string[] {
     return [...this.treeExpandableIds];
   }

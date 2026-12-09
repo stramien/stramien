@@ -6,6 +6,7 @@
  * the stages keep the two paths' differences; each is marked where it applies.
  */
 import type { CellChangePatch, RenderBodyMode } from '../renderer/dom-renderer.js';
+import type { PatchedRows } from '../selection/selection-controller.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 
 /** What the pipeline reads, writes and calls on the grid core. */
@@ -39,7 +40,7 @@ export type PipelineHost<TData> = Pick<
 >;
 
 /** One run of the pipeline. */
-export interface PipelineRun {
+export interface PipelineRun<TData = unknown> {
   /**
    * 'full': everything renders again (sort, filter, columns, state, options). 'data': the
    * rows changed (edits, transactions, paste, fill) and the rendered cells are patched.
@@ -56,9 +57,14 @@ export interface PipelineRun {
   cellChanges?: Map<string, CellChangePatch>;
   /** Data mode: how the body renders the patch. */
   bodyMode?: RenderBodyMode;
+  /**
+   * Data mode, a transaction that patched the rows in place: the rows it removed and added.
+   * Selection is brought up to date for those rows, not over every row.
+   */
+  patchedRows?: PatchedRows<TData>;
 }
 
-export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun): void {
+export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun<TData>): void {
   if (host.destroyed) return;
   const full = run.mode === 'full';
   let columnsChanged = false;
@@ -96,7 +102,7 @@ export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun):
     }
     host.syncRefreshTimers();
   }
-  const selectionPruned = host.syncSelectionAndExpansion();
+  const selectionPruned = host.syncSelectionAndExpansion(full ? undefined : run.patchedRows);
   const finish = (): void => {
     if (selectionPruned) host.emitSelectionChanged();
     host.emitModelUpdated();

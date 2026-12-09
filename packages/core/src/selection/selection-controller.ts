@@ -2,6 +2,12 @@ import type { RowNode, RowSelectionConfig } from '../api/types.js';
 
 export type HeaderCheckboxState = 'checked' | 'unchecked' | 'indeterminate';
 
+/** The rows a transaction removed and added while it patched the rows in place. */
+export interface PatchedRows<TData> {
+  removed: readonly RowNode<TData>[];
+  added: readonly RowNode<TData>[];
+}
+
 /** The full selection config of a `rowSelection` option; null for no selection (`false`). */
 export function normalizeSelectionConfig<TData>(
   input?: 'single' | 'multiple' | RowSelectionConfig<TData> | false,
@@ -50,6 +56,13 @@ export class SelectionController<TData = Record<string, unknown>> {
    * the next read after the scope's rows may have changed (see getHeaderCheckboxState).
    */
   private scope: { key: unknown; ids: Set<string>; selected: number } | null = null;
+  /**
+   * The ids selected or deselected since the last `syncNodes`: apart from rows a transaction
+   * removed or added, the only rows a full sync could change (see syncPatchedNodes). An id
+   * selected through a row that is not a row of the data, such as a tree filler row in the
+   * select-all scope, is dropped by the next sync.
+   */
+  private readonly touchedIds = new Set<string>();
 
   setConfig(config: RowSelectionConfig<TData> | null): void {
     this.config = config;
@@ -78,17 +91,20 @@ export class SelectionController<TData = Record<string, unknown>> {
   /** Adds an id that is not selected yet, counting it for the header checkbox. */
   private addSelected(id: string): void {
     this.selectedIds.add(id);
+    this.touchedIds.add(id);
     if (this.scope?.ids.has(id)) this.scope.selected++;
   }
 
   /** Removes a selected id, uncounting it for the header checkbox; false if it was not selected. */
   private removeSelected(id: string): boolean {
     if (!this.selectedIds.delete(id)) return false;
+    this.touchedIds.add(id);
     if (this.scope?.ids.has(id)) this.scope.selected--;
     return true;
   }
 
   private clearSelected(): void {
+    for (const id of this.selectedIds) this.touchedIds.add(id);
     this.selectedIds.clear();
     if (this.scope) this.scope.selected = 0;
   }
@@ -145,6 +161,7 @@ export class SelectionController<TData = Record<string, unknown>> {
     }
     if (this.retainMissing) {
       this.pruneRetained();
+      this.touchedIds.clear();
       return false;
     }
     let pruned = false;
@@ -154,6 +171,44 @@ export class SelectionController<TData = Record<string, unknown>> {
         pruned = true;
       }
     }
+    this.touchedIds.clear();
+    return pruned;
+  }
+
+  /**
+   * After a transaction patched the rows in place (see RowModel.patchRows): what `syncNodes`
+   * over `allNodes` does, for the only rows where it can differ: the rows the transaction
+   * removed or added and the ids whose selection changed since the last sync. Rows that stay
+   * keep their node and its flag. `dataNode` finds the row of the data with an id; null, or
+   * missing rows retained (server-side), syncs every row instead. Returns true when selected
+   * ids were dropped.
+   */
+  syncPatchedNodes(
+    allNodes: RowNode<TData>[],
+    patched: PatchedRows<TData>,
+    dataNode: ((id: string) => RowNode<TData> | undefined) | null,
+  ): boolean {
+    if (!dataNode || this.retainMissing) return this.syncNodes(allNodes);
+    // Rows changed in place: what isRowSelectable reads may have changed
+    this.invalidateScope();
+    const ids = new Set(this.touchedIds);
+    for (const node of patched.removed) ids.add(node.id);
+    for (const node of patched.added) ids.add(node.id);
+    let pruned = false;
+    for (const id of ids) {
+      const node = dataNode(id);
+      if (!node) {
+        // Not a row of the data (any more). A removed node keeps its flag, as with syncNodes
+        this.flaggedNodes.delete(id);
+        if (this.removeSelected(id)) pruned = true;
+        continue;
+      }
+      // A removed id added again flags the new node
+      node.selected = this.selectedIds.has(id);
+      if (node.selected) this.flaggedNodes.set(id, node);
+      else this.flaggedNodes.delete(id);
+    }
+    this.touchedIds.clear();
     return pruned;
   }
 
