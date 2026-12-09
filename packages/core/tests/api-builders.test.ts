@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COLUMNS_API_KEYS, columnsApi } from '../src/core/api/columns-api.js';
 import { EDITING_API_KEYS, editingApi } from '../src/core/api/editing-api.js';
+import { EXPORT_API_KEYS, exportApi } from '../src/core/api/export-api.js';
 import { FIND_API_KEYS, findApi } from '../src/core/api/find-api.js';
 import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
 import { SELECTION_API_KEYS, selectionApi } from '../src/core/api/selection-api.js';
@@ -53,6 +54,7 @@ const BUILDERS: Record<string, Builder> = {
   selectionApi: { keys: SELECTION_API_KEYS, build: selectionApi },
   editingApi: { keys: EDITING_API_KEYS, build: editingApi },
   stateApi: { keys: STATE_API_KEYS, build: stateApi },
+  exportApi: { keys: EXPORT_API_KEYS, build: exportApi },
 };
 
 describe('api builders', () => {

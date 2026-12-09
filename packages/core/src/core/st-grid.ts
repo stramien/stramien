@@ -2,9 +2,7 @@ import type {
   AggFunc,
   ColumnDefItem,
   ColumnInsights,
-  CsvExportParams,
   CursorDatasource,
-  ExcelExportParams,
   FilterModel,
   GridApi,
   GridDensity,
@@ -43,6 +41,7 @@ import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
 import { type ColumnsApiKey, columnsApi } from './api/columns-api.js';
 import { type EditingApiKey, editingApi } from './api/editing-api.js';
+import { type ExportApiKey, exportApi } from './api/export-api.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SelectionApiKey, selectionApi } from './api/selection-api.js';
@@ -66,7 +65,6 @@ import {
 } from './column-facets.js';
 import { copyPlain, normalizeFilters } from './copy-plain.js';
 import { EditController, type EditHost } from './edit-controller.js';
-import { exportExcel, getDataAsExcel } from './excel-export.js';
 import { ExportController, type ExportHost } from './export-controller.js';
 import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
@@ -1349,20 +1347,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       | SelectionApiKey
       | EditingApiKey
       | StateApiKey
+      | ExportApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      getDataAsCsv: (params?: CsvExportParams) => this.exporter.getDataAsCsv(params),
-
-      exportDataAsCsv: (params?: CsvExportParams) => {
-        this.exporter.exportCsv(params);
-      },
-
-      getDataAsExcel: (params?: ExcelExportParams) => getDataAsExcel(this.exporter, params),
-
-      exportDataAsExcel: (params?: ExcelExportParams) => {
-        return exportExcel(this.exporter, params).then(() => undefined);
-      },
 
       setServerSideDatasource: (
         datasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null,
@@ -1632,6 +1619,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...selectionApi(this),
       ...editingApi(this),
       ...stateApi(this),
+      ...exportApi(this),
       ...rest,
     });
   }
