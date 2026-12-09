@@ -13,9 +13,7 @@ import type {
   GridLayout,
   GridOptions,
   GridPlugin,
-  GridState,
   GridThemeMode,
-  PartialGridState,
   RefreshCellsParams,
   RowNode,
   ServerSideDatasource,
@@ -25,7 +23,7 @@ import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controlle
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { fillSeries } from '../editing/fill-series.js';
-import { sameEditValue, UndoRedoStack } from '../editing/undo-redo-stack.js';
+import { UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
 import type { PivotBuild } from '../pipeline/pivot.js';
@@ -49,6 +47,7 @@ import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SelectionApiKey, selectionApi } from './api/selection-api.js';
 import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
+import { type StateApiKey, stateApi } from './api/state-api.js';
 import { type ViewApiKey, viewApi } from './api/view-api.js';
 import { markRowChanged } from './cell-diff.js';
 import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
@@ -237,8 +236,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * @internal
    */
   pendingPage: number | undefined;
-  /** Warnings about invalid restored state given so far, so each is given once. */
-  private readonly stateWarnings = new Set<string>();
+  /** @internal Warnings about invalid restored state given so far, so each is given once. */
+  readonly stateWarnings = new Set<string>();
   /** `ColDef.refreshInterval` timers: interval → column ids, and their timer handles. */
   private refreshColumns = new Map<number, Set<string>>();
   private refreshTimers: ReturnType<typeof setInterval>[] = [];
@@ -1349,138 +1348,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       | ColumnsApiKey
       | SelectionApiKey
       | EditingApiKey
+      | StateApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      getLayout: () => this.layout,
-      setLayout: (layout: GridLayout) => {
-        if (layout === this.layout) return;
-        this.layout = layout;
-        this.renderer.renderAll();
-        this.emitStateChanged();
-      },
-
-      getState: (): GridState => {
-        const pag = this.rowModel.getPaginationState();
-        return {
-          columns: this.columnController.getColumnState(),
-          rowGroupColumns: this.columnController.getRowGroupColumnIds(),
-          pivot: {
-            mode: Boolean(this.options.pivotMode),
-            columns: this.columnController.getPivotColumnIds(),
-          },
-          ...(this.options.layoutToggle ? { layout: this.layout } : {}),
-          sortModel: copyPlain(this.sortModel),
-          filterModel: copyPlain(this.filterModel),
-          quickFilterText: this.quickFilterText,
-          // A restored page still waiting for rows is the page the grid will show
-          pagination: pag.enabled
-            ? { currentPage: this.pendingPage ?? pag.currentPage, pageSize: pag.pageSize }
-            : undefined,
-        };
-      },
-
-      applyState: (restored: PartialGridState) => {
-        // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
-        const state = normalizeStateWithWarning(restored, this.stateWarnings);
-        if (state.layout) this.layout = state.layout;
-        if (state.columns) {
-          this.columnController.applyColumnState(state.columns);
-        }
-        if (Array.isArray(state.rowGroupColumns)) {
-          this.columnController.setRowGroupColumns(state.rowGroupColumns);
-        }
-        // Before the sort: a sort can name generated pivot columns
-        let pivotChanged = false;
-        if (state.pivot) {
-          const columnsBefore = this.columnController.getPivotColumnIds().join('\u0001');
-          const modeBefore = Boolean(this.options.pivotMode);
-          this.options.pivotMode = Boolean(state.pivot.mode);
-          if (Array.isArray(state.pivot.columns)) {
-            this.columnController.setPivotColumns(state.pivot.columns);
-          }
-          this.hierarchy.syncRowGroupEnv();
-          pivotChanged =
-            modeBefore !== this.options.pivotMode ||
-            columnsBefore !== this.columnController.getPivotColumnIds().join('\u0001');
-        }
-        let sortChanged = false;
-        let filterChanged = false;
-        if (state.sortModel !== undefined && !sameEditValue(state.sortModel, this.sortModel)) {
-          this.sortModel = copyPlain(state.sortModel);
-          sortChanged = true;
-        }
-        if (state.filterModel !== undefined) {
-          const filterModel = normalizeFilters(state.filterModel);
-          if (!sameEditValue(filterModel, this.filterModel)) {
-            this.filterModel = filterModel;
-            filterChanged = true;
-          }
-        }
-        if (state.quickFilterText !== undefined && state.quickFilterText !== this.quickFilterText) {
-          this.quickFilterText = state.quickFilterText;
-          filterChanged = true;
-        }
-        if (state.pagination) {
-          this.pendingPage = undefined;
-          if (state.pagination.pageSize) {
-            this.rowModel.setPageSize(state.pagination.pageSize);
-          }
-          if (state.pagination.currentPage !== undefined) {
-            // Client-side rows: paged once the restored filters and sort are applied below
-            if (this.rowModel.getMode() === 'clientSide') {
-              this.pendingPage = state.pagination.currentPage;
-            } else {
-              this.rowModel.setCurrentPage(state.pagination.currentPage);
-            }
-          }
-        }
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderAll();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-        }
-        this.validateModelColumnIds(
-          'applyState',
-          state.columns,
-          state.sortModel !== undefined,
-          state.filterModel !== undefined,
-        );
-        if (pivotChanged) this.pivot.emitPivotChanged();
-        this.withSource('state', () => {
-          if (sortChanged) this.emitSortChanged();
-          if (filterChanged) this.emitFilterChanged();
-        });
-        this.emitStateChanged();
-      },
-
-      resetState: () => {
-        this.layout = this.options.layout ?? 'table';
-        this.columnController.resetUserState();
-        this.columnController.setRowNumbers(this.options.rowNumbers);
-        this.columnController.setColumnDefs(
-          this.resolveColumnDefs(),
-          this.options.defaultColDef,
-          this.selectionController.getConfig(),
-          Boolean(this.options.masterDetail),
-          this.options.columnTypes,
-        );
-        const w = this.renderer.getColumnFitWidth();
-        if (w > 0) this.columnController.setViewportWidth(w);
-        this.sortModel = [];
-        this.filterModel = {};
-        this.quickFilterText = '';
-        this.hierarchy.clearFilterCollapsed();
-        this.resetPage();
-        if (this.rowModel.getMode() === 'serverSide') {
-          this.renderer.renderAll();
-          void this.serverSide.fetchServerSideRows();
-        } else {
-          this.recomputeAndRender();
-        }
-        this.emitStateChanged();
-      },
 
       getDataAsCsv: (params?: CsvExportParams) => this.exporter.getDataAsCsv(params),
 
@@ -1761,6 +1631,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...columnsApi(this),
       ...selectionApi(this),
       ...editingApi(this),
+      ...stateApi(this),
       ...rest,
     });
   }

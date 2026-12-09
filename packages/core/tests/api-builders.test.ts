@@ -5,6 +5,7 @@ import { FIND_API_KEYS, findApi } from '../src/core/api/find-api.js';
 import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
 import { SELECTION_API_KEYS, selectionApi } from '../src/core/api/selection-api.js';
 import { SORT_FILTER_API_KEYS, sortFilterApi } from '../src/core/api/sort-filter-api.js';
+import { STATE_API_KEYS, stateApi } from '../src/core/api/state-api.js';
 import { VIEW_API_KEYS, viewApi } from '../src/core/api/view-api.js';
 import type { GridApi } from '../src/index.js';
 import { mountGrid } from './helpers.js';
@@ -51,6 +52,7 @@ const BUILDERS: Record<string, Builder> = {
   columnsApi: { keys: COLUMNS_API_KEYS, build: columnsApi },
   selectionApi: { keys: SELECTION_API_KEYS, build: selectionApi },
   editingApi: { keys: EDITING_API_KEYS, build: editingApi },
+  stateApi: { keys: STATE_API_KEYS, build: stateApi },
 };
 
 describe('api builders', () => {

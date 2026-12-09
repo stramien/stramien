@@ -74,6 +74,8 @@ export interface GridCoreInternals<TData> {
    * rows are next filtered and sorted; changing the page or the filters drops it.
    */
   pendingPage: number | undefined;
+  /** Warnings about invalid restored state given so far, so each is given once. */
+  readonly stateWarnings: Set<string>;
   /** Built-in text, with the `localeText` overrides. */
   readonly t: Translate;
 
