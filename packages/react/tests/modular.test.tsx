@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, type ReactNode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -144,5 +147,19 @@ describe('@stramien/react/modular', () => {
     const props: StramienGridProps<Row> = { rowData: rows, columnDefs };
     const fullProps: Parameters<typeof FullGrid<Row>>[0] = props;
     expect(fullProps.columnDefs).toBe(columnDefs);
+  });
+});
+
+describe('the modular entry', () => {
+  it('never imports createGrid, so bundlers can leave the modules out', () => {
+    const dir = resolve(dirname(fileURLToPath(import.meta.url)), '../src');
+    for (const file of ['modular.tsx', 'grid-component.tsx', 'core-exports.ts']) {
+      const source = readFileSync(resolve(dir, file), 'utf8');
+      const imports = source.match(/^import[\s\S]*?from '[^']+';/gm) ?? [];
+      expect(
+        imports.filter((statement) => /\bcreateGrid\b(?!Core)/.test(statement)),
+        file,
+      ).toEqual([]);
+    }
   });
 });

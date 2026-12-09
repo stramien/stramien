@@ -2,7 +2,7 @@
 // built-package.ts): the same component as `@stramien/angular`, created with createGridCore and
 // only the modules it is given. Without a build this suite is skipped locally and fails in CI.
 import '@angular/compiler';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -72,6 +72,24 @@ describe('the two grid components', () => {
     const full = metadata('../src/st-grid.component.ts');
     expect(full).toContain('styles:');
     expect(metadata('../modular/src/st-grid.component.ts')).toBe(full);
+  });
+});
+
+describe('the modular entry', () => {
+  it('never imports createGrid or the primary entry, so bundlers can leave the modules out', () => {
+    const dir = resolve(here, '../modular/src');
+    for (const file of readdirSync(dir)) {
+      const source = readFileSync(resolve(dir, file), 'utf8');
+      const imports = source.match(/^import[\s\S]*?from '[^']+';/gm) ?? [];
+      expect(
+        imports.filter((statement) => /\bcreateGrid\b(?!Core)/.test(statement)),
+        file,
+      ).toEqual([]);
+      expect(
+        imports.filter((statement) => statement.includes("from '@stramien/angular'")),
+        file,
+      ).toEqual([]);
+    }
   });
 });
 

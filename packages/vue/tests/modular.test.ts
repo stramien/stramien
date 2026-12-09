@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type App, createApp, defineComponent, h, nextTick, ref, shallowRef } from 'vue';
 import { resetOptionWarnings } from '../../core/src/core/validate-options.js';
@@ -133,5 +136,19 @@ describe('@stramien/vue/modular', () => {
     const fullProps: FullProps<Row> = props;
     expect(fullProps.columnDefs).toBe(columnDefs);
     expect(FullGrid).not.toBe(StramienGrid);
+  });
+});
+
+describe('the modular entry', () => {
+  it('never imports createGrid, so bundlers can leave the modules out', () => {
+    const dir = resolve(dirname(fileURLToPath(import.meta.url)), '../src');
+    for (const file of ['modular.ts', 'grid-component.ts', 'grid-props.ts', 'core-exports.ts']) {
+      const source = readFileSync(resolve(dir, file), 'utf8');
+      const imports = source.match(/^import[\s\S]*?from '[^']+';/gm) ?? [];
+      expect(
+        imports.filter((statement) => /\bcreateGrid\b(?!Core)/.test(statement)),
+        file,
+      ).toEqual([]);
+    }
   });
 });
