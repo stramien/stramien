@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-09
+
 ### Breaking changes
 - **The grid takes its width from its container, never from its columns.** `.st-grid` now sets `contain: inline-size`. A container that is as wide as its content, such as a `<dialog>`, an inline-block or an absolutely positioned box without a `width`, now needs a width of its own; without one the grid collapses to its border. Before, such a container grew to the columns' total width.
 - **Each body row is one element.** A row over pinned columns used to be up to three elements, one per zone (`.st-body-left`, `.st-body-center`, `.st-body-right`), linked with `aria-owns`. Now one `.st-row` holds all its cells: the pinned ones in sticky segments at its ends (`.st-row-pinned-left`, `.st-row-pinned-right`), the scrolling ones between them (`.st-row-center`). `.st-body-left` and `.st-body-right` are gone, and an open detail panel is a row with one cell, with `eDetailPanel` the region inside it. CSS or tests that select the old zones need the new classes.
