@@ -1,7 +1,7 @@
 /**
  * Development-time checks of grid options, column definitions and sort and filter models.
  * TypeScript catches all of these, so they are for plain JavaScript, JSON or server-driven
- * configs and `as any` ports from AG Grid. Every problem logs one console warning (once per
+ * configs and `as any` ports from other grids. Every problem logs one console warning (once per
  * page) and nothing is changed: the grid behaves as it would without the check. Off when
  * `process.env.NODE_ENV` is `'production'`, so bundlers that replace it can drop the checks.
  */
@@ -52,11 +52,10 @@ const show = (v: unknown): string => {
 };
 
 /**
- * Grid options of AG Grid (and other common names) that Stramien spells differently or does
- * not need, with what to use instead. Exported for tests. @internal
+ * Grid options common in other grids that Stramien spells differently or does not need, with what to use instead. Exported for tests. @internal
  */
 export const OPTION_HINTS: Record<string, string> = {
-  domLayout: "use heightMode: 'content' for AG Grid's domLayout: 'autoHeight'",
+  domLayout: "use heightMode: 'content' for domLayout: 'autoHeight'",
   autoGroupColumnDef: 'use autoGroupColumn: { headerName, width, minWidth }',
   groupDisplayType: 'use autoGroupColumn, or treeColumnId to show groups in one of your columns',
   grandTotalRow: 'use pinnedBottomSummary',
@@ -156,7 +155,7 @@ function validateRowSelection(value: unknown): void {
     const hint = Object.hasOwn(ROW_SELECTION_MODES, value) ? ROW_SELECTION_MODES[value] : undefined;
     warnOnce(
       hint
-        ? `rowSelection "${value}" is AG Grid's name: use rowSelection: '${hint}'.`
+        ? `rowSelection "${value}" is not a Stramien selection mode: use rowSelection: '${hint}'.`
         : `rowSelection ${show(value)} is not a selection mode: use 'single' or 'multiple'.`,
     );
     return;
@@ -175,13 +174,13 @@ function validateRowSelection(value: unknown): void {
       : undefined;
   warnOnce(
     hint
-      ? `rowSelection.mode "${mode}" is AG Grid's name: use mode: '${hint}' (checkboxes and the header checkbox are on by default only for 'multiple').`
+      ? `rowSelection.mode "${mode}" is not a Stramien selection mode: use mode: '${hint}' (checkboxes and the header checkbox are on by default only for 'multiple').`
       : `rowSelection.mode ${show(mode)} is not a selection mode: use 'single' or 'multiple'.`,
   );
 }
 
 const FILTER_TYPES: readonly string[] = ['text', 'number', 'date', 'set'];
-const AG_FILTERS: Record<string, string> = {
+const FOREIGN_FILTERS: Record<string, string> = {
   agTextColumnFilter: 'text',
   agNumberColumnFilter: 'number',
   agDateColumnFilter: 'date',
@@ -201,7 +200,7 @@ const BUILT_IN_TYPE_NAMES: readonly string[] = [
   'image',
   'rating',
 ];
-const AG_COLUMN_TYPES: Record<string, string> = {
+const FOREIGN_COLUMN_TYPES: Record<string, string> = {
   numericColumn: "use dataType: 'number' and align: 'right'",
   rightAligned: "use align: 'right'",
 };
@@ -232,11 +231,13 @@ function validateColDef(
   if (filter !== undefined && filter !== null && typeof filter !== 'boolean') {
     const type = isRecord(filter) ? filter.type : filter;
     if (!(typeof type === 'string' && FILTER_TYPES.includes(type))) {
-      const agFilter =
-        typeof type === 'string' && Object.hasOwn(AG_FILTERS, type) ? AG_FILTERS[type] : undefined;
+      const foreignFilter =
+        typeof type === 'string' && Object.hasOwn(FOREIGN_FILTERS, type)
+          ? FOREIGN_FILTERS[type]
+          : undefined;
       warnOnce(
-        agFilter
-          ? `filter "${type}" on ${where} is AG Grid's name: use filter: '${agFilter}'.`
+        foreignFilter
+          ? `filter "${type}" on ${where} is not a Stramien filter type: use filter: '${foreignFilter}'.`
           : typeof filter === 'function'
             ? `filter on ${where} is a component: use filter: { type, predicate } for a custom filter.`
             : `filter ${show(type)} on ${where} is not a filter type: use true, 'text', 'number', 'date', 'set' or { type, predicate }.`,
@@ -249,14 +250,14 @@ function validateColDef(
     const names = Array.isArray(typeSpec) ? typeSpec : [typeSpec];
     for (const name of names) {
       if (typeof name === 'string' && columnTypes && Object.hasOwn(columnTypes, name)) continue;
-      const agHint =
-        typeof name === 'string' && Object.hasOwn(AG_COLUMN_TYPES, name)
-          ? AG_COLUMN_TYPES[name]
+      const foreignHint =
+        typeof name === 'string' && Object.hasOwn(FOREIGN_COLUMN_TYPES, name)
+          ? FOREIGN_COLUMN_TYPES[name]
           : undefined;
       const builtIn = typeof name === 'string' && BUILT_IN_TYPE_NAMES.includes(name);
       warnOnce(
-        agHint
-          ? `Column type "${name}" on ${where} is AG Grid's: ${agHint}.`
+        foreignHint
+          ? `Column type "${name}" on ${where} is not a Stramien column type: ${foreignHint}.`
           : builtIn
             ? `Unknown column type "${name}" on ${where}: pass columnTypes: createBuiltInColumnTypes() to use the built-in types.`
             : `Unknown column type ${show(name)} on ${where}: define it in columnTypes. The type is ignored.`,
@@ -340,8 +341,8 @@ export function validateSortModel(model: unknown, source: string): void {
 
 /**
  * Checks a filter model (column id to column filter): each filter's `filterType`, and that a
- * text, number or date filter has an `operator`. AG Grid's `type` and `filter` keys and its
- * combined model (`conditions`) get a hint: the grid does not read them, so such a filter
+ * text, number or date filter has an `operator`. `type` and `filter` keys and a combined
+ * model (`conditions`), as other grids write them, get a hint: the grid does not read them, so such a filter
  * does not filter as meant. Changes nothing.
  */
 export function validateFilterModel(model: unknown, source: string): void {
@@ -369,14 +370,14 @@ export function validateColumnFilter(colId: string, filter: unknown, source: str
   if (filterType === 'set') return;
   if (Array.isArray(filter.conditions)) {
     warnOnce(
-      `${where} is AG Grid's combined model (operator and conditions): use the first condition with join and condition2.`,
+      `${where} is a combined model (operator and conditions), which Stramien does not read: use the first condition with join and condition2.`,
     );
     return;
   }
   if ('operator' in filter) return;
   warnOnce(
     'type' in filter || 'filter' in filter
-      ? `${where} uses AG Grid's type and filter keys: use operator and value (and valueTo for filterTo). As given it filters nothing.`
+      ? `${where} uses type and filter keys, which Stramien does not read: use operator and value (and valueTo for filterTo). As given it filters nothing.`
       : `${where} has no operator, so it filters nothing.`,
   );
 }
@@ -415,7 +416,7 @@ const MISSING_VALUE_EFFECTS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Checks grid options: unknown keys (with the Stramien name for AG Grid options and a
+ * Checks grid options: unknown keys (with the Stramien name for options of other grids and a
  * suggestion for typos), `rowSelection`, the column definitions, `initialSortModel` and
  * `initialFilterModel`.
  * `options` holds the keys to check (all options, or an update); `merged` is the whole set

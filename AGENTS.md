@@ -145,6 +145,10 @@ the other three and run `pnpm check:demos`.
 
 ## Commits and releases
 
+- Do not name other data grid products anywhere: code, warnings, docs, the changelog, commit
+  messages, pull requests and release notes. Option names that other grids use (`domLayout`)
+  are fine. `scripts/tests/product-names.test.ts` checks the tracked files; check the rest
+  yourself.
 - Use conventional commits (`fix(core): ...`, `feat(vue): ...`), with the finding or issue in
   the body. No attribution lines.
 - A change users can see needs an entry under `[Unreleased]` in `CHANGELOG.md` and a changeset

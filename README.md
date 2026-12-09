@@ -279,7 +279,7 @@ module.exports = {
 | [API Reference](./docs/api.md) | `GridOptions`, `ColDef` / `ColGroupDef`, `GridApi` methods, and events |
 | [Feature Guides](./docs/guides.md) | Inline editing, live `applyTransaction`, server-side datasource, Master–Detail, pinned summary, text wrap, and state persistence |
 | [Integrated & Companion Charts](./docs/charts.md) | `gridCharts()` range charting, `createChart()`, React/Vue/Angular wrappers, click-to-filter, and `--st-chart-*` tokens |
-| [Migrating from AG Grid](./docs/migrating-from-ag-grid.md) | Option, filter model and API names that differ |
+| [Coming from another grid](./docs/coming-from-another-grid.md) | Option, filter model and API names that differ from other grids |
 | [Theming & Accessibility](./docs/theming.md) | `--st-*` CSS custom properties, `@layer` overrides, dark/compact modes, and keyboard shortcuts |
 
 ## Theming

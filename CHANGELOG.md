@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Development warnings for option names from other grids (such as `domLayout`, `filter: 'agTextColumnFilter'` and `rowSelection: { mode: 'multiRow' }`) now say "is not a Stramien …" and still name the Stramien replacement. The guide for those names is now [Coming from another grid](./docs/coming-from-another-grid.md).
+
 ## [0.21.0] - 2026-12-09
 
 This release fixes the findings of a full review of 0.20.0. It has breaking changes: read them before you upgrade. The grid's optional features are now modules, and every package has a `/modular` entry for smaller bundles.
@@ -43,7 +46,7 @@ This release fixes the findings of a full review of 0.20.0. It has breaking chan
 - **Keyboard column resize:** Alt+ArrowLeft/Right on a header cell makes the column 10px narrower or wider (50px with Shift), within its `minWidth` and `maxWidth`. Screen readers hear the new width.
 - **Column menu items:** Sort Ascending, Sort Descending and Clear Sort for sortable columns (on a multi-sort they change only that column), and Filter… and Clear Filter for filterable ones.
 - **Typed column definitions:** `colDef<TData>()(field, def)` infers the value type from the field, so callbacks get a typed `params.value` and a misspelled field is a type error. It is also exported from React, Vue and Angular. `ColDef.field` suggests the keys of `TData`, `ColDef`'s `TValue` defaults to `any` so presets fit a `ColDef<Row>[]`, and `rowData` is optional (default `[]`).
-- **Development warnings**, once each and off when `process.env.NODE_ENV` is `'production'`, for unknown option names (with the Stramien name for AG Grid options such as `domLayout` or `enableRangeSelection`, and a suggestion for typos), wrong values such as `pinned: true`, `filter: 'agTextColumnFilter'` or a `type` missing from `columnTypes`, column ids that no column has in a sort model, filter model or restored state, filter models with AG Grid's `type`/`filter` keys (which match every row), and duplicate `getRowId` ids or `colId`s.
+- **Development warnings**, once each and off when `process.env.NODE_ENV` is `'production'`, for unknown option names (with the Stramien name for options of other grids such as `domLayout` or `enableRangeSelection`, and a suggestion for typos), wrong values such as `pinned: true`, `filter: 'agTextColumnFilter'` or a `type` missing from `columnTypes`, column ids that no column has in a sort model, filter model or restored state, filter models with `type`/`filter` keys (which match every row), and duplicate `getRowId` ids or `colId`s.
 - **API and types:** `api.getLocale()`, `RowNode.aggData` and `RowNode.groupData` on group rows, `PartialGridState` (the type of `initialState` and `applyState()`), `FormatCellValueOptions`, and `getFormattedCellValue(..., { key: true })` for a cell's set-filter and group key.
 - **Print styles:** printing shows the rendered rows without the toolbar, pager, scrollbars, header buttons or open drawer, not clipped to the scroll box, in the light palette. Use CSV or Excel export for all rows.
 - **Large text editor footer** with the keys and, with `maxLength`, a character counter. The text box stays inside the grid near its right and bottom edges.
@@ -137,14 +140,14 @@ This release fixes the findings of a full review of 0.20.0. It has breaking chan
   - The texts are in every included language.
   - Server-side datasources receive the second condition in `filterModel` and need to apply it.
 - **Large text editor.** `cellEditor: 'largeText'` edits notes and other long text in a multi-line text box over the cell. `Enter` saves, `Shift+Enter` adds a line, and `Escape` cancels. `cellEditorParams` takes `maxLength` and `rows`.
-- **External filter.** `isExternalFilterPresent` and `doesExternalFilterPass` add your own filter next to the column filters and the search, with AG Grid's names. `api.onFilterChanged()` filters again after your filter changed, and `api.doesRowPassExternalFilter(node)` tells whether a row passes it. The filter panel counts and chart cross-filtering apply it too. In React, Vue and Angular these are props, and a new function filters again by itself.
+- **External filter.** `isExternalFilterPresent` and `doesExternalFilterPass` add your own filter next to the column filters and the search. `api.onFilterChanged()` filters again after your filter changed, and `api.doesRowPassExternalFilter(node)` tells whether a row passes it. The filter panel counts and chart cross-filtering apply it too. In React, Vue and Angular these are props, and a new function filters again by itself.
 - **Pivoting.** `pivotMode: true` shows the grouped rows as a pivot table: one row per group (the data rows are left out) and one column per pivot key and value column.
   - New column settings `pivot`, `pivotIndex` and `enablePivot`, and grid options `pivotRowTotals` and `pivotMaxColumns`. Value columns are the columns with an `aggFunc`, or a row count without them.
   - The pivot keys come from the filtered rows, sorted by value. They become merged column group headers, and a pinned group column shows the row keys.
   - Grand totals come from `pinnedBottomSummary`.
   - Column menus have Pivot by, Stop pivoting by and Leave pivot mode. While pivoted, every column menu offers Pivot by for each hidden column with `enablePivot`.
   - New API: `setPivotMode`, `isPivotMode`, `setPivotColumns`, `getPivotColumns` and `getPivotResultColumns`. New event: `pivotChanged`. `pivot` is now part of the grid state.
-  - A group bar above the header (`pivotPanelShow`, `rowGroupPanelShow`, the AG Grid names) shows the row group columns, the pivot columns and the values as chips. + adds a column, × removes one, a click on a value changes its aggFunc, and a switch turns pivot mode on and off. New column settings `enableValue`, `allowedAggFuncs` and `defaultAggFunc`, and new API `setColumnAggFunc` and `getValueColumns`; a changed aggFunc is saved in the column state. While the bar shows, column menus keep to their own column. The Pivot demo builds its table with it, and the Sales demo shows the grouping.
+  - A group bar above the header (`pivotPanelShow`, `rowGroupPanelShow`) shows the row group columns, the pivot columns and the values as chips. + adds a column, × removes one, a click on a value changes its aggFunc, and a switch turns pivot mode on and off. New column settings `enableValue`, `allowedAggFuncs` and `defaultAggFunc`, and new API `setColumnAggFunc` and `getValueColumns`; a changed aggFunc is saved in the column state. While the bar shows, column menus keep to their own column. The Pivot demo builds its table with it, and the Sales demo shows the grouping.
   - Subtotal rows are tinted and bold, the deepest rows are striped like data rows, and the total columns are tinted and bold.
   - CSV and Excel export write the pivot table.
   - The options are props in React, Vue and Angular, and the texts are in every included language. A Pivot tab in the demos shows it.
@@ -289,7 +292,7 @@ These are on by default; each has an off switch:
 - **`refreshCells({ columns, rowIds })`:** limits a refresh to some columns and rows, for values that change without new data such as relative times.
 - **`getQuickFilterText` receives `value`**, the cell's value from `field` or `valueGetter` (new `QuickFilterTextParams` type).
 - **`data-ya-row-index` on body rows**, the displayed position on the page, as on their cells.
-- **Docs:** a guide for [migrating from AG Grid](./docs/migrating-from-ag-grid.md), and notes on change detection (`Object.is`, return primitives from a `valueGetter`), on when `stateChanged` fires, on the sticky header in a scroll container with top padding, and on the `auto` theme following the operating system.
+- **Docs:** a guide for [coming from another grid](./docs/coming-from-another-grid.md), and notes on change detection (`Object.is`, return primitives from a `valueGetter`), on when `stateChanged` fires, on the sticky header in a scroll container with top padding, and on the `auto` theme following the operating system.
 
 ### Fixed
 - **A new `Date` object with the same time no longer counts as a change**, so a `valueGetter` that builds one on every call stops flashing its cells on every data update. Edits and pastes that leave a date as it was are no longer recorded as changes either.

@@ -4,7 +4,7 @@ import { OPTION_HINTS, resetOptionWarnings } from '../src/core/validate-options.
 import type { ColDef, GridApi, GridOptions } from '../src/index.js';
 import { createGrid } from '../src/index.js';
 
-// Development-time warnings for options TypeScript would reject: AG Grid names, typos and
+// Development-time warnings for options TypeScript would reject: names from other grids, typos and
 // wrong values from plain JavaScript, JSON configs or `as any` ports. Each warns once and
 // names the Stramien replacement; nothing is changed.
 
@@ -66,7 +66,7 @@ const warningsWith = (...parts: string[]) =>
   messages().filter((m) => parts.every((p) => m.includes(p)));
 
 describe('option validation: bad values warn once and name the replacement', () => {
-  it("rowSelection { mode: 'multiRow' } (AG Grid's name) names 'multiple'", () => {
+  it("rowSelection { mode: 'multiRow' } (another grid's name) names 'multiple'", () => {
     grid({ rowSelection: { mode: 'multiRow', checkboxes: true } });
     expect(warningsWith('rowSelection.mode "multiRow"', "mode: 'multiple'")).toHaveLength(1);
   });
@@ -98,7 +98,7 @@ describe('option validation: bad values warn once and name the replacement', () 
     expect(warningsWith('filter "numbers"', 'not a filter type')).toHaveLength(1);
   });
 
-  it("type: 'numericColumn' (AG Grid's) names dataType: 'number'", () => {
+  it("type: 'numericColumn' (another grid's) names dataType: 'number'", () => {
     grid({ columnDefs: [{ field: 'age', type: 'numericColumn' }] });
     expect(warningsWith('"numericColumn"', "dataType: 'number'")).toHaveLength(1);
   });
@@ -132,18 +132,18 @@ describe('option validation: bad values warn once and name the replacement', () 
     expect(warningsWith('initialSortModel', 'sort "up"', "'asc' or 'desc'")).toHaveLength(1);
   });
 
-  it("a filter model with AG Grid's type and filter keys names operator and value", () => {
+  it('a filter model with type and filter keys names operator and value', () => {
     const api = grid({});
     api.setFilterModel({ name: { filterType: 'text', type: 'contains', filter: 'A' } as never });
     expect(
-      warningsWith('setFilterModel', 'column "name"', "AG Grid's", 'operator', 'value'),
+      warningsWith('setFilterModel', 'column "name"', 'does not read', 'operator', 'value'),
     ).toHaveLength(1);
     api.setColumnFilter('age', { filterType: 'number', type: 'equals', filter: 31 } as never);
-    expect(warningsWith('setColumnFilter', 'column "age"', "AG Grid's")).toHaveLength(1);
+    expect(warningsWith('setColumnFilter', 'column "age"', 'does not read')).toHaveLength(1);
     grid({
       initialFilterModel: { team: { filterType: 'text', type: 'equals', filter: 'Red' } as never },
     });
-    expect(warningsWith('initialFilterModel', 'column "team"', "AG Grid's")).toHaveLength(1);
+    expect(warningsWith('initialFilterModel', 'column "team"', 'does not read')).toHaveLength(1);
     // Warns only: the model is kept as given
     expect(api.getFilterModel().name).toEqual({
       filterType: 'text',
@@ -160,7 +160,7 @@ describe('option validation: bad values warn once and name the replacement', () 
     expect(warningsWith('setFilterModel', 'column "age"', 'no operator')).toHaveLength(1);
   });
 
-  it("AG Grid's combined filter model names join and condition2", () => {
+  it('a combined filter model names join and condition2', () => {
     const api = grid({});
     api.setFilterModel({
       name: {
@@ -172,7 +172,7 @@ describe('option validation: bad values warn once and name the replacement', () 
         ],
       } as never,
     });
-    expect(warningsWith('column "name"', "AG Grid's combined", 'condition2')).toHaveLength(1);
+    expect(warningsWith('column "name"', 'combined model', 'condition2')).toHaveLength(1);
   });
 
   it('unknown colIds in the sort and filter model warn', () => {
@@ -196,7 +196,7 @@ describe('option validation: bad values warn once and name the replacement', () 
     expect(warningsWith('applyState', '"lost"')).toHaveLength(1);
   });
 
-  it('unknown option keys warn with the Stramien name for AG Grid options', () => {
+  it('unknown option keys warn with the Stramien name for options of other grids', () => {
     grid({ domLayout: 'autoHeight', autoGroupColumnDef: { headerName: 'G' } });
     expect(warningsWith('"domLayout"', "heightMode: 'content'")).toHaveLength(1);
     expect(warningsWith('"autoGroupColumnDef"', 'autoGroupColumn')).toHaveLength(1);
@@ -352,7 +352,7 @@ describe('option validation: correct configs are quiet', () => {
     expect(messages()).toEqual([]);
   });
 
-  it('every AG Grid hint that says "use <option>" names a real grid option', () => {
+  it('every hint that says "use <option>" names a real grid option', () => {
     const known = new Set(Object.keys(OPTION_EFFECT));
     for (const [agName, hint] of Object.entries(OPTION_HINTS)) {
       expect(known.has(agName), agName).toBe(false);
