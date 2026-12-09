@@ -45,6 +45,10 @@ export class PopoverHost {
    * when the popover was opened with keys on the cell.
    */
   private popoverHeaderOrigin: PopoverHeaderOrigin | null = null;
+  /** Set while close() runs: hiding the popover moves focus out of it (see focusout). */
+  private closing = false;
+  /** Whether the open popover was moved to a new button by a header rebuild (moveTo). */
+  private reanchored = false;
 
   constructor(
     private readonly ctx: Pick<RendererContext<unknown>, 'rootEl' | 'anchorName' | 'signal'>,
@@ -65,15 +69,37 @@ export class PopoverHost {
     // rather than left to the browser's light dismiss, which would focus a button that a
     // header rebuild replaced, and which the non-native fallback does not have.
     popoverEl.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || !this.isOpen()) return;
-      e.preventDefault();
-      e.stopPropagation();
-      this.close(true);
+      if (!this.isOpen()) return;
+      // Tab past its last control (Shift+Tab before its first) closes it and returns focus
+      // to its button, like Tab in a menu (wireMenuKeys): the popover sits at the end of the
+      // grid, so the browser's next stop would be outside the grid
+      if (e.key === 'Escape' || (e.key === 'Tab' && this.tabLeaves(e))) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close(true);
+      }
     });
-    // Native light dismiss hides the popover without close(): drop the button's open
-    // state then too. Checks the state rather than the event, which can be stale or coalesced.
+    // Focus moving to an element outside closes it (a click elsewhere, a script's focus()),
+    // and stays there. Focus going nowhere (another window, a click on the popover's padding,
+    // a focused control replaced) leaves it open.
+    popoverEl.addEventListener('focusout', (e) => {
+      const next = e.relatedTarget;
+      if (this.closing || !(next instanceof Node) || popoverEl.contains(next)) return;
+      if (this.isOpen()) this.close();
+    });
+    // The browser hides the popover without close() on light dismiss and on Escape while focus
+    // is outside it: drop the button's open state and forget the button then too. After a
+    // header rebuild moved the popover (moveTo), focus lost with it (in the hidden popover, or
+    // on the page after a click on nothing) goes to the current button: the browser would
+    // return it to the replaced one, i.e. nowhere. Checks the state rather than the event,
+    // which can be stale or coalesced.
     popoverEl.addEventListener('toggle', () => {
-      if (!this.isOpen()) this.markTrigger(null);
+      if (this.isOpen()) return;
+      this.markTrigger(null);
+      if (!this.activePopoverTrigger) return;
+      const focused = document.activeElement;
+      const lost = !focused || focused === document.body || popoverEl.contains(focused);
+      this.forget(lost && this.reanchored);
     });
     ctx.rootEl.appendChild(popoverEl);
 
@@ -163,6 +189,7 @@ export class PopoverHost {
       popoverEl.removeAttribute('aria-label');
     }
     this.activePopoverTrigger = trigger;
+    this.reanchored = false;
     this.markTrigger(trigger);
     const origin = this.header.headerRootEl().contains(trigger)
       ? this.header.headerControlOf(trigger)
@@ -208,6 +235,7 @@ export class PopoverHost {
   moveTo(next: HTMLElement): void {
     const trigger = this.activePopoverTrigger;
     this.activePopoverTrigger = next;
+    this.reanchored = true;
     this.markTrigger(next);
     if (supportsNativePopover() && supportsAnchorPositioning()) {
       trigger?.style.removeProperty('anchor-name');
@@ -245,28 +273,66 @@ export class PopoverHost {
   }
 
   /**
-   * Hides the shared popover. With `returnFocus` (Escape, Tab out of the column menu) focus
+   * Hides the shared popover. With `returnFocus` (Escape, Tab out of the popover) focus
    * goes back to the button that opened it: for a header button, the current button for the
    * same column and role, since a header rebuild while the popover was open replaces it.
    */
   close(returnFocus = false): void {
+    this.closing = true;
+    try {
+      if (supportsNativePopover()) {
+        try {
+          (this.el as unknown as { hidePopover: () => void }).hidePopover();
+        } catch {
+          // Ignore if already closed
+        }
+      } else {
+        this.el.dataset.stPopoverOpen = 'false';
+      }
+      this.forget(returnFocus);
+    } finally {
+      this.closing = false;
+    }
+  }
+
+  /**
+   * Drops the state of the popover that was just hidden (its button, open state and header
+   * origin); with `returnFocus`, focus goes back to that button (see close).
+   */
+  private forget(returnFocus: boolean): void {
     const trigger = this.activePopoverTrigger;
     const origin = this.popoverHeaderOrigin;
-    if (supportsNativePopover()) {
-      try {
-        (this.el as unknown as { hidePopover: () => void }).hidePopover();
-      } catch {
-        // Ignore if already closed
-      }
-    } else {
-      this.el.dataset.stPopoverOpen = 'false';
-    }
     this.activePopoverTrigger = null;
+    this.reanchored = false;
     this.markTrigger(null);
     this.popoverHeaderOrigin = null;
     if (!returnFocus) return;
     if (origin && this.header.restoreHeaderFocus(origin.colId, origin.returnTo)) return;
     if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+  }
+
+  /**
+   * Whether this Tab keydown would move focus out of the popover: no control it can reach with
+   * Tab lies after the focused element (before it, with Shift).
+   */
+  private tabLeaves(e: KeyboardEvent): boolean {
+    if (e.altKey || e.ctrlKey || e.metaKey) return false;
+    const from = e.target instanceof Node ? e.target : null;
+    if (!from) return true;
+    const stops = [
+      ...this.el.querySelectorAll<HTMLElement>(
+        'input, select, textarea, button, a[href], [tabindex]',
+      ),
+    ].filter(
+      (c) =>
+        c !== from &&
+        c.tabIndex >= 0 &&
+        !(c as HTMLInputElement).disabled &&
+        !c.closest('[hidden], [inert]'),
+    );
+    const after = (c: HTMLElement) =>
+      (from.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    return e.shiftKey ? !stops.some((c) => !after(c)) : !stops.some(after);
   }
 
   /** Moves focus into the open popover: to `target`, else its first control, else itself. */

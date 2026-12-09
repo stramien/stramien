@@ -370,3 +370,249 @@ describe('popover trigger open state', () => {
     expect(expanded(trigger)).not.toBe('true');
   });
 });
+
+describe('popover focus containment', () => {
+  const expanded = (btn: HTMLElement) => btn.getAttribute('aria-expanded');
+  const bodyCell = (el: HTMLElement) =>
+    el.querySelector<HTMLElement>('.st-body-viewport .st-cell[data-st-col-id="name"]')!;
+
+  it('closes the filter when focus moves to an element outside it', () => {
+    const { el } = setup();
+    const trigger = filterBtn(el, 'n');
+    open(trigger);
+    expect(popover(el).contains(active())).toBe(true);
+    const cell = bodyCell(el);
+    cell.focus();
+    expect(isOpen(el)).toBe(false);
+    // Focus stays where it went
+    expect(active()).toBe(cell);
+    expect(expanded(trigger)).not.toBe('true');
+  });
+
+  it('stays open while focus moves between its own controls', () => {
+    const { el } = setup();
+    open(filterBtn(el, 'n'));
+    popover(el).querySelector<HTMLButtonElement>('.st-btn-primary')!.focus();
+    expect(isOpen(el)).toBe(true);
+  });
+
+  it('stays open when focus leaves for nothing (another window, a click on its padding)', () => {
+    const { el } = setup();
+    open(filterBtn(el, 'n'));
+    active().blur();
+    expect(isOpen(el)).toBe(true);
+  });
+
+  it('Tab past the last control closes the filter and returns focus to its button', () => {
+    const { el } = setup();
+    const trigger = filterBtn(el, 'name');
+    open(trigger);
+    const apply = popover(el).querySelector<HTMLButtonElement>('.st-btn-primary')!;
+    apply.focus();
+    expect(key('Tab').defaultPrevented).toBe(true);
+    expect(isOpen(el)).toBe(false);
+    expect(active()).toBe(filterBtn(el, 'name'));
+    expect(expanded(filterBtn(el, 'name'))).not.toBe('true');
+  });
+
+  it('Shift+Tab before the first control closes the filter and returns focus', () => {
+    const { el } = setup();
+    const trigger = filterBtn(el, 'name');
+    open(trigger);
+    popover(el).querySelector<HTMLSelectElement>('select')!.focus();
+    expect(key('Tab', { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(isOpen(el)).toBe(false);
+    expect(active()).toBe(filterBtn(el, 'name'));
+  });
+
+  it('Tab between its controls is left to the browser', () => {
+    const { el } = setup();
+    open(filterBtn(el, 'name'));
+    expect(active().tagName).toBe('INPUT');
+    expect(key('Tab').defaultPrevented).toBe(false);
+    expect(key('Tab', { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(isOpen(el)).toBe(true);
+  });
+
+  it('Tab past the column chooser’s last button closes it and returns focus', () => {
+    const { el } = setup({ columnChooser: true });
+    const trigger = el.querySelector<HTMLButtonElement>('.st-column-chooser-btn')!;
+    open(trigger);
+    popover(el).querySelector<HTMLButtonElement>('.st-btn-primary')!.focus();
+    expect(key('Tab').defaultPrevented).toBe(true);
+    expect(isOpen(el)).toBe(false);
+    expect(active()).toBe(trigger);
+  });
+
+  it('keeps the column chooser open while its checkboxes hide and show columns', () => {
+    const { el } = setup({ columnChooser: true });
+    open(el.querySelector<HTMLButtonElement>('.st-column-chooser-btn')!);
+    const cb = popover(el).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    cb.focus();
+    cb.click();
+    expect(isOpen(el)).toBe(true);
+    expect(active()).toBe(cb);
+    expect(
+      el.querySelector<HTMLButtonElement>('.st-column-chooser-btn')!.getAttribute('aria-expanded'),
+    ).toBe('true');
+    const showAll = popover(el).querySelector<HTMLButtonElement>('.st-btn:not(.st-btn-primary)')!;
+    showAll.focus();
+    showAll.click();
+    expect(isOpen(el)).toBe(true);
+    expect(popover(el).contains(active())).toBe(true);
+  });
+
+  it('Shift+Tab before the group bar’s add menu closes it and returns focus to +', () => {
+    const { el } = setup({
+      rowGroupPanelShow: 'always',
+      columnDefs: [
+        { field: 'name', enableRowGroup: true },
+        { field: 'team', enableRowGroup: true },
+      ],
+    } as Partial<GridOptions<Row>>);
+    const add = el.querySelector<HTMLButtonElement>('.st-group-bar-add')!;
+    open(add);
+    expect(active().textContent).toBe('Name');
+    key('Tab', { shiftKey: true });
+    expect(isOpen(el)).toBe(false);
+    expect(active()).toBe(el.querySelector('.st-group-bar-add'));
+  });
+
+  it('with the native Popover API: closes when focus moves outside it', () => {
+    stubNativePopover();
+    const { el } = setup();
+    const trigger = filterBtn(el, 'n');
+    open(trigger);
+    expect(isOpen(el)).toBe(true);
+    bodyCell(el).focus();
+    expect(isOpen(el)).toBe(false);
+    expect(expanded(trigger)).not.toBe('true');
+  });
+});
+
+describe('popover closed by the browser', () => {
+  const expanded = (btn: HTMLElement) => btn.getAttribute('aria-expanded');
+  /** The browser hides the popover by itself (light dismiss, Escape), then fires 'toggle'. */
+  const browserHide = (el: HTMLElement) => {
+    delete popover(el).dataset.testOpen;
+    popover(el).dispatchEvent(new Event('toggle'));
+  };
+
+  it('returns focus to the new button after a light dismiss of a re-anchored popover', () => {
+    stubNativePopover();
+    const { el, api } = setup();
+    const trigger = menuBtn(el, 'n');
+    open(trigger);
+    api.setSortModel([{ colId: 'name', sort: 'asc' }]);
+    expect(trigger.isConnected).toBe(false);
+    expect(popover(el).contains(active())).toBe(true);
+    browserHide(el);
+    expect(active()).toBe(menuBtn(el, 'n'));
+    expect(expanded(menuBtn(el, 'n'))).not.toBe('true');
+  });
+
+  it('returns focus to the new filter button when the browser closes it with focus lost', () => {
+    stubNativePopover();
+    const { el, api } = setup();
+    open(filterBtn(el, 'n'));
+    api.setSortModel([{ colId: 'name', sort: 'asc' }]);
+    // A click on the popover's title drops focus to the body; then Escape
+    active().blur();
+    browserHide(el);
+    expect(active()).toBe(filterBtn(el, 'n'));
+  });
+
+  it('leaves focus to the browser when the header was not built again', () => {
+    stubNativePopover();
+    const { el } = setup();
+    const trigger = filterBtn(el, 'n');
+    open(trigger);
+    // A click on nothing outside the popover: the browser drops focus to the body
+    active().blur();
+    browserHide(el);
+    expect(active()).toBe(document.body);
+    expect(expanded(trigger)).not.toBe('true');
+  });
+
+  it('returns focus to the header cell when the menu was opened with keys on it', () => {
+    stubNativePopover();
+    const { el, api } = setup();
+    const cell = headerCell(el, 'n');
+    cell.focus();
+    key('ArrowDown', { altKey: true });
+    expect(isOpen(el)).toBe(true);
+    api.setSortModel([{ colId: 'name', sort: 'asc' }]);
+    browserHide(el);
+    expect(active()).toBe(headerCell(el, 'n'));
+  });
+
+  it('leaves focus where it is when it is on an element outside the popover', () => {
+    stubNativePopover();
+    const { el, api } = setup();
+    open(filterBtn(el, 'n'));
+    api.setSortModel([{ colId: 'name', sort: 'asc' }]);
+    active().blur();
+    const cell = el.querySelector<HTMLElement>('.st-body-viewport .st-cell')!;
+    cell.focus();
+    browserHide(el);
+    expect(active()).toBe(cell);
+  });
+
+  it('forgets the trigger: a later toggle does not move focus again', () => {
+    stubNativePopover();
+    const { el, api } = setup();
+    open(filterBtn(el, 'n'));
+    api.setSortModel([{ colId: 'name', sort: 'asc' }]);
+    active().blur();
+    browserHide(el);
+    const trigger = filterBtn(el, 'n');
+    expect(active()).toBe(trigger);
+    trigger.blur();
+    popover(el).dispatchEvent(new Event('toggle'));
+    expect(active()).toBe(document.body);
+  });
+});
+
+describe('popover trigger open state on every close path', () => {
+  const expanded = (btn: HTMLElement) => btn.getAttribute('aria-expanded');
+
+  it('drops it when the column of the open filter goes away', () => {
+    const { el, api } = setup();
+    const trigger = filterBtn(el, 'n');
+    open(trigger);
+    api.setColumnVisible('n', false);
+    expect(isOpen(el)).toBe(false);
+    expect(expanded(trigger)).not.toBe('true');
+  });
+
+  it('drops it from the previous button when another button opens the popover', () => {
+    const { el } = setup();
+    const first = menuBtn(el, 'n');
+    open(first);
+    const second = filterBtn(el, 'name');
+    open(second);
+    expect(expanded(first)).not.toBe('true');
+    expect(expanded(second)).toBe('true');
+  });
+
+  it('drops it after Apply and Clear', () => {
+    const { el } = setup();
+    open(filterBtn(el, 'name'));
+    popover(el).querySelector<HTMLButtonElement>('.st-btn-primary')!.click();
+    expect(expanded(filterBtn(el, 'name'))).not.toBe('true');
+    open(filterBtn(el, 'name'));
+    popover(el).querySelector<HTMLButtonElement>('.st-btn:not(.st-btn-primary)')!.click();
+    expect(expanded(filterBtn(el, 'name'))).not.toBe('true');
+  });
+
+  it('drops it when a press outside closes the popover (no native Popover API)', () => {
+    const { el } = setup();
+    const trigger = filterBtn(el, 'n');
+    open(trigger);
+    el.querySelector<HTMLElement>('.st-body-viewport')!.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true }),
+    );
+    expect(isOpen(el)).toBe(false);
+    expect(expanded(trigger)).not.toBe('true');
+  });
+});

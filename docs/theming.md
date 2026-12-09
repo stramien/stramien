@@ -298,6 +298,7 @@ Every focusable part of the grid (cells, headers, buttons, menu items, inputs, s
 | `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight` | Move focus across body cells and header cells |
 | `Enter` / `Space` on a header cell | Sort a sortable column (hold `Shift` to add it to the sort) |
 | `Alt + ArrowDown` on a header cell (or one of its buttons) | Open the column menu: sort, filter, move, pin, size, hide and group, as far as the column allows, plus **Expand all** / **Collapse all** on the tree column when `treeExpandAllControl` puts its chevron in the header |
+| `Escape` or `Tab` in a menu (column menu, group bar aggregation menu); `Escape`, or `Tab` / `Shift + Tab` past its last / first control, in the filter, the column chooser or the group bar's add menu | Close it and put focus back on the button or header cell it was opened from. Focus moving elsewhere in the page also closes it, and stays where it went |
 | `Alt + ArrowLeft` / `Alt + ArrowRight` on a header cell | Make a resizable column 10px narrower / wider (50px with `Shift`), within its `minWidth` and `maxWidth`; screen readers hear the new width |
 | `Space` / `Enter` on the selection column header | Toggle select-all |
 | `Enter` / `Space` on a detail-chevron cell | Open or close the row's detail panel |

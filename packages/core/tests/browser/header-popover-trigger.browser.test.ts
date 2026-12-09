@@ -6,7 +6,7 @@
  */
 import '../../src/styles/st-grid.css';
 import { userEvent } from '@vitest/browser/context';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { mountGrid } from '../helpers.js';
 
 interface Row {
@@ -99,5 +99,145 @@ describe('the header button of an open popover stays shown', () => {
     expect(popover().getAttribute('role')).toBe('dialog');
     expect(q(header(), '.st-filter-btn').getAttribute('aria-expanded')).toBe('true');
     await expect.poll(shown).toEqual({ opacity: '1', position: 'static' });
+  });
+});
+
+describe('popover focus', () => {
+  function mount() {
+    const { el, api } = mountGrid<Row>(
+      {
+        rowData,
+        columnDefs: [
+          { field: 'id', width: 120 },
+          { field: 'amount', width: 200, filter: 'number' },
+        ],
+      },
+      makeHost(),
+    );
+    const header = () => q(el, '.st-header-cell[data-st-col-id="amount"]');
+    const funnel = () => q(header(), '.st-filter-btn');
+    const popover = () => q(el, '.st-popover:not(.st-context-menu)');
+    const isOpen = () => popover().matches(':popover-open');
+    return { el, api, header, funnel, popover, isOpen };
+  }
+
+  /** A spot on the page outside the grid that cannot take focus. */
+  function blankSpot(): HTMLElement {
+    const spot = document.createElement('div');
+    spot.style.cssText = 'width: 200px; height: 60px';
+    document.body.appendChild(spot);
+    onTestFinished(() => spot.remove());
+    return spot;
+  }
+
+  it('opening the filter moves focus into it', async () => {
+    const { el, header, funnel, popover } = mount();
+    await expect.poll(() => el.querySelectorAll('.st-header-cell').length).toBeGreaterThan(0);
+    await userEvent.hover(header());
+    await userEvent.click(funnel());
+    expect(popover().matches(':popover-open')).toBe(true);
+    expect(document.activeElement).toBe(q(popover(), 'input.st-popover-input'));
+  });
+
+  it('Shift+Tab out of the filter closes it and returns focus to the funnel', async () => {
+    const { el, header, funnel, popover, isOpen } = mount();
+    await expect.poll(() => el.querySelectorAll('.st-header-cell').length).toBeGreaterThan(0);
+    await userEvent.hover(header());
+    await userEvent.click(funnel());
+    expect(popover().contains(document.activeElement)).toBe(true);
+    // From the value box to the operator, then out
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(q(popover(), 'select'));
+    await userEvent.tab({ shift: true });
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(funnel());
+    expect(funnel().getAttribute('aria-expanded')).toBeNull();
+  });
+
+  it('a click on a body cell closes the filter and leaves focus on the cell', async () => {
+    const { el, header, funnel, isOpen } = mount();
+    await expect.poll(() => el.querySelectorAll('.st-header-cell').length).toBeGreaterThan(0);
+    await userEvent.hover(header());
+    await userEvent.click(funnel());
+    const cell = q(el, '.st-body-viewport .st-cell[data-st-col-id="id"]');
+    await userEvent.click(cell);
+    await expect.poll(isOpen).toBe(false);
+    expect(document.activeElement).toBe(cell);
+    await expect.poll(() => funnel().getAttribute('aria-expanded')).toBeNull();
+  });
+
+  it('a light dismiss after a header rebuild returns focus to the new funnel', async () => {
+    const { el, api, header, funnel, popover, isOpen } = mount();
+    const spot = blankSpot();
+    await expect.poll(() => el.querySelectorAll('.st-header-cell').length).toBeGreaterThan(0);
+    await userEvent.hover(header());
+    await userEvent.click(funnel());
+    const first = funnel();
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    api.setSortModel([{ colId: 'id', sort: 'desc' }]);
+    expect(first.isConnected).toBe(false);
+    expect(isOpen()).toBe(true);
+    expect(popover().contains(document.activeElement)).toBe(true);
+    await userEvent.click(spot);
+    await expect.poll(isOpen).toBe(false);
+    await expect.poll(() => document.activeElement).toBe(funnel());
+    expect(funnel().getAttribute('aria-expanded')).toBeNull();
+  });
+
+  it('a light dismiss without a header rebuild leaves focus to the browser', async () => {
+    const { el, header, funnel, isOpen } = mount();
+    const spot = blankSpot();
+    await expect.poll(() => el.querySelectorAll('.st-header-cell').length).toBeGreaterThan(0);
+    await userEvent.hover(header());
+    await userEvent.click(funnel());
+    await userEvent.click(spot);
+    await expect.poll(isOpen).toBe(false);
+    await expect.poll(() => funnel().getAttribute('aria-expanded')).toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    // Neither focus nor the open state keeps the header buttons shown
+    await expect.poll(() => getComputedStyle(q(header(), '.st-header-actions')).opacity).toBe('0');
+  });
+
+  it('Escape after a click on the popover title returns focus to the funnel', async () => {
+    const { el, api, header, funnel, popover, isOpen } = mount();
+    await expect.poll(() => el.querySelectorAll('.st-header-cell').length).toBeGreaterThan(0);
+    await userEvent.hover(header());
+    await userEvent.click(funnel());
+    api.setSortModel([{ colId: 'id', sort: 'desc' }]);
+    await userEvent.click(q(popover(), '.st-popover-title'));
+    expect(isOpen()).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(isOpen).toBe(false);
+    await expect.poll(() => document.activeElement).toBe(funnel());
+  });
+
+  it('the column chooser stays open while its checkboxes hide and show columns', async () => {
+    const { el } = mountGrid<Row>(
+      {
+        rowData,
+        columnChooser: true,
+        columnDefs: [
+          { field: 'id', width: 120 },
+          { field: 'amount', width: 200 },
+        ],
+      },
+      makeHost(),
+    );
+    const popover = () => q(el, '.st-popover:not(.st-context-menu)');
+    await userEvent.click(q(el, '.st-column-chooser-btn'));
+    expect(popover().matches(':popover-open')).toBe(true);
+    const option = q(popover(), '.st-set-option');
+    await userEvent.click(option);
+    await expect
+      .poll(() => el.querySelectorAll('.st-header-cell[data-st-col-id="id"]').length)
+      .toBe(0);
+    expect(popover().matches(':popover-open')).toBe(true);
+    expect(q(el, '.st-column-chooser-btn').getAttribute('aria-expanded')).toBe('true');
+    await userEvent.click(option);
+    await expect
+      .poll(() => el.querySelectorAll('.st-header-cell[data-st-col-id="id"]').length)
+      .toBe(1);
+    expect(popover().matches(':popover-open')).toBe(true);
+    expect(popover().contains(document.activeElement)).toBe(true);
   });
 });
