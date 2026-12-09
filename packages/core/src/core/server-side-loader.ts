@@ -9,6 +9,7 @@ import type {
 } from '../api/types.js';
 import type { Translate } from '../i18n/locale-text.js';
 import type { DomRenderer } from '../renderer/dom-renderer.js';
+import type { ServerSidePort } from './server-side-port.js';
 
 /** What the server-side loader shows on screen: the loading states and the rows. */
 export type ServerSideView = Pick<
@@ -73,7 +74,8 @@ export interface ServerSideHost<TData> {
    */
   afterRowsChanged(): boolean;
   emitModelUpdated(): void;
-  emitRowsNearEnd(lastVisibleRowIndex: number, rowCount: number): void;
+  /** Lets `rowsNearEnd` fire again for the current row count (see RowsNearEnd). */
+  resetRowsNearEnd(): void;
   isDestroyed(): boolean;
   t: Translate;
 }
@@ -81,10 +83,10 @@ export interface ServerSideHost<TData> {
 /**
  * Server-side rows: the datasource, its first page or block, the rows loaded on scroll after
  * it (cursor pages, or offset blocks without pagination), and the abort signal and sequence
- * number that drop responses for an older query. Also tracks when `rowsNearEnd` last fired
- * for client-side rows.
+ * number that drop responses for an older query. When `rowsNearEnd` last fired for
+ * client-side rows is the core's (see RowsNearEnd).
  */
-export class ServerSideLoader<TData> {
+export class ServerSideLoader<TData> implements ServerSidePort {
   private serverDatasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null = null;
   /** Cursor datasource: where the next page starts, and its loading state. */
   private cursorNext: string | null = null;
@@ -100,8 +102,6 @@ export class ServerSideLoader<TData> {
   private offsetHasMore = false;
   private activeAbortController: AbortController | null = null;
   private serverRequestSeq = 0;
-  /** Row count `onRowsNearEnd` last fired for (-1: not fired since the data was set). */
-  private rowsNearEndFiredCount = -1;
 
   constructor(private readonly host: ServerSideHost<TData>) {}
 
@@ -112,11 +112,6 @@ export class ServerSideLoader<TData> {
 
   set datasource(value: ServerSideDatasource<TData> | CursorDatasource<TData> | null) {
     this.serverDatasource = value;
-  }
-
-  /** Lets `rowsNearEnd` fire again for the current row count (new data was set). */
-  resetRowsNearEnd(): void {
-    this.rowsNearEndFiredCount = -1;
   }
 
   /**
@@ -328,7 +323,7 @@ export class ServerSideLoader<TData> {
     }
     this.renderServerRows();
     // A page shorter than the viewport: check again whether the end is still in view
-    this.rowsNearEndFiredCount = -1;
+    this.host.resetRowsNearEnd();
     view.scheduleVisibleEndCheck();
     this.host.emitModelUpdated();
   }
@@ -463,28 +458,5 @@ export class ServerSideLoader<TData> {
     const view = this.host.getView();
     if (this.host.afterRowsChanged()) view.renderAll();
     else view.renderDataUpdate();
-  }
-
-  /**
-   * The last visible row changed: loads more server rows near the end, or fires `rowsNearEnd`
-   * for client-side rows (once per row count).
-   */
-  handleVisibleRowsEnd(lastVisibleRowIndex: number, rowCount: number): void {
-    if (this.host.isDestroyed()) return;
-    const options = this.host.options();
-    const threshold = Math.max(0, Math.floor(options.rowsNearEndThreshold ?? 10));
-    if (this.loadsMoreOnScroll()) {
-      if (lastVisibleRowIndex >= rowCount - 1 - threshold) this.loadMoreRows();
-      return;
-    }
-    if (options.pagination || this.host.rows.getMode() !== 'clientSide') return;
-    if (lastVisibleRowIndex < rowCount - 1 - threshold) {
-      // Scrolled away from the end: coming back fires again (say, after a failed load)
-      this.rowsNearEndFiredCount = -1;
-      return;
-    }
-    if (rowCount === this.rowsNearEndFiredCount) return;
-    this.rowsNearEndFiredCount = rowCount;
-    this.host.emitRowsNearEnd(lastVisibleRowIndex, rowCount);
   }
 }

@@ -3,8 +3,10 @@ import type { GridModule } from '../src/core/grid-module.js';
 import {
   fillMissingFeatures,
   MODULE_METHODS,
+  MODULE_OPTION_VALUES,
   MODULE_OPTIONS,
   missingOptionModule,
+  missingOptionValueModule,
   NEUTRAL_RESULTS,
 } from '../src/core/missing-features.js';
 import { resetOptionWarnings } from '../src/core/validate-options.js';
@@ -13,6 +15,8 @@ import { ALL_MODULES } from '../src/internal.js';
 import {
   type ContextMenuBuiltInItem,
   type ContextMenuItemDef,
+  type CursorDatasource,
+  type CursorGetRowsRequest,
   cardLayoutModule,
   cellSelectionModule,
   columnMenuModule,
@@ -30,6 +34,9 @@ import {
   type RowDetailToggledEvent,
   type RowDragEndEvent,
   rowDragModule,
+  type ServerSideDatasource,
+  type ServerSideGetRowsRequest,
+  serverSideModule,
 } from '../src/modular.js';
 
 /**
@@ -354,6 +361,16 @@ describe('options of absent modules', () => {
     expect(missingOptionModule('b', has, table)).toBeUndefined();
     expect(missingOptionModule('toString', has, table)).toBeUndefined();
   });
+
+  it('missingOptionValueModule takes its own table', () => {
+    const table = { mode: { far: 'absent', near: 'present' } };
+    const has = (id: string) => id === 'present';
+    expect(missingOptionValueModule('mode', 'far', has, table)).toBe('absent');
+    expect(missingOptionValueModule('mode', 'near', has, table)).toBeUndefined();
+    expect(missingOptionValueModule('mode', 'other', has, table)).toBeUndefined();
+    expect(missingOptionValueModule('mode', 'toString', has, table)).toBeUndefined();
+    expect(missingOptionValueModule('other', 'far', has, table)).toBeUndefined();
+  });
 });
 
 describe('the absent-module tables agree with the modules', () => {
@@ -377,6 +394,14 @@ describe('the absent-module tables agree with the modules', () => {
       for (const key of module.optionKeys ?? []) fromModules[key] = module.id;
     }
     expect(MODULE_OPTIONS).toEqual(fromModules);
+  });
+
+  it('every module-owned option value names a module createGrid runs', () => {
+    for (const [key, values] of Object.entries(MODULE_OPTION_VALUES)) {
+      for (const [value, id] of Object.entries(values ?? {})) {
+        expect(moduleIds.has(id), `${key}: ${value}: ${id}`).toBe(true);
+      }
+    }
   });
 });
 
@@ -1512,6 +1537,226 @@ describe('find module', () => {
   it('with it, find does not warn', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mount({ find: true, findSearchValue: 'a', onFindChanged: () => {} }, [findModule]);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+});
+
+// T08b: the server-side row model is an opt-in module.
+describe('serverSide module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  /** Animation frames run when the test settles, as the near-end check waits for one. */
+  let frames: FrameRequestCallback[] = [];
+  beforeEach(() => {
+    frames = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  });
+  const flushFrames = () => {
+    for (let i = 0; i < 5 && frames.length; i++) {
+      const run = frames;
+      frames = [];
+      for (const cb of run) cb(0);
+    }
+  };
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      flushFrames();
+    }
+  };
+
+  const ROW_HEIGHT = 40;
+  const people: Row[] = Array.from({ length: 60 }, (_, i) => ({
+    id: i + 1,
+    name: `User ${i + 1}`,
+    score: i,
+  }));
+
+  /** 60 rows by offset (`getRows`). */
+  const offsetSource = () => {
+    const requests: ServerSideGetRowsRequest[] = [];
+    const ds: ServerSideDatasource<Row> = {
+      getRows: async (req) => {
+        requests.push(req);
+        return { rows: people.slice(req.startRow, req.endRow), totalRows: people.length };
+      },
+    };
+    return { ds, requests };
+  };
+
+  /** 60 rows by an "after:<id>" cursor (`getRowsAfter`). */
+  const cursorSource = () => {
+    const requests: CursorGetRowsRequest[] = [];
+    const ds: CursorDatasource<Row> = {
+      getRowsAfter: async (req) => {
+        requests.push(req);
+        const start = req.cursor ? people.findIndex((r) => `after:${r.id}` === req.cursor) + 1 : 0;
+        const page = people.slice(start, start + req.pageSize);
+        const more = start + req.pageSize < people.length;
+        return { rows: page, nextCursor: more ? `after:${page.at(-1)!.id}` : null };
+      },
+    };
+    return { ds, requests };
+  };
+
+  /** Mounts with server-side rows; `scrollToEnd` scrolls to the last loaded row. */
+  function mountServer(
+    options: Partial<GridOptions<Row>>,
+    modules: readonly GridModule<Row>[] = [serverSideModule],
+  ) {
+    const { api, el } = mount(
+      {
+        rowData: [],
+        rowModelType: 'serverSide',
+        rowHeight: ROW_HEIGHT,
+        paginationPageSize: 25,
+        virtualization: { enabled: true, overscan: 4, threshold: 10 },
+        ...options,
+      },
+      modules,
+    );
+    const viewport = el.querySelector<HTMLDivElement>('.st-body-viewport')!;
+    Object.defineProperty(viewport, 'clientHeight', { value: 400, configurable: true });
+    const scrollToEnd = async () => {
+      viewport.scrollTop = api.getDisplayedRows().length * ROW_HEIGHT;
+      viewport.dispatchEvent(new Event('scroll'));
+      await settle();
+    };
+    const ids = () => api.getDisplayedRows().map((node) => node.data.id);
+    return { api, el, scrollToEnd, ids };
+  }
+
+  const overlay = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-overlay')!;
+
+  it('works alone with an offset datasource: blocks on scroll, refresh and a new datasource', async () => {
+    const offset = offsetSource();
+    const { api, scrollToEnd, ids } = mountServer({ serverSideDatasource: offset.ds });
+    await settle();
+    // Without pagination the first block is 50 rows
+    expect(offset.requests.map((r) => [r.startRow, r.endRow])).toEqual([[0, 50]]);
+    expect(ids()).toHaveLength(50);
+    expect(api.hasMoreRows()).toBe(true);
+    await scrollToEnd();
+    expect(offset.requests.map((r) => r.startRow)).toEqual([0, 50]);
+    expect(ids()).toHaveLength(60);
+    expect(api.hasMoreRows()).toBe(false);
+    // A sort asks the server again, from the start
+    api.setSortModel([{ colId: 'score', sort: 'desc' }]);
+    await settle();
+    expect(offset.requests.at(-1)).toMatchObject({
+      startRow: 0,
+      sortModel: [{ colId: 'score', sort: 'desc' }],
+    });
+    api.refreshServerSide();
+    await settle();
+    expect(offset.requests).toHaveLength(4);
+    // A cursor datasource takes over
+    const cursor = cursorSource();
+    api.setServerSideDatasource(cursor.ds);
+    await settle();
+    expect(cursor.requests.map((r) => r.cursor)).toEqual([null]);
+    expect(ids()).toEqual(people.slice(0, 25).map((r) => r.id));
+    expect(offset.requests).toHaveLength(4);
+  });
+
+  it('works alone with a cursor datasource: the next page near the end', async () => {
+    const cursor = cursorSource();
+    const { api, scrollToEnd, ids } = mountServer({ serverSideDatasource: cursor.ds });
+    await settle();
+    expect(ids()).toHaveLength(25);
+    expect(api.hasMoreRows()).toBe(true);
+    await scrollToEnd();
+    expect(cursor.requests.map((r) => r.cursor)).toEqual([null, 'after:25']);
+    expect(ids()).toHaveLength(50);
+    await scrollToEnd();
+    expect(ids()).toHaveLength(60);
+    expect(api.hasMoreRows()).toBe(false);
+    // No more pages: scrolling further asks for nothing
+    await scrollToEnd();
+    expect(cursor.requests).toHaveLength(3);
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(serverSideModule);
+  });
+
+  it('without it, the api methods warn once and load nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const offset = offsetSource();
+    const { api } = mount();
+    api.setServerSideDatasource(offset.ds);
+    api.refreshServerSide();
+    api.setServerSideDatasource(offset.ds);
+    await settle();
+    expect(offset.requests).toEqual([]);
+    expect(displayedNames(api)).toEqual(['Grace', 'Ada', 'Linus']);
+    expect(warningsOf(warn).filter((m) => m.includes('"serverSide" module'))).toEqual(
+      ['setServerSideDatasource', 'refreshServerSide'].map(
+        (name) =>
+          `[stramien] api.${name}() needs the "serverSide" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+      ),
+    );
+  });
+
+  it("without it, rowModelType 'serverSide' warns, loads no rows and shows the error overlay", async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const offset = offsetSource();
+    const { api, el } = mountServer({ serverSideDatasource: offset.ds }, []);
+    await settle();
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Grid option "rowModelType": "serverSide" needs the "serverSide" module, which this grid was created without: pass it to createGridCore in the modules list. The grid loads no rows and shows the error overlay.',
+      '[stramien] Grid option "serverSideDatasource" needs the "serverSide" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(offset.requests).toEqual([]);
+    expect(api.getDisplayedRows()).toEqual([]);
+    expect(renderedRowIds(el)).toEqual([]);
+    expect(api.hasMoreRows()).toBe(false);
+    expect(overlay(el).hidden).toBe(false);
+    expect(overlay(el).textContent).toContain('Failed to load rows from server');
+    // Set later, the datasource is ignored too
+    api.updateOptions({ serverSideDatasource: offsetSource().ds });
+    await settle();
+    expect(overlay(el).hidden).toBe(false);
+    // Back to client-side rows: they show; to the server-side row model again: no rows, the
+    // overlay; and back once more: the rows of the options again
+    api.updateOptions({ rowModelType: 'clientSide', rowData: people.slice(0, 3) });
+    expect(api.getDisplayedRows().map((node) => node.data.id)).toEqual([1, 2, 3]);
+    expect(overlay(el).hidden).toBe(true);
+    api.updateOptions({ rowModelType: 'serverSide' });
+    await settle();
+    expect(api.getDisplayedRows()).toEqual([]);
+    expect(api.hasMoreRows()).toBe(false);
+    expect(overlay(el).hidden).toBe(false);
+    expect(renderedRowIds(el)).toEqual([]);
+    expect(offset.requests).toEqual([]);
+    api.updateOptions({ rowModelType: 'clientSide' });
+    expect(api.getDisplayedRows().map((node) => node.data.id)).toEqual([1, 2, 3]);
+    expect(overlay(el).hidden).toBe(true);
+  });
+
+  it('without it, rowsNearEnd still fires for client-side rows', () => {
+    const rowsNearEnd: number[] = [];
+    const { el } = mount({
+      rowData: people,
+      rowHeight: ROW_HEIGHT,
+      virtualization: { enabled: true, overscan: 4, threshold: 10 },
+      onRowsNearEnd: (e) => rowsNearEnd.push(e.rowCount),
+    });
+    const viewport = el.querySelector<HTMLDivElement>('.st-body-viewport')!;
+    Object.defineProperty(viewport, 'clientHeight', { value: 400, configurable: true });
+    viewport.scrollTop = 50 * ROW_HEIGHT;
+    viewport.dispatchEvent(new Event('scroll'));
+    flushFrames();
+    expect(rowsNearEnd).toEqual([60]);
+  });
+
+  it("with it, rowModelType 'serverSide' and serverSideDatasource do not warn", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mountServer({ serverSideDatasource: offsetSource().ds });
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
   });
 });

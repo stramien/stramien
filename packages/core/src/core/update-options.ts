@@ -281,8 +281,10 @@ export type UpdateOptionsHost<TData> = Pick<
   | 'cellRange'
   | 'plugins'
   | 'serverSide'
+  | 'rowsNearEnd'
   | 'missingModule'
   | 'missingColumnModule'
+  | 'missingValueModule'
   | 'resetPage'
   | 'currentPageSize'
   | 'resolveColumnDefs'
@@ -311,6 +313,7 @@ export function applyOptionsUpdate<TData>(
       KNOWN_OPTION_KEYS,
       host.missingModule,
       host.missingColumnModule,
+      host.missingValueModule,
     );
   }
   // Most options can change how cells read (formats, locale texts): the next transaction
@@ -352,7 +355,7 @@ export function applyOptionsUpdate<TData>(
   const prevDensity = host.density;
   const prevLoading = host.loading;
   const prevRowModelType = host.rowModel.getMode();
-  const prevDatasource = host.serverSide.datasource;
+  const prevDatasource = host.serverSide?.datasource ?? null;
   // pivotMode passed again unchanged (as framework adapters do) keeps a mode the user
   // switched in the grid; only a new value applies
   const keepPivotMode =
@@ -423,7 +426,7 @@ export function applyOptionsUpdate<TData>(
     nextRowModelType !== prevRowModelType
   ) {
     // A response for the old row model must not replace the rows of the new one
-    host.serverSide.invalidateServerRequests();
+    host.serverSide?.invalidateServerRequests();
     host.rowModel.setMode(nextRowModelType);
     host.selectionController.setRetainMissing(nextRowModelType === 'serverSide');
     host.resetPage();
@@ -431,10 +434,15 @@ export function applyOptionsUpdate<TData>(
     structuralChange = true;
     if (nextRowModelType === 'serverSide') {
       needsServerFetch = true;
+      // Without the server-side module no rows come: the client-side rows go, so the grid is
+      // empty under its error overlay, as one created with the server-side row model is
+      if (!host.serverSide) host.rowModel.clear();
     }
   }
 
+  // Without the server-side module `serverSideDatasource` is ignored
   if (
+    host.serverSide &&
     (partial.serverSideDatasource !== undefined || unset('serverSideDatasource')) &&
     (partial.serverSideDatasource ?? null) !== prevDatasource
   ) {
@@ -488,7 +496,7 @@ export function applyOptionsUpdate<TData>(
     changed('paginationPageSize')
   ) {
     host.rowModel.configurePagination(
-      Boolean(host.options.pagination) && !host.serverSide.isCursorSource(),
+      Boolean(host.options.pagination) && !host.serverSide?.isCursorSource(),
       host.currentPageSize(changed('paginationPageSize')),
     );
     structuralChange = true;
@@ -591,7 +599,7 @@ export function applyOptionsUpdate<TData>(
   if (rowDataChanged) {
     if (partial.rowData !== undefined) {
       host.transactions.clear();
-      host.serverSide.resetRowsNearEnd();
+      host.rowsNearEnd.resetRowsNearEnd();
       host.renderer.scheduleVisibleEndCheck();
     }
     // The history of server rows does not carry over to client-side rows
@@ -639,7 +647,7 @@ export function applyOptionsUpdate<TData>(
 
   if (needsServerFetch) {
     host.renderer.renderAll();
-    void host.serverSide.fetchServerSideRows();
+    void host.serverSide?.fetchServerSideRows();
   } else if (structuralChange) {
     host.recomputeAndRender();
   } else {

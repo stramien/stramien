@@ -10,6 +10,7 @@ import { groupBarModule } from './group-bar.js';
 import { masterDetailModule } from './master-detail.js';
 import { pivotModule } from './pivot.js';
 import { rowDragModule } from './row-drag.js';
+import { serverSideModule } from './server-side.js';
 
 /**
  * Every optional feature module, in setup order: what `createGrid` runs (core/create-grid.ts).
@@ -30,4 +31,6 @@ export const ALL_MODULES: readonly GridModule[] = [
   cardLayoutModule,
   rowDragModule,
   masterDetailModule,
+  // Has no hooks whose order matters and no destroy: the core ends its requests on destroy
+  serverSideModule,
 ];

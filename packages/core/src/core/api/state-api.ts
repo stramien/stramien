@@ -159,7 +159,7 @@ export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>,
       }
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderAll();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         // Only the sort, filters or page changed: rows that stay displayed keep their DOM
         host.recomputeAndRender(!pivotChanged && renderedColumnsKey(host) === columnsBefore);
@@ -198,7 +198,7 @@ export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>,
       host.resetPage();
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderAll();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.recomputeAndRender();
       }

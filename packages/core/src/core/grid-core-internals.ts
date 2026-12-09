@@ -38,7 +38,8 @@ import type { AfterRecomputeStage, ModuleRegistry } from './grid-module.js';
 import type { HierarchyController } from './hierarchy-controller.js';
 import type { PivotState } from './pivot-state.js';
 import type { PluginHostController } from './plugin-host.js';
-import type { ServerSideLoader } from './server-side-loader.js';
+import type { RowsNearEnd } from './rows-near-end.js';
+import type { ServerSidePort } from './server-side-port.js';
 import type { TransactionQueue } from './transactions.js';
 
 /**
@@ -105,7 +106,10 @@ export interface GridCoreInternals<TData> {
   /** The selected block of cells (the cell selection module gives it), or null without it. */
   readonly cellRange: CellRangePort | null;
   readonly plugins: PluginHostController<TData>;
-  readonly serverSide: ServerSideLoader<TData>;
+  /** The server-side rows (the server-side module gives them), or null without them. */
+  readonly serverSide: ServerSidePort | null;
+  /** Loads more server rows near the end, or fires `rowsNearEnd` for client-side rows. */
+  readonly rowsNearEnd: RowsNearEnd<TData>;
   readonly eventBus: EventBus<GridEventMap<TData>>;
   readonly clipboard: ClipboardController<TData>;
   readonly exporter: ExportController<TData>;
@@ -121,6 +125,11 @@ export interface GridCoreInternals<TData> {
    * missing-features.ts). The column checks warn when a column sets such a key.
    */
   readonly missingColumnModule: (key: string) => string | undefined;
+  /**
+   * The id of the absent module that owns value `value` of option `key`, or undefined (see
+   * MODULE_OPTION_VALUES). The option checks warn when such a value is set.
+   */
+  readonly missingValueModule: (key: string, value: unknown) => string | undefined;
 
   // ---------------------------------------------------------------- Helpers
   /** Back to the first page, dropping a restored page that is still waiting for rows. */

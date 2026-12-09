@@ -414,7 +414,9 @@ const FEATURE_OFF_VALUES: Readonly<Record<string, unknown>> = { layout: 'table' 
  * of the absent module that owns an option, if any (see missing-features.ts): setting such an
  * option warns, while undefined and false, which leave the feature off, do not (nor do the
  * values of FEATURE_OFF_VALUES). `missingColumnModule` does the same for the column keys (see
- * validateColumnDefs). Changes nothing.
+ * validateColumnDefs). `missingValueModule` gives the id of the absent module that owns an
+ * option's value, if any (`rowModelType: 'serverSide'`, see MODULE_OPTION_VALUES): setting
+ * such a value warns, and the option stays. Changes nothing.
  */
 export function validateGridOptions(
   options: object,
@@ -422,11 +424,18 @@ export function validateGridOptions(
   knownKeys: ReadonlySet<string>,
   missingModule?: (key: string) => string | undefined,
   missingColumnModule?: (key: string) => string | undefined,
+  missingValueModule?: (key: string, value: unknown) => string | undefined,
 ): void {
   if (!optionValidationEnabled() || !isRecord(options)) return;
   for (const key of Object.keys(options)) {
     if (!knownKeys.has(key)) warnOnce(unknownOptionMessage(key, knownKeys));
     const value = options[key];
+    const valueId = missingValueModule?.(key, value);
+    if (valueId !== undefined) {
+      warnOnce(
+        `Grid option "${key}": ${JSON.stringify(value)} needs the "${valueId}" module, which this grid was created without: pass it to createGridCore in the modules list. The grid loads no rows and shows the error overlay.`,
+      );
+    }
     if (!missingModule || value === undefined || value === false) continue;
     if (Object.hasOwn(FEATURE_OFF_VALUES, key) && FEATURE_OFF_VALUES[key] === value) continue;
     const id = missingModule(key);

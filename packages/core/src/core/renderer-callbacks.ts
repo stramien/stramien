@@ -74,6 +74,7 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'rowModel'
   | 'selectionController'
   | 'serverSide'
+  | 'rowsNearEnd'
   | 'sortModel'
   | 't'
   | 'withSource'
@@ -161,7 +162,12 @@ export function buildRendererCallbacks<TData>(
     getGroupKeyLabel: (node) => host.hierarchy.groupRowLabel(node),
     getMountAdapter: () => host.options.componentMountAdapter,
     getLoading: () => host.loading,
-    getErrorMessage: () => host.errorMessage,
+    // Without the server-side module the server-side row model loads no rows: its error overlay
+    getErrorMessage: () =>
+      host.errorMessage ??
+      (host.serverSide === null && host.rowModel.getMode() === 'serverSide'
+        ? host.t('loadError')
+        : null),
     getNoRowsMessage: () => host.options.noRowsMessage ?? host.t('noRows'),
     getNoMatchingRowsMessage: () => host.options.noMatchingRowsMessage ?? host.t('noMatchingRows'),
     isCellEditable: (node, colDef) => host.edit.isCellEditable(node, colDef),
@@ -226,14 +232,14 @@ export function buildRendererCallbacks<TData>(
     onGoToPage: (page) => host.api.goToPage(page),
     onSetPageSize: (size) => host.api.setPageSize(size),
     onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
-      host.serverSide.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
+      host.rowsNearEnd.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
     wantsVisibleRowsEnd: () =>
       !host.destroyed &&
-      (host.serverSide.loadsMoreOnScroll() ||
+      (host.serverSide?.loadsMoreOnScroll() === true ||
         (!host.options.pagination &&
           host.rowModel.getMode() === 'clientSide' &&
           (Boolean(host.options.onRowsNearEnd) || host.eventBus.hasListeners('rowsNearEnd')))),
-    onRetryLoadMore: () => host.serverSide.loadMoreRows(),
+    onRetryLoadMore: () => host.serverSide?.loadMoreRows(),
     onViewportResize: () => {
       // The width columns can fill: without the pinned zones' borders and a scrollbar
       const width = host.renderer.getColumnFitWidth();

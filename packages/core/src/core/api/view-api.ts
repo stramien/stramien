@@ -68,7 +68,7 @@ export function viewApi<TData>(host: ViewApiHost<TData>): Pick<GridApi<TData>, V
       if (host.cellRange?.hasRange()) host.cellRange.set(null, undefined, false);
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderPagination();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.renderer.updateHeaderCheckboxState();
         host.renderer.renderBody();
@@ -104,7 +104,7 @@ export function viewApi<TData>(host: ViewApiHost<TData>): Pick<GridApi<TData>, V
       if (!host.rowModel.setPageSize(pageSize)) return;
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderPagination();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.renderer.updateHeaderCheckboxState();
         host.renderer.renderBody();

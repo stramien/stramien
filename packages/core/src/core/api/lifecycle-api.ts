@@ -76,7 +76,7 @@ export function lifecycleApi<TData>(
       host.plugins.destroyAll();
       host.stopRefreshTimers();
       host.transactions.clear();
-      host.serverSide.invalidateServerRequests();
+      host.serverSide?.invalidateServerRequests();
       host.eventBus.clear();
       host.renderer.destroy();
       // An api reference the app keeps must not hold the data set

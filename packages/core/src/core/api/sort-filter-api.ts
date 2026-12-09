@@ -64,7 +64,7 @@ export function sortFilterApi<TData>(
       host.resetPage();
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderToolbar();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.recomputeAndRender(true);
         const count = host.rowModel.getFilteredCount();
@@ -90,7 +90,7 @@ export function sortFilterApi<TData>(
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderHeader();
         host.renderer.renderFloatingFilters();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.recomputeAndRender(true);
       }
@@ -115,7 +115,7 @@ export function sortFilterApi<TData>(
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderHeader();
         host.renderer.renderFloatingFilters();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.recomputeAndRender(true);
         host.renderer.announce(
@@ -150,7 +150,7 @@ export function sortFilterApi<TData>(
       host.resetPage();
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderAll();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.recomputeAndRender(true);
         host.renderer.announce(
@@ -167,7 +167,7 @@ export function sortFilterApi<TData>(
       host.sortModel = copyPlain(model);
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderHeader();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.recomputeAndRender(true);
       }
@@ -209,7 +209,7 @@ export function sortFilterApi<TData>(
       host.sortModel = nextModel;
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderHeader();
-        void host.serverSide.fetchServerSideRows();
+        void host.serverSide?.fetchServerSideRows();
       } else {
         host.recomputeAndRender(true);
         const rowCount = host.rowModel.getFilteredCount();

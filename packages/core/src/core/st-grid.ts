@@ -45,7 +45,6 @@ import { guardApi } from './api/guard-api.js';
 import { lifecycleApi } from './api/lifecycle-api.js';
 import { rowsApi } from './api/rows-api.js';
 import { selectionApi } from './api/selection-api.js';
-import { serverSideApi } from './api/server-side-api.js';
 import { sortFilterApi } from './api/sort-filter-api.js';
 import { stateApi } from './api/state-api.js';
 import { viewApi } from './api/view-api.js';
@@ -77,6 +76,7 @@ import {
   type ModuleMethodName,
   missingColumnOptionModule,
   missingOptionModule,
+  missingOptionValueModule,
   restoredLayout,
   warnMissingState,
 } from './missing-features.js';
@@ -85,7 +85,8 @@ import { reflattenExpansion, runPipeline } from './pipeline.js';
 import { PivotState, type PivotStateHost } from './pivot-state.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { buildRendererCallbacks } from './renderer-callbacks.js';
-import { type ServerSideHost, ServerSideLoader } from './server-side-loader.js';
+import { RowsNearEnd, type RowsNearEndHost } from './rows-near-end.js';
+import type { ServerSidePort } from './server-side-port.js';
 import { type TransactionHost, TransactionQueue } from './transactions.js';
 import { KNOWN_OPTION_KEYS } from './update-options.js';
 import {
@@ -258,6 +259,13 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     missingColumnOptionModule(key, (id) => this.modules.has(id));
 
   /**
+   * @internal The absent module that owns value `value` of option `key`, if any (see
+   * missing-features.ts).
+   */
+  readonly missingValueModule = (key: string, value: unknown): string | undefined =>
+    missingOptionValueModule(key, value, (id) => this.modules.has(id));
+
+  /**
    * @param modules The optional features this grid runs (see grid-module.ts), set up in this
    *   order except that a module comes after the modules it requires.
    */
@@ -274,6 +282,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       KNOWN_OPTION_KEYS,
       this.missingModule,
       this.missingColumnModule,
+      this.missingValueModule,
     );
     // An option of an absent module is ignored: the grid's copy leaves it out
     this.options = dropMissingOptions({ ...options }, this.missingModule);
@@ -298,7 +307,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     this.theme = options.theme ?? 'auto';
     this.density = options.density ?? 'default';
     this.loading = options.loading ?? false;
-    this.serverSide.datasource = options.serverSideDatasource ?? null;
     this.pinnedTopRows = options.pinnedTopRowData ? [...options.pinnedTopRowData] : [];
     this.pinnedBottomRows = options.pinnedBottomRowData ? [...options.pinnedBottomRowData] : [];
 
@@ -306,6 +314,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     this.modules.setupCore(this);
     this.cellRange = this.modules.cellRange();
     this.find = this.modules.find();
+    this.serverSide = this.modules.serverSide();
     this.afterRecomputeStages = this.modules.afterRecomputeStages();
     this.api = this.createApi();
 
@@ -345,7 +354,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     this.hierarchy.syncRowGroupEnv();
     this.selectionController.setRetainMissing(this.rowModel.getMode() === 'serverSide');
     this.rowModel.configurePagination(
-      Boolean(options.pagination) && !this.serverSide.isCursorSource(),
+      Boolean(options.pagination) && !this.serverSide?.isCursorSource(),
       initialState.pagination?.pageSize ?? options.paginationPageSize ?? 25,
     );
     const initialPage = initialState.pagination?.currentPage;
@@ -378,7 +387,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       this.plugins.syncOptionPlugins(options.plugins);
     }
 
-    if (this.rowModel.getMode() === 'serverSide' && this.serverSide.datasource) {
+    if (this.rowModel.getMode() === 'serverSide' && this.serverSide?.datasource) {
       void this.serverSide.fetchServerSideRows();
     }
 
@@ -625,58 +634,26 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
 
   // ---------------------------------------------------------------- Server-side rows
 
-  /** @internal */
-  readonly serverSide = new ServerSideLoader<TData>(this.createServerSideHost());
+  /**
+   * @internal The server-side rows (`rowModelType: 'serverSide'`, `serverSideDatasource`): the
+   * server-side module (features/server-side.ts) gives them; null without it, when the
+   * server-side row model loads no rows. Set once the modules' core halves are set up.
+   */
+  readonly serverSide: ServerSidePort | null;
 
-  private createServerSideHost(): ServerSideHost<TData> {
+  /** @internal Loads more server rows near the end, or fires `rowsNearEnd` for client-side rows. */
+  readonly rowsNearEnd = new RowsNearEnd<TData>(this.createRowsNearEndHost());
+
+  private createRowsNearEndHost(): RowsNearEndHost<TData> {
     return {
       options: () => this.options,
-      getRequestModels: () => ({
-        sortModel: copyPlain(this.sortModel),
-        filterModel: copyPlain(this.filterModel),
-        quickFilterText: this.quickFilterText,
-      }),
-      rows: {
-        getMode: () => this.rowModel.getMode(),
-        getPaginationState: () => this.rowModel.getPaginationState(),
-        loadedCount: () => this.rowModel.getAllNodes().length,
-        setServerPage: (rows, totalRows, distinctValues) =>
-          this.rowModel.setServerPageData(
-            rows,
-            totalRows,
-            this.options.getRowId,
-            this.selectionController.getSelectedIds(),
-            distinctValues,
-          ),
-        appendServerRows: (rows, distinctValues, totalRows) =>
-          this.rowModel.appendServerRows(
-            rows,
-            this.options.getRowId,
-            this.selectionController.getSelectedIds(),
-            distinctValues,
-            totalRows,
-          ),
-      },
-      clearUndo: () => this.undoRedoStack.clear(),
-      getView: () => this.renderer,
-      isLoading: () => this.loading,
-      setLoading: (loading, error) => {
-        this.loading = loading;
-        if (error !== undefined) this.errorMessage = error;
-      },
-      afterRowsChanged: () => {
-        this.syncSelectionAndExpansion();
-        const columnsChanged = this.syncInferredColumns();
-        const rowNumbersWidened = this.syncRowNumberWidth();
-        return columnsChanged || rowNumbersWidened;
-      },
-      emitModelUpdated: () => this.emitModelUpdated(),
+      getMode: () => this.rowModel.getMode(),
+      serverSide: () => this.serverSide,
       emitRowsNearEnd: (lastVisibleRowIndex, rowCount) => {
         const payload = { api: this.api, lastVisibleRowIndex, rowCount };
         this.emit('rowsNearEnd', payload);
       },
       isDestroyed: () => this.destroyed,
-      t: this.t,
     };
   }
 
@@ -1251,7 +1228,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       ...editingApi(this),
       ...stateApi(this),
       ...exportApi(this),
-      ...serverSideApi(this),
       ...expansionApi(this),
       ...groupingApi(this),
       ...appearanceApi(this),

@@ -28,6 +28,7 @@ export type RowsApiHost<TData> = Pick<
   | 'renderer'
   | 'transactions'
   | 'serverSide'
+  | 'rowsNearEnd'
   | 'recomputeDataOnly'
 >;
 
@@ -36,7 +37,7 @@ export function rowsApi<TData>(host: RowsApiHost<TData>): Pick<GridApi<TData>, R
     setRowData: (rowData: TData[]) => {
       // The new data replaces what queued transactions would change
       host.transactions.clear();
-      host.serverSide.resetRowsNearEnd();
+      host.rowsNearEnd.resetRowsNearEnd();
       host.renderer.scheduleVisibleEndCheck();
       const prevSnapshot = host.transactions.snapshotCells();
       host.options.rowData = rowData;
@@ -70,7 +71,8 @@ export function rowsApi<TData>(host: RowsApiHost<TData>): Pick<GridApi<TData>, R
     getFilteredRowCount: () => host.rowModel.getFilteredCount(),
     getTotalRowCount: () => host.rowModel.getTotalCount(),
     hasMoreRows: () => {
-      if (host.rowModel.getMode() !== 'serverSide') return false;
+      // Without the server-side module the server-side row model has no rows to come
+      if (host.rowModel.getMode() !== 'serverSide' || !host.serverSide) return false;
       const scrollHasMore = host.serverSide.scrollHasMore();
       if (scrollHasMore !== null) return scrollHasMore;
       return host.rowModel.getFilteredCount() > host.rowModel.getRealFilteredNodes().length;

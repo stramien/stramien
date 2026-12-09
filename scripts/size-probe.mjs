@@ -13,7 +13,9 @@
 // feature becomes an opt-in module, its marker must be absent from a bundle that leaves the module
 // out and present in the full one. bundle-probe.test.ts checks the two preconditions that keep this
 // from passing vacuously: each marker occurs in exactly one .ts file under packages/core/src (the one
-// named in MARKERS), and today's createGrid bundle contains it.
+// named in MARKERS), and today's createGrid bundle contains it. One opt-in marker is the exception
+// (getRowsAfter, see OPT_IN_MARKERS): a type also names it, so it is not in MARKERS, and its
+// absence from the minimal bundle is what shows it can be absent.
 //
 // The numbers are not size-limit's. size-limit (.size-limit.json) bundles dist with rolldown, does
 // not define process.env.NODE_ENV, and reports brotli by default. This probe bundles source with
@@ -74,7 +76,9 @@ export const MARKERS = {
  * Markers of features that are opt-in modules -> the modular entry's export of the module that
  * brings each one in. bundle-probe.test.ts checks that each is absent from createGridCore with no
  * modules and present once its module is imported. Each step that moves a feature into a module
- * adds its marker here.
+ * adds its marker here. A marker that is not also in MARKERS occurs in more than one source file,
+ * but only in one as code: getRowsAfter is also a member of the CursorDatasource type in
+ * api/types.ts, which no bundle contains, so only the server-side loader puts it in a bundle.
  */
 export const OPT_IN_MARKERS = {
   'xl/worksheets': 'excelExportModule',
@@ -86,6 +90,7 @@ export const OPT_IN_MARKERS = {
   'st-row-drop-line': 'rowDragModule',
   'st-detail-default-grid': 'masterDetailModule',
   'st-find-box': 'findModule',
+  getRowsAfter: 'serverSideModule',
 };
 
 /**
@@ -156,9 +161,14 @@ export function findMarkerFiles(marker, srcDir = coreSrcDir) {
 /**
  * Bundles `imports` from `entry` (absolute, or relative to the repo root) and measures the result.
  * Resolves to `{ esbuildVersion, minBytes, gzipBytes, brotliBytes, markers }`, where `markers` maps
- * each requested marker to whether the minified bundle contains it.
+ * each requested marker (by default those of MARKERS and OPT_IN_MARKERS) to whether the minified
+ * bundle contains it.
  */
-export async function probeBundle({ entry, imports, markers = Object.keys(MARKERS) }) {
+export async function probeBundle({
+  entry,
+  imports,
+  markers = [...new Set([...Object.keys(MARKERS), ...Object.keys(OPT_IN_MARKERS)])],
+}) {
   const esbuild = loadEsbuild();
   const entryPath = resolve(repoRoot, entry);
   const workDir = mkdtempSync(join(tmpdir(), 'stramien-size-probe-'));

@@ -33,6 +33,7 @@ import type { CellRangePort } from './cell-range-port.js';
 import type { FindPort } from './find-port.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 import type { PluginHostController } from './plugin-host.js';
+import type { ServerSidePort } from './server-side-port.js';
 
 /**
  * The internal module system that makes optional features opt-in (finding C77).
@@ -85,7 +86,15 @@ export interface ContextMenuBuiltIn {
  * whether a filter hides rows now (the row drag module blocks managed dragging then).
  * `expandedRowIds` are the master rows whose detail panel is open, which the master-detail
  * module reads and changes (the core forgets the rows that left the data); `renderer` renders
- * the body after they changed.
+ * the body after they changed. The server-side module asks its datasource for rows with the
+ * current `sortModel`, `filterModel` and `quickFilterText`, takes them into `rowModel` with the
+ * selected ids (`selectionController`), sets `loading` and `errorMessage` and shows them
+ * through `renderer` (the loading states, the load-more row, the rows), clears `undoRedoStack`
+ * for rows it replaced, syncs the selection, the inferred columns and the row number width
+ * after rows came in, lets `rowsNearEnd` fire again, and stops once the grid is `destroyed`;
+ * its `setServerSideDatasource` also resets the page (`resetPage`, `currentPageSize`). Its api
+ * methods reach its rows through `serverSide`, the grid's port, which it gives (see
+ * CoreFeature.serverSide; set once every core half is set up, so read it when a hook runs).
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -106,15 +115,38 @@ export type CoreModuleHost<TData> = Pick<
   | 'hasActiveFilter'
   | 'externalFilterOn'
   | 'expandedRowIds'
+  | 'quickFilterText'
+  | 'selectionController'
+  | 'undoRedoStack'
+  | 'loading'
+  | 'errorMessage'
+  | 'destroyed'
+  | 'rowsNearEnd'
+  | 'serverSide'
   | 'withSource'
   | 'computeColumnInsights'
+  | 'resetPage'
+  | 'currentPageSize'
+  | 'syncSelectionAndExpansion'
+  | 'syncInferredColumns'
+  | 'syncRowNumberWidth'
   | 'recomputeAndRender'
   | 'emit'
   | 'emitStateChanged'
+  | 'emitModelUpdated'
 > & {
   readonly renderer: Pick<
     GridCoreInternals<TData>['renderer'],
-    'syncCellRange' | 'announce' | 'renderAll' | 'renderBody'
+    | 'syncCellRange'
+    | 'announce'
+    | 'renderAll'
+    | 'renderBody'
+    | 'renderDataUpdate'
+    | 'setLoadingState'
+    | 'setLoadingMore'
+    | 'setLoadMoreError'
+    | 'resetBodyScroll'
+    | 'scheduleVisibleEndCheck'
   >;
   readonly plugins: Pick<PluginHostController<TData>, 'collectPluginContextMenuItems'>;
   readonly modules: Pick<ModuleRegistry<TData>, 'defaultContextMenuItems'>;
@@ -170,7 +202,8 @@ export interface CorePipelineStages<TData> {
  * What a module's core half gives the grid core.
  *
  * Wired so far: api methods, the `resolveColumns` and `afterRecompute` pipeline stages, the
- * selected block of cells, find, default context menu items and `destroy`. Other hook kinds
+ * selected block of cells, find, the server-side rows, default context menu items and
+ * `destroy`. Other hook kinds
  * are each added here by the first step that moves a feature needing them, together with the
  * code that runs them, so no field exists that the core would silently ignore.
  */
@@ -197,6 +230,12 @@ export interface CoreFeature<TData> {
    * ticking columns call (see GridCore.find). The first module's find is the grid's.
    */
   find?: FindPort;
+  /**
+   * The server-side rows (`rowModelType: 'serverSide'`, `serverSideDatasource`), which the
+   * core's option handling, api methods, near-end check and destroy call (see
+   * GridCore.serverSide). The first module's rows are the grid's.
+   */
+  serverSide?: ServerSidePort;
   /**
    * Built-in items this module adds to the context menu's default items, after the core's own
    * (read each time the menu opens). The renderer half renders them (see
@@ -626,6 +665,14 @@ export class ModuleRegistry<TData> {
   find(): FindPort | null {
     for (const { feature } of this.coreFeatures) {
       if (feature.find) return feature.find;
+    }
+    return null;
+  }
+
+  /** The first module's server-side rows, or null without them (see GridCore.serverSide). */
+  serverSide(): ServerSidePort | null {
+    for (const { feature } of this.coreFeatures) {
+      if (feature.serverSide) return feature.serverSide;
     }
     return null;
   }

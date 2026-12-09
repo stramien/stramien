@@ -51,6 +51,8 @@ export const MODULE_METHODS = {
   findClearActive: 'find',
   findGetTotalMatches: 'find',
   findGetActiveMatch: 'find',
+  setServerSideDatasource: 'serverSide',
+  refreshServerSide: 'serverSide',
 } as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */
@@ -124,6 +126,18 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   find: 'find',
   findSearchValue: 'find',
   onFindChanged: 'find',
+  serverSideDatasource: 'serverSide',
+};
+
+/**
+ * Option values a module owns: option key -> value -> id of the module. Unlike an option in
+ * MODULE_OPTIONS, the option stays in the grid's copy when the module is absent, and setting it
+ * to such a value warns (see missingOptionValueModule): `rowModelType: 'serverSide'` without
+ * the server-side module keeps the server-side row model, which loads no rows and shows the
+ * error overlay.
+ */
+export const MODULE_OPTION_VALUES: Partial<Record<OptionKey, Readonly<Record<string, string>>>> = {
+  rowModelType: { serverSide: 'serverSide' },
 };
 
 /**
@@ -181,6 +195,25 @@ export function missingOptionModule(
   options: Partial<Record<string, string>> = MODULE_OPTIONS,
 ): string | undefined {
   const id = Object.hasOwn(options, key) ? options[key] : undefined;
+  return id !== undefined && !hasModule(id) ? id : undefined;
+}
+
+/**
+ * The id of the absent module that owns value `value` of option `key`, or undefined when the
+ * value belongs to no module or its module is present. validate-options warns about such a
+ * value that is set.
+ *
+ * `values` defaults to the grid's own table; tests pass their own.
+ */
+export function missingOptionValueModule(
+  key: string,
+  value: unknown,
+  hasModule: (id: string) => boolean,
+  values: Partial<Record<string, Readonly<Record<string, string>>>> = MODULE_OPTION_VALUES,
+): string | undefined {
+  const owners = Object.hasOwn(values, key) ? values[key] : undefined;
+  if (!owners || typeof value !== 'string' || !Object.hasOwn(owners, value)) return undefined;
+  const id = owners[value];
   return id !== undefined && !hasModule(id) ? id : undefined;
 }
 

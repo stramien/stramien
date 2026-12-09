@@ -7,6 +7,7 @@ import {
   type RendererModuleHost,
   resolveModuleOrder,
 } from '../src/core/grid-module.js';
+import type { ServerSidePort } from '../src/core/server-side-port.js';
 import { createGrid } from '../src/index.js';
 import { ALL_MODULES, GridCore, StramienGridCore } from '../src/internal.js';
 import {
@@ -527,5 +528,31 @@ describe('find hooks', () => {
     grid.api.applyTransaction({ update: [{ id: 2, name: 'Grace Hopper' }] });
     expect(log).toEqual(['dirty 2', 'run data', 'settle']);
     grid.api.destroy();
+  });
+});
+
+describe('server-side hook', () => {
+  it("is the first module's, or null without one", () => {
+    const port = (name: string) => ({ name, datasource: null }) as unknown as ServerSidePort;
+    const first = port('first');
+    const registry = new ModuleRegistry<Row>([
+      { id: 'plain' },
+      { id: 'a', core: () => ({ serverSide: first }) },
+      { id: 'b', core: () => ({ serverSide: port('second') }) },
+    ]);
+    registry.setupCore(coreHost);
+    expect(registry.serverSide()).toBe(first);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupCore(coreHost);
+    expect(none.serverSide()).toBeNull();
+  });
+
+  it("the grid's serverSide is the module's port, or null without the module", () => {
+    const withModule = new StramienGridCore<Row>(host(), options());
+    expect(withModule.serverSide).not.toBeNull();
+    const without = new GridCore<Row>(host(), options(), []);
+    expect(without.serverSide).toBeNull();
+    withModule.api.destroy();
+    without.api.destroy();
   });
 });

@@ -8,7 +8,6 @@ import { GROUPING_API_KEYS, groupingApi } from '../src/core/api/grouping-api.js'
 import { LIFECYCLE_API_KEYS, lifecycleApi } from '../src/core/api/lifecycle-api.js';
 import { ROWS_API_KEYS, rowsApi } from '../src/core/api/rows-api.js';
 import { SELECTION_API_KEYS, selectionApi } from '../src/core/api/selection-api.js';
-import { SERVER_SIDE_API_KEYS, serverSideApi } from '../src/core/api/server-side-api.js';
 import { SORT_FILTER_API_KEYS, sortFilterApi } from '../src/core/api/sort-filter-api.js';
 import { STATE_API_KEYS, stateApi } from '../src/core/api/state-api.js';
 import { VIEW_API_KEYS, viewApi } from '../src/core/api/view-api.js';
@@ -18,6 +17,7 @@ import { EXCEL_EXPORT_API_KEYS, excelExportApi } from '../src/features/excel-exp
 import { FIND_API_KEYS, findApi } from '../src/features/find.js';
 import { MASTER_DETAIL_API_KEYS, masterDetailApi } from '../src/features/master-detail.js';
 import { PIVOT_API_KEYS, pivotApi } from '../src/features/pivot.js';
+import { SERVER_SIDE_API_KEYS, serverSideApi } from '../src/features/server-side.js';
 import type { GridApi } from '../src/index.js';
 import { mountGrid } from './helpers.js';
 
