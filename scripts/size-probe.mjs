@@ -44,6 +44,13 @@
 // 131,566 B gzip, 109,806 B brotli (+0.51% gzip over T05, from the module indirection and the
 // new hook kinds); createGridCore with no modules 422,154 B min, 117,174 B gzip, 98,409 B brotli,
 // with st-fill-handle-cell absent too.
+// At T10 (every optional feature is an opt-in module): createGrid 476,262 B min, 135,821 B gzip,
+// 112,274 B brotli (+5.55% gzip over T01, +3.23% over T06); createGridCore with no modules
+// 309,513 B min, 86,265 B gzip, 73,621 B brotli, with every opt-in marker absent; createGridCore
+// with the typical modules (cell selection, context and column menus, the filter UI, cell
+// editing) 385,032 B min, 107,843 B gzip, 90,683 B brotli. size-limit on dist reported 107.88 kB
+// for createGrid (over its 96 kB limit, as at T01), 71.1 kB with no modules and 87.28 kB with the
+// typical modules; .size-limit.json sets those two limits about 3% above.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -120,7 +127,8 @@ export const REJECTED_MARKERS = {
 
 /**
  * The bundles the probe measures by default. `entry` is relative to the repo root; `imports` is the
- * export list the probe module re-exports from it.
+ * export list the probe module re-exports from it. .size-limit.json has an entry with the same
+ * name and import for each, on the built file (bundle-probe.test.ts checks that they agree).
  */
 export const PROBES = [
   {
@@ -132,6 +140,13 @@ export const PROBES = [
     name: '@stramien/core/modular: createGridCore (no modules)',
     entry: 'packages/core/src/modular.ts',
     imports: '{ createGridCore }',
+  },
+  {
+    // A typical app: cell selection, both menus, the filter UI and cell editing, and nothing else
+    name: '@stramien/core/modular: createGridCore + typical modules',
+    entry: 'packages/core/src/modular.ts',
+    imports:
+      '{ createGridCore, cellSelectionModule, contextMenuModule, columnMenuModule, filterPopoverModule, floatingFiltersModule, filterPanelModule, cellEditingModule }',
   },
 ];
 

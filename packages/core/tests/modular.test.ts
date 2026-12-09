@@ -2265,3 +2265,174 @@ describe('inferColumns module', () => {
     expect(warningsOf(warn)).toEqual([]);
   });
 });
+
+// T10: every module together is the full grid.
+describe('every module together', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  /**
+   * Every module the modular entry exports, in the order of its export list (as an app might
+   * import them), not in ALL_MODULES' setup order: createGridCore puts the fill handle after
+   * cell selection, which it requires, and find comes after the fill handle here, where
+   * ALL_MODULES puts it first. This scenario, with the fill handle on cells that find also
+   * marks, gives the same result in both orders.
+   */
+  const everyModule: readonly GridModule<Row>[] = [
+    cardLayoutModule,
+    cellEditingModule,
+    cellSelectionModule,
+    columnMenuModule,
+    contextMenuModule,
+    excelExportModule,
+    fillHandleModule,
+    filterPanelModule,
+    filterPopoverModule,
+    findModule,
+    floatingFiltersModule,
+    groupBarModule,
+    inferColumnsModule,
+    masterDetailModule,
+    paginationModule,
+    pivotModule,
+    rowDragModule,
+    serverSideModule,
+  ];
+
+  const smokeOptions = (): GridOptions<Row> => ({
+    columnDefs: [
+      { field: 'name', filter: 'text', floatingFilter: true, editable: true, rowDrag: true },
+      { field: 'score', filter: 'number' },
+    ],
+    rowData: [
+      { id: 1, name: 'Grace', score: 30 },
+      { id: 2, name: 'Ada', score: 10 },
+      { id: 3, name: 'Linus', score: 20 },
+      { id: 4, name: 'Barbara', score: 40 },
+      { id: 5, name: 'Edsger', score: 25 },
+    ],
+    getRowId: ({ data }) => String(data.id),
+    cellSelection: { handle: { mode: 'fill' } },
+    cellSelectionSummary: true,
+    contextMenu: true,
+    columnChooser: true,
+    excelExport: true,
+    find: true,
+    filterPanel: true,
+    rowGroupPanelShow: 'always',
+    layoutToggle: true,
+    rowDragManaged: true,
+    pagination: true,
+    paginationPageSize: 3,
+  });
+
+  /** The grid's markup without the per-instance counter in its anchor and popover ids. */
+  const markup = (el: HTMLElement) =>
+    el.innerHTML
+      .replace(/st-anchor-\d+/g, 'st-anchor-N')
+      .replace(/st-popover-\d+/g, 'st-popover-N');
+
+  /** What the scenario compares after each step: the markup and what the api reports. */
+  const snapshot = (api: GridApi<Row>, el: HTMLElement) => ({
+    markup: markup(el),
+    rows: displayedNames(api),
+    state: api.getState(),
+    csv: api.getDataAsCsv(),
+    range: api.getCellRangeSummary(),
+    matches: api.findGetTotalMatches(),
+    activeElement: el.contains(document.activeElement)
+      ? document.activeElement!.outerHTML.replace(/st-anchor-\d+/g, 'st-anchor-N')
+      : null,
+  });
+
+  const steps: [string, (api: GridApi<Row>, el: HTMLElement) => void][] = [
+    ['first render', () => {}],
+    ['sort by a header click', (_api, el) => sortBtn(el, 'name').click()],
+    [
+      'filter through the api',
+      (api) =>
+        api.setFilterModel({ score: { filterType: 'number', operator: 'greaterThan', value: 15 } }),
+    ],
+    ['find', (api) => api.updateOptions({ findSearchValue: 'r' })],
+    ['next match', (api) => api.findNext()],
+    [
+      'select a cell range',
+      (api) =>
+        api.setCellRange({
+          startRowIndex: 0,
+          endRowIndex: 1,
+          startColId: 'name',
+          endColId: 'name',
+        }),
+    ],
+    ['open the context menu', (_api, el) => rightClick(el, 0, 'name')],
+    ['close it with Escape', () => pressKey(document.activeElement!, { key: 'Escape' })],
+    ['open the column menu', (_api, el) => openColumnMenu(el, 'score')],
+    ['close it with Escape', () => pressKey(document.activeElement!, { key: 'Escape' })],
+    [
+      'edit a cell',
+      (api, el) => {
+        api.startEditingCell({ rowId: '1', colId: 'name' });
+        const input = el.querySelector<HTMLInputElement>(
+          '.st-body-viewport input.st-cell-editor-input',
+        )!;
+        input.value = 'Grace Hopper';
+        pressKey(input, { key: 'Enter' });
+      },
+    ],
+    ['group by a column', (api) => api.setRowGroupColumns(['name'])],
+    ['ungroup', (api) => api.setRowGroupColumns([])],
+    ['clear the filter', (api) => api.clearAllFilters()],
+    ['next page', (api) => api.goToPage(1)],
+    ['gallery', (api) => api.setLayout('gallery')],
+    ['table again', (api) => api.setLayout('table')],
+    ['undo the edit', (api) => api.undoCellEditing()],
+  ];
+
+  /**
+   * Runs the scenario on one grid at a time (focus is global, so two grids side by side would
+   * take each other's keys) and returns what each step left behind.
+   */
+  function runScenario(api: GridApi<Row>, el: HTMLElement) {
+    return steps.map(([name, step]) => {
+      step(api, el);
+      return { step: name, ...snapshot(api, el) };
+    });
+  }
+
+  it('createGridCore with every module behaves like createGrid on a smoke scenario', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fullEl = host();
+    const full = createGrid<Row>(fullEl, smokeOptions());
+    let expected: ReturnType<typeof runScenario>;
+    let fullKeys: string[];
+    try {
+      fullKeys = Object.keys(full).sort();
+      expected = runScenario(full, fullEl);
+      // The scenario reached the features it names
+      const after = (name: string) => expected.find((snap) => snap.step === name)!;
+      expect(after('find').matches).toBeGreaterThan(0);
+      expect(after('select a cell range').range).not.toBeNull();
+      // A cell with both the fill handle and a find highlight, so their order shows
+      expect(after('select a cell range').markup).toMatch(
+        /class="[^"]*(st-find-match[^"]*st-fill-handle-cell|st-fill-handle-cell[^"]*st-find-match)/,
+      );
+      expect(after('open the context menu').markup).toContain('st-menu-item');
+      expect(after('edit a cell').csv).toContain('Grace Hopper');
+      expect(after('group by a column').rows).not.toEqual(after('edit a cell').rows);
+      expect(after('gallery').markup).toContain('st-card-gallery');
+      expect(full.getState().pagination).toMatchObject({ currentPage: 1 });
+      expect(full.getRowNode('1')!.data.name).toBe('Grace');
+      expect(fullEl.querySelector('.st-group-bar-zone')).not.toBeNull();
+      expect(fullEl.querySelector<HTMLElement>('.st-floating-root')!.hidden).toBe(false);
+    } finally {
+      full.destroy();
+      fullEl.remove();
+    }
+
+    const modular = mount(smokeOptions(), everyModule);
+    expect(Object.keys(modular.api).sort()).toEqual(fullKeys);
+    const actual = runScenario(modular.api, modular.el);
+    for (const [i, snap] of actual.entries()) expect(snap, snap.step).toEqual(expected[i]);
+    expect(warningsOf(warn)).toEqual([]);
+  });
+});

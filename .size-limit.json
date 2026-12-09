@@ -6,6 +6,18 @@
     "limit": "96 kB"
   },
   {
+    "name": "@stramien/core/modular: createGridCore (no modules)",
+    "path": "packages/core/dist/modular.js",
+    "import": "{ createGridCore }",
+    "limit": "73.5 kB"
+  },
+  {
+    "name": "@stramien/core/modular: createGridCore + typical modules",
+    "path": "packages/core/dist/modular.js",
+    "import": "{ createGridCore, cellSelectionModule, contextMenuModule, columnMenuModule, filterPopoverModule, floatingFiltersModule, filterPanelModule, cellEditingModule }",
+    "limit": "90 kB"
+  },
+  {
     "name": "@stramien/charts",
     "path": "packages/charts/dist/index.js",
     "import": "*",

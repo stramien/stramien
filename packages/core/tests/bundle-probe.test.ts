@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   findMarkerFiles,
@@ -8,6 +10,7 @@ import {
   type ProbeResult,
   probeBundle,
   REJECTED_MARKERS,
+  repoRoot,
 } from '../../../scripts/size-probe.mjs';
 
 /**
@@ -89,6 +92,70 @@ describe('opt-in modules leave their feature out of the modular bundle', () => {
   it('the minimal bundle is smaller than the full one', () => {
     expect(minimal.minBytes).toBeLessThan(full.minBytes);
   });
+
+  // T10: so every marker is checked absent from the minimal bundle and present in the full one
+  it('every marker is the marker of an opt-in module', () => {
+    for (const marker of Object.keys(MARKERS)) {
+      expect(Object.hasOwn(OPT_IN_MARKERS, marker), marker).toBe(true);
+    }
+  });
+});
+
+describe('the typical modules bundle', () => {
+  const typicalProbe = PROBES.find(
+    (probe) => probe.name === '@stramien/core/modular: createGridCore + typical modules',
+  )!;
+  /** The names the probe imports, such as createGridCore and cellSelectionModule. */
+  const imported = new Set(
+    typicalProbe.imports
+      .replace(/[{}]/g, '')
+      .split(',')
+      .map((name) => name.trim()),
+  );
+  let typical: ProbeResult;
+  let minimal: ProbeResult;
+
+  beforeAll(async () => {
+    [typical, minimal] = await Promise.all([
+      probeBundle(typicalProbe),
+      probeBundle(PROBES.find((probe) => probe.name.endsWith('createGridCore (no modules)'))!),
+    ]);
+  }, 60_000);
+
+  it.each(Object.entries(OPT_IN_MARKERS))(
+    '%s is in it exactly when %s is one of its modules',
+    (marker, moduleExport) => {
+      expect(typical.markers[marker]).toBe(imported.has(moduleExport));
+    },
+  );
+
+  it('is larger than the minimal bundle and smaller than the full one', () => {
+    expect(typical.minBytes).toBeGreaterThan(minimal.minBytes);
+    expect(typical.minBytes).toBeLessThan(full.minBytes);
+  });
+});
+
+describe('.size-limit.json', () => {
+  interface SizeLimitEntry {
+    name: string;
+    path: string;
+    import: string;
+    limit: string;
+  }
+  const entries: SizeLimitEntry[] = JSON.parse(
+    readFileSync(join(repoRoot, '.size-limit.json'), 'utf8'),
+  );
+
+  it.each(PROBES.map((probe) => [probe.name, probe] as const))(
+    'has an entry for the probe %s, with the same import of the built file',
+    (name, probe) => {
+      const entry = entries.find((candidate) => candidate.name === name);
+      expect(entry).toBeDefined();
+      expect(entry!.import).toBe(probe.imports);
+      expect(entry!.path).toBe(probe.entry.replace('/src/', '/dist/').replace(/\.ts$/, '.js'));
+      expect(entry!.limit).toMatch(/^\d+(\.\d+)? kB$/);
+    },
+  );
 });
 
 describe('size probe numbers', () => {
