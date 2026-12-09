@@ -381,13 +381,20 @@ export function validateColumnIds(
 }
 
 /**
+ * Values that leave an option's feature off, besides undefined and false: setting an option of
+ * an absent module to one of them does not warn (`layout: 'table'`, the table every grid has).
+ */
+const FEATURE_OFF_VALUES: Readonly<Record<string, unknown>> = { layout: 'table' };
+
+/**
  * Checks grid options: unknown keys (with the Stramien name for AG Grid options and a
  * suggestion for typos), `rowSelection`, the column definitions, `initialSortModel` and
  * `initialFilterModel`.
  * `options` holds the keys to check (all options, or an update); `merged` is the whole set
  * after it, for `columnTypes`. `knownKeys` are the option names. `missingModule` gives the id
  * of the absent module that owns an option, if any (see missing-features.ts): setting such an
- * option warns, while undefined and false, which leave the feature off, do not. Changes nothing.
+ * option warns, while undefined and false, which leave the feature off, do not (nor do the
+ * values of FEATURE_OFF_VALUES). Changes nothing.
  */
 export function validateGridOptions(
   options: object,
@@ -400,6 +407,7 @@ export function validateGridOptions(
     if (!knownKeys.has(key)) warnOnce(unknownOptionMessage(key, knownKeys));
     const value = options[key];
     if (!missingModule || value === undefined || value === false) continue;
+    if (Object.hasOwn(FEATURE_OFF_VALUES, key) && FEATURE_OFF_VALUES[key] === value) continue;
     const id = missingModule(key);
     if (id !== undefined) {
       warnOnce(

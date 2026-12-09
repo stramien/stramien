@@ -1,26 +1,41 @@
 import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
-import type { GridLayout, ResolvedColDef } from '../api/types.js';
+import type { GridLayout, ResolvedColDef, SortModelItem } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import type { RendererCallbacks } from './dom-renderer.js';
+import type { CardCellRole, RowLayoutHook } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import type { VirtualHeightIndex } from './virtual-height-index.js';
 
 /** Space between gallery cards (px), across and down. */
 const GALLERY_GAP = 14;
 
+/**
+ * `layout`, `cardLayout` and `galleryLayout`, resolved. `breakpoint` is null without
+ * `cardLayout`; `hierarchical` (tree data, grouping) keeps the table.
+ */
+export interface CardViewLayout {
+  mode: GridLayout;
+  breakpoint: number | null;
+  fields: number;
+  galleryFields: number;
+  minCardWidth: number;
+  imageHeight: number;
+  hierarchical: boolean;
+}
+
 /** What the card and gallery layouts need from the grid. */
 export interface CardLayoutDeps<TData>
   extends Pick<
     RendererCallbacks<TData>,
-    | 'getViewLayout'
-    | 'onCardLayoutChange'
-    | 'getSortModel'
-    | 'onSetSortModel'
-    | 'getDisplayedColumnsFlat'
-    | 'getDisplayedRows'
-    | 'getLayout'
-    | 'onSetLayout'
+    'getSortModel' | 'getDisplayedColumnsFlat' | 'getDisplayedRows'
   > {
+  /** See CardViewLayout. */
+  getViewLayout: () => CardViewLayout;
+  /** Card layout turned on or off (the grid's width crossed the breakpoint). */
+  onCardLayoutChange: (on: boolean) => void;
+  onSetSortModel: (model: SortModelItem[]) => void;
+  getLayout: () => GridLayout;
+  onSetLayout: (layout: GridLayout) => void;
   /** The grid's surface: the card layout measures its width, the sort bar goes in it. */
   surfaceEl: HTMLElement;
   bodyViewportEl: HTMLElement;
@@ -42,7 +57,7 @@ export interface CardLayoutDeps<TData>
  * the "Sort by" bar that stands in for the hidden header, the toolbar's layout toggle, and
  * the gallery's arrow and Tab keys.
  */
-export class CardLayout<TData> {
+export class CardLayout<TData> implements RowLayoutHook<TData> {
   /** `cardLayout`: rows show as cards (the grid is narrower than the breakpoint). */
   private cardMode = false;
   /** `cardLayout` / `layout`: one card per line, or a gallery of several. */
@@ -63,7 +78,7 @@ export class CardLayout<TData> {
   ) {}
 
   /** Whether rows show as cards. */
-  get active(): boolean {
+  isActive(): boolean {
     return this.cardMode;
   }
 
@@ -175,9 +190,7 @@ export class CardLayout<TData> {
     return { image, title, fields, actions };
   }
 
-  cardRole(
-    col: ResolvedColDef<TData, unknown>,
-  ): 'title' | 'field' | 'image' | 'actions' | 'hidden' | 'system' {
+  cardRole(col: ResolvedColDef<TData, unknown>): CardCellRole {
     if (isUtilityColumn(col)) return 'system';
     const parts = this.cardParts();
     if (col === parts.image) return 'image';

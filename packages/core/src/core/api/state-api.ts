@@ -1,17 +1,15 @@
-import type { GridApi, GridLayout, GridState, PartialGridState } from '../../api/types.js';
+import type { GridApi, GridState, PartialGridState } from '../../api/types.js';
 import { sameEditValue } from '../../editing/undo-redo-stack.js';
 import { normalizeStateWithWarning } from '../../state/normalize-state.js';
 import { copyPlain, normalizeFilters } from '../copy-plain.js';
 import type { GridCoreInternals } from '../grid-core-internals.js';
-import { warnMissingState } from '../missing-features.js';
+import { restoredLayout, warnMissingState } from '../missing-features.js';
 
 /**
  * The `GridApi` methods {@link stateApi} builds: saving, restoring and resetting the grid
- * state, and the layout.
+ * state (the layout's own methods are the card layout module's, features/card-layout.ts).
  */
 export const STATE_API_KEYS = [
-  'getLayout',
-  'setLayout',
   'getState',
   'applyState',
   'resetState',
@@ -19,7 +17,7 @@ export const STATE_API_KEYS = [
 
 export type StateApiKey = (typeof STATE_API_KEYS)[number];
 
-/** What the state and layout API reads, writes and calls on the grid core. */
+/** What the state API reads, writes and calls on the grid core. */
 export type StateApiHost<TData> = Pick<
   GridCoreInternals<TData>,
   | 'options'
@@ -72,14 +70,6 @@ function renderedColumnsKey<TData>(host: StateApiHost<TData>): string {
 
 export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>, StateApiKey> {
   return {
-    getLayout: () => host.layout,
-    setLayout: (layout: GridLayout) => {
-      if (layout === host.layout) return;
-      host.layout = layout;
-      host.renderer.renderAll();
-      host.emitStateChanged();
-    },
-
     getState: (): GridState => {
       const pag = host.rowModel.getPaginationState();
       return {
@@ -104,7 +94,13 @@ export function stateApi<TData>(host: StateApiHost<TData>): Pick<GridApi<TData>,
       // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
       const state = normalizeStateWithWarning(restored, host.stateWarnings);
       const columnsBefore = renderedColumnsKey(host);
-      if (state.layout) host.layout = state.layout;
+      const layout = restoredLayout(
+        'applyState',
+        state.layout,
+        host.missingModule,
+        host.stateWarnings,
+      );
+      if (layout) host.layout = layout;
       if (state.columns) {
         host.columnController.applyColumnState(state.columns);
       }

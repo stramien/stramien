@@ -8,7 +8,6 @@ import type {
   GlobalSearchConfig,
   GridApi,
   GridDensity,
-  GridLayout,
   GridPluginToolbarItem,
   GridThemeMode,
   PaginationState,
@@ -36,7 +35,6 @@ import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { BodyCells } from './body-cells.js';
 import { BodyLoadingStates } from './body-loading.js';
 import { BodyView, type PooledRowEntry } from './body-view.js';
-import { CardLayout } from './card-layout.js';
 import { CellEditorController } from './cell-editor.js';
 import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnDragController } from './column-drag.js';
@@ -53,7 +51,12 @@ import { MasterDetailView } from './master-detail-view.js';
 import { PaginationView } from './pagination-view.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
 import { PopoverHost } from './popover-host.js';
-import type { CellChangePatch, RenderBodyMode } from './render-types.js';
+import {
+  type CellChangePatch,
+  type RenderBodyMode,
+  type RowLayoutHook,
+  TABLE_LAYOUT,
+} from './render-types.js';
 import { createRendererContext, type RendererContext } from './renderer-context.js';
 import { RowAnimator } from './row-animator.js';
 import { RowDragController } from './row-drag.js';
@@ -202,21 +205,6 @@ export interface RendererCallbacks<TData> {
   onVisibleRowsEnd: (lastVisibleRowIndex: number, rowCount: number) => void;
   /** Whether anything listens to `onVisibleRowsEnd` (skips the check when not). */
   wantsVisibleRowsEnd: () => boolean;
-  /**
-   * `layout`, `cardLayout` and `galleryLayout`, resolved. `breakpoint` is null without
-   * `cardLayout`; `hierarchical` (tree data, grouping) keeps the table.
-   */
-  getViewLayout: () => {
-    mode: GridLayout;
-    breakpoint: number | null;
-    fields: number;
-    galleryFields: number;
-    minCardWidth: number;
-    imageHeight: number;
-    hierarchical: boolean;
-  };
-  /** Card layout turned on or off (the grid's width crossed the breakpoint). */
-  onCardLayoutChange: (on: boolean) => void;
   /** `filterPanel`, resolved; null when off. */
   getFilterPanelConfig: () => { position: 'left' | 'right'; open: boolean } | null;
   /** Columns with a section in the filter panel, and how they filter. */
@@ -225,11 +213,6 @@ export interface RendererCallbacks<TData> {
   getFacetValues: (
     colIds: string[],
   ) => Record<string, Array<{ key: string; count: number | null }>>;
-  /** `layoutToggle`: the layouts offered in the toolbar, or null for no toggle. */
-  getLayoutToggle: () => GridLayout[] | null;
-  getLayout: () => GridLayout;
-  onSetLayout: (layout: GridLayout) => void;
-  onSetSortModel: (model: SortModelItem[]) => void;
   /** `rowDrag`: why rows can't be dragged now (sorted, filtered…), or null when they can. */
   getRowDragBlockedReason: () => string | null;
   /** `rowDrag`: a row was dropped at another displayed index. */
@@ -358,8 +341,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private readonly anchorName: string;
   /** Tree rows: their classes and aria, the tree cell's toggle, and the header's expand-all. */
   private treeRows!: TreeRowDecorator<TData>;
-  /** `cardLayout` / `layout`: cards, the gallery, the card sort bar and the layout toggle. */
-  private card!: CardLayout<TData>;
+  /**
+   * How the rows are laid out: the card layout module's cards and gallery, else a table
+   * (TABLE_LAYOUT). Known once the modules' renderer halves are set up.
+   */
+  private layout: RowLayoutHook<TData> = TABLE_LAYOUT;
   /** `find`: the toolbar find box and the match highlights. */
   private findView: FindView<TData> | null = null;
   /** `csvExport` and the modules' exports: the toolbar's export buttons and status. */
@@ -408,8 +394,18 @@ export class DomRenderer<TData = Record<string, unknown>> {
       ...this.ctx,
       exportStatus: this.exportStatus,
       popoverHost: this.popoverHost,
-      isCardMode: () => this.card.active,
+      isCardMode: () => this.layout.isActive(),
+      surfaceEl: this.surfaceEl,
       bodyViewportEl: this.bodyViewportEl,
+      heightIndex: {
+        getCount: () => this.rowHeights.index.getCount(),
+        findRowAtOffset: (offset) => this.rowHeights.index.findRowAtOffset(offset),
+      },
+      getBodyScrollTop: () => this.viewport.getBodyScrollTop(),
+      onLayoutSwitched: () => {
+        this.rowHeights.refreshRowHeightPx();
+        this.body.forgetColumnSignature();
+      },
       rowPool: { values: () => this.body.rowPool.values() },
       bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
@@ -422,6 +418,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       contextMenuBuiltIn: (item) => this.modules.contextMenuBuiltIn(item),
       columnMenuTakeoverSlot: () => this.toolbarSlots.find((slot) => slot.columnMenuTakeover),
     });
+    // Cards and the gallery, when a module lays the rows out (else the table)
+    this.layout = this.modules.rowLayout() ?? TABLE_LAYOUT;
     // Where buildShell placed the group bar before it was a module: right after the toolbar
     this.toolbarSlots = this.modules.toolbarSlots();
     this.toolbarEl.after(...this.toolbarSlots.map((slot) => slot.el));
@@ -469,7 +467,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       rowDrag: () => this.rowDrag,
       animator: () => this.rowAnimator,
       editor: () => this.cellEditor,
-      card: () => this.card,
+      card: () => this.layout,
       treeRows: () => this.treeRows,
       keyboard: () => this.keyboard,
       findView: () => this.findView,
@@ -495,8 +493,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       bodyCenterInnerEl: this.bodyCenterInnerEl,
       bodyRightEl: this.bodyRightEl,
       rowHeightPx: () => this.rowHeights.rowHeightPx,
-      isCardMode: () => this.card.active,
-      galleryCols: () => this.card.galleryCols,
+      isCardMode: () => this.layout.isActive(),
+      galleryCols: () => this.layout.galleryCols,
       renderBody: () => this.renderBody(),
     });
     this.treeRows = new TreeRowDecorator<TData>(this.ctx, {
@@ -559,7 +557,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       cellDecorators: this.modules.cellDecorators(),
       editor: () => this.cellEditor,
       checkboxCells: () => this.checkboxCells,
-      card: () => this.card,
+      card: () => this.layout,
       rowDrag: () => this.rowDrag,
     });
     this.rowHeights = new RowHeights<TData>(this.ctx, {
@@ -567,8 +565,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getRowHeightPx: () => this.callbacks.getRowHeightPx(),
       hasAutoHeightColumns: () => this.callbacks.hasAutoHeightColumns(),
       getColumnsByZone: () => this.callbacks.getColumnsByZone(),
-      isCardMode: () => this.card.active,
-      cardRowHeightPx: () => this.card.rowHeightPx(),
+      isCardMode: () => this.layout.isActive(),
+      cardRowHeightPx: () => this.layout.rowHeightPx(),
       rowPool: this.body.rowPool,
       renderedRowIds: () => this.body.renderedIds,
       renderedVirtualRange: () => this.viewport.renderedRange,
@@ -598,7 +596,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       headerStackEl: this.headerStackEl,
       heights: this.rowHeights,
       rowPool: this.body.rowPool,
-      galleryColumns: () => (this.card.variant === 'gallery' ? this.card.galleryCols : 1),
+      galleryColumns: () => (this.layout.variant === 'gallery' ? this.layout.galleryCols : 1),
       renderBody: (mode) => this.renderBody(undefined, mode),
       setZoneVirtualPadding: (padTop, padBottom) =>
         this.body.setZoneVirtualPadding(padTop, padBottom),
@@ -633,7 +631,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       hScrollRightSpacerEl: this.hScrollRightSpacerEl,
       rowPool: this.body.rowPool,
       mountedHandleMap: this.bodyCells.mountedHandleMap,
-      isCardMode: () => this.card.active,
+      isCardMode: () => this.layout.isActive(),
       currentEdit: () => this.cellEditor.current,
       setScrollPosition: (position) => this.setScrollPosition(position),
       createBodyCell: (entry, col, flatColIndex) =>
@@ -650,25 +648,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
           if (this.findView?.state) this.findView.syncFindHighlights();
         },
       ],
-    });
-    this.card = new CardLayout<TData>(this.ctx, {
-      getViewLayout: () => this.callbacks.getViewLayout(),
-      onCardLayoutChange: (on) => this.callbacks.onCardLayoutChange(on),
-      getSortModel: () => this.callbacks.getSortModel(),
-      onSetSortModel: (model) => this.callbacks.onSetSortModel(model),
-      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
-      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
-      getLayout: () => this.callbacks.getLayout(),
-      onSetLayout: (layout) => this.callbacks.onSetLayout(layout),
-      surfaceEl: this.surfaceEl,
-      bodyViewportEl: this.bodyViewportEl,
-      heightIndex: this.rowHeights.index,
-      getBodyScrollTop: () => this.viewport.getBodyScrollTop(),
-      onLayoutSwitched: () => {
-        this.rowHeights.refreshRowHeightPx();
-        this.body.forgetColumnSignature();
-      },
-      focusGridCell: (pos) => this.keyboard.focusGridCell(pos),
     });
     this.exportControls = new ExportControls<TData>(this.ctx, {
       getCsvExportEnabled: () => this.callbacks.getCsvExportEnabled(),
@@ -709,13 +688,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
       el: this.toolbarEl,
       slots: this.toolbarSlots,
       findView: this.findView,
-      cardLayout: this.card,
+      layoutToggle: this.modules.layoutToggle(),
       columnChooser: this.modules.columnChooser(),
       exportControls: this.exportControls,
       filterPanelHost: this.filterPanelHost,
       getGlobalSearchConfig: () => this.callbacks.getGlobalSearchConfig(),
       getTreeExpandAllControl: () => this.callbacks.getTreeExpandAllControl(),
-      getLayoutToggle: () => this.callbacks.getLayoutToggle(),
       getFilterPanelConfig: () => this.callbacks.getFilterPanelConfig(),
       getPluginToolbarItems: () => this.callbacks.getPluginToolbarItems(),
       getFindBarConfig: () => this.callbacks.getFindBarConfig(),
@@ -887,9 +865,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
         this.callbacks.onSetTreeNodeExpanded(rowId, expanded),
       handlers: this.modules.keyHandlers(
         // The context menu module gives the Shift+F10 step (KEY_HANDLER_ORDER keeps it first)
+        // and the card layout module the gallery's
         buildKeyHandlers<TData>({
           handleHeaderCellKeys: (event) => this.headerView.handleHeaderCellKeys(event),
-          handleGalleryKeys: (event) => this.card.handleGalleryKeys(event),
           handleRowDragKeys: (event) => this.rowDrag.handleRowDragKeys(event),
           rowNode: (rowId) => this.body.rowPool.get(rowId)?.node,
           onOpenRowInNewTab: (node) => this.callbacks.onOpenRowInNewTab(node),
@@ -906,7 +884,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       scrollColumnIntoView: (colIndex) => this.columnWindow.scrollColumnIntoView(colIndex),
       revealRowLine: (rowIndex) => this.viewport.revealRowLine(rowIndex),
       isStretched: () => this.viewport.isStretched(),
-      isCardMode: () => this.card.active,
+      isCardMode: () => this.layout.isActive(),
       startEditingCell: (rowId, colId) => this.cellEditor.startEditingCell(rowId, colId),
       getBodyViewportHeight: () => this.viewport.getBodyViewportHeight(),
       rowHeightPx: () => this.rowHeights.rowHeightPx,
@@ -1175,7 +1153,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
             this.rootEl.classList.toggle('st-narrow', width <= NARROW_GRID_WIDTH);
             // Sidebar or drawer, by the grid's width
             this.filterPanelHost.syncFilterPanel();
-            if (this.card.sync(width)) {
+            if (this.layout.sync(width)) {
               // Column widths (fitColumns, flex) still follow the new width
               this.callbacks.onViewportResize(width);
               this.renderAll();
@@ -1315,7 +1293,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
   renderAll(bodyMode: RenderBodyMode = 'full', cellChanges?: Map<string, CellChangePatch>): void {
     this.callbacks.beforeRender();
     this.filterPanelHost.syncFilterPanel();
-    this.card.sync();
+    this.layout.sync();
     this.syncGridRole();
     this.renderToolbar();
     this.headerView.renderHeaderGroups();

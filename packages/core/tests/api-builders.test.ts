@@ -13,6 +13,7 @@ import { SERVER_SIDE_API_KEYS, serverSideApi } from '../src/core/api/server-side
 import { SORT_FILTER_API_KEYS, sortFilterApi } from '../src/core/api/sort-filter-api.js';
 import { STATE_API_KEYS, stateApi } from '../src/core/api/state-api.js';
 import { VIEW_API_KEYS, viewApi } from '../src/core/api/view-api.js';
+import { CARD_LAYOUT_API_KEYS, cardLayoutApi } from '../src/features/card-layout.js';
 import { CELL_SELECTION_API_KEYS, cellSelectionApi } from '../src/features/cell-selection.js';
 import { EXCEL_EXPORT_API_KEYS, excelExportApi } from '../src/features/excel-export.js';
 import { PIVOT_API_KEYS, pivotApi } from '../src/features/pivot.js';
@@ -63,6 +64,7 @@ const BUILDERS: Record<string, Builder> = {
   editingApi: { keys: EDITING_API_KEYS, build: editingApi },
   cellSelectionApi: { keys: CELL_SELECTION_API_KEYS, build: cellSelectionApi },
   stateApi: { keys: STATE_API_KEYS, build: stateApi },
+  cardLayoutApi: { keys: CARD_LAYOUT_API_KEYS, build: cardLayoutApi },
   exportApi: { keys: EXPORT_API_KEYS, build: exportApi },
   excelExportApi: { keys: EXCEL_EXPORT_API_KEYS, build: excelExportApi },
   serverSideApi: { keys: SERVER_SIDE_API_KEYS, build: serverSideApi },

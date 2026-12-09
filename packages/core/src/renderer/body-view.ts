@@ -3,7 +3,6 @@ import type { ColumnZones } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { type BodyCells, dependsOnRowData } from './body-cells.js';
 import type { BodyLoadingStates } from './body-loading.js';
-import type { CardLayout } from './card-layout.js';
 import type { CellEditorController, SuspendedEdit } from './cell-editor.js';
 import type { ColumnWindowController } from './column-window.js';
 import type { RendererCallbacks } from './dom-renderer.js';
@@ -16,6 +15,7 @@ import {
   type CellChangePatch,
   type CellFlashDirection,
   type RenderBodyMode,
+  type RowLayoutHook,
 } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import type { RowAnimator } from './row-animator.js';
@@ -158,7 +158,7 @@ export interface BodyViewDeps<TData>
     'current' | 'isEditing' | 'suspend' | 'resumeSuspendedEdit'
   >;
   /** `cardLayout` / `layout`: the gallery's scroll anchor. */
-  card(): Pick<CardLayout<TData>, 'takeAnchorScrollTop'>;
+  card(): Pick<RowLayoutHook<TData>, 'takeAnchorScrollTop'>;
   /** Tree rows: their classes, aria and toggle state. */
   treeRows(): Pick<TreeRowDecorator<TData>, 'syncRowState' | 'syncRowAriaAndClasses'>;
   /** The body's tab stop and the active-cell mark. */

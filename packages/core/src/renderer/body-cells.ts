@@ -12,14 +12,13 @@ import {
   getFormattedCellValue,
   getRawCellValue,
 } from '../pipeline/filter-engine.js';
-import type { CardLayout } from './card-layout.js';
 import type { CellEditorController } from './cell-editor.js';
 import type { CheckboxCells } from './checkbox-cells.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
 import type { FindView } from './find-view.js';
 import type { MasterDetailView } from './master-detail-view.js';
-import type { CellFlashDirection } from './render-types.js';
+import type { CellFlashDirection, RowLayoutHook } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import type { RowDragController } from './row-drag.js';
 import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
@@ -111,7 +110,7 @@ export interface BodyCellsDeps<TData>
   /** Editable boolean cells: the checkbox they show instead of their value. */
   checkboxCells(): Pick<CheckboxCells<TData>, 'isCheckboxCell' | 'createCheckbox'>;
   /** `cardLayout`: the role of each cell in a card. */
-  card(): Pick<CardLayout<TData>, 'active' | 'cardRole' | 'isTwoLineCardCell'>;
+  card(): Pick<RowLayoutHook<TData>, 'isActive' | 'cardRole' | 'isTwoLineCardCell'>;
   /** `ColDef.rowDrag`: the grip of a cell. */
   rowDrag(): Pick<RowDragController<TData>, 'createRowDragHandle'>;
 }
@@ -334,7 +333,7 @@ export class BodyCells<TData> {
     cell.classList.toggle('st-tree-cell', isTreeCell);
 
     // cardLayout: which cell is the title, which are left out, and a real label per field
-    if (this.deps.card().active) {
+    if (this.deps.card().isActive()) {
       const role = this.deps.card().cardRole(col);
       cell.classList.toggle('st-card-title', role === 'title');
       cell.classList.toggle('st-card-image', role === 'image');

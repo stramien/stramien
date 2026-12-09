@@ -66,7 +66,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'headerCheckboxState'
   | 'hierarchy'
   | 'isMasterRow'
-  | 'layout'
   | 'loading'
   | 'openInNewTab'
   | 'options'
@@ -212,20 +211,6 @@ export function buildRendererCallbacks<TData>(
     isLoadingSkeleton: () => host.options.loadingSkeleton !== false,
     isAnimateRows: () => host.options.animateRows !== false,
     getRowDragBlockedReason: () => host.rowDragBlockedReason(),
-    getViewLayout: () => {
-      const c = host.options.cardLayout;
-      const card = typeof c === 'object' ? c : {};
-      const g = host.options.galleryLayout ?? {};
-      return {
-        mode: host.layout,
-        breakpoint: c ? Math.max(0, card.breakpoint ?? 600) : null,
-        fields: Math.max(0, Math.floor(card.fields ?? 5)),
-        galleryFields: Math.max(0, Math.floor(g.fields ?? 3)),
-        minCardWidth: Math.max(120, g.minCardWidth ?? 220),
-        imageHeight: Math.max(40, g.imageHeight ?? 150),
-        hierarchical: Boolean(host.options.treeData) || host.hierarchy.isRowGroupingActive(),
-      };
-    },
     getFilterPanelConfig: () => {
       const f = host.options.filterPanel;
       if (!f) return null;
@@ -234,17 +219,6 @@ export function buildRendererCallbacks<TData>(
     },
     getFilterPanelColumns: () => host.filterPanelColumns(),
     getFacetValues: (colIds) => host.computeFacetValues(colIds),
-    getLayoutToggle: () => {
-      const t = host.options.layoutToggle;
-      if (!t) return null;
-      return Array.isArray(t) ? t : ['table', 'gallery'];
-    },
-    getLayout: () => host.layout,
-    onSetLayout: (layout) => host.api.setLayout(layout),
-    onCardLayoutChange: (on) => {
-      host.columnController.setForcePinningCollapsed(on);
-    },
-    onSetSortModel: (model) => host.withSource('ui', () => host.api.setSortModel(model)),
     onRowDragEnd: (rowId, fromIndex, toIndex) => host.handleRowDragEnd(rowId, fromIndex, toIndex),
     isTruncatedTextTooltipEnabled: () => host.options.truncatedTextTooltip !== false,
     onUndo: () => host.api.undoCellEditing(),

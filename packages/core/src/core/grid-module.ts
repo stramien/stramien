@@ -15,8 +15,10 @@ import {
   orderKeyHandlers,
 } from '../renderer/keyboard-controller.js';
 import type { PopoverHost } from '../renderer/popover-host.js';
+import type { RowLayoutHook } from '../renderer/render-types.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
-import type { ColumnChooserSlot, ToolbarSlot } from '../renderer/toolbar-view.js';
+import type { ColumnChooserSlot, LayoutToggleSlot, ToolbarSlot } from '../renderer/toolbar-view.js';
+import type { VirtualHeightIndex } from '../renderer/virtual-height-index.js';
 import type { CellRangePort } from './cell-range-port.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 import type { PluginHostController } from './plugin-host.js';
@@ -66,7 +68,9 @@ export interface ContextMenuBuiltIn {
  * `withSource` gives the events of a change made from the grid's own controls the `'ui'`
  * source, and `computeColumnInsights` is `api.getColumnInsights`. `plugins` gives the items
  * the plugins add to the context menu, and `modules` the built-in items the modules add to its
- * default items (see CoreFeature.defaultContextMenuItems).
+ * default items (see CoreFeature.defaultContextMenuItems). `layout` is the grid's layout
+ * (`layout`, or the user's choice), which the card layout module reads and sets; `renderer`
+ * also renders the whole grid after it changed.
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -81,6 +85,7 @@ export type CoreModuleHost<TData> = Pick<
   | 'clipboard'
   | 'edit'
   | 'cellRange'
+  | 'layout'
   | 'sortModel'
   | 'filterModel'
   | 'withSource'
@@ -89,7 +94,10 @@ export type CoreModuleHost<TData> = Pick<
   | 'emit'
   | 'emitStateChanged'
 > & {
-  readonly renderer: Pick<GridCoreInternals<TData>['renderer'], 'syncCellRange' | 'announce'>;
+  readonly renderer: Pick<
+    GridCoreInternals<TData>['renderer'],
+    'syncCellRange' | 'announce' | 'renderAll'
+  >;
   readonly plugins: Pick<PluginHostController<TData>, 'collectPluginContextMenuItems'>;
   readonly modules: Pick<ModuleRegistry<TData>, 'defaultContextMenuItems'>;
 };
@@ -152,12 +160,13 @@ export interface CoreFeature<TData> {
  * What a module's renderer half may use of the renderer: the grid's root element, its text,
  * its live region, its lifetime and the ownership checks that keep it out of nested grids,
  * the anchor name its popovers position by, the shared popover, whether rows show as cards,
- * the toolbar's export status that an export control reports to, the body: its element, its
- * rendered rows, the cell under a pointer, the row click a gesture swallows, focus and the
- * grid's own keyboard navigation, and what the menus open or run: the header cells, the
- * filter, the CSV export, the modules' context menu items and the bar that takes over column
- * menu items. The renderer half is set up before the body's views, so call the functions when
- * a hook or listener runs, not during setup.
+ * the toolbar's export status that an export control reports to, the grid's surface, the body:
+ * its element, its rendered rows, its row offsets and scroll, the rebuild after a layout
+ * switch, the cell under a pointer, the row click a gesture swallows, focus and the grid's own
+ * keyboard navigation, and what the menus open or run: the header cells, the filter, the CSV
+ * export, the modules' context menu items and the bar that takes over column menu items. The
+ * renderer half is set up before the body's views, so call the functions when a hook or
+ * listener runs, not during setup.
  */
 export type RendererModuleHost<TData> = Pick<
   RendererContext<TData>,
@@ -175,10 +184,24 @@ export type RendererModuleHost<TData> = Pick<
   exportStatus: ExportStatusPort;
   /** The shared popover of the column menu, the filter and the column chooser. */
   popoverHost: Pick<PopoverHost, 'open' | 'close' | 'focusInside'>;
-  /** Whether rows show as cards (read when a hook runs: the layout is set up later). */
+  /**
+   * Whether rows show as cards (see RendererFeature.rowLayout; read when a hook runs: the
+   * layout is known once every renderer half is set up).
+   */
   isCardMode(): boolean;
+  /** The grid's surface (`role="grid"`), which holds the header, the body and their bars. */
+  surfaceEl: HTMLElement;
   /** The body's scrolling element, which holds the body rows. */
   bodyViewportEl: HTMLElement;
+  /** The body's row offsets (the height index; call its functions when a hook runs). */
+  heightIndex: Pick<VirtualHeightIndex, 'getCount' | 'findRowAtOffset'>;
+  /** How far the rows have scrolled (content offset). */
+  getBodyScrollTop(): number;
+  /**
+   * The rows' layout switched (cards on or off, another variant or number per line): the
+   * next render rebuilds the rows for it (their height, their cells).
+   */
+  onLayoutSwitched(): void;
   /** The rendered body rows, with their cells. */
   rowPool: { values(): Iterable<{ cellElsByColId: Map<string, HTMLDivElement> }> };
   /** The display position of this grid's body cell under `target`, or null. */
@@ -231,8 +254,9 @@ export interface FooterSlot {
  * Wired so far: key handlers, an export control, toolbar and footer slots, the cell range
  * sync, a cell decorator, whether cells are multiselectable, context menu built-ins, the body's
  * context menu listener, a popup element and its close, the header's column menu button, the
- * toolbar's column chooser button and `destroy`. The other hook kinds (row decorators, other
- * after-render hooks) are each added here by the first step that moves a feature needing them.
+ * toolbar's column chooser button, the rows' layout, the toolbar's layout toggle and
+ * `destroy`. The other hook kinds (row decorators, other after-render hooks) are each added
+ * here by the first step that moves a feature needing them.
  */
 export interface RendererFeature<TData> {
   /**
@@ -294,6 +318,14 @@ export interface RendererFeature<TData> {
   columnMenu?: HeaderMenuSlot<TData>;
   /** The toolbar's column chooser button (see ColumnChooserSlot). */
   columnChooser?: ColumnChooserSlot;
+  /**
+   * How the rows are laid out (cards, the gallery; see RowLayoutHook). The renderer turns it
+   * on or off with the grid's width when the whole grid renders, and the body, the row
+   * heights, the column window and the keyboard read it. Without one, rows are a table.
+   */
+  rowLayout?: RowLayoutHook<TData>;
+  /** The toolbar's layout toggle (see LayoutToggleSlot). */
+  layoutToggle?: LayoutToggleSlot;
   /** Runs when the renderer is destroyed, in the reverse of setup order. */
   destroy?(): void;
 }
@@ -354,6 +386,8 @@ export type RendererModulePort<TData> = Pick<
   | 'contextMenuClosers'
   | 'columnMenu'
   | 'columnChooser'
+  | 'rowLayout'
+  | 'layoutToggle'
   | 'destroyRenderer'
 >;
 
@@ -582,6 +616,22 @@ export class ModuleRegistry<TData> {
   columnChooser(): ColumnChooserSlot | null {
     for (const { feature } of this.rendererFeatures) {
       if (feature.columnChooser) return feature.columnChooser;
+    }
+    return null;
+  }
+
+  /** The first module's layout of the rows, or null without one (rows are a table). */
+  rowLayout(): RowLayoutHook<TData> | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.rowLayout) return feature.rowLayout;
+    }
+    return null;
+  }
+
+  /** The first module's toolbar layout toggle, or null without one. */
+  layoutToggle(): LayoutToggleSlot | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.layoutToggle) return feature.layoutToggle;
     }
     return null;
   }

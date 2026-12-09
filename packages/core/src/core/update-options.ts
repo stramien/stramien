@@ -492,7 +492,12 @@ export function applyOptionsUpdate<TData>(
     }
   }
 
-  if (partial.layout !== undefined && partial.layout !== host.layout) {
+  // The grid's copy: without the card layout module it has no `layout` (rows are a table)
+  if (
+    partial.layout !== undefined &&
+    host.options.layout !== undefined &&
+    partial.layout !== host.layout
+  ) {
     host.layout = partial.layout;
     structuralChange = true;
   }

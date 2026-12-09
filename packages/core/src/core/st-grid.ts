@@ -77,6 +77,7 @@ import {
   fillMissingFeatures,
   type ModuleMethodName,
   missingOptionModule,
+  restoredLayout,
   warnMissingState,
 } from './missing-features.js';
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
@@ -275,7 +276,11 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
         ? normalizeFilters(options.initialFilterModel)
         : {};
     this.quickFilterText = initialState.quickFilterText ?? options.quickFilterText ?? '';
-    this.layout = initialState.layout ?? options.layout ?? 'table';
+    // Without the card layout module the grid's copy has no `layout`: the rows are a table
+    this.layout =
+      restoredLayout('initialState', initialState.layout, this.missingModule, this.stateWarnings) ??
+      this.options.layout ??
+      'table';
     this.theme = options.theme ?? 'auto';
     this.density = options.density ?? 'default';
     this.loading = options.loading ?? false;

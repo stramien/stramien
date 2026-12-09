@@ -80,6 +80,7 @@ export const OPT_IN_MARKERS = {
   'st-group-bar-zone': 'groupBarModule',
   'st-fill-handle-cell': 'fillHandleModule',
   'st-context-menu': 'contextMenuModule',
+  '--st-gallery-cols': 'cardLayoutModule',
 };
 
 /**

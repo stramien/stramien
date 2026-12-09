@@ -1,4 +1,4 @@
-import type { GridApi } from '../api/types.js';
+import type { GridApi, GridLayout } from '../api/types.js';
 import type { OptionKey } from './grid-module.js';
 import { optionValidationEnabled } from './validate-options.js';
 
@@ -38,6 +38,8 @@ export const MODULE_METHODS = {
   getCellRange: 'cellSelection',
   setCellRange: 'cellSelection',
   getCellRangeSummary: 'cellSelection',
+  getLayout: 'cardLayout',
+  setLayout: 'cardLayout',
 } as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */
@@ -70,6 +72,8 @@ export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {
   getPivotResultColumns: () => [],
   getCellRange: () => null,
   getCellRangeSummary: () => null,
+  // The rows of a grid without the module are a table
+  getLayout: () => 'table',
 };
 
 /**
@@ -90,6 +94,10 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   onCellContextMenu: 'contextMenu',
   columnChooser: 'columnMenu',
   columnMenuInsights: 'columnMenu',
+  cardLayout: 'cardLayout',
+  galleryLayout: 'cardLayout',
+  layout: 'cardLayout',
+  layoutToggle: 'cardLayout',
 };
 
 /**
@@ -173,4 +181,21 @@ export function warnMissingState(
   console.warn(
     `[stramien] ${source}: the "${key}" state needs the "${id}" module, which this grid was created without: pass it to createGridCore in the modules list. The state is ignored.`,
   );
+}
+
+/**
+ * A restored `layout` (`initialState` or `applyState`) as the grid takes it: as it is with the
+ * card layout module; without it undefined, so the rows stay a table, with the warning of
+ * warnMissingState for cards (a restored table changes nothing and does not warn).
+ */
+export function restoredLayout(
+  source: string,
+  layout: GridLayout | undefined,
+  missingModule: (key: string) => string | undefined,
+  warned: Set<string>,
+): GridLayout | undefined {
+  const id = missingModule('layout');
+  if (layout === undefined || id === undefined) return layout;
+  if (layout !== 'table') warnMissingState(source, 'layout', id, warned);
+  return undefined;
 }

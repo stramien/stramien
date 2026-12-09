@@ -38,7 +38,7 @@ export interface KeyHandlerSources<TData> {
   openContextMenuFromKey?(target: HTMLElement, event: KeyboardEvent): boolean;
   /** See HeaderView.handleHeaderCellKeys. */
   handleHeaderCellKeys(event: KeyboardEvent): boolean;
-  /** See CardLayout.handleGalleryKeys. */
+  /** See CardLayout.handleGalleryKeys (optional for buildKeyHandlers, see CoreKeyHandlerSources). */
   handleGalleryKeys(event: KeyboardEvent): boolean;
   /** See RowDragController.handleRowDragKeys. */
   handleRowDragKeys(event: KeyboardEvent): boolean;
@@ -52,18 +52,28 @@ export interface KeyHandlerSources<TData> {
 }
 
 /**
- * The grid's key handlers, in the order they get a key: Shift+F10 (context menu, when
- * `sources` opens it), header cell, gallery, row drag, row link, actions cell, checkbox cell,
- * detail toggle. A key none of them takes goes on to the grid's own navigation
- * (KeyboardController.handleGridKeyDown).
+ * What buildKeyHandlers takes: the sources, of which the gallery's may be left out. The grid
+ * leaves it out: its card layout module gives the step itself (id `'gallery'`), so without the
+ * module the chain has no gallery step.
  */
-export function buildKeyHandlers<TData>(sources: KeyHandlerSources<TData>): KeyHandler[] {
+export type CoreKeyHandlerSources<TData> = Omit<KeyHandlerSources<TData>, 'handleGalleryKeys'> &
+  Partial<Pick<KeyHandlerSources<TData>, 'handleGalleryKeys'>>;
+
+/**
+ * The grid's key handlers, in the order they get a key: Shift+F10 (context menu, when
+ * `sources` opens it), header cell, gallery (when `sources` handles its keys), row drag, row
+ * link, actions cell, checkbox cell, detail toggle. A key none of them takes goes on to the
+ * grid's own navigation (KeyboardController.handleGridKeyDown).
+ */
+export function buildKeyHandlers<TData>(sources: CoreKeyHandlerSources<TData>): KeyHandler[] {
   return [
     ...(sources.openContextMenuFromKey
       ? [contextMenuKeyHandler((target, event) => sources.openContextMenuFromKey!(target, event))]
       : []),
     { id: 'header-cell', handle: (event) => sources.handleHeaderCellKeys(event) },
-    { id: 'gallery', handle: (event) => sources.handleGalleryKeys(event) },
+    ...(sources.handleGalleryKeys
+      ? [{ id: 'gallery', handle: (event: KeyboardEvent) => sources.handleGalleryKeys!(event) }]
+      : []),
     { id: 'row-drag', handle: (event) => sources.handleRowDragKeys(event) },
     { id: 'row-link', handle: (event) => handleRowLinkKeys(event, sources) },
     { id: 'action-cell', handle: (event) => handleActionCellKeys(event) },

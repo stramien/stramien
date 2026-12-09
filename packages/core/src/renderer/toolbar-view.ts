@@ -1,5 +1,4 @@
-import type { GridPluginToolbarItem } from '../api/types.js';
-import type { CardLayout } from './card-layout.js';
+import type { GridLayout, GridPluginToolbarItem } from '../api/types.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import type { ExportControls } from './export-controls.js';
 import type { FilterPanelHost } from './filter-panel-host.js';
@@ -35,12 +34,25 @@ export interface ColumnChooserSlot {
   isEnabled(): boolean;
 }
 
+/**
+ * The toolbar's layout toggle (`layoutToggle`), which a module gives (the card layout module,
+ * features/card-layout.ts). The toolbar places its group after the Filters button and before
+ * the plugin items, and shows it while more than one layout is offered.
+ */
+export interface LayoutToggleSlot {
+  /** The layouts offered, or null for no toggle. */
+  layouts(): GridLayout[] | null;
+  /** Creates the group (`.st-layout-toggle`), empty until `render` fills it. */
+  createGroup(): HTMLDivElement;
+  /** One pressed button per layout; null hides the group. */
+  render(layouts: GridLayout[] | null): void;
+}
+
 /** What the toolbar needs from the grid. */
 export type ToolbarViewDeps<TData> = Pick<
   RendererCallbacks<TData>,
   | 'getGlobalSearchConfig'
   | 'getTreeExpandAllControl'
-  | 'getLayoutToggle'
   | 'getFilterPanelConfig'
   | 'getPluginToolbarItems'
   | 'getFindBarConfig'
@@ -59,8 +71,8 @@ export type ToolbarViewDeps<TData> = Pick<
   slots?: readonly ToolbarSlot[];
   /** The find box. */
   findView?: FindView<TData> | null;
-  /** The layout toggle. */
-  cardLayout?: CardLayout<TData> | null;
+  /** The layout toggle, if any. */
+  layoutToggle?: LayoutToggleSlot | null;
   /** The column chooser's button, if any. */
   columnChooser?: ColumnChooserSlot | null;
   /** The export buttons (CSV, then the modules' exports) and the export status. */
@@ -116,7 +128,7 @@ export class ToolbarView<TData> {
     const showChooser = this.deps.columnChooser?.isEnabled() ?? false;
     const showExports = this.deps.exportControls.anyEnabled();
     const showTreeButtons = Boolean(this.deps.getTreeExpandAllControl()?.toolbar);
-    const layouts = this.deps.getLayoutToggle();
+    const layouts = this.deps.layoutToggle?.layouts() ?? null;
     const showLayouts = layouts !== null && layouts.length > 1;
     const showFilterToggle = this.deps.getFilterPanelConfig() !== null;
     const pluginToolbarItems = this.deps.getPluginToolbarItems();
@@ -220,7 +232,7 @@ export class ToolbarView<TData> {
       collapseAllBtn.textContent = this.ctx.t('collapseAll');
       collapseAllBtn.addEventListener('click', () => this.deps.onCollapseAllTreeNodes());
 
-      const layoutGroup = this.deps.cardLayout?.createLayoutToggle();
+      const layoutGroup = this.deps.layoutToggle?.createGroup();
 
       const filtersBtn = this.deps.filterPanelHost.createToggleButton();
 
@@ -258,7 +270,7 @@ export class ToolbarView<TData> {
       this.searchBoxEl.hidden = !showSearch;
     }
     this.deps.findView?.syncFindBox(findBar);
-    this.deps.cardLayout?.renderLayoutToggle(showLayouts ? layouts : null);
+    this.deps.layoutToggle?.render(showLayouts ? layouts : null);
     this.deps.filterPanelHost.syncFilterPanelButton(showFilterToggle);
     if (this.searchInputEl && config) {
       this.searchInputEl.placeholder = config.placeholder;

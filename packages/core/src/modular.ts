@@ -205,6 +205,7 @@ export {
   buildTsvString,
   downloadCsvFile,
 } from './export/csv-exporter.js';
+export { cardLayoutModule } from './features/card-layout.js';
 export { cellSelectionModule } from './features/cell-selection.js';
 export { columnMenuModule } from './features/column-menu.js';
 export { contextMenuModule } from './features/context-menu.js';

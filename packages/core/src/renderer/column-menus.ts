@@ -3,6 +3,7 @@ import type {
   PinnedDirection,
   ResolvedColDef,
   SortDirection,
+  SortModelItem,
 } from '../api/types.js';
 import { columnAccessibleName } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
@@ -21,7 +22,6 @@ export interface ColumnMenusDeps<TData>
       | 'isPivotMode'
       | 'getAllColumns'
       | 'getSortModel'
-      | 'onSetSortModel'
       | 'getFilterModel'
       | 'onColumnFilterChange'
       | 'getFilteredRowCount'
@@ -38,6 +38,7 @@ export interface ColumnMenusDeps<TData>
     >,
     RowGroupingControls {
   onResetState: () => void;
+  onSetSortModel: (model: SortModelItem[]) => void;
   /** True when a column is hidden only because the rows are grouped by it. */
   isColumnGroupHidden: (colId: string) => boolean;
   onSetColumnVisible: (colId: string, visible: boolean) => void;

@@ -1,4 +1,5 @@
 import type { GridModule } from '../core/grid-module.js';
+import { cardLayoutModule } from './card-layout.js';
 import { cellSelectionModule } from './cell-selection.js';
 import { columnMenuModule } from './column-menu.js';
 import { contextMenuModule } from './context-menu.js';
@@ -20,4 +21,5 @@ export const ALL_MODULES: readonly GridModule[] = [
   fillHandleModule,
   contextMenuModule,
   columnMenuModule,
+  cardLayoutModule,
 ];

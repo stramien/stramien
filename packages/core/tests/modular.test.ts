@@ -13,6 +13,7 @@ import { ALL_MODULES } from '../src/internal.js';
 import {
   type ContextMenuBuiltInItem,
   type ContextMenuItemDef,
+  cardLayoutModule,
   cellSelectionModule,
   columnMenuModule,
   contextMenuModule,
@@ -1068,5 +1069,120 @@ describe('columnMenu module', () => {
     expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
     // The column summary stays in the core's api
     expect(api.getColumnInsights('score')).toMatchObject({ rowCount: 3 });
+  });
+});
+
+// T07: cards and the gallery are an opt-in module.
+describe('cardLayout module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const gridRoot = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-grid')!;
+  const layoutButtons = (el: HTMLElement) => [
+    ...el.querySelectorAll<HTMLButtonElement>('.st-toolbar .st-layout-toggle .st-layout-btn'),
+  ];
+  const focusedRow = () =>
+    (document.activeElement as HTMLElement).closest<HTMLElement>('.st-row')?.dataset.stRowIndex;
+
+  it('works alone: the gallery, its sort bar and keys, the layout toggle and the api', () => {
+    const { api, el } = mount({ layout: 'gallery', layoutToggle: true }, [cardLayoutModule]);
+    const root = gridRoot(el);
+    expect(root.classList.contains('st-card-layout')).toBe(true);
+    expect(root.classList.contains('st-card-gallery')).toBe(true);
+    expect(api.getLayout()).toBe('gallery');
+    // The "Sort by" bar stands in for the hidden header, right above the body
+    const bar = el.querySelector<HTMLElement>('.st-card-sortbar')!;
+    expect(bar.nextElementSibling?.classList.contains('st-body-viewport')).toBe(true);
+
+    // The gallery's arrow keys move between cards, not columns
+    const cell = bodyCell(el, 0, 'name');
+    cell.focus();
+    pressKey(cell, { key: 'ArrowRight' });
+    expect(focusedRow()).toBe('1');
+
+    // The toggle sits after the Filters button, before the plugin items
+    const group = el.querySelector<HTMLElement>('.st-toolbar .st-layout-toggle')!;
+    expect(group.hidden).toBe(false);
+    expect(group.nextElementSibling?.classList.contains('st-plugin-toolbar-items')).toBe(true);
+    expect(layoutButtons(el).map((btn) => btn.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'true',
+    ]);
+    layoutButtons(el)[0]!.click();
+    expect(api.getLayout()).toBe('table');
+    expect(root.classList.contains('st-card-layout')).toBe(false);
+    expect(el.querySelector('.st-card-sortbar')).toBeNull();
+    api.setLayout('list');
+    expect(root.classList.contains('st-card-layout')).toBe(true);
+    expect(root.classList.contains('st-card-gallery')).toBe(false);
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(cardLayoutModule);
+  });
+
+  it('without it, the api methods warn once; getLayout gives the table', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount();
+    api.setLayout('gallery');
+    api.setLayout('gallery');
+    expect(api.getLayout()).toBe('table');
+    expect(gridRoot(el).classList.contains('st-card-layout')).toBe(false);
+    expect(warningsOf(warn).filter((m) => m.includes('"cardLayout" module'))).toEqual(
+      ['setLayout', 'getLayout'].map(
+        (name) =>
+          `[stramien] api.${name}() needs the "cardLayout" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+      ),
+    );
+  });
+
+  it('without it, layout cards fall back to the table with one warning per option', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({
+      layout: 'gallery',
+      cardLayout: true,
+      galleryLayout: { minCardWidth: 200 },
+      layoutToggle: true,
+    });
+    api.updateOptions({ layout: 'list' });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual(
+      ['layout', 'cardLayout', 'galleryLayout', 'layoutToggle'].map(
+        (key) =>
+          `[stramien] Grid option "${key}" needs the "cardLayout" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.`,
+      ),
+    );
+    const root = gridRoot(el);
+    expect(root.classList.contains('st-card-layout')).toBe(false);
+    expect(el.querySelector('.st-card-sortbar')).toBeNull();
+    // The rows are a table: the header shows, and ArrowRight moves to the next column
+    expect(headerCell(el, 'name')).not.toBeNull();
+    const cell = bodyCell(el, 0, 'name');
+    cell.focus();
+    pressKey(cell, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(bodyCell(el, 0, 'score'));
+    // No layout toggle: it was the toolbar's only content, so the toolbar stays hidden
+    expect(el.querySelector('.st-layout-toggle')).toBeNull();
+    expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
+    expect(api.getState().layout).toBeUndefined();
+  });
+
+  it("without it, layout: 'table' does not warn", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount({ layout: 'table' });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+
+  it('without it, restored cards are dropped with one warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({ initialState: { layout: 'gallery' } });
+    api.applyState({ layout: 'list' });
+    expect(gridRoot(el).classList.contains('st-card-layout')).toBe(false);
+    const stateWarnings = warningsOf(warn).filter((m) => m.includes('"layout" state'));
+    expect(stateWarnings).toEqual([
+      '[stramien] initialState: the "layout" state needs the "cardLayout" module, which this grid was created without: pass it to createGridCore in the modules list. The state is ignored.',
+    ]);
+    // A restored table changes nothing and does not warn
+    const other = mount({ initialState: { layout: 'table' } });
+    other.api.applyState({ layout: 'table' });
+    expect(warningsOf(warn).filter((m) => m.includes('"layout" state'))).toHaveLength(1);
   });
 });
