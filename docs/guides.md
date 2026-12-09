@@ -1092,3 +1092,27 @@ A `dataType: 'number'` column without a `valueFormatter` shows its numbers in th
 ```
 
 Like any `valueFormatter`, `numberColumn()` (and `currencyColumn()`, `percentColumn()`) also formats what CSV export and copy produce. Averages in the summary row, the selected-cells summary and column insights reach these presets unrounded, so `numberColumn({ decimals: 4 })` averages to `0.0012`, not `0.0000`; columns without a formatter round averages to two decimals.
+
+## 43. Smaller Bundles
+
+`createGrid` and the components of `@stramien/react`, `@stramien/vue` and `@stramien/angular` include every feature. Each package also has a `/modular` entry that includes only the feature modules you pass, so your bundler leaves the rest out. Without modules the grid still renders, sorts, resizes and moves columns, selects and groups rows, filters through the quick filter and `setFilterModel`, copies, pastes and exports CSV.
+
+```ts
+// Vanilla
+import { cellEditingModule, createGridCore, paginationModule } from '@stramien/core/modular';
+createGridCore(el, options, [cellEditingModule, paginationModule]);
+```
+
+```tsx
+// React and Vue: the same StramienGrid, with a modules prop
+import { cellEditingModule, paginationModule, StramienGrid } from '@stramien/react/modular';
+const modules = [cellEditingModule, paginationModule];
+<StramienGrid rowData={rows} columnDefs={columns} pagination modules={modules} />;
+```
+
+```html
+<!-- Angular: StramienGridComponent and the directives from @stramien/angular/modular -->
+<stramien-grid [rowData]="rows" [columnDefs]="columns" [pagination]="true" [modules]="modules" />
+```
+
+`modules` is read once, when the grid is created; to switch modules, create the component again (a new `key` in React and Vue, `@if` in Angular). An option or api method of a module the grid was created without does nothing and, in development, warns once with the module's name. The core README's [Smaller bundles](../packages/core/README.md#smaller-bundles) section lists the 18 modules. Without modules, the modular entries are about a third smaller than the full ones.
