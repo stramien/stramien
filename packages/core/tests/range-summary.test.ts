@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { createGrid, type GridOptions } from '../src/index.js';
+import { describe, expect, it } from 'vitest';
+import type { GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; region: string; q1: number; q2: number; note: string };
 
@@ -13,17 +14,8 @@ const euro = ({ value }: { value: unknown }) => (value == null ? '' : `€${valu
 
 const frame = () => new Promise((r) => setTimeout(r, 40));
 
-let hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
-});
-
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: rows(),
     getRowId: ({ data }) => String(data.id),
     cellSelection: true,

@@ -8,6 +8,7 @@ import {
   type GridOptions,
   type LocaleText,
 } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 interface Row {
   id: string;
@@ -51,10 +52,7 @@ afterEach(() => {
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: ROWS,
     columnDefs: [
       { field: 'name', headerName: 'Naam', sortable: true, filter: 'text' },

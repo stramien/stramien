@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ColDef, createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { ColDef, GridApi, GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Sale = {
   id: number;
@@ -26,10 +27,7 @@ afterEach(() => {
 });
 
 function setup(options: Partial<GridOptions<Sale>> = {}, columnDefs?: ColDef<Sale>[]) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Sale> = createGrid<Sale>(el, {
+  const { el, api } = mountGrid<Sale>({
     rowData: SALES.map((s) => ({ ...s })),
     getRowId: ({ data }) => String(data.id),
     columnDefs: columnDefs ?? [
@@ -43,6 +41,7 @@ function setup(options: Partial<GridOptions<Sale>> = {}, columnDefs?: ColDef<Sal
     pivotMode: true,
     ...options,
   });
+  hosts.push(el);
   return { el, api };
 }
 

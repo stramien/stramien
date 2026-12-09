@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; status: string; overdue: boolean };
 
@@ -9,7 +10,6 @@ const rows = (): Row[] => [
   { id: 3, name: 'Clara', status: 'open', overdue: false },
 ];
 
-let hosts: HTMLElement[] = [];
 let clipboard: string[] = [];
 
 beforeEach(() => {
@@ -26,16 +26,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   vi.restoreAllMocks();
 });
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     columnDefs: [
       { field: 'id', pinned: 'left' },
       { field: 'name' },
