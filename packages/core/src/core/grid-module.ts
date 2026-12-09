@@ -647,12 +647,11 @@ export interface RendererFeature<TData> {
 /**
  * One optional feature of the grid (see the top of this file). `TCore` is what its core half
  * gives; its renderer half receives that same object, so the two halves of one grid can talk
- * without any state on the module object, which every grid shares.
+ * without any state on the module object, which every grid shares. Without a row type it fits
+ * grids of every row type, so apps can share a list: `const modules: GridModule[] = [...]`.
  */
-export interface GridModule<
-  TData = unknown,
-  TCore extends CoreFeature<TData> = CoreFeature<TData>,
-> {
+// biome-ignore lint/suspicious/noExplicitAny: shared by grids of any row type (see AnyRowGridModule)
+export interface GridModule<TData = any, TCore extends CoreFeature<TData> = CoreFeature<TData>> {
   /** Unique among the grid's modules; names the module in errors and in `requires`. */
   readonly id: string;
   /**

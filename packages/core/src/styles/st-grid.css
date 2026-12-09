@@ -328,8 +328,8 @@
     width: 100%;
     height: 100%;
     min-height: 200px;
-    /* Unset token: inherit the host page's font */
-    font-family: var(--st-font-family, inherit);
+    contain: inline-size; /* Width from the container, not the columns (guides.md, section 15) */
+    font-family: var(--st-font-family, inherit); /* Unset token: the host page's font */
     font-size: var(--st-font-size);
     line-height: 1.4;
     border: 1px solid var(--st-border-color);

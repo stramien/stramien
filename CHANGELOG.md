@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+- **The grid takes its width from its container, never from its columns.** `.st-grid` now sets `contain: inline-size`. A container that is as wide as its content, such as a `<dialog>`, an inline-block or an absolutely positioned box without a `width`, now needs a width of its own; without one the grid collapses to its border. Before, such a container grew to the columns' total width.
+
+### Fixed
+- A grid in a flex row or a `1fr` grid track (`min-width: auto`) now gets narrower when the window does, and its `flex` columns shrink with it. Before, the columns' width held the container open, so the grid scrolled sideways after the window narrowed. A master-detail grid there also no longer starts 41px too wide (the toggle column plus a border).
+- `GridModule` without a row type fits grids of every row type, as the built-in modules do, so `const modules: GridModule[] = [findModule]` can be shared by typed grids. Before, it meant `GridModule<unknown>`, which no typed grid accepted.
+
+### Documentation
+- The column widths guide and the `fitColumns` docs say how to fit a narrow screen: `fitColumns` only grows columns, so give one column `flex` and a `minWidth` to let it shrink.
+
 ## [0.21.1] - 2026-12-09
 
 ### Changed
