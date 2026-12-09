@@ -1,6 +1,6 @@
 {
   "name": "@stramien/angular",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "Modern Angular (v18 to v22, Signals, zoneless) adapter for Stramien",
   "license": "MIT",
   "author": "Erik-Jan van Baaren <erikjan@gmail.com>",

@@ -1,6 +1,6 @@
 {
   "name": "@stramien/react",
-  "version": "0.21.0",
+  "version": "0.21.1",
   "description": "React 18/19 adapter for Stramien with Portal-based custom cell and Master-Detail renderers",
   "license": "MIT",
   "author": "Erik-Jan van Baaren <erikjan@gmail.com>",
