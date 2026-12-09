@@ -1,3 +1,15 @@
+export {
+  AngularMountAdapter,
+  StCellDirective,
+  type StCellEditorComponent,
+  type StCellRendererComponent,
+  type StCellTemplateContext,
+  StDetailDirective,
+  type StDetailRendererComponent,
+  type StDetailTemplateContext,
+  StEditorDirective,
+  type StEditorTemplateContext,
+} from '@stramien/angular/modular';
 export type {
   ActionButtonDef,
   ActionButtonParams,
@@ -183,13 +195,4 @@ export {
   toneColumn,
   VANILLA_RENDERER_SYMBOL,
 } from '@stramien/core';
-export {
-  AngularMountAdapter,
-  type StCellEditorComponent,
-  type StCellRendererComponent,
-  type StDetailRendererComponent,
-} from './angular-mount-adapter';
-export { StCellDirective, type StCellTemplateContext } from './st-cell.directive';
-export { StDetailDirective, type StDetailTemplateContext } from './st-detail.directive';
-export { StEditorDirective, type StEditorTemplateContext } from './st-editor.directive';
 export { StramienGridComponent } from './st-grid.component';

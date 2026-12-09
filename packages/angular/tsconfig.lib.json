@@ -6,11 +6,14 @@
     "declarationMap": true,
     "inlineSources": true,
     "experimentalDecorators": true,
-    "types": []
+    "types": [],
+    "paths": {
+      "@stramien/angular/modular": ["./modular/src/public-api.ts"]
+    }
   },
   "angularCompilerOptions": {
     "compilationMode": "partial",
     "strictTemplates": true
   },
-  "include": ["src/**/*.ts", "charts/src/**/*.ts"]
+  "include": ["src/**/*.ts", "charts/src/**/*.ts", "modular/src/**/*.ts"]
 }

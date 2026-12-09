@@ -11,9 +11,9 @@ import {
 import { createApplication } from '@angular/platform-browser';
 import type { CellEditorComponentParams, CellRendererParams } from '@stramien/core';
 import { describe, expect, it, vi } from 'vitest';
-import { AngularMountAdapter } from '../src/angular-mount-adapter.js';
-import type { StCellTemplateContext } from '../src/st-cell.directive.js';
-import type { StEditorTemplateContext } from '../src/st-editor.directive.js';
+import { AngularMountAdapter } from '../modular/src/angular-mount-adapter.js';
+import type { StCellTemplateContext } from '../modular/src/st-cell.directive.js';
+import type { StEditorTemplateContext } from '../modular/src/st-editor.directive.js';
 
 // Decorators applied by hand: vitest's esbuild does not emit Angular-style decorators
 class PlainFieldCell {

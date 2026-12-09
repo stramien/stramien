@@ -10,6 +10,14 @@ export default defineConfig({
         replacement: fileURLToPath(new URL('./packages/core/src/internal.ts', import.meta.url)),
       },
       {
+        // The built Angular package's primary entry imports its modular entry by name; the
+        // workspace does not link the package to itself, so point the name at the build
+        find: /^@stramien\/angular\/modular$/,
+        replacement: fileURLToPath(
+          new URL('./packages/angular/dist/fesm2022/stramien-angular-modular.mjs', import.meta.url),
+        ),
+      },
+      {
         find: /^@stramien\/core\/modular$/,
         replacement: fileURLToPath(new URL('./packages/core/src/modular.ts', import.meta.url)),
       },
@@ -56,6 +64,7 @@ export default defineConfig({
       include: [
         'packages/*/src/**/*.{ts,tsx}',
         'packages/angular/charts/src/**/*.ts',
+        'packages/angular/modular/src/**/*.ts',
         // The Angular component tests (packages/angular/tests/components.test.ts) load the
         // built package, whose source map points back to packages/angular/src. Build first.
         'packages/angular/dist/fesm2022/*.mjs',
@@ -76,7 +85,7 @@ export default defineConfig({
         // Branches are low because the Angular 22 compiler wraps every signal input, model and
         // query in a `ngDevMode ? { debugName } : {}` ternary. The tests run in dev mode, so V8
         // counts each of those else-branches (about a hundred) as uncovered.
-        'packages/angular/{src,charts/src}/**': {
+        'packages/angular/{src,charts/src,modular/src}/**': {
           lines: 88,
           statements: 88,
           branches: 39,

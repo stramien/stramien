@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 const dist = resolve(dirname(fileURLToPath(import.meta.url)), '../dist/fesm2022');
 export const gridPath = resolve(dist, 'stramien-angular.mjs');
 export const chartsPath = resolve(dist, 'stramien-angular-charts.mjs');
+export const modularPath = resolve(dist, 'stramien-angular-modular.mjs');
 
 /** Whether the built package exists; throws in CI when it does not. */
 export function requireBuiltPackage(): boolean {
-  const built = existsSync(gridPath) && existsSync(chartsPath);
+  const built = existsSync(gridPath) && existsSync(chartsPath) && existsSync(modularPath);
   const ci = process.env.CI;
   if (!built && ci && ci !== 'false' && ci !== '0') {
     throw new Error(

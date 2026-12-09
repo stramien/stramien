@@ -10,8 +10,8 @@ import {
 import { createApplication } from '@angular/platform-browser';
 import type { CellRendererParams } from '@stramien/core';
 import { describe, expect, it } from 'vitest';
-import { AngularMountAdapter } from '../src/angular-mount-adapter.js';
-import type { StCellTemplateContext } from '../src/st-cell.directive.js';
+import { AngularMountAdapter } from '../modular/src/angular-mount-adapter.js';
+import type { StCellTemplateContext } from '../modular/src/st-cell.directive.js';
 
 // Captures the TemplateRefs of the templates it sits on (stands in for a stCell query)
 const captured: Array<TemplateRef<StCellTemplateContext<unknown, number>>> = [];

@@ -249,16 +249,35 @@ import {
   StramienGridComponent,
 } from '@stramien/angular';
 import { StramienChartComponent } from '@stramien/angular/charts';
+import {
+  paginationModule,
+  StramienGridComponent as ModularGridComponent,
+} from '@stramien/angular/modular';
 
 interface Row {
   name: string;
   amount: number;
 }
 
+// The modular entry's component, in its own component: both use the stramien-grid selector
+@Component({
+  selector: 'app-modular-grid',
+  standalone: true,
+  imports: [ModularGridComponent],
+  template: \`
+    <stramien-grid [rowData]="rows" [columnDefs]="columns" [pagination]="true" [modules]="modules" />
+  \`,
+})
+class ModularGridHost {
+  readonly rows: Row[] = [{ name: 'C', amount: 3 }];
+  readonly columns: ColDef<Row>[] = [{ field: 'name' }, { field: 'amount' }];
+  readonly modules = [paginationModule];
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [StramienGridComponent, StCellDirective, StramienChartComponent],
+  imports: [StramienGridComponent, StCellDirective, StramienChartComponent, ModularGridHost],
   template: \`
     <stramien-grid [rowData]="rows()" [columnDefs]="columns" (gridReady)="onReady($event)">
       <ng-template stCell="name" let-value let-row="data">
@@ -266,6 +285,7 @@ interface Row {
       </ng-template>
     </stramien-grid>
     <stramien-chart type="column" category="name" [values]="['amount']" [data]="rows()" />
+    <app-modular-grid />
   \`,
 })
 class AppComponent {
