@@ -150,6 +150,27 @@ describe('cardLayout', () => {
     expect(api.getSortModel()).toEqual([{ colId: 'battery', sort: 'desc' }]);
   });
 
+  it('keeps focus in the Sort by bar when a cleared sort disables the direction button', () => {
+    const { el, api } = setup();
+    const select = el.querySelector<HTMLSelectElement>('.st-card-sort-select')!;
+    const dir = el.querySelector<HTMLButtonElement>('.st-card-sort-dir')!;
+    api.setSortModel([{ colId: 'city', sort: 'asc' }]);
+    expect(dir.disabled).toBe(false);
+    dir.focus();
+    // The sort cleared from elsewhere (the API) while the button has focus
+    api.setSortModel([]);
+    expect(dir.disabled).toBe(true);
+    expect(document.activeElement).toBe(select);
+    // Without focus on it, the button is disabled and focus stays where it is
+    api.setSortModel([{ colId: 'city', sort: 'asc' }]);
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    api.setSortModel([]);
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+  });
+
   it('stays a grid above the breakpoint and when off', () => {
     gridWidth = 900;
     expect(setup().root.classList.contains('st-card-layout')).toBe(false);

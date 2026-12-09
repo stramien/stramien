@@ -295,7 +295,12 @@ export class CardLayout<TData> {
     const arrow = desc ? '↓' : '↑';
     if (dir.textContent !== arrow) dir.textContent = arrow;
     dir.setAttribute('aria-label', this.ctx.t(desc ? 'cardSortDescending' : 'cardSortAscending'));
+    // A sort cleared from elsewhere (the API) disables the button: focus on it would be lost
+    // (or stay on a control that takes no keys), so it moves to the select next to it. Read
+    // before disabling: browsers differ in whether a disabled button keeps focus.
+    const dirHadFocus = document.activeElement === dir;
     dir.disabled = !current;
+    if (dir.disabled && dirHadFocus) select.focus({ preventScroll: true });
   }
 
   /** The toolbar's `layoutToggle` group (empty until renderLayoutToggle fills it). */

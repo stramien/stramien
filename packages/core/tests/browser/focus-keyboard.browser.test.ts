@@ -7,7 +7,9 @@
  * - the filter popover and the column menu get their roles and move focus inside on open;
  * - a mouse click marks the active cell with the 1px ring, keyboard focus with the thicker one
  *   (U20, U28);
- * - Tab into an off-screen header cell scrolls the header and the body together (U17, U27);
+ * - Tab into an off-screen header cell scrolls the header and the body together (U17, U27),
+ *   and brings a header cell partly hidden next to a pinned zone fully into view;
+ * - Hide Column in the column menu moves focus to the neighbouring header cell;
  * - the header and the body are one Tab stop each (renderer-11).
  */
 import '../../src/styles/st-grid.css';
@@ -228,6 +230,27 @@ describe('the column menu', () => {
     await expect.poll(() => isOpen(popover())).toBe(false);
     expect(active()).toBe(menuBtn());
   });
+
+  it('moves focus to the neighbouring header cell after Hide Column', async () => {
+    const { el, header, cell, popover, api } = mountSimple();
+    await expect
+      .poll(() => el.querySelectorAll('.st-body-center .st-row').length)
+      .toBeGreaterThan(0);
+    await userEvent.click(cell(0, 'team'));
+    await userEvent.keyboard('{ArrowUp}{Alt>}{ArrowDown}{/Alt}');
+    await expect.poll(() => isOpen(popover())).toBe(true);
+    for (let i = 0; i < 20 && active().textContent !== 'Hide Column'; i++) {
+      await userEvent.keyboard('{ArrowDown}');
+    }
+    expect(active().textContent).toBe('Hide Column');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => isOpen(popover())).toBe(false);
+    expect(api.getColumns().find((c) => c.colId === 'team')?.hide).toBe(true);
+    expect(active()).toBe(header('n'));
+    // Arrow keys carry on from there
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(active()).toBe(header('name'));
+  });
 });
 
 describe('the active cell ring', () => {
@@ -329,6 +352,57 @@ describe('Tab order and header/body scroll sync', () => {
         expect(cur.right).toBeLessThanOrEqual(zone.right + 1);
         expect(Math.round(body.scrollLeft)).toBe(Math.round(headerZone.scrollLeft));
       }
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('scrolls a header cell partly hidden next to a pinned zone fully into view when Tab lands on it', async () => {
+    const host = document.createElement('div');
+    host.style.width = '600px';
+    host.style.height = '400px';
+    const { before, cleanup } = withNeighbours(host);
+    try {
+      const { el } = mountGrid<Wide>(
+        {
+          columnDefs: wideCols.map((c, i) => (i === 0 ? { ...c, pinned: 'left' } : c)),
+          rowData: wideRows,
+        },
+        host,
+      );
+      await expect
+        .poll(() => el.querySelectorAll('.st-body-center .st-row').length)
+        .toBeGreaterThan(0);
+      const body = q(el, '.st-body-center');
+      const headerZone = q(el, '.st-header-root .st-zone-center');
+      // c3, the header row's tab stop, starts 280px into the center zone
+      const stop = q(el, '.st-header-cell[data-st-col-id="c3"]');
+      stop.focus();
+      expect(stop.tabIndex).toBe(0);
+      before.focus();
+      body.scrollLeft = 340;
+      body.dispatchEvent(new Event('scroll'));
+      await expect.poll(() => Math.round(headerZone.scrollLeft)).toBe(Math.round(body.scrollLeft));
+      // Let the body's scroll leadership lapse, as after a pause
+      await new Promise((r) => setTimeout(r, 250));
+      // The premise: the tab stop is partly hidden at the pinned zone's edge
+      const zoneBefore = headerZone.getBoundingClientRect();
+      const r0 = stop.getBoundingClientRect();
+      expect(r0.left).toBeLessThan(zoneBefore.left - 10);
+      expect(r0.right).toBeGreaterThan(zoneBefore.left + 10);
+
+      await userEvent.tab();
+      expect(active()).toBe(stop);
+      await expect.poll(() => Math.round(body.scrollLeft)).toBe(Math.round(headerZone.scrollLeft));
+      const zone = headerZone.getBoundingClientRect();
+      await expect
+        .poll(() => stop.getBoundingClientRect().left)
+        .toBeGreaterThanOrEqual(zone.left - 1);
+      expect(stop.getBoundingClientRect().right).toBeLessThanOrEqual(zone.right + 1);
+      const bodyCell = q(el, '.st-body-center .st-row .st-cell[data-st-col-id="c3"]');
+      expect(
+        Math.abs(bodyCell.getBoundingClientRect().left - stop.getBoundingClientRect().left),
+      ).toBeLessThan(1);
     } finally {
       cleanup();
     }

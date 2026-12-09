@@ -373,7 +373,7 @@ export class ColumnMenus<TData> {
 
     if (!generated) {
       addDivider();
-      addItem(t('hideColumn'), () => deps.onSetColumnVisible(col.colId, false));
+      addItem(t('hideColumn'), () => this.hideColumn(col.colId));
     }
 
     // While the group bar shows, it changes the other columns: a menu keeps to its own column
@@ -475,6 +475,24 @@ export class ColumnMenus<TData> {
     deps.popoverHost.focusInside(enabledMenuItems(wrap)[0]);
   }
 
+  /**
+   * The column menu's Hide Column. The column's header cell goes, and with it the button or
+   * cell focus would return to: focus goes to the header cell that takes its place (the next
+   * column), else to the one before it, so a keyboard user carries on along the header.
+   */
+  private hideColumn(colId: string): void {
+    const { deps } = this;
+    const flat = deps.getDisplayedColumnsFlat();
+    const idx = flat.findIndex((c) => c.colId === colId);
+    const neighbour = idx >= 0 ? (flat[idx + 1] ?? flat[idx - 1]) : undefined;
+    deps.onSetColumnVisible(colId, false);
+    // Still shown (an app's columnVisible handler, ...): the menu's own focus return applies
+    if (!neighbour || deps.headerCellFor(colId)) return;
+    deps.popoverHost.close();
+    // The cell's focusin makes it the header row's tab stop
+    deps.headerCellFor(neighbour.colId)?.focus({ preventScroll: true });
+  }
+
   /** The column summary at the top of the column menu (`columnMenuInsights`). */
   private createColumnInsights(insights: ColumnInsights): HTMLElement {
     const t = this.ctx.t;
@@ -482,10 +500,15 @@ export class ColumnMenus<TData> {
     box.className = 'st-column-insights';
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', t('insightsLabel'));
+    // A menu holds only items, which is all screen readers read in it: the lines describe the
+    // menu instead (PopoverHost.open points aria-describedby at them), and the box stays out of
+    // the accessibility tree. The lines, not the box: its label would stand in for its text.
+    box.setAttribute('aria-hidden', 'true');
     const line = (parts: string[]) => {
       const p = document.createElement('div');
       p.className = 'st-column-insights-line';
       p.textContent = parts.join(' · ');
+      p.dataset.stPopoverDescription = '';
       box.appendChild(p);
     };
     const counts = [
@@ -506,6 +529,7 @@ export class ColumnMenus<TData> {
       const note = document.createElement('div');
       note.className = 'st-column-insights-note';
       note.textContent = t('insightsFiltered');
+      note.dataset.stPopoverDescription = '';
       box.appendChild(note);
     }
     return box;

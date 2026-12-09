@@ -86,6 +86,11 @@ export interface HeaderViewDeps<TData>
   isColumnOutsideWindow(colId: string): boolean;
   /** Runs `fn` with every center column rendered. */
   withAllColumnsRendered<T>(fn: () => T): T;
+  /**
+   * Scrolls the column at a flat displayed index fully into view, header and body together
+   * (ColumnWindowController.scrollColumnIntoView).
+   */
+  scrollColumnIntoView(colIndex: number): void;
 }
 
 /**
@@ -102,6 +107,8 @@ export class HeaderView<TData> {
   private headerGroupRowCount = 0;
   /** The column whose header cell is the header row's tab stop (the body keeps its own). */
   private headerTabStopColId: string | null = null;
+  /** Set from a Tab keydown until the focus move it causes is done (see the constructor). */
+  private tabbing = false;
 
   constructor(
     private readonly ctx: Pick<
@@ -109,7 +116,37 @@ export class HeaderView<TData> {
       't' | 'announce' | 'signal' | 'trackGesture' | 'isDestroyed' | 'setNavPosition'
     >,
     private readonly deps: HeaderViewDeps<TData>,
-  ) {}
+  ) {
+    // Tab onto a header cell: the whole column comes into view, clear of the pinned zones, as
+    // for the arrow keys (KeyboardController.focusGridCell). The browser's own focus scroll
+    // shows only part of a column next to a pinned zone. Only for Tab: a press on a header
+    // must not scroll it from under the pointer (a sort, a column drag), and focus a script
+    // moves keeps its own scroll.
+    const { signal } = ctx;
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Tab') return;
+        // Tab moves focus as the key's default action, before the next task
+        this.tabbing = true;
+        setTimeout(() => {
+          this.tabbing = false;
+        });
+      },
+      { capture: true, signal },
+    );
+    deps.headerRootEl.addEventListener(
+      'focusin',
+      (e) => {
+        const cell = e.target;
+        if (!this.tabbing || !(cell instanceof HTMLElement)) return;
+        if (!cell.classList.contains('st-header-cell') || !deps.headerRootEl.contains(cell)) return;
+        const colIndex = Number(cell.dataset.stColIndex);
+        if (Number.isFinite(colIndex)) deps.scrollColumnIntoView(colIndex);
+      },
+      { signal },
+    );
+  }
 
   /** How many header group rows are above the header row (for aria-rowindex / rowcount). */
   get groupRowCount(): number {

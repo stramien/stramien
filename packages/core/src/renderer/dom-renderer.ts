@@ -1002,6 +1002,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       ownedCells: () => this.ownedCells(),
       isColumnOutsideWindow: (colId) => this.columnWindow.isColumnOutsideWindow(colId),
       withAllColumnsRendered: (fn) => this.withAllColumnsRendered(fn),
+      scrollColumnIntoView: (colIndex) => this.columnWindow.scrollColumnIntoView(colIndex),
     });
     this.pinnedRows = new PinnedRowsView<TData>({
       getPinnedTopRows: () => this.callbacks.getPinnedTopRows(),

@@ -175,6 +175,61 @@ describe('column menu: filter items', () => {
   });
 });
 
+describe('column menu: Hide Column', () => {
+  it('moves focus to the next header cell, or the previous one for the last column', () => {
+    const { el, api } = setup();
+    openMenu(el, 'n');
+    item(el, 'Hide Column')!.click();
+    expect(api.getColumns().find((c) => c.colId === 'n')?.hide).toBe(true);
+    expect(isOpen(el)).toBe(false);
+    expect(document.activeElement).toBe(headerCell(el, 'team'));
+    // The neighbour carries on as the header row's tab stop
+    expect(headerCell(el, 'team').tabIndex).toBe(0);
+
+    openMenu(el, 'team');
+    item(el, 'Hide Column')!.click();
+    expect(document.activeElement).toBe(headerCell(el, 'name'));
+  });
+
+  it('also from a menu opened with Alt+ArrowDown on the header cell', () => {
+    const { el } = setup();
+    const cell = headerCell(el, 'name');
+    cell.focus();
+    cell.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'ArrowDown',
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(isOpen(el)).toBe(true);
+    item(el, 'Hide Column')!.click();
+    expect(document.activeElement).toBe(headerCell(el, 'n'));
+  });
+});
+
+describe('column menu: column summary', () => {
+  it('describes the menu, and stays out of its items', () => {
+    const { el } = setup();
+    openMenu(el, 'n');
+    const box = popover(el).querySelector<HTMLElement>('.st-column-insights')!;
+    expect(box).not.toBeNull();
+    // A menu holds only items: the summary is its description instead of a child
+    expect(box.getAttribute('aria-hidden')).toBe('true');
+    const ids = popover(el).getAttribute('aria-describedby')?.split(' ') ?? [];
+    expect(ids.length).toBeGreaterThan(0);
+    const description = ids.map((id) => document.getElementById(id)?.textContent).join(' ');
+    expect(description).toBe([...box.children].map((c) => c.textContent).join(' '));
+    expect(description).toContain('5 values');
+
+    // A popover without a summary has no description left over from the menu
+    item(el, 'Filter…')!.click();
+    expect(popover(el).getAttribute('role')).toBe('dialog');
+    expect(popover(el).hasAttribute('aria-describedby')).toBe(false);
+  });
+});
+
 type PivotRow = { region: string; quarter: string; product: string; revenue: number; note: string };
 
 describe('column chooser and column menu in pivot mode', () => {

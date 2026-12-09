@@ -170,7 +170,8 @@ export class PopoverHost {
    * accessible name; without it any earlier role is dropped. The caller moves focus into the
    * popover; Escape closes it and returns focus to the trigger (see close), or with
    * `returnTo` to that control of the trigger's header cell ('cell': the cell itself, for a
-   * popover opened with keys on the cell).
+   * popover opened with keys on the cell). With `a11y`, the parts of `content` marked
+   * `data-st-popover-description` become the popover's aria-describedby.
    */
   open(
     trigger: HTMLElement,
@@ -187,6 +188,19 @@ export class PopoverHost {
     } else {
       popoverEl.removeAttribute('role');
       popoverEl.removeAttribute('aria-label');
+    }
+    // Parts of the content marked `data-st-popover-description` (the column menu's summary)
+    // describe the popover: a menu holds only items, so its summary is no child of it
+    const described = a11y
+      ? [...content.querySelectorAll<HTMLElement>('[data-st-popover-description]')]
+      : [];
+    described.forEach((part, i) => {
+      if (!part.id) part.id = `${popoverEl.id}-description-${i}`;
+    });
+    if (described.length > 0) {
+      popoverEl.setAttribute('aria-describedby', described.map((part) => part.id).join(' '));
+    } else {
+      popoverEl.removeAttribute('aria-describedby');
     }
     this.activePopoverTrigger = trigger;
     this.reanchored = false;
