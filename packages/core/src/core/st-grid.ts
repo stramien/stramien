@@ -2,7 +2,6 @@ import type {
   AggFunc,
   ColumnDefItem,
   ColumnInsights,
-  CursorDatasource,
   FilterModel,
   GridApi,
   GridDensity,
@@ -14,7 +13,6 @@ import type {
   GridThemeMode,
   RefreshCellsParams,
   RowNode,
-  ServerSideDatasource,
   SortModelItem,
 } from '../api/types.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
@@ -45,6 +43,7 @@ import { type ExportApiKey, exportApi } from './api/export-api.js';
 import { type FindApiKey, findApi } from './api/find-api.js';
 import { type RowsApiKey, rowsApi } from './api/rows-api.js';
 import { type SelectionApiKey, selectionApi } from './api/selection-api.js';
+import { type ServerSideApiKey, serverSideApi } from './api/server-side-api.js';
 import { type SortFilterApiKey, sortFilterApi } from './api/sort-filter-api.js';
 import { type StateApiKey, stateApi } from './api/state-api.js';
 import { type ViewApiKey, viewApi } from './api/view-api.js';
@@ -1348,38 +1347,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       | EditingApiKey
       | StateApiKey
       | ExportApiKey
+      | ServerSideApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
-
-      setServerSideDatasource: (
-        datasource: ServerSideDatasource<TData> | CursorDatasource<TData> | null,
-      ) => {
-        // Rows of the previous datasource must not land after this one took over
-        this.serverSide.invalidateServerRequests();
-        this.serverSide.datasource = datasource;
-        this.options.serverSideDatasource = datasource;
-        this.errorMessage = null;
-        this.resetPage();
-        if (datasource) {
-          this.rowModel.setMode('serverSide');
-          this.rowModel.configurePagination(
-            Boolean(this.options.pagination) && !this.serverSide.isCursorSource(),
-            this.currentPageSize(),
-          );
-          this.selectionController.setRetainMissing(true);
-          this.options.rowModelType = 'serverSide';
-          const columnsChanged = this.hierarchy.syncRowGroupEnv();
-          this.hierarchy.syncRowGroupState();
-          if (columnsChanged) this.renderer.renderAll();
-          void this.serverSide.fetchServerSideRows();
-        }
-      },
-
-      refreshServerSide: () => {
-        if (this.rowModel.getMode() === 'serverSide' && this.serverSide.datasource) {
-          void this.serverSide.fetchServerSideRows();
-        }
-      },
 
       setRowExpanded: (rowId: string, expanded: boolean) => {
         const node = this.rowModel.getNodeById(rowId);
@@ -1620,6 +1590,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...editingApi(this),
       ...stateApi(this),
       ...exportApi(this),
+      ...serverSideApi(this),
       ...rest,
     });
   }
