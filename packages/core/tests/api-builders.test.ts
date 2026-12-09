@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { APPEARANCE_API_KEYS, appearanceApi } from '../src/core/api/appearance-api.js';
 import { COLUMNS_API_KEYS, columnsApi } from '../src/core/api/columns-api.js';
 import { EDITING_API_KEYS, editingApi } from '../src/core/api/editing-api.js';
 import { EXPANSION_API_KEYS, expansionApi } from '../src/core/api/expansion-api.js';
@@ -61,6 +62,7 @@ const BUILDERS: Record<string, Builder> = {
   serverSideApi: { keys: SERVER_SIDE_API_KEYS, build: serverSideApi },
   expansionApi: { keys: EXPANSION_API_KEYS, build: expansionApi },
   groupingApi: { keys: GROUPING_API_KEYS, build: groupingApi },
+  appearanceApi: { keys: APPEARANCE_API_KEYS, build: appearanceApi },
 };
 
 describe('api builders', () => {

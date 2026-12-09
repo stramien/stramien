@@ -10,7 +10,6 @@ import type {
   GridOptions,
   GridPlugin,
   GridThemeMode,
-  RefreshCellsParams,
   RowNode,
   SortModelItem,
 } from '../api/types.js';
@@ -36,6 +35,7 @@ import {
 import { EventBus } from '../state/event-bus.js';
 import { normalizeStateWithWarning } from '../state/normalize-state.js';
 import { isSafeNavigationUrl } from '../values/url-safety.js';
+import { type AppearanceApiKey, appearanceApi } from './api/appearance-api.js';
 import { type ColumnsApiKey, columnsApi } from './api/columns-api.js';
 import { type EditingApiKey, editingApi } from './api/editing-api.js';
 import { type ExpansionApiKey, expansionApi } from './api/expansion-api.js';
@@ -1353,65 +1353,11 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       | ServerSideApiKey
       | ExpansionApiKey
       | GroupingApiKey
+      | AppearanceApiKey
     > = {
       updateOptions: (partial: Partial<GridOptions<TData>>) => applyOptionsUpdate(this, partial),
 
-      setPinnedTopRowData: (rows: TData[]) => {
-        this.pinnedTopRows = [...rows];
-        this.options.pinnedTopRowData = this.pinnedTopRows;
-        this.renderer.renderPinnedRows();
-      },
-
-      setPinnedBottomRowData: (rows: TData[]) => {
-        this.pinnedBottomRows = [...rows];
-        this.options.pinnedBottomRowData = this.pinnedBottomRows;
-        this.renderer.renderPinnedRows();
-      },
-
-      setTheme: (theme: GridThemeMode) => {
-        const prev = this.theme;
-        this.theme = theme;
-        this.options.theme = theme;
-        this.applyAppearance();
-        if (prev !== theme) this.emitThemeChanged(theme);
-      },
-
-      getTheme: () => this.theme,
-
-      setDensity: (density: GridDensity) => {
-        if (density === this.density) return;
-        this.density = density;
-        this.options.density = density;
-        this.applyAppearance();
-        this.renderer.renderBody();
-      },
-
-      setLoading: (loading: boolean) => {
-        this.loading = loading;
-        this.options.loading = loading;
-        this.renderer.setLoadingState(loading);
-      },
-
-      getRootElement: () => this.renderer.getRootElement(),
-
-      getLocaleText: () => this.options.localeText,
-
-      getLocale: () => this.options.locale,
-
       registerPlugin: (plugin: GridPlugin<TData>) => this.plugins.registerPluginInternal(plugin),
-
-      refreshCells: (params?: RefreshCellsParams) => {
-        if (this.destroyed) return;
-        // The app changed rows (or what its getters read) in place: search them afresh
-        this.rowModel.quickFilterCache.clear();
-        this.rowModel.invalidateDistinctValues();
-        // The cells read something the grid does not see: cached find counts are stale
-        this.find.invalidateCache();
-        this.renderer.refreshCells(
-          params?.rowIds ? new Set(params.rowIds.map(String)) : undefined,
-          params?.columns ? new Set(params.columns) : undefined,
-        );
-      },
 
       on: (event, listener) => {
         // gridReady fires once, inside createGrid: a listener added after that gets it on
@@ -1471,6 +1417,7 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
       ...serverSideApi(this),
       ...expansionApi(this),
       ...groupingApi(this),
+      ...appearanceApi(this),
       ...rest,
     });
   }
