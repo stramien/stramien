@@ -406,6 +406,15 @@ export function validateColumnIds(
 const FEATURE_OFF_VALUES: Readonly<Record<string, unknown>> = { layout: 'table' };
 
 /**
+ * What the grid does with an option value whose module is absent (see MODULE_OPTION_VALUES),
+ * by option key: the end of the warning.
+ */
+const MISSING_VALUE_EFFECTS: Readonly<Record<string, string>> = {
+  rowModelType: 'The grid loads no rows and shows the error overlay.',
+  pagination: 'The rows are still paged, but no pager shows.',
+};
+
+/**
  * Checks grid options: unknown keys (with the Stramien name for AG Grid options and a
  * suggestion for typos), `rowSelection`, the column definitions, `initialSortModel` and
  * `initialFilterModel`.
@@ -415,8 +424,9 @@ const FEATURE_OFF_VALUES: Readonly<Record<string, unknown>> = { layout: 'table' 
  * option warns, while undefined and false, which leave the feature off, do not (nor do the
  * values of FEATURE_OFF_VALUES). `missingColumnModule` does the same for the column keys (see
  * validateColumnDefs). `missingValueModule` gives the id of the absent module that owns an
- * option's value, if any (`rowModelType: 'serverSide'`, see MODULE_OPTION_VALUES): setting
- * such a value warns, and the option stays. Changes nothing.
+ * option's value, if any (`rowModelType: 'serverSide'`, `pagination: true`, see
+ * MODULE_OPTION_VALUES): setting such a value warns with what the grid does instead (see
+ * MISSING_VALUE_EFFECTS), and the option stays. Changes nothing.
  */
 export function validateGridOptions(
   options: object,
@@ -432,8 +442,11 @@ export function validateGridOptions(
     const value = options[key];
     const valueId = missingValueModule?.(key, value);
     if (valueId !== undefined) {
+      const effect = Object.hasOwn(MISSING_VALUE_EFFECTS, key)
+        ? MISSING_VALUE_EFFECTS[key]
+        : 'The option stays set.';
       warnOnce(
-        `Grid option "${key}": ${JSON.stringify(value)} needs the "${valueId}" module, which this grid was created without: pass it to createGridCore in the modules list. The grid loads no rows and shows the error overlay.`,
+        `Grid option "${key}": ${JSON.stringify(value)} needs the "${valueId}" module, which this grid was created without: pass it to createGridCore in the modules list. ${effect}`,
       );
     }
     if (!missingModule || value === undefined || value === false) continue;

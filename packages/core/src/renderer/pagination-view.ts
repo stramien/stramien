@@ -1,13 +1,17 @@
+import type { PaginationState } from '../api/types.js';
 import type { LocaleTextKey, LocaleTextParams } from '../i18n/locale-text.js';
-import type { RendererCallbacks } from './dom-renderer.js';
 
 /** What the pagination footer needs from the grid. */
-export interface PaginationDeps
-  extends Pick<
-    RendererCallbacks<unknown>,
-    'getPaginationState' | 'getPageSizeSelector' | 'onGoToPage' | 'onSetPageSize'
-  > {
-  /** The footer element (`.st-pagination`); DomRenderer creates and places it in its shell. */
+export interface PaginationDeps {
+  getPaginationState: () => PaginationState;
+  /** The page sizes to offer (`paginationPageSizeSelector`), or false for no selector. */
+  getPageSizeSelector: () => number[] | false;
+  onGoToPage: (page: number) => void;
+  onSetPageSize: (size: number) => void;
+  /**
+   * The footer element (`.st-pagination`); the pagination module creates it and the renderer
+   * places it at the end of its shell (see PagerSlot).
+   */
   el: HTMLElement;
   t: (key: LocaleTextKey, params?: LocaleTextParams) => string;
 }

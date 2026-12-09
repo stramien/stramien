@@ -8,6 +8,7 @@ import { fillHandleModule } from './fill-handle.js';
 import { findModule } from './find.js';
 import { groupBarModule } from './group-bar.js';
 import { masterDetailModule } from './master-detail.js';
+import { paginationModule } from './pagination.js';
 import { pivotModule } from './pivot.js';
 import { rowDragModule } from './row-drag.js';
 import { serverSideModule } from './server-side.js';
@@ -33,4 +34,7 @@ export const ALL_MODULES: readonly GridModule[] = [
   masterDetailModule,
   // Has no hooks whose order matters and no destroy: the core ends its requests on destroy
   serverSideModule,
+  // Its pager goes after the other modules' footer strips (the status strip) wherever it is
+  // listed (see PagerSlot); its destroy only drops the view's references
+  paginationModule,
 ];

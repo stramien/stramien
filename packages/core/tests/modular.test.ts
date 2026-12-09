@@ -30,6 +30,7 @@ import {
   type GridOptions,
   groupBarModule,
   masterDetailModule,
+  paginationModule,
   pivotModule,
   type RowDetailToggledEvent,
   type RowDragEndEvent,
@@ -717,7 +718,8 @@ describe('cellSelection module', () => {
   beforeEach(() => resetOptionWarnings());
 
   it('works alone: the api, the drawn block, the range keys and the summary strip', () => {
-    const { api, el } = mount({ cellSelection: true }, [cellSelectionModule]);
+    // With the pagination module, whose footer the strip sits above
+    const { api, el } = mount({ cellSelection: true }, [cellSelectionModule, paginationModule]);
     api.setCellRange({ startRowIndex: 0, endRowIndex: 1, startColId: 'name', endColId: 'score' });
     expect(api.getCellRange()).toEqual({
       startRowIndex: 0,
@@ -1758,5 +1760,136 @@ describe('serverSide module', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mountServer({ serverSideDatasource: offsetSource().ds });
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+});
+
+// T08c: the pagination footer (the pager) is an opt-in module; paging stays in the core.
+describe('pagination module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const pager = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-pagination');
+  const pageButton = (el: HTMLElement, label: string) =>
+    pager(el)!.querySelector<HTMLButtonElement>(`.st-page-btn[aria-label="${label}"]`)!;
+  const pageSizeSelect = (el: HTMLElement) =>
+    pager(el)!.querySelector<HTMLSelectElement>('.st-page-size-select')!;
+  const paged = { pagination: true, paginationPageSize: 2 } as const;
+
+  it('works alone: the footer, its buttons, the page-size selector and new labels', () => {
+    const { api, el } = mount({ ...paged, paginationPageSizeSelector: [2, 5] }, [paginationModule]);
+    const footer = pager(el)!;
+    expect(footer.hidden).toBe(false);
+    expect(footer.parentElement?.classList.contains('st-grid')).toBe(true);
+    expect(footer.previousElementSibling?.classList.contains('st-main')).toBe(true);
+    expect(footer.nextElementSibling?.classList.contains('st-popover')).toBe(true);
+    expect(footer.textContent).toContain('Page 1 of 2');
+    expect(renderedRowIds(el)).toEqual(['1', '2']);
+
+    pageButton(el, 'Next page').click();
+    expect(api.getPaginationState().currentPage).toBe(1);
+    expect(renderedRowIds(el)).toEqual(['3']);
+    expect(footer.textContent).toContain('Page 2 of 2');
+    expect(pageButton(el, 'Next page').disabled).toBe(true);
+
+    const select = pageSizeSelect(el);
+    expect([...select.options].map((o) => o.value)).toEqual(['2', '5']);
+    select.value = '5';
+    select.dispatchEvent(new Event('change'));
+    expect(api.getPaginationState().pageSize).toBe(5);
+    expect(renderedRowIds(el)).toEqual(['1', '2', '3']);
+
+    // The labels are built once: a new localeText builds them again
+    api.updateOptions({ localeText: { nextPage: 'Onwards' } });
+    expect(pageButton(el, 'Onwards')).not.toBeNull();
+  });
+
+  it('the full grid runs it, with the footer at the same place in the shell', () => {
+    expect(ALL_MODULES).toContain(paginationModule);
+    const el = host();
+    const full = createGrid<Row>(el, { columnDefs: [{ field: 'name' }], rowData: [] });
+    try {
+      const footer = pager(el)!;
+      expect(footer.hidden).toBe(true);
+      expect(footer.previousElementSibling?.classList.contains('st-status-strip')).toBe(true);
+      expect(footer.nextElementSibling?.classList.contains('st-popover')).toBe(true);
+    } finally {
+      full.destroy();
+      el.remove();
+    }
+  });
+
+  it('goes after the status strip whatever the module order', () => {
+    const { el } = mount({ ...paged, cellSelection: true }, [
+      paginationModule,
+      cellSelectionModule,
+    ]);
+    expect(statusStrip(el)!.nextElementSibling).toBe(pager(el));
+  });
+
+  it('without it, pagination still pages the rows, by the api and the keyboard, with no footer', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount(paged);
+    expect(pager(el)).toBeNull();
+    expect(api.getPaginationState()).toMatchObject({
+      enabled: true,
+      currentPage: 0,
+      totalPages: 2,
+    });
+    expect(renderedRowIds(el)).toEqual(['1', '2']);
+    api.goToNextPage();
+    expect(api.getPaginationState().currentPage).toBe(1);
+    expect(renderedRowIds(el)).toEqual(['3']);
+    api.goToFirstPage();
+    expect(renderedRowIds(el)).toEqual(['1', '2']);
+
+    // PageDown and PageUp in the body turn the page
+    const cell = bodyCell(el, 0, 'name');
+    cell.focus();
+    pressKey(cell, { key: 'PageDown' });
+    expect(api.getPaginationState().currentPage).toBe(1);
+    expect(renderedRowIds(el)).toEqual(['3']);
+    const onSecondPage = bodyCell(el, 0, 'name');
+    onSecondPage.focus();
+    pressKey(onSecondPage, { key: 'PageUp' });
+    expect(api.getPaginationState().currentPage).toBe(0);
+
+    api.setPageSize(5);
+    expect(renderedRowIds(el)).toEqual(['1', '2', '3']);
+    expect(pager(el)).toBeNull();
+  });
+
+  it('without it, pagination warns once and paginationPageSizeSelector is ignored', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api } = mount({ ...paged, paginationPageSizeSelector: [2, 5] });
+    mount(paged);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Grid option "pagination": true needs the "pagination" module, which this grid was created without: pass it to createGridCore in the modules list. The rows are still paged, but no pager shows.',
+      '[stramien] Grid option "paginationPageSizeSelector" needs the "pagination" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(api.getPaginationState().enabled).toBe(true);
+  });
+
+  it('without it, updateOptions warns too; pagination false does not', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({ pagination: false });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+    api.updateOptions({ pagination: true, paginationPageSize: 2 });
+    expect(warningsOf(warn).filter((m) => m.includes('"pagination" module'))).toHaveLength(1);
+    expect(renderedRowIds(el)).toEqual(['1', '2']);
+    expect(pager(el)).toBeNull();
+  });
+
+  it('with it, pagination and paginationPageSizeSelector do not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount({ ...paged, paginationPageSizeSelector: [2, 5] }, [paginationModule]);
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+
+  it('missingOptionValueModule matches a boolean value listed as text', () => {
+    const table = { paged: { true: 'absent' } };
+    const has = (id: string) => id === 'present';
+    expect(missingOptionValueModule('paged', true, has, table)).toBe('absent');
+    expect(missingOptionValueModule('paged', false, has, table)).toBeUndefined();
+    expect(missingOptionValueModule('paged', 1, has, table)).toBeUndefined();
+    expect(missingOptionValueModule('paged', true, () => true, table)).toBeUndefined();
   });
 });

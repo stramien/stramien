@@ -26,7 +26,7 @@ export type { CellChangePatch, CellFlashDirection, RenderBodyMode } from './rend
 export { ALL_ROWS_CHANGED } from './render-types.js';
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
-import type { FooterSlot, RendererModulePort } from '../core/grid-module.js';
+import type { FooterSlot, PagerSlot, RendererModulePort } from '../core/grid-module.js';
 import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
@@ -44,7 +44,6 @@ import { FilterPopover } from './filter-popover.js';
 import { FloatingFilterRow } from './floating-filter-row.js';
 import { HeaderView, setHeaderCellWidth } from './header-view.js';
 import { buildKeyHandlers, KeyboardController } from './keyboard-controller.js';
-import { PaginationView } from './pagination-view.js';
 import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
 import { PopoverHost } from './popover-host.js';
 import {
@@ -121,7 +120,6 @@ export interface RendererCallbacks<TData> {
   getSelectionConfig: () => RowSelectionConfig<TData> | null;
   getHeaderCheckboxState: () => HeaderCheckboxState;
   getPaginationState: () => PaginationState;
-  getPageSizeSelector: () => number[] | false;
   getDistinctValues: (colId: string) => readonly string[];
   /** The text a group row's key shows (translated `(Blank)` and boolean keys). */
   getGroupKeyLabel: (node: RowNode<TData>) => string;
@@ -176,7 +174,6 @@ export interface RendererCallbacks<TData> {
   /** True while pinned columns are shown in the center zone because the grid is too narrow. */
   isPinningCollapsed: () => boolean;
   onGoToPage: (page: number) => void;
-  onSetPageSize: (size: number) => void;
   onViewportResize: (width: number) => void;
   /** Index of the last row the user can see (in displayed rows), after a scroll or render. */
   onVisibleRowsEnd: (lastVisibleRowIndex: number, rowCount: number) => void;
@@ -226,6 +223,11 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private toolbarSlots: readonly ToolbarSlot[] = [];
   /** The modules' strips under the rows (the status strip), placed right before the footer. */
   private footerSlots: readonly FooterSlot[] = [];
+  /**
+   * The pagination footer, when the pagination module gives it (else null: no pager), placed
+   * after the footer strips. Known once the modules' renderer halves are set up.
+   */
+  private pager: PagerSlot | null = null;
   /** The modules' cell range syncs: the block and the fill handle (see syncCellRange). */
   private cellRangeSyncs: readonly (() => void)[] = [];
   /** The modules' body context menu listeners (the context menu); see buildShell. */
@@ -279,7 +281,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private hScrollViewportEl!: HTMLDivElement;
   private hScrollInnerEl!: HTMLDivElement;
   private hScrollRightSpacerEl!: HTMLDivElement;
-  private paginationEl!: HTMLDivElement;
   /** The shared popover of the column menu, the filter, the column chooser and the agg menu. */
   private popoverHost!: PopoverHost;
 
@@ -302,8 +303,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   /** Vertical and page scrolling, the stretch, the sticky inset and the virtual row window. */
   private viewport!: Viewport<TData>;
   private headerStackEl!: HTMLDivElement;
-  /** The pagination footer inside `paginationEl`; built right after the shell. */
-  private paginationView!: PaginationView;
   private destroyed = false;
   /**
    * Aborted by destroy(): every listener the grid adds to the window or the document passes
@@ -412,9 +411,13 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Where buildShell placed the group bar before it was a module: right after the toolbar
     this.toolbarSlots = this.modules.toolbarSlots();
     this.toolbarEl.after(...this.toolbarSlots.map((slot) => slot.el));
-    // Where buildShell placed the status strip before it was a module: right before the footer
+    // Where buildShell placed the status strip and the pagination footer before they were
+    // modules: at the end of the shell, right before the shared popover, the strips first
     this.footerSlots = this.modules.footerSlots();
-    this.paginationEl.before(...this.footerSlots.map((slot) => slot.el));
+    this.pager = this.modules.pager();
+    const footerEls = this.footerSlots.map((slot) => slot.el);
+    if (this.pager) footerEls.push(this.pager.el);
+    this.popoverHost.el.before(...footerEls);
     this.cellRangeSyncs = this.modules.cellRangeSyncs();
     // Where buildShell placed the context menu before it was a module: right after the
     // shared popover, at the end of the shell
@@ -642,14 +645,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       surfaceEl: this.surfaceEl,
       liveRegionEl: this.liveRegionEl,
       renderAll: () => this.renderAll(),
-    });
-    this.paginationView = new PaginationView({
-      el: this.paginationEl,
-      t: this.ctx.t,
-      getPaginationState: () => this.callbacks.getPaginationState(),
-      getPageSizeSelector: () => this.callbacks.getPageSizeSelector(),
-      onGoToPage: (page) => this.callbacks.onGoToPage(page),
-      onSetPageSize: (size) => this.callbacks.onSetPageSize(size),
     });
     this.toolbarView = new ToolbarView<TData>(this.ctx, {
       el: this.toolbarEl,
@@ -1058,13 +1053,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }
 
     // The modules' footer slots (the status strip of the selection summary) go here, outside
-    // the grid surface, whose children are rows (see the constructor)
-
-    // Pagination Footer
-    this.paginationEl = document.createElement('div');
-    this.paginationEl.className = 'st-pagination';
-    this.paginationEl.hidden = true;
-    this.rootEl.appendChild(this.paginationEl);
+    // the grid surface, whose children are rows, and after them the pagination module's
+    // footer (see the constructor)
 
     // Shared Popover for Column Menu / Filters
     this.popoverHost = new PopoverHost(
@@ -1199,7 +1189,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   resetStaticChrome(): void {
     this.toolbarView.reset();
-    this.paginationView.reset();
+    this.pager?.reset();
     this.filterPanelHost.relabel();
   }
 
@@ -1493,8 +1483,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.viewport.resetBodyScroll();
   }
 
+  /** Renders the pagination footer, when the pagination module gives one. */
   renderPagination(): void {
-    this.paginationView.render();
+    this.pager?.render();
   }
 
   /**
@@ -1571,7 +1562,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // Every window and document listener, those of gestures and the context menu included
     this.lifetime.abort();
     this.filterPanelHost.destroy();
-    this.paginationView.destroy();
     this.resizeObserver?.disconnect();
     this.viewport.destroy();
     this.bodyCells.destroyMountedComponents();

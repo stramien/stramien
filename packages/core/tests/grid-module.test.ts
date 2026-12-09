@@ -556,3 +556,52 @@ describe('server-side hook', () => {
     without.api.destroy();
   });
 });
+
+describe('pager hook', () => {
+  const pager = (name: string, log: string[] = []) => {
+    const el = document.createElement('div');
+    el.dataset.name = name;
+    return { el, render: () => log.push(`${name}:render`), reset: () => log.push(`${name}:reset`) };
+  };
+
+  it("is the first module's, or null without one", () => {
+    const first = pager('first');
+    const registry = new ModuleRegistry<Row>([
+      { id: 'plain' },
+      { id: 'a', renderer: () => ({ pager: first }) },
+      { id: 'b', renderer: () => ({ pager: pager('second') }) },
+    ]);
+    registry.setupRenderer(rendererHost);
+    expect(registry.pager()).toBe(first);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupRenderer(rendererHost);
+    expect(none.pager()).toBeNull();
+  });
+
+  it('the grid places it after the footer strips, renders it after them and on its own', () => {
+    const log: string[] = [];
+    const footer = pager('pager', log);
+    const strip = document.createElement('div');
+    const el = host();
+    // The pager's module comes first, the strip's second: the pager still goes last
+    const grid = new GridCore<Row>(el, options(), [
+      { id: 'pager', renderer: () => ({ pager: footer }) },
+      {
+        id: 'strip',
+        renderer: () => ({ footerSlot: { el: strip, render: () => log.push('strip:render') } }),
+      },
+    ]);
+    expect(strip.previousElementSibling?.classList.contains('st-main')).toBe(true);
+    expect(strip.nextElementSibling).toBe(footer.el);
+    expect(footer.el.parentElement?.classList.contains('st-grid')).toBe(true);
+    expect(log.slice(-2)).toEqual(['strip:render', 'pager:render']);
+    log.length = 0;
+    grid.api.updateOptions({ localeText: { pageSize: 'Rows' } });
+    expect(log).toContain('pager:reset');
+    log.length = 0;
+    grid.api.applyTransaction({ update: [{ id: 2, name: 'Grace Hopper' }] });
+    expect(log).toContain('pager:render');
+    expect(log).not.toContain('strip:render');
+    grid.api.destroy();
+  });
+});

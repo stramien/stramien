@@ -144,10 +144,6 @@ export function buildRendererCallbacks<TData>(
     getSelectionConfig: () => host.selectionController.getConfig(),
     getHeaderCheckboxState: () => host.headerCheckboxState(),
     getPaginationState: () => host.rowModel.getPaginationState(),
-    getPageSizeSelector: () =>
-      host.options.paginationPageSizeSelector !== undefined
-        ? host.options.paginationPageSizeSelector
-        : [10, 25, 50, 100],
     getDistinctValues: (colId) => {
       const col = host.columnController.getColumn(colId);
       if (!col) return [];
@@ -230,7 +226,6 @@ export function buildRendererCallbacks<TData>(
       host.columnController.previewMove(colId, toIndex, pinned),
     isPinningCollapsed: () => host.columnController.isPinningCollapsed(),
     onGoToPage: (page) => host.api.goToPage(page),
-    onSetPageSize: (size) => host.api.setPageSize(size),
     onVisibleRowsEnd: (lastVisibleRowIndex, rowCount) =>
       host.rowsNearEnd.handleVisibleRowsEnd(lastVisibleRowIndex, rowCount),
     wantsVisibleRowsEnd: () =>

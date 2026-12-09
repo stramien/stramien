@@ -95,6 +95,8 @@ export interface ContextMenuBuiltIn {
  * its `setServerSideDatasource` also resets the page (`resetPage`, `currentPageSize`). Its api
  * methods reach its rows through `serverSide`, the grid's port, which it gives (see
  * CoreFeature.serverSide; set once every core half is set up, so read it when a hook runs).
+ * The pagination module's pager reads the page from `rowModel` and its page sizes from
+ * `options`, and turns the page through `api`.
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -365,8 +367,9 @@ export interface ModuleRowEntry {
 
 /**
  * A strip under the rows, above the pagination footer (the status strip of the cell selection
- * summary): its element goes right before the footer's, in module order, and renders after
- * the body when the whole grid renders.
+ * summary): its element goes at the end of the grid's root element, outside the grid surface,
+ * in module order and before the footer's, and renders after the body when the whole grid
+ * renders.
  */
 export interface FooterSlot {
   /** The strip's element, created by the module. */
@@ -375,11 +378,27 @@ export interface FooterSlot {
 }
 
 /**
+ * The pagination footer (the pagination module's pager): the row range, the page-size selector
+ * and the page buttons. Its element goes after the modules' footer strips, whichever module
+ * gives them, as the last strip of the grid's root element before its popups. It renders after
+ * those strips when the whole grid renders, and on its own after a data update and whenever
+ * the page or the page size changes (DomRenderer.renderPagination).
+ */
+export interface PagerSlot extends FooterSlot {
+  /**
+   * Builds the footer again on the next render (its labels are built once), e.g. after the
+   * `localeText` changed (DomRenderer.resetStaticChrome).
+   */
+  reset(): void;
+}
+
+/**
  * What a module's renderer half gives the renderer.
  *
- * Wired so far: key handlers, an export control, toolbar and footer slots, the cell range
- * sync, a cell decorator, whether cells are multiselectable, context menu built-ins, the body's
- * context menu listener, a popup element and its close, the header's column menu button, the
+ * Wired so far: key handlers, an export control, toolbar and footer slots, the pagination
+ * footer, the cell range sync, a cell decorator, whether cells are multiselectable, context
+ * menu built-ins, the body's context menu listener, a popup element and its close, the
+ * header's column menu button, the
  * toolbar's column chooser button, the rows' layout, the toolbar's layout toggle, a row
  * decorator, the rows' detail panels, the toolbar's find box, before- and after-render hooks
  * and `destroy`. Other hook kinds are each added here by the first step that moves a feature
@@ -403,6 +422,8 @@ export interface RendererFeature<TData> {
   toolbarSlot?: ToolbarSlot;
   /** A strip under the rows (see FooterSlot). */
   footerSlot?: FooterSlot;
+  /** The pagination footer under the rows and their strips (see PagerSlot). */
+  pager?: PagerSlot;
   /**
    * Draws the selected block of cells on the rendered body cells (the block, the fill handle
    * on its corner). Runs after the body renders, after the column window changes and whenever
@@ -530,6 +551,7 @@ export type RendererModulePort<TData> = Pick<
   | 'exportControls'
   | 'toolbarSlots'
   | 'footerSlots'
+  | 'pager'
   | 'cellRangeSyncs'
   | 'cellDecorators'
   | 'isMultiselectable'
@@ -719,6 +741,14 @@ export class ModuleRegistry<TData> {
       if (feature.footerSlot) slots.push(feature.footerSlot);
     }
     return slots;
+  }
+
+  /** The first module's pagination footer, or null without one (see PagerSlot). */
+  pager(): PagerSlot | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.pager) return feature.pager;
+    }
+    return null;
   }
 
   /** The modules' cell range syncs, in setup order (see RendererFeature.syncCellRange). */

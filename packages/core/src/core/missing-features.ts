@@ -127,17 +127,21 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   findSearchValue: 'find',
   onFindChanged: 'find',
   serverSideDatasource: 'serverSide',
+  paginationPageSizeSelector: 'pagination',
 };
 
 /**
- * Option values a module owns: option key -> value -> id of the module. Unlike an option in
- * MODULE_OPTIONS, the option stays in the grid's copy when the module is absent, and setting it
- * to such a value warns (see missingOptionValueModule): `rowModelType: 'serverSide'` without
- * the server-side module keeps the server-side row model, which loads no rows and shows the
- * error overlay.
+ * Option values a module owns: option key -> value -> id of the module. A boolean value is
+ * listed as `'true'` or `'false'`. Unlike an option in MODULE_OPTIONS, the option stays in the
+ * grid's copy when the module is absent, and setting it to such a value warns (see
+ * missingOptionValueModule): `rowModelType: 'serverSide'` without the server-side module keeps
+ * the server-side row model, which loads no rows and shows the error overlay;
+ * `pagination: true` without the pagination module still pages the rows (through the api and
+ * the keyboard), but shows no pager.
  */
 export const MODULE_OPTION_VALUES: Partial<Record<OptionKey, Readonly<Record<string, string>>>> = {
   rowModelType: { serverSide: 'serverSide' },
+  pagination: { true: 'pagination' },
 };
 
 /**
@@ -212,8 +216,10 @@ export function missingOptionValueModule(
   values: Partial<Record<string, Readonly<Record<string, string>>>> = MODULE_OPTION_VALUES,
 ): string | undefined {
   const owners = Object.hasOwn(values, key) ? values[key] : undefined;
-  if (!owners || typeof value !== 'string' || !Object.hasOwn(owners, value)) return undefined;
-  const id = owners[value];
+  if (!owners || (typeof value !== 'string' && typeof value !== 'boolean')) return undefined;
+  const listed = String(value);
+  if (!Object.hasOwn(owners, listed)) return undefined;
+  const id = owners[listed];
   return id !== undefined && !hasModule(id) ? id : undefined;
 }
 

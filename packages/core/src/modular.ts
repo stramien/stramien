@@ -214,6 +214,7 @@ export { fillHandleModule } from './features/fill-handle.js';
 export { findModule } from './features/find.js';
 export { groupBarModule } from './features/group-bar.js';
 export { masterDetailModule } from './features/master-detail.js';
+export { paginationModule } from './features/pagination.js';
 export { pivotModule } from './features/pivot.js';
 export { rowDragModule } from './features/row-drag.js';
 export { serverSideModule } from './features/server-side.js';

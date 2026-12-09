@@ -70,6 +70,7 @@ export const MARKERS = {
   'st-sparkline': 'columns/column-types.ts',
   'st-row-drop-line': 'renderer/row-drag.ts',
   'st-detail-default-grid': 'renderer/master-detail-view.ts',
+  'st-page-size-select': 'renderer/pagination-view.ts',
 };
 
 /**
@@ -91,6 +92,7 @@ export const OPT_IN_MARKERS = {
   'st-detail-default-grid': 'masterDetailModule',
   'st-find-box': 'findModule',
   getRowsAfter: 'serverSideModule',
+  'st-page-size-select': 'paginationModule',
 };
 
 /**
