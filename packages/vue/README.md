@@ -75,6 +75,26 @@ const columnDefs: ColumnDefItem<Employee>[] = [
 
 See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
 
+## Smaller bundles
+
+`StramienGrid` from `@stramien/vue` includes every grid feature. `StramienGrid` from `@stramien/vue/modular` is the same component with a `modules` prop: it includes only the feature modules you pass, and your bundler leaves the rest out.
+
+```vue
+<script setup lang="ts">
+import { cellEditingModule, paginationModule, StramienGrid } from '@stramien/vue/modular';
+
+const modules = [cellEditingModule, paginationModule];
+</script>
+
+<template>
+  <StramienGrid :row-data="rows" :column-defs="columns" pagination :modules="modules" />
+</template>
+```
+
+The modular entry exports the 18 modules and the same types and helpers as `@stramien/vue`. Without modules the component is about 74 kB instead of 111 kB (minified and brotli-compressed, Vue excluded). See [Smaller bundles](../core/README.md#smaller-bundles) in the core README for what each module adds and what works without any.
+
+`modules` is read once, when the grid is created. To switch modules, give the component a new `key`.
+
 ## License
 
 MIT © 2026 Erik-Jan van Baaren

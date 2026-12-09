@@ -56,6 +56,14 @@ opt-in modules), `internal.ts` (engine classes for Stramien's own packages; not 
 - **Do not add feature logic to `GridCore` (`st-grid.ts`) or `DomRenderer`.** They coordinate.
   If a module needs something they do not offer yet, add a hook kind to `grid-module.ts`
   together with the code that runs it, so no hook exists that nothing calls.
+- **Each framework package has two entries.** `@stramien/react`, `@stramien/vue` and
+  `@stramien/angular` create the grid with `createGrid`; their `/modular` entries use
+  `createGridCore` and a `modules` prop or input. Both render one shared component
+  (`GridHost` in `packages/react/src/grid-component.tsx`, `defineStramienGrid` in
+  `packages/vue/src/grid-component.ts`, `StramienGridBase` in
+  `packages/angular/modular/src/st-grid-base.ts`), so adapter behaviour goes there, once. The
+  modular entries must never import `createGrid` (or, in Angular, the primary entry); a test
+  in each package's `tests/modular.test.*` fails if they do.
 - **A new view** takes `RendererContext` and the narrowest `Pick` of callbacks it needs. It owns
   its listeners (use `ctx.signal` or remove them in `destroy`) and only queries its own grid's
   elements (`ctx.ownQuery`, `ctx.ownsCell`): a nested grid in a detail panel has the same
@@ -74,7 +82,7 @@ A new grid option:
    `data`, `columns`, `recompute` or `appearance` option also needs its handler in
    `updateOptions`; `undefined` must reset it to its default.
 3. Add a Vue prop (`packages/vue/src/grid-props.ts`) and an Angular input
-   (`packages/angular/src/st-grid.component.ts`). Both typechecks fail until you do. The React
+   (`packages/angular/modular/src/st-grid-base.ts`). Both typechecks fail until you do. The React
    component takes `GridOptions` as props and passes them on.
 4. Document it in `docs/api.md` (`pnpm check:docs` fails otherwise) and, for a feature, in
    `docs/guides.md`.
@@ -83,7 +91,7 @@ A new grid option:
 
 A new event: add it to `GridEventMap` and the `EVENT_OPTION` table in `st-grid.ts`, its
 `onXxx` option to `GridOptions`, the Vue emit (`gridEmits`), the Angular output and React's
-`EVENT_KEYS` (`packages/react/src/StramienGrid.tsx`, which keeps inline handlers from
+`EVENT_KEYS` (`packages/react/src/grid-component.tsx`, which keeps inline handlers from
 re-rendering the grid). Emit it through `emit()`, which isolates listeners that throw. A new
 function option whose presence changes behaviour goes in React's `OPTIONAL_FN_KEYS`.
 

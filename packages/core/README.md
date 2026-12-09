@@ -75,7 +75,7 @@ A module that requires another, such as `fillHandleModule`, needs that one in th
 
 With `size-limit` (minified and brotli-compressed), `createGrid` is about 108 kB, `createGridCore` without modules about 71 kB, and with the modules for cell selection, both menus, the filter UI and cell editing about 87 kB.
 
-The Angular, React and Vue components use `createGrid`, so they always include every feature.
+The Angular, React and Vue packages have the same choice: `@stramien/react`, `@stramien/vue` and `@stramien/angular` include every feature, and their `/modular` entries take the modules in a `modules` prop or input.
 
 ## License
 
