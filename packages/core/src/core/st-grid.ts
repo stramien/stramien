@@ -10,7 +10,6 @@ import type {
   GridOptions,
   GridThemeMode,
   RowNode,
-  SelectionChangedEvent,
   SortModelItem,
 } from '../api/types.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
@@ -1196,31 +1195,18 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
 
   /** @internal */
   emitSelectionChanged(): void {
-    // The selected rows are listed when a listener first reads them, not on every click:
-    // at 100k rows that is a scan of every row, and adapters listen whether or not the app
-    // does. Held events (see emit) fire after the constructor: they are listed now.
-    const allNodes = this.rowModel.getAllNodes();
-    let selectedNodes: RowNode<TData>[] | undefined;
-    let selectedRows: TData[] | undefined;
-    const nodes = (): RowNode<TData>[] =>
-      (selectedNodes ??= this.selectionController.getSelectedNodes(allNodes));
-    const payload: SelectionChangedEvent<TData> = {
+    // Listed now, not when a listener reads them: the payload is a snapshot of this change,
+    // also when read later or after another listener changed the selection. A few selected
+    // rows are found by id, not by a scan of every row (at 100k rows, most of a click's cost).
+    const selectedNodes = this.selectionController.getSelectedNodes(
+      this.rowModel.getAllNodes(),
+      (ids) => this.rowModel.findNodesInOrder(ids),
+    );
+    const payload = {
       api: this.api,
-      get selectedNodes() {
-        return nodes();
-      },
-      set selectedNodes(value) {
-        selectedNodes = value;
-      },
-      get selectedRows() {
-        selectedRows ??= nodes().map((n) => n.data);
-        return selectedRows;
-      },
-      set selectedRows(value) {
-        selectedRows = value;
-      },
+      selectedNodes,
+      selectedRows: selectedNodes.map((n) => n.data),
     };
-    if (this.constructing) nodes();
     this.emit('selectionChanged', payload);
   }
 

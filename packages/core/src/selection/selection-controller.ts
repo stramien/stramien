@@ -357,8 +357,17 @@ export class SelectionController<TData = Record<string, unknown>> {
     return 'indeterminate';
   }
 
-  getSelectedNodes(allNodes: RowNode<TData>[]): RowNode<TData>[] {
-    if (!this.retainMissing) return allNodes.filter((n) => this.selectedIds.has(n.id));
+  /**
+   * The selected rows among `allNodes`, in row order. `findInOrder` may list them without a
+   * scan (see RowModel.findNodesInOrder), or return null to scan.
+   */
+  getSelectedNodes(
+    allNodes: RowNode<TData>[],
+    findInOrder?: (ids: ReadonlySet<string>) => RowNode<TData>[] | null,
+  ): RowNode<TData>[] {
+    if (!this.retainMissing) {
+      return findInOrder?.(this.selectedIds) ?? allNodes.filter((n) => this.selectedIds.has(n.id));
+    }
     // Server-side: include selected rows from other pages, in the order they were selected
     const loaded = new Map(allNodes.map((n) => [n.id, n]));
     const out: RowNode<TData>[] = [];

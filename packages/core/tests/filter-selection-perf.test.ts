@@ -640,3 +640,110 @@ describe('selection cost per click at 100k rows (S02b)', () => {
     });
   });
 });
+
+describe('the selectionChanged payload is a snapshot of its change', () => {
+  type Event = { selectedNodes: RowNode<Row>[]; selectedRows: Row[] };
+  const ids = (e: Event) => e.selectedRows.map((r) => r.id);
+  const nodeIds = (e: Event) => e.selectedNodes.map((n) => n.id);
+
+  it('an earlier event still lists its rows after a later selection change', () => {
+    const events: Event[] = [];
+    const { api } = setup({ rowSelection: 'multiple', onSelectionChanged: (e) => events.push(e) });
+    api.setSelectedRows(['1']);
+    api.setSelectedRows(['2', '3']);
+    api.deselectAll();
+    expect(events.map(ids)).toEqual([[1], [2, 3], []]);
+    expect(events.map(nodeIds)).toEqual([['1'], ['2', '3'], []]);
+  });
+
+  it('a listener reads the event as emitted after an earlier listener changed the selection', () => {
+    const seen: number[][] = [];
+    const { api } = setup({ rowSelection: 'multiple' });
+    let first = true;
+    api.on('selectionChanged', () => {
+      if (first) {
+        first = false;
+        api.deselectAll();
+      }
+    });
+    api.on('selectionChanged', (e) => {
+      seen.push(e.selectedRows.map((r) => r.id));
+      seen.push(e.selectedNodes.map((n) => Number(n.id)));
+    });
+    api.selectRow('1');
+    // The nested deselectAll event comes first, then the outer one, as emitted
+    expect(seen).toEqual([[], [], [1], [1]]);
+  });
+
+  it('an earlier event keeps the row data of its change after an update and new row data', () => {
+    const events: Event[] = [];
+    const { api } = setup({ rowSelection: 'multiple', onSelectionChanged: (e) => events.push(e) });
+    api.selectRow('4');
+    const before = events[0]!.selectedNodes[0]!.data;
+    expect(events[0]!.selectedRows[0]).toBe(before);
+    api.applyTransaction({ update: [{ id: 4, name: 'changed', city: 'c' }] });
+    expect(events[0]!.selectedRows[0]).toBe(before);
+    api.selectRow('5');
+    api.setRowData(makeRows(50));
+    expect(ids(events[1]!)).toEqual([4, 5]);
+    expect(events[1]!.selectedRows[0]!.name).toBe('changed');
+  });
+
+  it('lists the rows in data order after transactions, with duplicate ids and with tree data', () => {
+    const events: Event[] = [];
+    const onSelectionChanged = (e: Event) => events.push(e);
+    const { api } = setup({ rowSelection: 'multiple', onSelectionChanged });
+    api.setSelectedRows(['9', '3']);
+    api.applyTransaction({ add: [{ id: 100, name: 'new', city: 'c' }], addIndex: 0 });
+    api.applyTransaction({ remove: [{ id: 3, name: 'name 3', city: 'city 3' }] });
+    api.selectRow('100');
+    expect(ids(events.at(-1)!)).toEqual([100, 9]);
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const dup = makeRows(50);
+    dup[20] = { id: 7, name: 'again', city: 'c' };
+    const grid = setup({ rowSelection: 'multiple', rowData: dup, onSelectionChanged });
+    grid.api.selectRow('7');
+    expect(events.at(-1)!.selectedRows.map((r) => r.name)).toEqual(['name 7', 'again']);
+
+    const tree = setup({
+      rowSelection: 'multiple',
+      treeData: true,
+      getDataPath: (d) => [d.id < 25 ? 'a' : 'b', d.name],
+      groupDefaultExpanded: -1,
+      onSelectionChanged,
+    });
+    tree.api.setSelectedRows(['30', '2']);
+    expect(ids(events.at(-1)!)).toEqual([2, 30]);
+  });
+
+  it('RowModel.findNodesInOrder lists what a scan of every row lists, or null', () => {
+    const model = new RowModel<Row>();
+    const getRowId = ({ data }: { data: Row }) => String(data.id);
+    model.setRowData(makeRows(100), getRowId);
+    const scan = (wanted: Set<string>) => model.getAllNodes().filter((n) => wanted.has(n.id));
+    const check = (wanted: Set<string>) => {
+      const found = model.findNodesInOrder(wanted);
+      if (found) expect(found).toEqual(scan(wanted));
+      return found;
+    };
+    expect(check(new Set(['40', '2', '17']))!.map((n) => n.id)).toEqual(['2', '17', '40']);
+    model.moveRow('40', 0);
+    expect(check(new Set(['40', '2', '17']))!.map((n) => n.id)).toEqual(['40', '2', '17']);
+    model.patchRows(
+      model.planTransaction({ add: [{ id: 500, name: 'n', city: 'c' }], addIndex: 1 }, getRowId)!,
+    );
+    expect(check(new Set(['500', '40', '2']))!.map((n) => n.id)).toEqual(['40', '500', '2']);
+    // Not a row, many ids: the caller scans
+    expect(model.findNodesInOrder(new Set(['nope']))).toBeNull();
+    expect(model.findNodesInOrder(new Set(model.getAllNodes().map((n) => n.id)))).toBeNull();
+
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    model.setRowData([...makeRows(100), { id: 3, name: 'again', city: 'c' }], getRowId);
+    expect(model.findNodesInOrder(new Set(['3']))).toBeNull();
+
+    model.setMode('serverSide');
+    model.setServerPageData(makeRows(100), 1000, getRowId);
+    expect(model.findNodesInOrder(new Set(['3']))).toBeNull();
+  });
+});

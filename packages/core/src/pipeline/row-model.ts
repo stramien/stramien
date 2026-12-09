@@ -635,6 +635,28 @@ export class RowModel<TData = Record<string, unknown>> {
     return this.nodeById.get(id) ?? this.treeNodeById.get(id);
   }
 
+  /**
+   * The rows with the given ids, in data order, found by id instead of a scan of every row:
+   * what `getAllNodes().filter((n) => ids.has(n.id))` returns. Null when that is not certain,
+   * or a scan is cheaper: server-side rows, rows sharing an id, an id that is not a row of the
+   * data, or many ids.
+   */
+  findNodesInOrder(ids: ReadonlySet<string>): RowNode<TData>[] | null {
+    // Client-side ids are unique unless getRowId repeats one (see setRowData, patchRows)
+    if (this.mode !== 'clientSide' || this.hasDuplicateIds) return null;
+    const all = this.allNodes;
+    // Sorting many rows costs more than the scan
+    if (ids.size * 8 > all.length) return null;
+    const out: RowNode<TData>[] = [];
+    for (const id of ids) {
+      const node = this.nodeById.get(id);
+      // Client-side, sourceIndex is the row's place in allNodes; anything else: scan
+      if (!node || all[node.sourceIndex] !== node) return null;
+      out.push(node);
+    }
+    return out.sort((a, b) => a.sourceIndex - b.sourceIndex);
+  }
+
   getExpandableTreeNodeIds(): string[] {
     return [...this.treeExpandableIds];
   }
