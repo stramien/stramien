@@ -72,6 +72,7 @@ import { FindController, type FindHost } from './find-controller.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 import { HierarchyController, type HierarchyHost } from './hierarchy-controller.js';
 import { buildPinnedBottomRenderRows, buildPinnedTopRenderRows } from './pinned-rows.js';
+import { reflattenExpansion, runPipeline } from './pipeline.js';
 import { PivotController, type PivotHost } from './pivot-controller.js';
 import { PluginHostController, type PluginHostDeps } from './plugin-host.js';
 import { buildRendererCallbacks } from './renderer-callbacks.js';
@@ -673,7 +674,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   /** @internal Whether the last filtering applied the external filter. */
   externalFilterOn = false;
 
-  private applyExternalFilter(): void {
+  /** @internal Applies the app's external filter to the next filtering. */
+  applyExternalFilter(): void {
     const external = this.getExternalFilter();
     this.externalFilterOn = external !== null;
     this.rowModel.setExternalFilter(external);
@@ -904,8 +906,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   /**
    * Without `columnDefs`: picks columns again from the current data, and applies them when
    * the fields or their types changed. Returns whether the columns changed.
+   * @internal
    */
-  private syncInferredColumns(): boolean {
+  syncInferredColumns(): boolean {
     if (this.options.columnDefs !== undefined) return false;
     const before = this.inferredColumns?.signature;
     const defs = this.resolveColumnDefs();
@@ -923,8 +926,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     return true;
   }
 
-  /** A restored page waits (see pendingPage) until the grid has rows. */
-  private hasPendingPageToApply(): boolean {
+  /** @internal A restored page waits (see pendingPage) until the grid has rows. */
+  hasPendingPageToApply(): boolean {
     return this.pendingPage !== undefined && this.rowModel.getTotalCount() > 0;
   }
 
@@ -937,52 +940,15 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   /**
    * Recomputes the rows and renders everything again. `keepRows` (sort and filter changes):
    * rows that stay displayed keep their DOM and mounted cell renderers and are only
-   * re-indexed, unless the columns change on the way. Group rows are rebuilt, so their
-   * changed aggregates are patched.
+   * re-indexed, unless the columns change on the way (see runPipeline).
    * @internal
    */
   recomputeAndRender(keepRows = false): void {
-    if (this.destroyed) return;
-    const columnsChanged = this.syncInferredColumns();
-    this.hierarchy.syncRowGroupState();
-    const groupWidthChanged = this.hierarchy.syncAutoGroupWidth();
-    this.applyExternalFilter();
-    // Pivot rows and columns follow the filtered rows: those render from scratch
-    let reuse = keepRows && !columnsChanged && !groupWidthChanged && !this.isPivotActive();
-    const aggBefore = reuse ? this.hierarchy.snapshotTreeAggregates() : null;
-    this.rowModel.recompute(
-      this.columnController.getAllColumns(),
-      this.filterModel,
-      this.quickFilterText,
-      this.sortModel,
-      this.api,
-      this.hierarchy.buildTreeConfig(),
-    );
-    if (this.hasPendingPageToApply()) {
-      this.rowModel.setCurrentPage(this.pendingPage!);
-      this.pendingPage = undefined;
-    }
-    this.syncRefreshTimers();
-    const selectionPruned = this.syncSelectionAndExpansion();
-    // Sorting, filtering or new columns move the cells: drop the selected block
-    if (this.cellRange.hasRange()) this.cellRange.set(null, undefined, false);
-    // A digit more or less resizes the row number column: every row renders again
-    if (this.syncRowNumberWidth()) reuse = false;
-    // Columns or formats may have changed: every cell is counted again
-    this.find.markAllDirty();
-    this.find.refresh('data');
-    let cellChanges: Map<string, CellChangePatch> | undefined;
-    if (reuse && aggBefore) {
-      cellChanges = new Map();
-      this.hierarchy.addTreeAggregateChanges(cellChanges, aggBefore);
-    }
-    this.renderer.renderAll(reuse ? 'data' : 'full', cellChanges);
-    if (selectionPruned) this.emitSelectionChanged();
-    this.emitModelUpdated();
+    runPipeline(this, { mode: 'full', keepRows });
   }
 
-  /** The row number column grows with the digits of the row count. */
-  private syncRowNumberWidth(): boolean {
+  /** @internal The row number column grows with the digits of the row count. */
+  syncRowNumberWidth(): boolean {
     if (!this.options.rowNumbers) return false;
     const total = this.rowModel.getPaginationState().totalRows;
     return this.columnController.setRowNumberDigits(String(Math.max(1, total)).length);
@@ -992,8 +958,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
    * Starts one timer per distinct `ColDef.refreshInterval` that renders those columns' cells
    * on screen again, and stops timers no column needs any more. Runs on every full recompute,
    * so it compares a signature first.
+   * @internal
    */
-  private syncRefreshTimers(): void {
+  syncRefreshTimers(): void {
     const byInterval = new Map<number, Set<string>>();
     for (const col of this.columnController.getAllColumns()) {
       const ms = col.refreshInterval;
@@ -1034,8 +1001,9 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
   /**
    * Re-applies selection flags to the current nodes and forgets expanded rows that no longer
    * exist. Returns true when selected rows were dropped because they left the data set.
+   * @internal
    */
-  private syncSelectionAndExpansion(): boolean {
+  syncSelectionAndExpansion(): boolean {
     const allNodes = this.rowModel.getAllNodes();
     const pruned = this.selectionController.syncNodes(allNodes);
     if (this.rowModel.getMode() === 'clientSide' && this.expandedRowIds.size > 0) {
@@ -1046,81 +1014,21 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     return pruned;
   }
 
-  /** @internal */
+  /**
+   * Recomputes the rows for a data change and patches the rendered cells (see runPipeline).
+   * @internal
+   */
   recomputeDataOnly(cellChanges?: Map<string, CellChangePatch>, bodyMode?: RenderBodyMode): void {
-    if (this.destroyed) return;
-    // New inferred columns, or the first rows for a restored page: everything re-renders
-    if (this.syncInferredColumns() || this.hasPendingPageToApply()) {
-      this.recomputeAndRender();
-      return;
-    }
-    this.hierarchy.syncRowGroupState();
-    const aggBefore = cellChanges ? this.hierarchy.snapshotTreeAggregates() : null;
-    // The first rows of a grouped grid size its automatic group column
-    this.pivot.columnsChanged = this.hierarchy.syncAutoGroupWidth();
-    this.applyExternalFilter();
-    this.rowModel.recompute(
-      this.columnController.getAllColumns(),
-      this.filterModel,
-      this.quickFilterText,
-      this.sortModel,
-      this.api,
-      this.hierarchy.buildTreeConfig(),
-    );
-    const selectionPruned = this.syncSelectionAndExpansion();
-    if (this.pivot.columnsChanged) {
-      // New pivot keys (data or filter changed them), or a resized automatic group column:
-      // the columns and header change
-      this.pivot.columnsChanged = false;
-      if (this.cellRange.hasRange()) this.cellRange.set(null, undefined, false);
-      this.renderer.renderAll();
-      if (selectionPruned) this.emitSelectionChanged();
-      this.emitModelUpdated();
-      return;
-    }
-    if (cellChanges && aggBefore) this.hierarchy.addTreeAggregateChanges(cellChanges, aggBefore);
-    this.find.refresh('data');
-    if (this.syncRowNumberWidth()) {
-      // A digit more: the column widens, so everything moves
-      this.renderer.renderAll();
-      if (selectionPruned) this.emitSelectionChanged();
-      this.emitModelUpdated();
-      return;
-    }
-    this.renderer.renderDataUpdate(cellChanges, bodyMode);
-    if (selectionPruned) this.emitSelectionChanged();
-    this.emitModelUpdated();
+    runPipeline(this, { mode: 'data', cellChanges, bodyMode });
   }
 
   /**
    * Tree data / row grouping, after the expansion state changed: flattens the tree the last
-   * recompute built again, so expanding or collapsing a group does not filter, group,
-   * aggregate or sort the rows again. Falls back to `recomputeDataOnly` when there is no
-   * such tree, it was built with another filter state (an external filter switched on or off
-   * without `onFilterChanged`) or another tree column (a column moved or hidden), or a
-   * restored page still waits for its rows.
+   * recompute built again, or falls back to the data pipeline (see reflattenExpansion).
    * @internal
    */
   recomputeExpansion(): void {
-    if (this.destroyed) return;
-    const config = this.hierarchy.buildTreeConfig();
-    if (
-      !config ||
-      this.hasPendingPageToApply() ||
-      (this.getExternalFilter() !== null) !== this.externalFilterOn ||
-      !this.rowModel.reflattenTree(config, this.hasActiveFilter())
-    ) {
-      this.recomputeDataOnly(undefined, 'expand');
-      return;
-    }
-    // The rows, columns and every node of the tree are unchanged, so find's matches are too
-    if (this.syncRowNumberWidth()) {
-      // A digit more: the column widens, so everything moves
-      this.renderer.renderAll();
-    } else {
-      this.renderer.renderDataUpdate(undefined, 'expand');
-    }
-    this.emitModelUpdated();
+    reflattenExpansion(this);
   }
 
   /** @internal */
@@ -1243,7 +1151,8 @@ export class StramienGridCore<TData = Record<string, unknown>> implements GridCo
     }
   }
 
-  private emitModelUpdated(): void {
+  /** @internal */
+  emitModelUpdated(): void {
     const payload = { api: this.api };
     this.emit('modelUpdated', payload);
   }

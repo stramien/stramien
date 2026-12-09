@@ -121,6 +121,24 @@ export interface GridCoreInternals<TData> {
   stopRefreshTimers(): void;
   /** Whether a column filter, the quick filter or the external filter is in effect. */
   hasActiveFilter(): boolean;
+  /** Applies the app's external filter to the next filtering. */
+  applyExternalFilter(): void;
+  /**
+   * Without `columnDefs`: picks columns again from the current data, and applies them when
+   * the fields or their types changed. Returns whether the columns changed.
+   */
+  syncInferredColumns(): boolean;
+  /** A restored page waits (see pendingPage) until the grid has rows. */
+  hasPendingPageToApply(): boolean;
+  /** Starts and stops the `ColDef.refreshInterval` timers the columns need now. */
+  syncRefreshTimers(): void;
+  /**
+   * Re-applies selection flags to the current nodes and forgets expanded rows that no longer
+   * exist. Returns true when selected rows were dropped because they left the data set.
+   */
+  syncSelectionAndExpansion(): boolean;
+  /** The row number column grows with the digits of the row count; true when it resized. */
+  syncRowNumberWidth(): boolean;
   /**
    * Tree data / row grouping, after the expansion state changed: flattens the tree the last
    * recompute built again, or falls back to `recomputeDataOnly`.
@@ -134,6 +152,7 @@ export interface GridCoreInternals<TData> {
   emit<K extends keyof GridEventMap<TData>>(event: K, payload: GridEventMap<TData>[K]): void;
   emitFilterChanged(): void;
   emitSelectionChanged(): void;
+  emitModelUpdated(): void;
   emitSortChanged(): void;
   emitPaginationChanged(): void;
   emitStateChanged(): void;
