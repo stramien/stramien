@@ -746,4 +746,20 @@ describe('the selectionChanged payload is a snapshot of its change', () => {
     model.setServerPageData(makeRows(100), 1000, getRowId);
     expect(model.findNodesInOrder(new Set(['3']))).toBeNull();
   });
+
+  it('RowModel.findNodesInOrder scans server rows left after a switch to client-side', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const model = new RowModel<Row>();
+    const getRowId = ({ data }: { data: Row }) => String(data.id);
+    model.setMode('serverSide');
+    model.setServerPageData(
+      [...makeRows(100), { id: 3, name: 'again', city: 'c' }],
+      1000,
+      getRowId,
+    );
+    model.setMode('clientSide');
+    expect(model.findNodesInOrder(new Set(['3']))).toBeNull();
+    model.setRowData(makeRows(100), getRowId);
+    expect(model.findNodesInOrder(new Set(['3']))!.map((n) => n.id)).toEqual(['3']);
+  });
 });

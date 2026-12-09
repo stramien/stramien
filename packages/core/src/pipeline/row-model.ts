@@ -91,6 +91,12 @@ export class RowModel<TData = Record<string, unknown>> {
   private duplicateIdWarned = false;
   /** Whether two rows of the current data share an id (transactions then rebuild all rows). */
   private hasDuplicateIds = false;
+  /**
+   * Whether every row in allNodes has its own id, as client-side data loaded by setRowData
+   * (and kept by patchRows and moveRow). Server rows can repeat an id, and stay in allNodes
+   * when the grid switches to client-side without new row data (see findNodesInOrder).
+   */
+  private clientIdsUnique = true;
 
   setMode(mode: RowModelType): void {
     this.mode = mode;
@@ -109,6 +115,7 @@ export class RowModel<TData = Record<string, unknown>> {
     this.allNodes = [];
     this.nodeById = new Map();
     this.hasDuplicateIds = false;
+    this.clientIdsUnique = true;
     this.treeNodeById = new Map();
     this.filteredNodes = [];
     this.realFilteredNodes = [];
@@ -159,6 +166,7 @@ export class RowModel<TData = Record<string, unknown>> {
     this.allNodes = nextNodes;
     this.nodeById = nextMap;
     this.hasDuplicateIds = duplicates;
+    this.clientIdsUnique = !duplicates;
     this.builtTree = null;
     this.distinctCache.clear();
   }
@@ -359,6 +367,7 @@ export class RowModel<TData = Record<string, unknown>> {
 
     this.allNodes = nextNodes;
     this.nodeById = nextMap;
+    this.clientIdsUnique = false;
     this.treeNodeById.clear();
     this.treeExpandableIds = [];
     this.treeExpandedIds = [];
@@ -436,6 +445,7 @@ export class RowModel<TData = Record<string, unknown>> {
       this.nodeById.set(id, node);
     });
     this.allNodes = next;
+    this.clientIdsUnique = false;
     this.builtTree = null;
     this.serverTotalRows = Math.max(next.length, totalRows);
     this.distinctCache.clear();
@@ -638,12 +648,11 @@ export class RowModel<TData = Record<string, unknown>> {
   /**
    * The rows with the given ids, in data order, found by id instead of a scan of every row:
    * what `getAllNodes().filter((n) => ids.has(n.id))` returns. Null when that is not certain,
-   * or a scan is cheaper: server-side rows, rows sharing an id, an id that is not a row of the
-   * data, or many ids.
+   * or a scan is cheaper: server-side rows (also left from before a switch to client-side),
+   * rows sharing an id, an id that is not a row of the data, or many ids.
    */
   findNodesInOrder(ids: ReadonlySet<string>): RowNode<TData>[] | null {
-    // Client-side ids are unique unless getRowId repeats one (see setRowData, patchRows)
-    if (this.mode !== 'clientSide' || this.hasDuplicateIds) return null;
+    if (this.mode !== 'clientSide' || !this.clientIdsUnique) return null;
     const all = this.allNodes;
     // Sorting many rows costs more than the scan
     if (ids.size * 8 > all.length) return null;
