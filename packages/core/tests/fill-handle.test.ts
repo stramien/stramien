@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fillSeries } from '../src/editing/fill-series.js';
-import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import type { GridApi, GridOptions } from '../src/index.js';
 import { fillTarget } from '../src/renderer/fill-handle-view.js';
+import { mountGrid } from './helpers.js';
 
 type Row = {
   id: number;
@@ -22,16 +23,8 @@ const make = (n: number): Row[] =>
     done: false,
   }));
 
-const hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const el of hosts.splice(0)) el.remove();
-});
-
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: make(6),
     getRowId: ({ data }) => String(data.id),
     columnDefs: [

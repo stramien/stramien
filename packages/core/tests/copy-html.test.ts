@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildHtmlTable, createGrid, type GridOptions } from '../src/index.js';
+import { buildHtmlTable, type GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; note: string; amount: number };
 
@@ -8,7 +9,6 @@ const rows = (): Row[] => [
   { id: 2, name: 'Bo & Co', note: 'ok', amount: -5 },
 ];
 
-let hosts: HTMLElement[] = [];
 let written: { text: string; html?: string }[] = [];
 let writeTextOnly = false;
 
@@ -47,8 +47,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const el of hosts) el.remove();
-  hosts = [];
   delete (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
 });
 
@@ -62,10 +60,7 @@ const flush = async () => {
 };
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: rows(),
     getRowId: ({ data }) => String(data.id),
     cellSelection: true,

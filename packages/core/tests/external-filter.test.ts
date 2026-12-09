@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; team: string; age: number };
 
@@ -16,10 +17,7 @@ afterEach(() => {
 });
 
 function setup(minAge: { value: number | null }, options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { api } = mountGrid<Row>({
     rowData: ROWS,
     getRowId: ({ data }) => String(data.id),
     columnDefs: [{ field: 'team' }, { field: 'age' }],

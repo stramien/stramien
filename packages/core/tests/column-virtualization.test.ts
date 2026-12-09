@@ -1,5 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { type ColDef, createGrid, type GridOptions } from '../src/index.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ColDef, GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = Record<string, string | number>;
 
@@ -22,12 +23,6 @@ afterAll(() => {
   }
 });
 
-let hosts: HTMLElement[] = [];
-afterEach(() => {
-  for (const h of hosts) h.remove();
-  hosts = [];
-});
-
 function rows(n: number): Row[] {
   return Array.from({ length: n }, (_, r) => {
     const row: Row = { id: `r${r}` };
@@ -37,10 +32,7 @@ function rows(n: number): Row[] {
 }
 
 function setup(options: Partial<GridOptions<Row>> = {}, colOverrides: Partial<ColDef<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: rows(5),
     columnDefs: Array.from({ length: COLS }, (_, c) => ({
       field: `c${c}`,

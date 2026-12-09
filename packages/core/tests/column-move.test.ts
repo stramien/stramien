@@ -1,15 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ColDef, createGrid, type GridApi, type GridOptions } from '../src/index.js';
+import { mountGrid } from './helpers.js';
 
 type Row = { id: number; name: string; qty: number; price: number };
 
 let hosts: HTMLElement[] = [];
 
 function setup(options: Partial<GridOptions<Row>> = {}) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     rowData: [
       { id: 1, name: 'Ada', qty: 3, price: 10 },
       { id: 2, name: 'Grace', qty: 1, price: 20 },
