@@ -3,11 +3,11 @@
  * runs the frame the scroll schedules. Shared by the viewport, body-view and grid integration
  * tests.
  *
- * Hosts are removed after each test. Grids are not destroyed: the tests that need it call
- * `api.destroy()` themselves.
+ * The grid is mounted with `mountGrid`, so it is destroyed and its host removed after each test.
  */
 import { afterEach, vi } from 'vitest';
-import { createGrid, type GridApi, type GridOptions } from '../../src/index.js';
+import type { GridOptions } from '../../src/index.js';
+import { mountGrid } from '../helpers.js';
 
 export type Row = { id: number; name: string; n: number };
 
@@ -16,7 +16,7 @@ export const ROW_HEIGHT = 40;
 export const makeRows = (count: number): Row[] =>
   Array.from({ length: count }, (_, id) => ({ id, name: `Row ${id}`, n: id }));
 
-/** Elements removed after each test: the grid hosts, and anything a test adds itself. */
+/** Elements removed after each test: anything a test adds itself. */
 export const hosts: HTMLElement[] = [];
 
 afterEach(() => {
@@ -24,10 +24,7 @@ afterEach(() => {
 });
 
 export function setup(options: Partial<GridOptions<Row>> = {}, viewportHeight = 400) {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  hosts.push(el);
-  const api: GridApi<Row> = createGrid<Row>(el, {
+  const { el, api } = mountGrid<Row>({
     columnDefs: [{ field: 'name' }, { field: 'n' }],
     rowData: makeRows(1000),
     getRowId: ({ data }) => String(data.id),
