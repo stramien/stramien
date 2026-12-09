@@ -172,6 +172,9 @@ describe('modular entry (C77)', () => {
     const expected = exportListNames('index.ts')
       .filter((name) => name !== 'createGrid')
       .concat(moduleNames)
+      // The type of a modules list, which only createGridCore and the adapters' modular
+      // entries take
+      .concat('GridModule')
       .sort();
     expect(exportListNames('modular.ts')).toEqual(expected);
   });

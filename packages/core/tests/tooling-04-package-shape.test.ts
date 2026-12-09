@@ -86,11 +86,27 @@ describe('adapter re-export parity (bug 8)', () => {
     expect(expected).toContain('markVanillaRenderer');
   });
 
-  for (const file of ['react/src/index.ts', 'vue/src/index.ts', 'angular/src/public-api.ts']) {
+  // React and Vue keep the list in core-exports.ts, which both of their entries re-export
+  for (const file of [
+    'react/src/core-exports.ts',
+    'vue/src/core-exports.ts',
+    'angular/src/public-api.ts',
+  ]) {
     it(`${file} re-exports every public core type and preset helper`, () => {
       const src = read(file);
       const missing = expected.filter((name) => !new RegExp(`\\b${name}\\b`).test(src));
       expect(missing).toEqual([]);
+    });
+  }
+
+  for (const file of [
+    'react/src/index.ts',
+    'react/src/modular.tsx',
+    'vue/src/index.ts',
+    'vue/src/modular.ts',
+  ]) {
+    it(`${file} re-exports core-exports.ts`, () => {
+      expect(read(file)).toContain("export * from './core-exports.js';");
     });
   }
 });
