@@ -18,6 +18,7 @@ import {
   type CursorDatasource,
   type CursorGetRowsRequest,
   cardLayoutModule,
+  cellEditingModule,
   cellSelectionModule,
   columnMenuModule,
   contextMenuModule,
@@ -2064,5 +2065,113 @@ describe('filter UI modules', () => {
       filterPanelModule,
     ]);
     expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+});
+
+// T09b: the cell editors are an opt-in module; editing itself (the value pipeline, undo, the
+// checkbox cells) stays in the core.
+describe('cellEditing module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  /**
+   * An editable text column and an editable checkbox column (`done`, not a Row field), on fresh
+   * rows: edits write into the row objects.
+   */
+  const editable = (): GridOptions<Row> => ({
+    columnDefs: [
+      { field: 'name', editable: true },
+      { colId: 'done', field: 'done' as never, editable: true, cellEditor: 'checkbox' },
+    ],
+    rowData: [
+      { id: 1, name: 'Grace', score: 30, done: false },
+      { id: 2, name: 'Ada', score: 10, done: true },
+    ] as (Row & { done: boolean })[],
+  });
+  const editorInput = (el: HTMLElement) =>
+    el.querySelector<HTMLInputElement>('.st-body-viewport input.st-cell-editor-input');
+  const dblclick = (target: Element) =>
+    target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  const done = (api: GridApi<Row>, id: string) =>
+    (api.getRowNode(id)!.data as Row & { done: boolean }).done;
+
+  it('works alone: double click, Enter and F2 open the editor; the api starts and stops it', () => {
+    const { api, el } = mount(editable(), [cellEditingModule]);
+    dblclick(bodyCell(el, 0, 'name'));
+    const input = editorInput(el)!;
+    expect(input.value).toBe('Grace');
+    input.value = 'Grace Hopper';
+    pressKey(input, { key: 'Enter' });
+    expect(editorInput(el)).toBeNull();
+    expect(api.getRowNode('1')!.data.name).toBe('Grace Hopper');
+    for (const key of ['Enter', 'F2']) {
+      const cell = bodyCell(el, 1, 'name');
+      cell.focus();
+      pressKey(cell, { key });
+      expect(editorInput(el)?.value, key).toBe('Ada');
+      pressKey(editorInput(el)!, { key: 'Escape' });
+      expect(editorInput(el)).toBeNull();
+    }
+    expect(api.startEditingCell({ rowId: '2', colId: 'name' })).toBeUndefined();
+    expect(editorInput(el)?.value).toBe('Ada');
+    api.stopEditing(true);
+    expect(editorInput(el)).toBeNull();
+    expect(api.getRowNode('2')!.data.name).toBe('Ada');
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(cellEditingModule);
+  });
+
+  it('without it, editable cells show their value and open no editor; checkbox cells toggle', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({ ...editable(), singleClickEdit: true });
+    const nameCell = bodyCell(el, 0, 'name');
+    expect(nameCell.textContent).toBe('Grace');
+    expect(nameCell.classList.contains('st-cell-editable')).toBe(true);
+    nameCell.click();
+    dblclick(nameCell);
+    nameCell.focus();
+    pressKey(nameCell, { key: 'Enter' });
+    pressKey(nameCell, { key: 'F2' });
+    expect(editorInput(el)).toBeNull();
+    expect(el.querySelector('.st-cell-editing')).toBeNull();
+    // The checkbox itself, a click beside it and Space toggle through the edit pipeline
+    bodyCell(el, 0, 'done').querySelector<HTMLInputElement>('.st-cell-checkbox')!.click();
+    expect(done(api, '1')).toBe(true);
+    dblclick(bodyCell(el, 0, 'done'));
+    expect(done(api, '1')).toBe(false);
+    bodyCell(el, 0, 'done').click();
+    expect(done(api, '1')).toBe(true);
+    const doneCell = bodyCell(el, 1, 'done');
+    doneCell.focus();
+    pressKey(doneCell, { key: ' ' });
+    expect(done(api, '2')).toBe(false);
+    // The undo stack stays in the core
+    expect(api.undoCellEditing()).toBe(true);
+    expect(done(api, '2')).toBe(true);
+    // No editing option warns: paste, fill and the checkbox cells read them too
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([]);
+  });
+
+  it('without it, startEditingCell and stopEditing warn once and do nothing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount(editable());
+    expect(api.startEditingCell({ rowId: '1', colId: 'name' })).toBeUndefined();
+    api.startEditingCell({ rowId: '2', colId: 'name' });
+    api.stopEditing();
+    api.stopEditing(true);
+    expect(editorInput(el)).toBeNull();
+    expect(warningsOf(warn).filter((m) => m.includes('"cellEditing" module'))).toEqual(
+      ['startEditingCell', 'stopEditing'].map(
+        (name) =>
+          `[stramien] api.${name}() needs the "cellEditing" module, which this grid was created without: pass it to createGridCore in the modules list. The call does nothing.`,
+      ),
+    );
+  });
+
+  it('with it, the editing options do not warn', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mount({ ...editable(), singleClickEdit: true }, [cellEditingModule]);
+    expect(warningsOf(warn)).toEqual([]);
   });
 });

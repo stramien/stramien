@@ -1,7 +1,13 @@
 /** Types and constants the renderer shares with the grid (st-grid imports them via dom-renderer). */
 
-import type { MountedComponentHandle, ResolvedColDef, RowNode } from '../api/types.js';
+import type {
+  CellEditorType,
+  MountedComponentHandle,
+  ResolvedColDef,
+  RowNode,
+} from '../api/types.js';
 import type { ColumnZones } from '../columns/column-controller.js';
+import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { DetailHeightContributor } from './row-heights.js';
 
 export type RenderBodyMode = 'full' | 'scroll' | 'expand' | 'data';
@@ -162,4 +168,75 @@ export const TABLE_LAYOUT: RowLayoutHook<any> = {
   takeAnchorScrollTop: () => null,
   cardRole: () => 'system',
   isTwoLineCardCell: () => false,
+};
+
+/**
+ * The editor of a cell: its kind, its type or component and its params (see
+ * RendererCallbacks.resolveCellEditor; the checkbox cells and the cell editor read it).
+ */
+export type CellEditorResolver<TData> = (
+  node: RowNode<TData>,
+  col: ResolvedColDef<TData, unknown>,
+) => ResolvedCellEditor;
+
+/** An edit whose cell was re-rendered away: what it held, so it can open again. */
+export interface SuspendedEdit {
+  rowId: string;
+  colId: string;
+  value: unknown;
+  /** Set when `value` is editor text that still needs parsing. */
+  textEditorType?: CellEditorType;
+  /** Whether the value differs from the cell value when editing started. */
+  changed: boolean;
+  focused: boolean;
+}
+
+/** The edit in progress: its cell, and how to end it. */
+export interface EditingCell {
+  rowId: string;
+  colId: string;
+  cancel: () => void;
+  commit: () => boolean;
+  /**
+   * Ends the edit without committing or restoring the cell (its DOM is about to be
+   * replaced) and returns the in-progress value, or null when nothing should be restored.
+   */
+  suspend: () => SuspendedEdit | null;
+}
+
+/**
+ * The cell editor (the cell editing module's CellEditorController) as the renderer's views use
+ * it: the edit in progress, which the body suspends while its cell is re-rendered and resumes
+ * afterwards, and starting an edit from a click, a double click or Enter / F2. DomRenderer
+ * suspends the edit in progress where it is destroyed, after the modules' destroy. Without the
+ * module, no cell opens an editor (NO_CELL_EDITOR); checkbox cells still toggle.
+ */
+export interface CellEditorSlot {
+  /** The edit in progress, or null. */
+  readonly current: EditingCell | null;
+  /** Whether the cell of `rowId` and `colId` is being edited. */
+  isEditing(rowId: string, colId: string): boolean;
+  /** Suspends the edit in progress (see EditingCell.suspend); null when there is none. */
+  suspend(): SuspendedEdit | null;
+  /** Opens a suspended edit again after the body re-rendered. */
+  resumeSuspendedEdit(edit: SuspendedEdit): void;
+  /**
+   * A click (`singleClickEdit`) or double click on an editable cell: toggles a checkbox cell
+   * (unless the click was on the checkbox itself, which toggles on its own), otherwise starts
+   * editing.
+   */
+  activateEditableCell(rowId: string, colId: string, target?: EventTarget | null): void;
+  /** Starts editing a cell (Enter / F2); false when it cannot be edited. */
+  startEditingCell(rowId: string, colId: string): boolean;
+}
+
+/** No edit is ever in progress: the cell editor of a grid without the cell editing module. */
+export const NO_CELL_EDITOR: Pick<
+  CellEditorSlot,
+  'current' | 'isEditing' | 'suspend' | 'resumeSuspendedEdit'
+> = {
+  current: null,
+  isEditing: () => false,
+  suspend: () => null,
+  resumeSuspendedEdit: () => {},
 };

@@ -74,6 +74,7 @@ export const MARKERS = {
   'st-filter-condition': 'renderer/filter-popover.ts',
   'st-floating-summary-clear': 'renderer/floating-filter-row.ts',
   'st-filter-scrim': 'renderer/filter-panel-host.ts',
+  'st-large-editor-footer': 'renderer/cell-editor.ts',
 };
 
 /**
@@ -99,6 +100,7 @@ export const OPT_IN_MARKERS = {
   'st-filter-condition': 'filterPopoverModule',
   'st-floating-summary-clear': 'floatingFiltersModule',
   'st-filter-scrim': 'filterPanelModule',
+  'st-large-editor-footer': 'cellEditingModule',
 };
 
 /**

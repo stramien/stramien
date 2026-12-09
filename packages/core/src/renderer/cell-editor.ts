@@ -9,21 +9,11 @@ import type {
 } from '../api/types.js';
 import { normalizeEditorOptions } from '../editing/cell-editors.js';
 import { BLANK_SET_KEY, getRawCellValue, sameCellValue } from '../pipeline/filter-engine.js';
+import type { CheckboxCellPort } from './checkbox-cells.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { capEditorValues, toEditorInputValue } from './dom-utils.js';
+import type { CellEditorSlot, EditingCell, SuspendedEdit } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
-
-/** An edit whose cell was re-rendered away: what it held, so it can open again. */
-export interface SuspendedEdit {
-  rowId: string;
-  colId: string;
-  value: unknown;
-  /** Set when `value` is editor text that still needs parsing. */
-  textEditorType?: CellEditorType;
-  /** Whether the value differs from the cell value when editing started. */
-  changed: boolean;
-  focused: boolean;
-}
 
 /** The body cells the cell editor works on; BodyView and BodyCells own them. */
 export interface BodyCellPort<TData> {
@@ -42,18 +32,10 @@ export interface BodyCellPort<TData> {
   isCellCovered(node: RowNode<TData>, flatIndex: number): boolean;
   /** Moves focus to the body cell at `pos`. */
   focusGridCell(pos: GridFocusPosition): void;
-  readonly bodyViewportEl: HTMLDivElement;
-  readonly bodyCenterEl: HTMLDivElement;
+  readonly bodyViewportEl: HTMLElement;
+  readonly bodyCenterEl: HTMLElement;
   /** Mounted cell components by handle key (`rowId` U+0001 `colId`). */
-  readonly mountedHandleMap: Map<string, MountedComponentHandle>;
-}
-
-/** Editable boolean cells, which toggle in place instead of opening an editor. */
-export interface CheckboxCellPort<TData> {
-  /** Whether the cell is an editable cell whose editor is the built-in checkbox. */
-  isCheckboxCell(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>): boolean;
-  /** Toggles the checkbox cell through the edit pipeline; returns whether it was saved. */
-  toggleCheckboxCell(rowId: string, colId: string): boolean;
+  readonly mountedHandleMap: Pick<Map<string, MountedComponentHandle>, 'get' | 'delete'>;
 }
 
 /** What the cell editor needs from the grid. */
@@ -67,23 +49,11 @@ export interface CellEditorDeps<TData>
       | 'getDisplayedColumnsFlat'
       | 'getDisplayedRows'
       | 'getMountAdapter'
-      | 'getDistinctValues'
     >,
     BodyCellPort<TData> {
+  /** The values a select editor without `values` offers (the column's own). */
+  getDistinctValues(colId: string): readonly string[];
   checkbox: CheckboxCellPort<TData>;
-}
-
-/** The edit in progress: its cell, and how to end it. */
-export interface EditingCell {
-  rowId: string;
-  colId: string;
-  cancel: () => void;
-  commit: () => boolean;
-  /**
-   * Ends the edit without committing or restoring the cell (its DOM is about to be
-   * replaced) and returns the in-progress value, or null when nothing should be restored.
-   */
-  suspend: () => SuspendedEdit | null;
 }
 
 /**
@@ -91,7 +61,7 @@ export interface EditingCell {
  * custom and framework editors, commit and cancel, Tab to the next editable cell, and
  * suspending an edit whose cell is re-rendered and resuming it afterwards.
  */
-export class CellEditorController<TData> {
+export class CellEditorController<TData> implements CellEditorSlot {
   private readonly t: RendererContext<TData>['t'];
   private readonly announce: RendererContext<TData>['announce'];
   private readonly safeDestroy: RendererContext<TData>['safeDestroy'];

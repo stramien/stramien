@@ -3,10 +3,12 @@ import type {
   ContextMenuBuiltInItem,
   GridApi,
   GridOptions,
+  MountedComponentHandle,
   ResolvedColDef,
   RowNode,
 } from '../api/types.js';
 import type { ColumnZones } from '../columns/column-controller.js';
+import type { CheckboxCellPort } from '../renderer/checkbox-cells.js';
 import type { ExportControl, ExportStatusPort } from '../renderer/export-controls.js';
 import type { HeaderControlRole } from '../renderer/header-controls.js';
 import type { HeaderFilterSlot, HeaderMenuSlot } from '../renderer/header-view.js';
@@ -17,6 +19,7 @@ import {
 } from '../renderer/keyboard-controller.js';
 import type { PopoverHost } from '../renderer/popover-host.js';
 import type {
+  CellEditorSlot,
   DetailRowEntry,
   RowDecorator,
   RowDetailHook,
@@ -268,9 +271,11 @@ export interface CoreFeature<TData> {
  * filter modules also get the element the grid was created in, the set filter value labels,
  * the live region and the element beside the surface (the filter panel's), the whole grid's
  * render and its width change, the header rows' count and focus, and the other filter
- * modules' controls (the filter popover, the floating filter of a column). The renderer half
- * is set up before the body's views, so call the functions when a hook or listener runs, not
- * during setup.
+ * modules' controls (the filter popover, the floating filter of a column). The cell editing
+ * module also gets the body's center zone, a cell's content rendered again, a row rendered
+ * outside the virtual window, spanned cells, the cells' mounted components and the checkbox
+ * cells. The renderer half is set up before the body's views, so call the functions when a
+ * hook or listener runs, not during setup.
  */
 export type RendererModuleHost<TData> = Pick<
   RendererContext<TData>,
@@ -301,6 +306,8 @@ export type RendererModuleHost<TData> = Pick<
   surfaceEl: HTMLElement;
   /** The body's scrolling element, which holds the body rows. */
   bodyViewportEl: HTMLElement;
+  /** The body's center zone, which scrolls sideways. */
+  bodyCenterEl: HTMLElement;
   /** The body's row offsets (the height index; call its functions when a hook runs). */
   heightIndex: Pick<VirtualHeightIndex, 'getCount' | 'findRowAtOffset'>;
   /** How far the rows have scrolled (content offset). */
@@ -324,6 +331,24 @@ export type RendererModuleHost<TData> = Pick<
   syncMeasuredHeightsToIndex(): void;
   /** The rendered body cell of `rowId` and `colId`, or null when it is not rendered. */
   findBodyCell(rowId: string, colId: string): HTMLDivElement | null;
+  /**
+   * Renders a body cell's content (value, renderer, the modules' cell decorators) again; see
+   * BodyCells.populateBodyCellContent.
+   */
+  populateBodyCellContent(
+    cell: HTMLDivElement,
+    node: RowNode<TData>,
+    col: ResolvedColDef<TData, unknown>,
+    handleKey: string,
+  ): void;
+  /** Renders the displayed row at `rowIndex` when it is outside the virtual window. */
+  ensureRowRendered(rowIndex: number): void;
+  /** Whether the cell of `node` at flat column `flatIndex` is covered by a spanning cell. */
+  isCellCovered(node: RowNode<TData>, flatIndex: number): boolean;
+  /** The components mounted in body cells, by handle key (`rowId` U+0001 `colId`). */
+  mountedHandles: Pick<Map<string, MountedComponentHandle>, 'get' | 'delete'>;
+  /** Editable boolean cells, which toggle in place (see CheckboxCells). */
+  checkboxCells: CheckboxCellPort<TData>;
   /** Makes `target` the body's tab stop (roving tabindex). */
   setOwnTabStop(target: HTMLElement): void;
   /** The display position of this grid's body cell under `target`, or null. */
@@ -472,8 +497,8 @@ export interface MainAreaSlot {
  * menu built-ins, the body's context menu listener, a popup element and its close, the
  * header's column menu button and filter button, a header row, a panel beside the surface, the
  * toolbar's column chooser button and Filters button, the rows' layout, the toolbar's layout toggle, a row
- * decorator, the rows' detail panels, the toolbar's find box, before- and after-render hooks
- * and `destroy`. Other hook kinds are each added here by the first step that moves a feature
+ * decorator, the rows' detail panels, the toolbar's find box, before- and after-render hooks,
+ * the cell editor and `destroy`. Other hook kinds are each added here by the first step that moves a feature
  * needing them.
  */
 export interface RendererFeature<TData> {
@@ -583,6 +608,13 @@ export interface RendererFeature<TData> {
    * components, so its panels and their observer go first), not with the module's `destroy`.
    */
   rowDetail?: RowDetailHook<TData>;
+  /**
+   * The cell editor (see CellEditorSlot): the body, the column window, the checkbox cells, the
+   * row animation and the keyboard (Enter / F2) use it, and DomRenderer suspends the edit in
+   * progress where it is destroyed (after the modules' `destroy`), not with the module's
+   * `destroy`. Without one, no cell opens an editor.
+   */
+  cellEditor?: CellEditorSlot;
   /** Runs when the renderer is destroyed, in the reverse of setup order. */
   destroy?(): void;
 }
@@ -655,6 +687,7 @@ export type RendererModulePort<TData> = Pick<
   | 'afterRenders'
   | 'rowDecorators'
   | 'rowDetail'
+  | 'cellEditor'
   | 'destroyRenderer'
 >;
 
@@ -1012,6 +1045,14 @@ export class ModuleRegistry<TData> {
   rowDetail(): RowDetailHook<TData> | null {
     for (const { feature } of this.rendererFeatures) {
       if (feature.rowDetail) return feature.rowDetail;
+    }
+    return null;
+  }
+
+  /** The first module's cell editor, or null without one (no cell opens an editor). */
+  cellEditor(): CellEditorSlot | null {
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.cellEditor) return feature.cellEditor;
     }
     return null;
   }

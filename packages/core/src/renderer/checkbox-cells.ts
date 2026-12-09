@@ -2,9 +2,17 @@ import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
 import type { ResolvedColDef, RowNode } from '../api/types.js';
 import { isCheckedValue } from '../editing/cell-editors.js';
 import { getRawCellValue } from '../pipeline/filter-engine.js';
-import type { CheckboxCellPort } from './cell-editor.js';
 import type { RendererCallbacks } from './dom-renderer.js';
+import type { CellEditorSlot } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
+
+/** Editable boolean cells, which toggle in place instead of opening an editor. */
+export interface CheckboxCellPort<TData> {
+  /** Whether the cell is an editable cell whose editor is the built-in checkbox. */
+  isCheckboxCell(node: RowNode<TData>, col: ResolvedColDef<TData, unknown>): boolean;
+  /** Toggles the checkbox cell through the edit pipeline; returns whether it was saved. */
+  toggleCheckboxCell(rowId: string, colId: string): boolean;
+}
 
 /** What the checkbox cells need from the grid. */
 export interface CheckboxCellsDeps<TData>
@@ -21,7 +29,7 @@ export interface CheckboxCellsDeps<TData>
   findBodyCell(rowId: string, colId: string): HTMLDivElement | null;
   /** Moves focus to the body cell at `pos`. */
   focusGridCell(pos: GridFocusPosition): void;
-  /** The edit in progress (see CellEditorController.current), or null. */
+  /** The edit in progress (see CellEditorSlot.current), or null. */
   currentEdit(): { commit(): boolean } | null;
 }
 
@@ -30,7 +38,9 @@ export interface CheckboxCellsDeps<TData>
  * that toggles in place (click, Space, Enter, F2) through the normal edit pipeline instead of
  * opening an editor.
  */
-export class CheckboxCells<TData> implements CheckboxCellPort<TData> {
+export class CheckboxCells<TData>
+  implements CheckboxCellPort<TData>, Pick<CellEditorSlot, 'activateEditableCell'>
+{
   private readonly t: RendererContext<TData>['t'];
   private readonly announce: RendererContext<TData>['announce'];
   private readonly setNavPosition: RendererContext<TData>['setNavPosition'];
@@ -49,6 +59,21 @@ export class CheckboxCells<TData> implements CheckboxCellPort<TData> {
     if (!this.deps.isCellEditable(node, col)) return false;
     const editor = this.deps.resolveCellEditor(node, col);
     return editor.kind === 'builtin' && editor.type === 'checkbox';
+  }
+
+  /**
+   * A click (`singleClickEdit`) or double click on an editable cell in a grid without the cell
+   * editing module (whose CellEditorController.activateEditableCell does this and opens the
+   * editor of any other cell): toggles a checkbox cell, unless the click was on the checkbox
+   * itself, which toggles on its own. Other cells open no editor.
+   */
+  activateEditableCell(rowId: string, colId: string, target?: EventTarget | null): void {
+    const api = this.deps.getApi();
+    const node = api.getRowNode(rowId);
+    const col = this.deps.getDisplayedColumnsFlat().find((c) => c.colId === colId);
+    if (!node || !col || !this.isCheckboxCell(node, col)) return;
+    if (target instanceof HTMLElement && target.closest('.st-cell-checkbox')) return;
+    this.toggleCheckboxCell(rowId, colId);
   }
 
   /**

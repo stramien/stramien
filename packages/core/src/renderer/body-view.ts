@@ -3,7 +3,6 @@ import type { ColumnZones } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import { type BodyCells, dependsOnRowData } from './body-cells.js';
 import type { BodyLoadingStates } from './body-loading.js';
-import type { CellEditorController, SuspendedEdit } from './cell-editor.js';
 import type { ColumnWindowController } from './column-window.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr, isInControl, isInLink } from './dom-utils.js';
@@ -11,11 +10,13 @@ import type { KeyboardController } from './keyboard-controller.js';
 import {
   ALL_ROWS_CHANGED,
   type CellChangePatch,
+  type CellEditorSlot,
   type CellFlashDirection,
   type RenderBodyMode,
   type RowDecorator,
   type RowDetailHook,
   type RowLayoutHook,
+  type SuspendedEdit,
 } from './render-types.js';
 import type { RendererContext } from './renderer-context.js';
 import type { RowAnimator } from './row-animator.js';
@@ -166,11 +167,11 @@ export interface BodyViewDeps<TData>
   rowDecorators: readonly Pick<RowDecorator<TData>, 'syncReusedRows'>[];
   /** `animateRows`: slides moved rows to their new place after a render. */
   animator(): Pick<RowAnimator, 'captureRowPositions' | 'animateRowMoves'>;
-  /** The edit in progress, suspended while its row is not rendered. */
-  editor(): Pick<
-    CellEditorController<TData>,
-    'current' | 'isEditing' | 'suspend' | 'resumeSuspendedEdit'
-  >;
+  /**
+   * The edit in progress, suspended while its row is not rendered (NO_CELL_EDITOR without the
+   * cell editing module).
+   */
+  editor(): Pick<CellEditorSlot, 'current' | 'isEditing' | 'suspend' | 'resumeSuspendedEdit'>;
   /** `cardLayout` / `layout`: the gallery's scroll anchor. */
   card(): Pick<RowLayoutHook<TData>, 'takeAnchorScrollTop'>;
   /** Tree rows: their classes, aria and toggle state. */

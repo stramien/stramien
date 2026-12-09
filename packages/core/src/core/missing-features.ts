@@ -53,6 +53,8 @@ export const MODULE_METHODS = {
   findGetActiveMatch: 'find',
   setServerSideDatasource: 'serverSide',
   refreshServerSide: 'serverSide',
+  startEditingCell: 'cellEditing',
+  stopEditing: 'cellEditing',
 } as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */

@@ -32,13 +32,11 @@ import type {
   PagerSlot,
   RendererModulePort,
 } from '../core/grid-module.js';
-import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
 import { BodyCells } from './body-cells.js';
 import { BodyLoadingStates } from './body-loading.js';
 import { BodyView, type PooledRowEntry } from './body-view.js';
-import { CellEditorController } from './cell-editor.js';
 import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnDragController } from './column-drag.js';
 import { ColumnWindowController } from './column-window.js';
@@ -49,6 +47,9 @@ import { type PinnedRenderRow, PinnedRowsView } from './pinned-rows-view.js';
 import { PopoverHost } from './popover-host.js';
 import {
   type CellChangePatch,
+  type CellEditorResolver,
+  type CellEditorSlot,
+  NO_CELL_EDITOR,
   type RenderBodyMode,
   type RowDetailHook,
   type RowLayoutHook,
@@ -119,7 +120,6 @@ export interface RendererCallbacks<TData> {
   getSelectionConfig: () => RowSelectionConfig<TData> | null;
   getHeaderCheckboxState: () => HeaderCheckboxState;
   getPaginationState: () => PaginationState;
-  getDistinctValues: (colId: string) => readonly string[];
   /** The text a group row's key shows (translated `(Blank)` and boolean keys). */
   getGroupKeyLabel: (node: RowNode<TData>) => string;
   getMountAdapter: () => ComponentMountAdapter | undefined;
@@ -144,10 +144,7 @@ export interface RendererCallbacks<TData> {
     value: unknown,
     textEditorType?: CellEditorType,
   ) => { ok: true } | { ok: false; error: string };
-  resolveCellEditor: (
-    node: RowNode<TData>,
-    col: ResolvedColDef<TData, unknown>,
-  ) => ResolvedCellEditor;
+  resolveCellEditor: CellEditorResolver<TData>;
   onCopy: (rowIndex: number, colIndex: number) => void;
   onUndo: () => boolean;
   onRedo: () => boolean;
@@ -237,8 +234,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
    * placed right after the header row. Known once the modules' renderer halves are set up.
    */
   private headerRow: HeaderRowSlot<TData> | null = null;
-  /** The cell editor: the edit in progress, its suspend and resume. */
-  private cellEditor!: CellEditorController<TData>;
+  /**
+   * The cell editor: the edit in progress, its suspend and resume, when the cell editing
+   * module gives it (else null: no cell opens an editor). Known once the modules' renderer
+   * halves are set up.
+   */
+  private cellEditor: CellEditorSlot | null = null;
   /** Editable boolean cells: the always-visible checkbox that toggles in place. */
   private checkboxCells!: CheckboxCells<TData>;
   /** `ColDef.movable`: dragging a header cell to move its column. */
@@ -381,6 +382,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
       },
       syncMeasuredHeightsToIndex: () => this.rowHeights.syncMeasuredHeightsToIndex(),
       findBodyCell: (rowId, colId) => this.body.findBodyCell(rowId, colId),
+      bodyCenterEl: this.bodyCenterEl,
+      populateBodyCellContent: (cell, node, col, handleKey) =>
+        this.bodyCells.populateBodyCellContent(cell, node, col, handleKey),
+      ensureRowRendered: (rowIndex) => this.body.ensureRowRendered(rowIndex),
+      isCellCovered: (node, flatIndex) => this.bodyCells.isCellCovered(node, flatIndex),
+      mountedHandles: {
+        get: (handleKey) => this.bodyCells.mountedHandleMap.get(handleKey),
+        delete: (handleKey) => this.bodyCells.mountedHandleMap.delete(handleKey),
+      },
+      checkboxCells: {
+        isCheckboxCell: (node, col) => this.checkboxCells.isCheckboxCell(node, col),
+        toggleCheckboxCell: (rowId, colId) => this.checkboxCells.toggleCheckboxCell(rowId, colId),
+      },
       setOwnTabStop: (target) => this.keyboard.setOwnTabStop(target),
       bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
       suppressNextRowClick: () => this.suppressNextRowClick(),
@@ -411,6 +425,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.layout = this.modules.rowLayout() ?? TABLE_LAYOUT;
     // The detail panels, when a module gives them
     this.rowDetail = this.modules.rowDetail();
+    // The cell editor, when a module gives it
+    this.cellEditor = this.modules.cellEditor();
     // The filter buttons and the filter they open, when a module gives them
     this.filterButton = this.modules.filterButton();
     // Where buildShell placed the floating filter row before it was a module: right after the
@@ -475,7 +491,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       detail: () => this.rowDetail,
       rowDecorators,
       animator: () => this.rowAnimator,
-      editor: () => this.cellEditor,
+      editor: () => this.cellEditor ?? NO_CELL_EDITOR,
       card: () => this.layout,
       treeRows: () => this.treeRows,
       keyboard: () => this.keyboard,
@@ -545,7 +561,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       detail: this.rowDetail,
       rowPool: this.body.rowPool,
       cellDecorators: this.modules.cellDecorators(),
-      editor: () => this.cellEditor,
+      // Without the cell editing module, a click only toggles a checkbox cell
+      editor: () => this.cellEditor ?? this.checkboxCells,
       checkboxCells: () => this.checkboxCells,
       card: () => this.layout,
       rowDecorators,
@@ -622,7 +639,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       rowPool: this.body.rowPool,
       mountedHandleMap: this.bodyCells.mountedHandleMap,
       isCardMode: () => this.layout.isActive(),
-      currentEdit: () => this.cellEditor.current,
+      currentEdit: () => this.cellEditor?.current ?? null,
       setScrollPosition: (position) => this.setScrollPosition(position),
       createBodyCell: (entry, col, flatColIndex) =>
         this.bodyCells.createBodyCell(entry, col, flatColIndex),
@@ -673,28 +690,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
       findBodyCell: (rowId, colId) => this.body.findBodyCell(rowId, colId),
       focusGridCell: (pos) => this.keyboard.focusGridCell(pos),
-      currentEdit: () => this.cellEditor.current,
-    });
-    this.cellEditor = new CellEditorController<TData>(this.ctx, {
-      isCellEditable: (node, col) => this.callbacks.isCellEditable(node, col),
-      resolveCellEditor: (node, col) => this.callbacks.resolveCellEditor(node, col),
-      onCommitCellEdit: (rowId, colId, value, textEditorType) =>
-        this.callbacks.onCommitCellEdit(rowId, colId, value, textEditorType),
-      getApi: () => this.callbacks.getApi(),
-      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
-      getDisplayedRows: () => this.callbacks.getDisplayedRows(),
-      getMountAdapter: () => this.callbacks.getMountAdapter(),
-      getDistinctValues: (colId) => this.callbacks.getDistinctValues(colId),
-      findBodyCell: (rowId, colId) => this.body.findBodyCell(rowId, colId),
-      populateBodyCellContent: (cell, node, col, handleKey) =>
-        this.bodyCells.populateBodyCellContent(cell, node, col, handleKey),
-      ensureRowRendered: (rowIndex) => this.body.ensureRowRendered(rowIndex),
-      isCellCovered: (node, flatIndex) => this.bodyCells.isCellCovered(node, flatIndex),
-      focusGridCell: (pos) => this.keyboard.focusGridCell(pos),
-      bodyViewportEl: this.bodyViewportEl,
-      bodyCenterEl: this.bodyCenterEl,
-      mountedHandleMap: this.bodyCells.mountedHandleMap,
-      checkbox: this.checkboxCells,
+      currentEdit: () => this.cellEditor?.current ?? null,
     });
     this.columnDrag = new ColumnDragController<TData>(this.ctx, {
       previewColumnMove: (colId, toIndex, pinned) =>
@@ -766,7 +762,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       overlayEl: this.overlayEl,
       rowPool: this.body.rowPool,
       renderedRowIds: () => this.body.renderedIds,
-      isEditing: () => this.cellEditor.current !== null,
+      isEditing: () => (this.cellEditor?.current ?? null) !== null,
     });
     this.keyboard = new KeyboardController<TData>(this.ctx, {
       getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
@@ -802,7 +798,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       revealRowLine: (rowIndex) => this.viewport.revealRowLine(rowIndex),
       isStretched: () => this.viewport.isStretched(),
       isCardMode: () => this.layout.isActive(),
-      startEditingCell: (rowId, colId) => this.cellEditor.startEditingCell(rowId, colId),
+      startEditingCell: (rowId, colId) => this.cellEditor?.startEditingCell(rowId, colId),
       getBodyViewportHeight: () => this.viewport.getBodyViewportHeight(),
       rowHeightPx: () => this.rowHeights.rowHeightPx,
     });
@@ -1349,16 +1345,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.bodyLoading.setLoadingState(loading);
   }
 
-  /** Starts editing a cell (`api.startEditingCell`); see CellEditorController. */
-  startEditingCell(rowId: string, colId: string): boolean {
-    return this.cellEditor.startEditingCell(rowId, colId);
-  }
-
-  /** Ends the edit in progress (`api.stopEditing`); see CellEditorController. */
-  stopEditing(cancel = false): void {
-    this.cellEditor.stopEditing(cancel);
-  }
-
   /** See RendererContext.ownsCell: whether `el` belongs to this grid, not a nested one. */
   private ownsCell(el: Element): boolean {
     return this.ctx.ownsCell(el);
@@ -1495,7 +1481,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.destroyed = true;
     this.modules.destroyRenderer();
     // Drop an open editor without committing: removing it would fire blur → commit
-    this.cellEditor.suspend();
+    this.cellEditor?.suspend();
     this.viewport.cancelFrames();
     this.columnWindow.destroy();
     this.toolbarView.destroy();

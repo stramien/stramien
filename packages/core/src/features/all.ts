@@ -1,5 +1,6 @@
 import type { GridModule } from '../core/grid-module.js';
 import { cardLayoutModule } from './card-layout.js';
+import { cellEditingModule } from './cell-editing.js';
 import { cellSelectionModule } from './cell-selection.js';
 import { columnMenuModule } from './column-menu.js';
 import { contextMenuModule } from './context-menu.js';
@@ -44,4 +45,7 @@ export const ALL_MODULES: readonly GridModule[] = [
   filterPopoverModule,
   floatingFiltersModule,
   filterPanelModule,
+  // Gives only the cell editor (no hook whose order matters) and has no destroy: DomRenderer
+  // suspends the edit in progress where it is destroyed, as before the editor was a module
+  cellEditingModule,
 ];

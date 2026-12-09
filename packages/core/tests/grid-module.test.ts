@@ -17,7 +17,7 @@ import {
   type KeyHandlerSources,
   orderKeyHandlers,
 } from '../src/renderer/keyboard-controller.js';
-import type { RowDetailHook } from '../src/renderer/render-types.js';
+import type { CellEditorSlot, RowDetailHook } from '../src/renderer/render-types.js';
 
 // T02 (C77): the internal module system. GridCore runs the modules it is given, createGrid
 // (StramienGridCore) runs ALL_MODULES, and the keydown chain is the first hook list the
@@ -704,5 +704,68 @@ describe('filter UI hooks', () => {
     grid.api.updateOptions({ localeText: { filterPanelTitle: 'Facets' } });
     expect(log).toContain('panel:relabel');
     grid.api.destroy();
+  });
+});
+
+describe('cell editor hook', () => {
+  /** A cell editor that records what the grid asks of it in `log`. */
+  const cellEditor = (name: string, log: string[] = []): CellEditorSlot => ({
+    current: null,
+    isEditing: () => false,
+    suspend: () => {
+      log.push(`${name}:suspend`);
+      return null;
+    },
+    resumeSuspendedEdit: () => {},
+    activateEditableCell: (rowId, colId) => log.push(`${name}:activate:${rowId}:${colId}`),
+    startEditingCell: (rowId, colId) => {
+      log.push(`${name}:start:${rowId}:${colId}`);
+      return false;
+    },
+  });
+
+  it("is the first module's, or null without one", () => {
+    const first = cellEditor('first');
+    const registry = new ModuleRegistry<Row>([
+      { id: 'plain' },
+      { id: 'a', renderer: () => ({ cellEditor: first }) },
+      { id: 'b', renderer: () => ({ cellEditor: cellEditor('second') }) },
+    ]);
+    registry.setupRenderer(rendererHost);
+    expect(registry.cellEditor()).toBe(first);
+    const none = new ModuleRegistry<Row>([{ id: 'plain' }]);
+    none.setupRenderer(rendererHost);
+    expect(none.cellEditor()).toBeNull();
+  });
+
+  it('the grid starts edits through it and suspends it on destroy, after the modules', () => {
+    const log: string[] = [];
+    const el = host();
+    const grid = new GridCore<Row>(
+      el,
+      { ...options(), columnDefs: [{ field: 'id' }, { field: 'name', editable: true }] },
+      [
+        {
+          id: 'editor',
+          renderer: () => ({
+            cellEditor: cellEditor('editor', log),
+            destroy: () => log.push('editor:destroy'),
+          }),
+        },
+      ],
+    );
+    // A render of the body suspends the edit in progress (there is none here) first
+    expect(log).toContain('editor:suspend');
+    log.length = 0;
+    const cell = el.querySelector<HTMLElement>(
+      '.st-body-viewport .st-cell[data-st-row-index="1"][data-st-col-id="name"]',
+    )!;
+    cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    cell.focus();
+    cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
+    expect(log).toEqual(['editor:activate:2:name', 'editor:start:2:name']);
+    log.length = 0;
+    grid.api.destroy();
+    expect(log).toEqual(['editor:destroy', 'editor:suspend']);
   });
 });

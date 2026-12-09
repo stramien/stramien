@@ -2,7 +2,6 @@ import type { GlobalSearchConfig, VirtualizationConfig } from '../api/types.js';
 import { resolveCellEditor } from '../editing/cell-editors.js';
 import type { Translate } from '../i18n/locale-text.js';
 import type { RendererCallbacks } from '../renderer/dom-renderer.js';
-import { columnFilterValues } from './column-facets.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 
 function normalizeVirtualization(
@@ -142,7 +141,6 @@ export function buildRendererCallbacks<TData>(
     getSelectionConfig: () => host.selectionController.getConfig(),
     getHeaderCheckboxState: () => host.headerCheckboxState(),
     getPaginationState: () => host.rowModel.getPaginationState(),
-    getDistinctValues: (colId) => columnFilterValues(host, colId),
     getGroupKeyLabel: (node) => host.hierarchy.groupRowLabel(node),
     getMountAdapter: () => host.options.componentMountAdapter,
     getLoading: () => host.loading,

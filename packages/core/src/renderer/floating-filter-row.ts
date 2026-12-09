@@ -25,8 +25,9 @@ export interface FloatingFilterRowDeps<TData>
     | 'getFilterModel'
     | 'translate'
     | 'getAllColumns'
-    | 'getDistinctValues'
   > {
+  /** The values a column's floating set filter offers (see columnFilterValues). */
+  getDistinctValues: (colId: string) => readonly string[];
   /** The row (`.st-floating-root`) and its zones; DomRenderer creates them with the shell. */
   rootEl: HTMLDivElement;
   leftEl: HTMLDivElement;

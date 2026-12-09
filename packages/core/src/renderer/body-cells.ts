@@ -12,11 +12,11 @@ import {
   getFormattedCellValue,
   getRawCellValue,
 } from '../pipeline/filter-engine.js';
-import type { CellEditorController } from './cell-editor.js';
 import type { CheckboxCells } from './checkbox-cells.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
 import type {
+  CellEditorSlot,
   CellFlashDirection,
   RowDecorator,
   RowDetailHook,
@@ -105,8 +105,11 @@ export interface BodyCellsDeps<TData>
    * RendererFeature.decorateCell.
    */
   cellDecorators: readonly ((cell: HTMLElement, rowId: string, colId: string) => void)[];
-  /** Starts editing on a click or double click of an editable cell. */
-  editor(): Pick<CellEditorController<TData>, 'activateEditableCell'>;
+  /**
+   * Starts editing on a click or double click of an editable cell (without the cell editing
+   * module, the checkbox cells, which only toggle a checkbox cell).
+   */
+  editor(): Pick<CellEditorSlot, 'activateEditableCell'>;
   /** Editable boolean cells: the checkbox they show instead of their value. */
   checkboxCells(): Pick<CheckboxCells<TData>, 'isCheckboxCell' | 'createCheckbox'>;
   /** `cardLayout`: the role of each cell in a card. */
