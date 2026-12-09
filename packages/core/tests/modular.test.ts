@@ -133,6 +133,17 @@ describe('createGridCore with no modules', () => {
     expect(renderedRowIds(explicit.el)).toEqual(renderedRowIds(implicit.el));
   });
 
+  it('takes a module list typed GridModule[], shared by grids of any row type', () => {
+    // The type check of the tests fails if GridModule without a row type fits no typed grid
+    const shared: GridModule[] = [filterPopoverModule, columnMenuModule];
+    const { api } = mount({}, shared);
+    const otherEl = host();
+    const other = createGridCore<{ code: string }>(otherEl, { rowData: [{ code: 'a' }] }, shared);
+    mounted.push({ api: other as unknown as GridApi<Row>, el: otherEl });
+    expect(api.getDisplayedRows()).toHaveLength(3);
+    expect(other.getDisplayedRows()).toHaveLength(1);
+  });
+
   it('has every api method the full grid has', () => {
     const { api } = mount();
     const el = host();

@@ -9,11 +9,8 @@ import { DRAG_ICON, svgIcon } from './svg-icon.js';
 /** The parts of a rendered body row that row dragging reads. */
 interface DraggedRow {
   rowIdx: number;
-  leftEl: HTMLElement | null;
-  centerEl: HTMLElement | null;
-  rightEl: HTMLElement | null;
-  /** The row's elements in every zone (left, center, right). */
-  linkedRows: HTMLElement[];
+  /** The row element. */
+  rowEl: HTMLElement;
 }
 
 /** What row dragging needs from the grid. */
@@ -121,9 +118,7 @@ export class RowDragController<TData> implements RowDecorator<TData> {
     const rowId = cell?.closest<HTMLElement>('.st-row')?.dataset.stRowId;
     const entry = rowId !== undefined ? this.deps.rowPool.get(rowId) : undefined;
     // Any cell of a row with a grip (often in a narrow column of its own)
-    const handle = entry?.linkedRows
-      .map((r) => r.querySelector<HTMLButtonElement>('.st-row-drag-handle'))
-      .find(Boolean);
+    const handle = entry?.rowEl.querySelector<HTMLButtonElement>('.st-row-drag-handle');
     if (!cell || !handle) return false;
     event.preventDefault();
     event.stopPropagation();
@@ -178,14 +173,15 @@ export class RowDragController<TData> implements RowDecorator<TData> {
     let autoScrollRaf: number | null = null;
     let lastY = startY;
 
-    const sourceEls = () => rowPool.get(rowId)?.linkedRows ?? [];
+    const sourceEls = (): HTMLElement[] => {
+      const row = rowPool.get(rowId)?.rowEl;
+      return row ? [row] : [];
+    };
     const boundaryAt = (clientY: number): number => {
       const entries = [...rowPool.values()].sort((a, b) => a.rowIdx - b.rowIdx);
       let best = -1;
       for (const entry of entries) {
-        const el = entry.centerEl ?? entry.leftEl ?? entry.rightEl;
-        if (!el) continue;
-        const r = el.getBoundingClientRect();
+        const r = entry.rowEl.getBoundingClientRect();
         if (clientY < r.top + r.height / 2) return entry.rowIdx;
         best = entry.rowIdx + 1;
       }
@@ -196,7 +192,7 @@ export class RowDragController<TData> implements RowDecorator<TData> {
       const vp = bodyViewportEl.getBoundingClientRect();
       const entry = [...rowPool.values()].find((e) => e.rowIdx === boundary);
       const prev = [...rowPool.values()].find((e) => e.rowIdx === boundary - 1);
-      const ref = (entry ?? prev)?.centerEl ?? (entry ?? prev)?.leftEl;
+      const ref = (entry ?? prev)?.rowEl;
       if (!ref) return;
       const r = ref.getBoundingClientRect();
       const y = entry ? r.top : r.bottom;

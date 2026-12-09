@@ -4,7 +4,7 @@ import { columnAccessibleName } from '../columns/column-controller.js';
 import { resolveColumnFilterType } from '../pipeline/filter-engine.js';
 import type { ColumnDragController } from './column-drag.js';
 import type { RendererCallbacks } from './dom-renderer.js';
-import { escapeAttr } from './dom-utils.js';
+import { escapeAttr, srOnlyText } from './dom-utils.js';
 import { HEADER_CONTROL_SELECTORS, type HeaderControlRole } from './header-controls.js';
 import type { PopoverHost } from './popover-host.js';
 import type { RendererContext } from './renderer-context.js';
@@ -498,13 +498,11 @@ export class HeaderView<TData> {
       return;
     }
 
-    if (col.isRowNumberColumn) {
-      cell.classList.add('st-header-row-number');
-      cell.setAttribute('aria-label', this.ctx.t('rowNumberHeader'));
-      return;
-    }
-
-    if (col.isDetailColumn) {
+    // Utility columns show no header text; screen readers (and axe) need some in the cell
+    if (col.isRowNumberColumn || col.isDetailColumn) {
+      if (col.isRowNumberColumn) cell.classList.add('st-header-row-number');
+      const key = col.isRowNumberColumn ? 'rowNumberHeader' : 'detailColumnHeader';
+      cell.appendChild(srOnlyText(this.ctx.t(key)));
       return;
     }
 

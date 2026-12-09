@@ -222,6 +222,8 @@ export const DEFAULT_LOCALE_TEXT = {
   filterGreaterThanOrEqual: 'Greater than or equal',
   filterInRange: 'In range',
   rowNumberHeader: 'Row number',
+  /** The header of the master-detail toggle column, for screen readers. */
+  detailColumnHeader: 'Row details',
   findPlaceholder: 'Find…',
   findLabel: 'Find in grid',
   findPrevious: 'Previous match',

@@ -7,6 +7,7 @@ import type { ColumnWindowController } from './column-window.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr, isInControl, isInLink } from './dom-utils.js';
 import type { KeyboardController } from './keyboard-controller.js';
+import { type PinnedWidths, pinnedZoneWidths } from './pinned-zones.js';
 import {
   ALL_ROWS_CHANGED,
   type CellChangePatch,
@@ -29,23 +30,32 @@ function isRowChanged(cellChanges: Map<string, CellChangePatch>, rowId: string):
   return cellChanges.has(ALL_ROWS_CHANGED) || cellChanges.has(`${rowId}\u0001`);
 }
 
-/** A rendered body row: its zone elements, cells, detail panel and spacers. */
+/** A rendered body row: its element, cells, detail panel and spacer. */
 export interface PooledRowEntry<TData> {
   rowId: string;
   node: RowNode<TData>;
   rowIdx: number;
+  /**
+   * The row (role row): one element for all its cells, so that each cell is inside its row
+   * (ARIA, and axe). It sits in the centre scroller; pinned cells are in sticky segments.
+   */
+  rowEl: HTMLDivElement;
+  /** The segment of the left-pinned cells (`.st-row-pinned-left`), if any. */
   leftEl: HTMLDivElement | null;
-  centerEl: HTMLDivElement | null;
+  /**
+   * What holds the centre cells: the row itself, or the `.st-row-center` segment between the
+   * pinned ones. The column window keeps it filled (see ColumnWindowController).
+   */
+  centerEl: HTMLDivElement;
+  /** The segment of the right-pinned cells (`.st-row-pinned-right`), if any. */
   rightEl: HTMLDivElement | null;
-  linkedRows: HTMLElement[];
   cellElsByColId: Map<string, HTMLDivElement>;
   cellHandleKeys: string[];
   expanded: boolean;
   detailEl: HTMLDivElement | null;
   detailHandle: MountedComponentHandle | null;
-  leftSpacerEl: HTMLDivElement | null;
+  /** Room under the row for its open detail panel (see DetailRowEntry). */
   centerSpacerEl: HTMLDivElement | null;
-  rightSpacerEl: HTMLDivElement | null;
   /** Center column range whose cells this row renders (see `ColumnWindow`). */
   centerColStart: number;
   centerColEnd: number;
@@ -86,11 +96,9 @@ export interface BodyViewDeps<TData>
    */
   beforeRender(): void;
   bodyViewportEl: HTMLDivElement;
-  bodyLeftEl: HTMLDivElement;
-  /** The center zone's horizontal scroller. */
+  /** The rows' horizontal scroller (the rowgroup); pinned cells stick to its sides. */
   bodyCenterEl: HTMLDivElement;
   bodyCenterInnerEl: HTMLDivElement;
-  bodyRightEl: HTMLDivElement;
   /** The message over an empty body (`.st-overlay`). */
   overlayEl: HTMLDivElement;
   /** The progress bar at the top of the grid (`.st-loading-bar`). */
@@ -139,7 +147,6 @@ export interface BodyViewDeps<TData>
     | 'syncRowNumberCell'
     | 'applyRowSpans'
     | 'destroyMountedComponents'
-    | 'nextAriaCellId'
   >;
   /** The skeleton rows and the overlays of an empty body. */
   loading(): Pick<
@@ -208,7 +215,6 @@ export class BodyView<TData> {
    * the cells' components); only the body view adds and evicts rows.
    */
   readonly rowPool = new Map<string, PooledRowEntry<TData>>();
-  private linkedBodyRows: HTMLElement[][] = [];
   private renderedRowIds: string[] = [];
   private renderedZoneColSig = '';
 
@@ -403,16 +409,13 @@ export class BodyView<TData> {
       this.bodyCells.applyRowSpans(entry);
       // New data can mean new row classes, also from fields that have no column
       this.syncUserRowClasses(entry);
-      for (const rowEl of entry.linkedRows) {
-        if (this.rowHeights.applyRowHeight(rowEl, node)) entry.heightDirty = true;
-        rowEl.classList.toggle('st-row-selected', node.selected);
-        if (rowEl.getAttribute('role') === 'row') {
-          this.syncRowAriaSelected(rowEl, node.selected);
-        }
-        const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
-        if (cb && cb.checked !== node.selected) {
-          cb.checked = node.selected;
-        }
+      const { rowEl } = entry;
+      if (this.rowHeights.applyRowHeight(rowEl, node)) entry.heightDirty = true;
+      rowEl.classList.toggle('st-row-selected', node.selected);
+      this.syncRowAriaSelected(rowEl, node.selected);
+      const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
+      if (cb && cb.checked !== node.selected) {
+        cb.checked = node.selected;
       }
     });
 
@@ -490,15 +493,12 @@ export class BodyView<TData> {
         }
         selected = byId.get(entry.rowId) ?? false;
       }
-      for (const rowEl of entry.linkedRows) {
-        rowEl.classList.toggle('st-row-selected', selected);
-        if (rowEl.getAttribute('role') === 'row') {
-          this.syncRowAriaSelected(rowEl, selected);
-        }
-        const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
-        if (cb && cb.checked !== selected) {
-          cb.checked = selected;
-        }
+      const { rowEl } = entry;
+      rowEl.classList.toggle('st-row-selected', selected);
+      this.syncRowAriaSelected(rowEl, selected);
+      const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
+      if (cb && cb.checked !== selected) {
+        cb.checked = selected;
       }
     }
   }
@@ -529,9 +529,7 @@ export class BodyView<TData> {
       }
     }
     this.masterDetail?.teardown(entry, false);
-    entry.leftEl?.remove();
-    entry.centerEl?.remove();
-    entry.rightEl?.remove();
+    entry.rowEl.remove();
     this.rowPool.delete(entry.rowId);
   }
 
@@ -554,21 +552,11 @@ export class BodyView<TData> {
   setZoneVirtualPadding(padTop: number, padBottom: number): void {
     const topStr = padTop > 0 ? `${padTop}px` : '';
     const bottomStr = padBottom > 0 ? `${padBottom}px` : '';
-    if (this.deps.bodyLeftEl.style.paddingTop !== topStr)
-      this.deps.bodyLeftEl.style.paddingTop = topStr;
-    if (this.deps.bodyLeftEl.style.paddingBottom !== bottomStr) {
-      this.deps.bodyLeftEl.style.paddingBottom = bottomStr;
-    }
     if (this.deps.bodyCenterInnerEl.style.paddingTop !== topStr) {
       this.deps.bodyCenterInnerEl.style.paddingTop = topStr;
     }
     if (this.deps.bodyCenterInnerEl.style.paddingBottom !== bottomStr) {
       this.deps.bodyCenterInnerEl.style.paddingBottom = bottomStr;
-    }
-    if (this.deps.bodyRightEl.style.paddingTop !== topStr)
-      this.deps.bodyRightEl.style.paddingTop = topStr;
-    if (this.deps.bodyRightEl.style.paddingBottom !== bottomStr) {
-      this.deps.bodyRightEl.style.paddingBottom = bottomStr;
     }
   }
 
@@ -620,17 +608,17 @@ export class BodyView<TData> {
     // Show non-disruptive top progress bar when reloading while rows are already displayed
     this.deps.loadingBarEl.hidden = !(loading && rows.length > 0);
 
+    // The rows hold the pinned segments too: they take the scroller's sides
+    const pinned = pinnedZoneWidths(zones);
     const centerWidth = zones.center.reduce((sum, c) => sum + c.width, 0);
-    this.deps.bodyCenterInnerEl.style.width = `${centerWidth}px`;
+    this.deps.bodyCenterInnerEl.style.width = `${pinned.left + centerWidth + pinned.right}px`;
+    this.syncPinnedEdges(pinned);
 
     const clearToOverlay = (): SuspendedEdit | null => {
       const suspended = this.cellEditor.suspend();
       this.bodyCells.destroyMountedComponents();
-      this.deps.bodyLeftEl.replaceChildren();
       this.deps.bodyCenterInnerEl.replaceChildren();
-      this.deps.bodyRightEl.replaceChildren();
       this.resetZoneVirtualPadding();
-      this.linkedBodyRows = [];
       this.renderedRowIds = [];
       this.renderedZoneColSig = '';
       this.viewport.resetWindow();
@@ -720,9 +708,7 @@ export class BodyView<TData> {
     } else {
       suspended = this.cellEditor.suspend();
       this.bodyCells.destroyMountedComponents();
-      this.deps.bodyLeftEl.replaceChildren();
       this.deps.bodyCenterInnerEl.replaceChildren();
-      this.deps.bodyRightEl.replaceChildren();
     }
 
     this.deps.overlayEl.hidden = true;
@@ -754,12 +740,9 @@ export class BodyView<TData> {
       }
     }
 
-    const desiredLeft: HTMLElement[] = [];
-    const desiredCenter: HTMLElement[] = [];
-    const desiredRight: HTMLElement[] = [];
+    const desiredRows: HTMLElement[] = [];
     const newDetailEls: HTMLDivElement[] = [];
 
-    this.linkedBodyRows = [];
     const masterDetail = this.masterDetail;
     masterDetail?.beginRender();
 
@@ -772,28 +755,25 @@ export class BodyView<TData> {
         // Reuse existing pooled row in-place: keep DOM nodes & mounted framework components intact
         entry.node = node;
         entry.rowIdx = rowIdx;
-        for (const rowEl of entry.linkedRows) {
-          if (rowEl.classList.contains('st-row-auto-height') !== hasAutoHeight) {
-            rowEl.classList.toggle('st-row-auto-height', hasAutoHeight);
-            entry.heightDirty = true;
-          }
-          rowEl.classList.toggle('st-row-even', rowIdx % 2 === 1);
-          rowEl.classList.toggle('st-row-selected', node.selected);
-          rowEl.dataset.stRowIndex = String(rowIdx);
-          if (this.rowHeights.applyRowHeight(rowEl, node)) entry.heightDirty = true;
-          if (rowEl.getAttribute('role') === 'row') {
-            rowEl.setAttribute('aria-rowindex', String(firstBodyAriaRow + rowIdx));
-            this.syncRowAriaSelected(rowEl, node.selected);
-          }
-          const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
-          if (cb) {
-            if (cb.checked !== node.selected) cb.checked = node.selected;
-            cb.setAttribute('aria-label', this.ctx.t('selectRow', { index: rowIdx + 1 }));
-          }
-          // Sorting and filtering block row dragging (and clearing them unblocks it)
-          for (const sync of reusedRowSyncs) sync(rowEl);
-          masterDetail?.syncToggle(rowEl, shouldBeExpanded);
+        const { rowEl } = entry;
+        if (rowEl.classList.contains('st-row-auto-height') !== hasAutoHeight) {
+          rowEl.classList.toggle('st-row-auto-height', hasAutoHeight);
+          entry.heightDirty = true;
         }
+        rowEl.classList.toggle('st-row-even', rowIdx % 2 === 1);
+        rowEl.classList.toggle('st-row-selected', node.selected);
+        rowEl.dataset.stRowIndex = String(rowIdx);
+        if (this.rowHeights.applyRowHeight(rowEl, node)) entry.heightDirty = true;
+        rowEl.setAttribute('aria-rowindex', String(firstBodyAriaRow + rowIdx));
+        this.syncRowAriaSelected(rowEl, node.selected);
+        const cb = rowEl.querySelector<HTMLInputElement>('.st-checkbox');
+        if (cb) {
+          if (cb.checked !== node.selected) cb.checked = node.selected;
+          cb.setAttribute('aria-label', this.ctx.t('selectRow', { index: rowIdx + 1 }));
+        }
+        // Sorting and filtering block row dragging (and clearing them unblocks it)
+        for (const sync of reusedRowSyncs) sync(rowEl);
+        masterDetail?.syncToggle(rowEl, shouldBeExpanded);
         this.columnWindow.syncCenterCells(entry, zones.center, centerOffset);
         for (const cellEl of entry.cellElsByColId.values()) {
           cellEl.dataset.stRowIndex = String(rowIdx);
@@ -811,8 +791,7 @@ export class BodyView<TData> {
 
         // Reconcile Master-Detail expansion state on reused row. An open panel of a row
         // whose data changed gets the new data (in place when its component supports it).
-        const mounted =
-          masterDetail?.syncReusedRow(entry, zones, shouldBeExpanded, rowPatched) ?? null;
+        const mounted = masterDetail?.syncReusedRow(entry, shouldBeExpanded, rowPatched) ?? null;
         if (mounted) newDetailEls.push(mounted);
       } else {
         // Create new pooled row for entering row
@@ -829,24 +808,17 @@ export class BodyView<TData> {
         );
         this.rowPool.set(node.id, entry);
         if (shouldBeExpanded && masterDetail) {
-          newDetailEls.push(masterDetail.mount(entry, zones));
+          newDetailEls.push(masterDetail.mount(entry));
         }
       }
 
-      this.linkedBodyRows.push(entry.linkedRows);
-      if (entry.leftEl) desiredLeft.push(entry.leftEl);
-      if (entry.leftSpacerEl) desiredLeft.push(entry.leftSpacerEl);
-      if (entry.centerEl) desiredCenter.push(entry.centerEl);
-      if (entry.centerSpacerEl) desiredCenter.push(entry.centerSpacerEl);
-      if (entry.rightEl) desiredRight.push(entry.rightEl);
-      if (entry.rightSpacerEl) desiredRight.push(entry.rightSpacerEl);
+      desiredRows.push(entry.rowEl);
+      if (entry.centerSpacerEl) desiredRows.push(entry.centerSpacerEl);
       masterDetail?.trackRendered(entry);
     });
 
     if (canReusePool) {
-      this.reconcileZoneChildren(this.deps.bodyLeftEl, desiredLeft);
-      this.reconcileZoneChildren(this.deps.bodyCenterInnerEl, desiredCenter);
-      this.reconcileZoneChildren(this.deps.bodyRightEl, desiredRight);
+      this.reconcileZoneChildren(this.deps.bodyCenterInnerEl, desiredRows);
       if (newDetailEls.length > 0) {
         const frag = document.createDocumentFragment();
         for (const detailEl of newDetailEls) frag.appendChild(detailEl);
@@ -859,9 +831,7 @@ export class BodyView<TData> {
         for (const el of els) frag.appendChild(el);
         container.appendChild(frag);
       };
-      appendAll(this.deps.bodyLeftEl, desiredLeft);
-      appendAll(this.deps.bodyCenterInnerEl, desiredCenter);
-      appendAll(this.deps.bodyRightEl, desiredRight);
+      appendAll(this.deps.bodyCenterInnerEl, desiredRows);
       appendAll(this.deps.bodyViewportEl, newDetailEls);
     }
 
@@ -918,80 +888,70 @@ export class BodyView<TData> {
     hasAutoHeight: boolean,
     cellChanges?: Map<string, CellChangePatch>,
   ): PooledRowEntry<TData> {
-    const linkedRows: HTMLElement[] = [];
     const cellElsByColId = new Map<string, HTMLDivElement>();
-    const cellHandleKeys: string[] = [];
+    const rowEl = document.createElement('div');
+    rowEl.className = 'st-row';
+    if (hasAutoHeight) rowEl.classList.add('st-row-auto-height');
+    if (rowIdx % 2 === 1) rowEl.classList.add('st-row-even');
+    if (node.selected) rowEl.classList.add('st-row-selected');
+    rowEl.setAttribute('role', 'row');
+    rowEl.setAttribute('aria-rowindex', String(firstBodyAriaRow + rowIdx));
+    this.syncRowAriaSelected(rowEl, node.selected);
+    rowEl.dataset.stRowId = node.id;
+    // The same displayed-row index as the row's cells carry
+    rowEl.dataset.stRowIndex = String(rowIdx);
+    this.rowHeights.applyRowHeight(rowEl, node);
 
     const entry: PooledRowEntry<TData> = {
       rowId: node.id,
       node,
       rowIdx,
+      rowEl,
       leftEl: null,
-      centerEl: null,
+      centerEl: rowEl,
       rightEl: null,
-      linkedRows,
       cellElsByColId,
-      cellHandleKeys,
+      cellHandleKeys: [],
       expanded: false,
       detailEl: null,
       detailHandle: null,
-      leftSpacerEl: null,
       centerSpacerEl: null,
-      rightSpacerEl: null,
       centerColStart: 0,
       centerColEnd: zones.center.length,
       userRowClasses: [],
       heightDirty: true,
     };
 
-    const createZoneRow = (
+    rowEl.addEventListener('mouseenter', () => rowEl.classList.add('st-row-hovered'));
+    rowEl.addEventListener('mouseleave', () => rowEl.classList.remove('st-row-hovered'));
+    rowEl.addEventListener('click', (e) => {
+      this.deps.onRowClick(entry.node, e);
+    });
+    // getRowHref: middle-click anywhere on the row opens it in a new tab, like the link
+    rowEl.addEventListener('mousedown', (e) => {
+      // No autoscroll cursor on a link row (the link itself never shows one)
+      if (e.button === 1 && !isInLink(e) && this.deps.getRowHref(entry.node)) {
+        e.preventDefault();
+      }
+    });
+    rowEl.addEventListener('auxclick', (e) => {
+      if (e.button !== 1 || isInLink(e) || isInControl(e)) return;
+      if (!this.deps.getRowHref(entry.node)) return;
+      e.preventDefault();
+      this.deps.onOpenRowInNewTab(entry.node);
+    });
+
+    const addCells = (
+      container: HTMLDivElement,
       zoneCols: ResolvedColDef<TData, unknown>[],
       zoneStartIndex: number,
-      isCenter = false,
-    ): HTMLDivElement | null => {
-      if (zoneCols.length === 0) return null;
+      isCenter: boolean,
+    ) => {
       const win = isCenter ? this.columnWindow.window : null;
       const cols = win ? zoneCols.slice(win.start, win.end) : zoneCols;
       const colStartIndex = win ? zoneStartIndex + win.start : zoneStartIndex;
-      const rowEl = document.createElement('div');
-      rowEl.className = 'st-row';
-      if (hasAutoHeight) rowEl.classList.add('st-row-auto-height');
-      if (rowIdx % 2 === 1) rowEl.classList.add('st-row-even');
-      if (node.selected) rowEl.classList.add('st-row-selected');
-      rowEl.setAttribute('role', 'row');
-      rowEl.setAttribute('aria-rowindex', String(firstBodyAriaRow + rowIdx));
-      this.syncRowAriaSelected(rowEl, node.selected);
-      rowEl.dataset.stRowId = node.id;
-      // The same displayed-row index as the row's cells carry
-      rowEl.dataset.stRowIndex = String(rowIdx);
-      this.rowHeights.applyRowHeight(rowEl, node);
-
-      rowEl.addEventListener('mouseenter', () => {
-        for (const el of entry.linkedRows) el.classList.add('st-row-hovered');
-      });
-      rowEl.addEventListener('mouseleave', () => {
-        for (const el of entry.linkedRows) el.classList.remove('st-row-hovered');
-      });
-      rowEl.addEventListener('click', (e) => {
-        this.deps.onRowClick(entry.node, e);
-      });
-      // getRowHref: middle-click anywhere on the row opens it in a new tab, like the link
-      rowEl.addEventListener('mousedown', (e) => {
-        // No autoscroll cursor on a link row (the link itself never shows one)
-        if (e.button === 1 && !isInLink(e) && this.deps.getRowHref(entry.node)) {
-          e.preventDefault();
-        }
-      });
-      rowEl.addEventListener('auxclick', (e) => {
-        if (e.button !== 1 || isInLink(e) || isInControl(e)) return;
-        if (!this.deps.getRowHref(entry.node)) return;
-        e.preventDefault();
-        this.deps.onOpenRowInNewTab(entry.node);
-      });
-
       cols.forEach((col, localIdx) => {
-        const handleKey = `${node.id}\u0001${col.colId}`;
-        const patch = cellChanges?.get(handleKey);
+        const patch = cellChanges?.get(`${node.id}\u0001${col.colId}`);
         const cellEl = this.bodyCells.createBodyCell(
           entry,
           col,
@@ -999,23 +959,34 @@ export class BodyView<TData> {
           patch?.flash,
         );
         cellElsByColId.set(col.colId, cellEl);
-        rowEl.appendChild(cellEl);
+        container.appendChild(cellEl);
       });
       if (win) {
         entry.centerColStart = win.start;
         entry.centerColEnd = win.end;
-        if (win.padLeft > 0) rowEl.style.paddingInlineStart = `${win.padLeft}px`;
+        if (win.padLeft > 0) container.style.paddingInlineStart = `${win.padLeft}px`;
       }
-
-      linkedRows.push(rowEl);
-      return rowEl;
     };
-
-    entry.leftEl = createZoneRow(zones.left, leftOffset);
-    entry.centerEl = createZoneRow(zones.center, centerOffset, true);
-    entry.rightEl = createZoneRow(zones.right, rightOffset);
+    // Pinned cells go in segments that stick to the scroller's sides; the centre cells
+    // between them, or straight in the row when no column is pinned
+    const segment = (className: string): HTMLDivElement => {
+      const el = document.createElement('div');
+      el.className = className;
+      rowEl.appendChild(el);
+      return el;
+    };
+    const pinned = zones.left.length > 0 || zones.right.length > 0;
+    if (zones.left.length > 0) {
+      entry.leftEl = segment('st-row-pinned-left');
+      addCells(entry.leftEl, zones.left, leftOffset, false);
+    }
+    if (pinned) entry.centerEl = segment('st-row-center');
+    addCells(entry.centerEl, zones.center, centerOffset, true);
+    if (zones.right.length > 0) {
+      entry.rightEl = segment('st-row-pinned-right');
+      addCells(entry.rightEl, zones.right, rightOffset, false);
+    }
     this.bodyCells.applyRowSpans(entry);
-    this.linkZoneRowsForAria(linkedRows);
     this.syncUserRowClasses(entry);
     this.treeRows.syncRowAriaAndClasses(entry);
     return entry;
@@ -1026,10 +997,8 @@ export class BodyView<TData> {
     const next = this.deps.getRowClasses(entry.node, entry.rowIdx);
     const prev = entry.userRowClasses;
     if (next.length === prev.length && next.every((c, i) => c === prev[i])) return;
-    for (const rowEl of entry.linkedRows) {
-      if (prev.length) rowEl.classList.remove(...prev);
-      if (next.length) rowEl.classList.add(...next);
-    }
+    if (prev.length) entry.rowEl.classList.remove(...prev);
+    if (next.length) entry.rowEl.classList.add(...next);
     entry.userRowClasses = next;
   }
 
@@ -1039,37 +1008,20 @@ export class BodyView<TData> {
   }
 
   /**
-   * A data row is drawn as up to three elements, one per column zone (left / center /
-   * right), because the zones scroll independently. Expose them as a single row: the
-   * first element keeps role="row" and owns the other zones' cells via aria-owns (owned
-   * elements follow the row's own children, preserving visual column order); the other
-   * elements become role="none". Safe to run again when a zone's cells change (the column
-   * window in ColumnWindowController.syncCenterCells): cells keep their ids and the list is
-   * rebuilt.
+   * The pinned zones' widths, for the CSS (`--st-pinned-left-width`, `--st-pinned-right-width`):
+   * their edge lines below the last row, and the scroll padding that keeps a focused centre
+   * cell clear of the sticky segments. Set even when 0, or a grid nested in a detail panel
+   * would inherit them.
    */
-  linkZoneRowsForAria(zoneRows: HTMLElement[]): void {
-    if (zoneRows.length < 2) return;
-    const [primary, ...others] = zoneRows as [HTMLElement, ...HTMLElement[]];
-    const ownedIds: string[] = [];
-    for (const rowEl of others) {
-      rowEl.setAttribute('role', 'none');
-      rowEl.removeAttribute('aria-rowindex');
-      rowEl.removeAttribute('aria-selected');
-      for (const cell of rowEl.children) {
-        if (!cell.id) cell.id = this.bodyCells.nextAriaCellId();
-        ownedIds.push(cell.id);
-      }
-    }
-    primary.setAttribute('aria-owns', ownedIds.join(' '));
+  private syncPinnedEdges(pinned: PinnedWidths): void {
+    const { style } = this.deps.bodyViewportEl;
+    style.setProperty('--st-pinned-left-width', `${pinned.left}px`);
+    style.setProperty('--st-pinned-right-width', `${pinned.right}px`);
   }
 
   private resetZoneVirtualPadding(): void {
-    this.deps.bodyLeftEl.style.paddingTop = '';
-    this.deps.bodyLeftEl.style.paddingBottom = '';
     this.deps.bodyCenterInnerEl.style.paddingTop = '';
     this.deps.bodyCenterInnerEl.style.paddingBottom = '';
-    this.deps.bodyRightEl.style.paddingTop = '';
-    this.deps.bodyRightEl.style.paddingBottom = '';
   }
 
   /**

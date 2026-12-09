@@ -40,10 +40,9 @@ describe('ARIA structure', () => {
     expect(bodyRows.length).toBe(10);
     // first row of page 3 is data row 21 → after header and pinned row: 23
     expect(bodyRows[0]!.getAttribute('aria-rowindex')).toBe('23');
-    const owned = bodyRows[0]!.getAttribute('aria-owns')!.split(' ');
-    expect(owned).toHaveLength(2);
-    for (const id of owned)
-      expect(document.getElementById(id)?.getAttribute('role')).toBe('gridcell');
+    // Each row holds its cells, pinned ones too: nothing to own elsewhere
+    expect(bodyRows[0]!.querySelectorAll(':scope > * > [role="gridcell"]')).toHaveLength(3);
+    expect(bodyRows[0]!.hasAttribute('aria-owns')).toBe(false);
     expect(
       el.querySelector('.st-pinned-top-root [role="row"]')?.getAttribute('aria-rowindex'),
     ).toBe('2');

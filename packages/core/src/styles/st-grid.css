@@ -328,8 +328,8 @@
     width: 100%;
     height: 100%;
     min-height: 200px;
-    /* Unset token: inherit the host page's font */
-    font-family: var(--st-font-family, inherit);
+    contain: inline-size; /* Width from the container, not the columns (guides.md, section 15) */
+    font-family: var(--st-font-family, inherit); /* Unset token: the host page's font */
     font-size: var(--st-font-size);
     line-height: 1.4;
     border: 1px solid var(--st-border-color);
@@ -584,13 +584,6 @@
     color: var(--st-text-secondary);
   }
 
-  .st-search-input:focus-visible {
-    outline: var(--st-focus-ring);
-    outline-offset: -1px;
-    border-color: var(--st-accent);
-    box-shadow: 0 0 0 3px var(--st-accent-subtle);
-  }
-
   /* Hide native webkit cancel icon because we render a consistent accessible button */
   .st-search-input::-webkit-search-cancel-button {
     -webkit-appearance: none;
@@ -650,6 +643,7 @@
     color: var(--st-text-secondary);
   }
 
+  .st-search-input:focus-visible,
   .st-find-input:focus-visible {
     outline: var(--st-focus-ring);
     outline-offset: -1px;
@@ -959,7 +953,8 @@
     > :where(.st-main)
     > :where(.st-grid-surface)
     > :where(.st-body-viewport)
-    > .st-body-left::after,
+    > :where(.st-body-center)
+    .st-row-pinned-left::after,
   .st-grid.st-scrolled-left
     > :where(.st-main)
     > :where(.st-grid-surface)
@@ -984,7 +979,8 @@
     > :where(.st-main)
     > :where(.st-grid-surface)
     > :where(.st-body-viewport)
-    > .st-body-right::before,
+    > :where(.st-body-center)
+    .st-row-pinned-right::before,
   .st-grid.st-scrolled-right
     > :where(.st-main)
     > :where(.st-grid-surface)
@@ -1274,13 +1270,6 @@
     font-size: calc(var(--st-ui-font-size) - 1px);
   }
 
-  .st-floating-input:focus-visible {
-    outline: var(--st-focus-ring);
-    outline-offset: -1px;
-    border-color: var(--st-accent);
-    box-shadow: 0 0 0 2px var(--st-accent-subtle);
-  }
-
   /* Active filter of a column without a floating control (set in the column menu) */
   .st-floating-summary {
     display: inline-flex;
@@ -1348,24 +1337,44 @@
     background-color: var(--st-bg);
   }
 
-  .st-body-left,
-  .st-body-right {
-    position: relative;
+  /* A row's pinned cells: segments at its ends that stay at the scroller's sides */
+  .st-row-pinned-left,
+  .st-row-center,
+  .st-row-pinned-right {
+    display: flex;
     flex-shrink: 0;
-    min-height: 100%;
-    z-index: 2;
-    background-color: var(--st-bg);
   }
 
-  .st-body-left:not(:empty) {
+  .st-row-pinned-left,
+  .st-row-pinned-right {
+    position: sticky;
+    z-index: 2;
+    background-color: inherit;
+  }
+
+  .st-row-pinned-left {
+    left: 0;
     border-right: 1px solid var(--st-border-strong);
   }
 
-  .st-body-right:not(:empty) {
+  .st-row-pinned-right {
+    right: 0;
+    margin-inline-start: auto;
     border-left: 1px solid var(--st-border-strong);
   }
 
   .st-body-center {
+    min-height: 100%; /* Full height: the pinned zones' edge lines go on below the rows */
+    background-image: linear-gradient(
+      to right,
+      transparent calc(var(--st-pinned-left-width, 0px) - 1px),
+      var(--st-border-strong) 0 var(--st-pinned-left-width, 0px),
+      transparent 0 calc(100% - var(--st-pinned-right-width, 0px)),
+      var(--st-border-strong) 0 calc(100% - var(--st-pinned-right-width, 0px) + 1px),
+      transparent 0
+    );
+    /* A focused cell scrolls clear of the pinned segments */
+    scroll-padding-inline: var(--st-pinned-left-width, 0px) var(--st-pinned-right-width, 0px);
     flex: 1 1 auto;
     min-width: 0;
     overflow-x: auto;
@@ -1817,25 +1826,6 @@
     z-index: 4;
   }
 
-  /* largeText: the text the cell keeps under the panel. One clipped line, like .st-cell-value,
-     since the editing cell's overflow is visible and wrapped text would spill over the rows
-     above and below it */
-  .st-cell-editing > .st-cell-content {
-    display: block;
-    min-inline-size: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* In a wrapText column it wraps like the cell's value did, clipped to the cell */
-  .st-cell.st-cell-wrap.st-cell-editing > .st-cell-content {
-    white-space: pre-line;
-    word-break: break-word;
-    line-height: 1.45;
-    max-block-size: 100%;
-  }
-
   .st-cell-editor-input,
   .st-cell-editor-select {
     width: 100%;
@@ -2002,12 +1992,23 @@
   }
 
   /* biome-ignore lint/style/noDescendingSpecificity: base cell value rule; specificity, not order, decides */
-  .st-cell-value {
+  .st-cell-value,
+  /* largeText: the text the cell keeps under the panel, one clipped line too: the editing
+     cell's overflow is visible, and wrapped text would spill over the rows around it */
+  .st-cell-editing > .st-cell-content {
     display: block;
     min-inline-size: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* In a wrapText column it wraps like the cell's value did, clipped to the cell */
+  .st-cell.st-cell-wrap.st-cell-editing > .st-cell-content {
+    white-space: pre-line;
+    word-break: break-word;
+    line-height: 1.45;
+    max-block-size: 100%;
   }
 
   /* Value plus cellSubtitle */
@@ -2140,23 +2141,23 @@
   }
 
   /* ================= Overlays ================= */
-  .st-overlay {
-    position: absolute;
-    inset: 0;
+  .st-overlay,
+  .st-overlay-cell {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 8px;
+  }
+
+  .st-overlay {
+    position: absolute;
+    inset: 0;
     padding: 24px;
     background-color: color-mix(in srgb, var(--st-bg) 88%, transparent);
     color: var(--st-text-secondary);
     text-align: center;
     z-index: 5;
-  }
-
-  .st-overlay[hidden] {
-    display: none;
   }
 
   /* ================= Popovers (Filter & Column Menu) ================= */
@@ -3620,6 +3621,7 @@
     border-color: var(--st-accent);
   }
 
+  .st-floating-input:focus-visible,
   .st-floating-select:focus-visible,
   .st-popover-input:focus-visible,
   .st-popover-select:focus-visible,
@@ -4537,9 +4539,7 @@
 
     /* The rows above and below the rendered ones are inline padding; the printout starts at the
        first rendered row */
-    .st-body-left,
-    .st-body-center-inner,
-    .st-body-right {
+    .st-body-center-inner {
       /* biome-ignore lint/complexity/noImportantStyles: beats the inline virtual-scroll padding */
       padding-block: 0 !important;
     }

@@ -18,11 +18,13 @@ function setup(options: Partial<GridOptions<Row>> = {}) {
 }
 
 describe('loading skeleton', () => {
-  it('shows placeholder rows in every zone while the first rows load', () => {
+  it('shows placeholder rows, pinned columns included, while the first rows load', () => {
     const { el, skeletons, overlay } = setup();
-    expect(skeletons().length).toBeGreaterThanOrEqual(10); // 5+ rows × 2 zones
-    expect(el.querySelector('.st-body-left .st-skeleton-row')).not.toBeNull();
-    expect(el.querySelector('.st-body-center .st-skeleton-row .st-skeleton-bar')).not.toBeNull();
+    expect(skeletons().length).toBeGreaterThanOrEqual(5);
+    expect(
+      el.querySelector('.st-skeleton-row > .st-row-pinned-left .st-skeleton-bar'),
+    ).not.toBeNull();
+    expect(el.querySelector('.st-skeleton-row > .st-row-center .st-skeleton-bar')).not.toBeNull();
     expect([...skeletons()].every((r) => r.getAttribute('aria-hidden') === 'true')).toBe(true);
     expect(el.querySelector('.st-body-center .st-sr-only')?.textContent).toBe('Loading…');
     expect(el.querySelector('.st-grid-surface')!.getAttribute('aria-busy')).toBe('true');

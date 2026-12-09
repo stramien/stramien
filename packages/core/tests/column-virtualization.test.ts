@@ -109,7 +109,7 @@ describe('column virtualization', () => {
       })),
     });
     scrollTo(2000);
-    expect(el.querySelector('.st-body-left .st-cell[data-st-col-id="c0"]')).toBeTruthy();
+    expect(el.querySelector('.st-row-pinned-left .st-cell[data-st-col-id="c0"]')).toBeTruthy();
     expect(renderedCols()).not.toContain('c1');
   });
 

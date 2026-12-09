@@ -69,13 +69,13 @@ const menuItems = (el: HTMLElement) =>
   );
 
 describe('getRowClass and rowClassRules', () => {
-  it('puts the classes on the row in every zone', () => {
+  it('puts the classes on the row, which holds its pinned cells too', () => {
     const { rowEls } = setup({
       getRowClass: ({ data }) => (data.overdue ? 'is-overdue' : undefined),
       rowClassRules: { 'is-open': ({ data }) => data.status === 'open' },
     });
     const first = rowEls(1);
-    expect(first).toHaveLength(2); // pinned left + center
+    expect(first).toHaveLength(1);
     for (const r of first) {
       expect(r.classList.contains('is-overdue')).toBe(true);
       expect(r.classList.contains('is-open')).toBe(true);
@@ -89,10 +89,10 @@ describe('getRowClass and rowClassRules', () => {
     const { api, rowEls } = setup({
       getRowClass: ({ data }) => (data.overdue ? ['is-overdue', 'late'] : []),
     });
-    const before = rowEls(2)[1]!;
+    const before = rowEls(2)[0]!;
     expect(before.classList.contains('is-overdue')).toBe(false);
     api.applyTransaction({ update: [{ id: 2, name: 'Bram', status: 'done', overdue: true }] });
-    const after = rowEls(2)[1]!;
+    const after = rowEls(2)[0]!;
     expect(after).toBe(before);
     expect(after.classList.contains('is-overdue')).toBe(true);
     expect(after.classList.contains('late')).toBe(true);
@@ -102,9 +102,9 @@ describe('getRowClass and rowClassRules', () => {
 
   it('applies a new getRowClass from updateOptions to the rendered rows', () => {
     const { api, rowEls } = setup();
-    const row = rowEls(1)[1]!;
+    const row = rowEls(1)[0]!;
     api.updateOptions({ getRowClass: () => 'fresh' });
-    expect(rowEls(1)[1]).toBe(row);
+    expect(rowEls(1)[0]).toBe(row);
     expect(row.classList.contains('fresh')).toBe(true);
     api.updateOptions({ getRowClass: undefined });
     expect(row.classList.contains('fresh')).toBe(false);

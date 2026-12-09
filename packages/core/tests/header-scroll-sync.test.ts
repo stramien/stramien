@@ -4,14 +4,17 @@ import { type ColumnDefItem, createGrid, type GridOptions } from '../src/index.j
 type Row = Record<string, string | number>;
 
 const VIEWPORT = 400;
+/** The pinned columns below (80px left, 120px right), each with its 1px edge line. */
+const PINNED = 81 + 121;
 
-// jsdom has no layout: give the body's center zone a width, as a browser would
+// jsdom has no layout: give the body's scroller a width, as a browser would. Its pinned
+// segments stick to its sides, so the center columns get VIEWPORT of it
 const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
     configurable: true,
     get(this: HTMLElement) {
-      return this.classList.contains('st-body-center') ? VIEWPORT : 0;
+      return this.classList.contains('st-body-center') ? VIEWPORT + PINNED : 0;
     },
   });
 });

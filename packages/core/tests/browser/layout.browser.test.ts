@@ -57,10 +57,13 @@ describe('pinned-right zone alignment', () => {
       header: zone('.st-header-root'),
       floating: zone('.st-floating-root'),
       pinnedBottom: zone('.st-pinned-bottom-root'),
-      body: q(el, '.st-body-right').getBoundingClientRect().left,
+      body: q(el, '.st-row-pinned-right').getBoundingClientRect().left,
       spacer: q(el, '.st-hscroll-spacer-right').getBoundingClientRect().left,
       headerCell: q(el, '.st-header-cell[data-st-col-id="total"]').getBoundingClientRect(),
-      bodyCell: q(el, '.st-body-right .st-cell[data-st-col-id="total"]').getBoundingClientRect(),
+      bodyCell: q(
+        el,
+        '.st-row-pinned-right .st-cell[data-st-col-id="total"]',
+      ).getBoundingClientRect(),
     };
   }
 
@@ -77,22 +80,21 @@ describe('pinned-right zone alignment', () => {
     expect(Math.abs(e.headerCell.right - e.bodyCell.right)).toBeLessThan(0.5);
   }
 
-  /** Rows of the pinned zones whose top differs from the centre row with the same index. */
+  /**
+   * Pinned segments out of place: not level with their row, or not at the scroller's side
+   * (sticky) wherever the rows are scrolled.
+   */
   function misalignedRows(el: HTMLElement): number {
-    const tops = (zone: string) =>
-      new Map(
-        [...el.querySelectorAll<HTMLElement>(`.st-body-viewport ${zone} .st-row`)].map((r) => [
-          r.dataset.stRowIndex,
-          r.getBoundingClientRect().top,
-        ]),
-      );
-    const centreTops = tops('.st-body-center');
+    const scroller = q(el, '.st-body-center').getBoundingClientRect();
     let bad = 0;
-    for (const zone of ['.st-body-left', '.st-body-right']) {
-      for (const [index, top] of tops(zone)) {
-        const c = centreTops.get(index);
-        if (c !== undefined && Math.abs(c - top) > 0.5) bad++;
-      }
+    for (const row of el.querySelectorAll<HTMLElement>('.st-body-center .st-row')) {
+      const r = row.getBoundingClientRect();
+      const left = q(row, '.st-row-pinned-left').getBoundingClientRect();
+      const right = q(row, '.st-row-pinned-right').getBoundingClientRect();
+      if (Math.abs(left.top - r.top) > 0.5 || Math.abs(right.top - r.top) > 0.5) bad++;
+      if (Math.abs(left.left - scroller.left) > 0.5) bad++;
+      if (Math.abs(right.right - (scroller.left + q(el, '.st-body-center').clientWidth)) > 0.5)
+        bad++;
     }
     return bad;
   }
@@ -109,7 +111,7 @@ describe('pinned-right zone alignment', () => {
       host,
     );
     await expect
-      .poll(() => el.querySelectorAll('.st-body-right .st-cell').length)
+      .poll(() => el.querySelectorAll('.st-row-pinned-right .st-cell').length)
       .toBeGreaterThan(0);
     const viewport = q(el, '.st-body-viewport');
     // Playwright's headless Chromium draws classic scrollbars here, so the body's vertical

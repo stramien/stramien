@@ -59,17 +59,14 @@ const shifts = () =>
     .map((c) => [c.rowId, c.keyframes[0]!.transform]);
 
 describe('animateRows', () => {
-  it('slides each row (in every zone) from its old place after a sort', () => {
+  it('slides each row (its pinned cells with it) from its old place after a sort', () => {
     const { api } = setup();
     calls = [];
     api.setSortModel([{ colId: 'score', sort: 'asc' }]);
-    // Bo 1→0, Cy 2→1, Ann 0→2; each row in two zones
+    // Bo 1→0, Cy 2→1, Ann 0→2; each row is one element, pinned segment included
     expect(shifts()).toEqual([
       ['2', 'translateY(40px)'],
-      ['2', 'translateY(40px)'],
       ['3', 'translateY(40px)'],
-      ['3', 'translateY(40px)'],
-      ['1', 'translateY(-80px)'],
       ['1', 'translateY(-80px)'],
     ]);
   });

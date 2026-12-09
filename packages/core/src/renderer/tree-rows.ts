@@ -8,8 +8,8 @@ import { CHEVRON_ICON, svgIcon } from './svg-icon.js';
 export interface TreeRowEntry<TData> {
   readonly rowId: string;
   readonly node: RowNode<TData>;
-  /** The row's elements, one per column zone; the first one carries role="row". */
-  readonly linkedRows: readonly HTMLElement[];
+  /** The row (role row). */
+  readonly rowEl: HTMLElement;
   readonly cellElsByColId: ReadonlyMap<string, HTMLElement>;
 }
 
@@ -56,24 +56,21 @@ export class TreeRowDecorator<TData> {
     // A pivot table's innermost groups are its data rows: they look like ordinary rows, and
     // only the subtotal rows above them stand out
     const pivotGroup = isTree && this.deps.isPivotMode() && Boolean(node.isGroupRow);
-    for (const rowEl of entry.linkedRows) {
-      rowEl.classList.toggle('st-row-tree-parent', isTree && Boolean(node.hasChildren));
-      rowEl.classList.toggle('st-row-tree-group', isTree && Boolean(node.isGroupRow));
-      rowEl.classList.toggle('st-row-pivot-subtotal', pivotGroup && Boolean(node.hasChildren));
-      rowEl.classList.toggle('st-row-pivot-leaf', pivotGroup && !node.hasChildren);
-      if (rowEl.getAttribute('role') === 'row') {
-        if (isTree) {
-          rowEl.setAttribute('aria-level', String((node.treeLevel ?? 0) + 1));
-          if (node.hasChildren) {
-            rowEl.setAttribute('aria-expanded', node.expanded ? 'true' : 'false');
-          } else {
-            rowEl.removeAttribute('aria-expanded');
-          }
-        } else {
-          rowEl.removeAttribute('aria-level');
-          rowEl.removeAttribute('aria-expanded');
-        }
+    const { rowEl } = entry;
+    rowEl.classList.toggle('st-row-tree-parent', isTree && Boolean(node.hasChildren));
+    rowEl.classList.toggle('st-row-tree-group', isTree && Boolean(node.isGroupRow));
+    rowEl.classList.toggle('st-row-pivot-subtotal', pivotGroup && Boolean(node.hasChildren));
+    rowEl.classList.toggle('st-row-pivot-leaf', pivotGroup && !node.hasChildren);
+    if (isTree) {
+      rowEl.setAttribute('aria-level', String((node.treeLevel ?? 0) + 1));
+      if (node.hasChildren) {
+        rowEl.setAttribute('aria-expanded', node.expanded ? 'true' : 'false');
+      } else {
+        rowEl.removeAttribute('aria-expanded');
       }
+    } else {
+      rowEl.removeAttribute('aria-level');
+      rowEl.removeAttribute('aria-expanded');
     }
   }
 

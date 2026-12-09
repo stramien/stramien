@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+- **The grid takes its width from its container, never from its columns.** `.st-grid` now sets `contain: inline-size`. A container that is as wide as its content, such as a `<dialog>`, an inline-block or an absolutely positioned box without a `width`, now needs a width of its own; without one the grid collapses to its border. Before, such a container grew to the columns' total width.
+- **Each body row is one element.** A row over pinned columns used to be up to three elements, one per zone (`.st-body-left`, `.st-body-center`, `.st-body-right`), linked with `aria-owns`. Now one `.st-row` holds all its cells: the pinned ones in sticky segments at its ends (`.st-row-pinned-left`, `.st-row-pinned-right`), the scrolling ones between them (`.st-row-center`). `.st-body-left` and `.st-body-right` are gone, and an open detail panel is a row with one cell, with `eDetailPanel` the region inside it. CSS or tests that select the old zones need the new classes.
+
+### Fixed
+- A grid in a flex row or a `1fr` grid track (`min-width: auto`) now gets narrower when the window does, and its `flex` columns shrink with it. Before, the columns' width held the container open, so the grid scrolled sideways after the window narrowed. A master-detail grid there also no longer starts 41px too wide (the toggle column plus a border).
+- Columns fit again when the room for them changes while the grid keeps its width, for example when the zones lay out after the first fit on a page load. A master-detail grid mounted during the first page load stayed 41px too wide until the window was resized.
+- The grid's ARIA structure passes axe's `aria-required-children` check again (broken in 0.21.0, critical). The body's sideways scroller, focusable since 0.21.0, is now the rowgroup instead of an element without a role between the grid and its rows. The message of an empty grid (no rows, no matches, loading, an error) is a row with one gridcell, so its Clear filters and Retry buttons sit in a cell. The "Loading…" text read out with skeleton rows is a row too.
+- Screen readers and axe now find every cell of a row with pinned columns inside that row. Before, the cells of the other zones were joined to it with `aria-owns`, which axe does not follow, so a grid with a pinned column, row selection, row numbers, master-detail or row grouping failed `aria-required-children`.
+- Rows with `autoHeight` columns no longer drift a pixel from their place every few rows when no column is pinned: the measured height is written on the row.
+- The row-number and master-detail toggle column headers have text for screen readers ("Row number", "Row details", translated), so they are no longer empty table headers.
+- `GridModule` without a row type fits grids of every row type, as the built-in modules do, so `const modules: GridModule[] = [findModule]` can be shared by typed grids. Before, it meant `GridModule<unknown>`, which no typed grid accepted.
+
+### Documentation
+- The column widths guide and the `fitColumns` docs say how to fit a narrow screen: `fitColumns` only grows columns, so give one column `flex` and a `minWidth` to let it shrink.
+
 ## [0.21.1] - 2026-12-09
 
 ### Changed

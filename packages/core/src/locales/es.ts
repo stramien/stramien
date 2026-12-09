@@ -143,6 +143,7 @@ export const es: CompleteLocaleText = {
   filterGreaterThanOrEqual: 'Mayor o igual que',
   filterInRange: 'Entre',
   rowNumberHeader: 'Número de fila',
+  detailColumnHeader: 'Detalles de la fila',
   findPlaceholder: 'Buscar…',
   findLabel: 'Buscar en la tabla',
   findPrevious: 'Coincidencia anterior',

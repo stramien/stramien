@@ -7,11 +7,8 @@ export type RowPositions = Map<string, { top: number; left: number }>;
 /** The parts of a rendered body row the animator reads. */
 interface AnimatedRow {
   rowId: string;
-  leftEl: HTMLElement | null;
-  centerEl: HTMLElement | null;
-  rightEl: HTMLElement | null;
-  /** The row's elements in every zone (left, center, right). */
-  linkedRows: HTMLElement[];
+  /** The row element. */
+  rowEl: HTMLElement;
 }
 
 /** What the row animator needs from the grid. */
@@ -57,8 +54,8 @@ export class RowAnimator {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
     const tops: RowPositions = new Map();
     for (const entry of this.deps.rowPool.values()) {
-      const el = entry.centerEl ?? entry.leftEl ?? entry.rightEl;
-      if (!el?.isConnected) continue;
+      const el = entry.rowEl;
+      if (!el.isConnected) continue;
       const r = el.getBoundingClientRect();
       tops.set(entry.rowId, { top: r.top, left: r.left });
     }
@@ -66,7 +63,7 @@ export class RowAnimator {
   }
 
   /**
-   * Slides rows that moved from their old to their new place (all zones of a row together),
+   * Slides rows that moved from their old to their new place (pinned cells with them),
    * and fades in rows that came into view, when some rows stayed (not a page change).
    */
   animateRowMoves(from: RowPositions): void {
@@ -77,11 +74,10 @@ export class RowAnimator {
     for (const rowId of this.deps.renderedRowIds()) {
       const entry = this.deps.rowPool.get(rowId);
       if (!entry) continue;
-      const el = entry.centerEl ?? entry.leftEl ?? entry.rightEl;
-      if (!el) continue;
+      const el = entry.rowEl;
       const before = from.get(entry.rowId);
       if (before === undefined) {
-        entering.push(entry.linkedRows);
+        entering.push([el]);
         continue;
       }
       const now = el.getBoundingClientRect();
@@ -89,7 +85,7 @@ export class RowAnimator {
       // Gallery cards also move sideways
       const dx = before.left - now.left;
       if ((Math.abs(delta) >= 1 || Math.abs(dx) >= 1) && Math.abs(delta) <= maxShift) {
-        moves.push([entry.linkedRows, delta, dx]);
+        moves.push([[el], delta, dx]);
       }
     }
     // Nothing stayed in view (a page change, a new data set): no animation

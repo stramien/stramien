@@ -77,26 +77,27 @@ describe('tab stops with a pinned-left zone and a sideways-scrolling centre', ()
     const { el, before, cleanup } = setup(options);
     try {
       await expect
-        .poll(() => el.querySelectorAll('.st-body-left .st-cell').length)
+        .poll(() => el.querySelectorAll('.st-row-pinned-left .st-cell').length)
         .toBeGreaterThan(0);
       const center = el.querySelector<HTMLElement>('.st-body-center');
       if (!center) throw new Error('no .st-body-center');
-      // The premise: the centre zone overflows and holds no tab stop
+      // The premise: the rows scroll sideways, and the tab stop is a pinned cell, not one of
+      // the scrolling cells
       expect(center.scrollWidth).toBeGreaterThan(center.clientWidth);
-      expect(center.querySelector('[tabindex="0"]')).toBeNull();
-      expect(el.querySelector('.st-body-left [tabindex="0"]')).not.toBeNull();
+      expect(center.querySelector('.st-row-center [tabindex="0"]')).toBeNull();
+      expect(el.querySelector('.st-row-pinned-left [tabindex="0"]')).not.toBeNull();
 
       expect(await tabStops(before)).toEqual(['header-cell', 'body-cell', '#after']);
 
       // And Shift+Tab from after the grid comes back to the body cell, not to the centre zone
       await userEvent.tab({ shift: true });
       expect(describeEl(document.activeElement)).toBe('body-cell');
-      expect(el.querySelector('.st-body-left')?.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement?.closest('.st-row-pinned-left')).not.toBeNull();
 
       // ArrowRight moves the active cell into the centre zone, instead of scrolling it
       await userEvent.keyboard('{ArrowRight}');
       expect(describeEl(document.activeElement)).toBe('body-cell');
-      expect(center.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement?.closest('.st-row-center')).not.toBeNull();
 
       // A click in the centre zone focuses the cell, not the scroller
       const cell = center.querySelector<HTMLElement>('.st-cell[data-st-col-index="3"]');
@@ -117,9 +118,9 @@ describe('tab stops with a pinned-left zone and a sideways-scrolling centre', ()
       rowData: rowData.slice(0, 3),
     });
     try {
-      await expect.poll(() => el.querySelectorAll('.st-body-center .st-cell').length).toBe(3);
+      await expect.poll(() => el.querySelectorAll('.st-row-center .st-cell').length).toBe(3);
       const center = el.querySelector<HTMLElement>('.st-body-center');
-      const cell = center?.querySelector<HTMLElement>('.st-cell');
+      const cell = center?.querySelector<HTMLElement>('.st-row-center .st-cell');
       if (!center || !cell) throw new Error('no centre cell');
       await userEvent.click(cell);
       const c = center.getBoundingClientRect();

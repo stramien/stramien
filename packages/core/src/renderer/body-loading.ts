@@ -26,9 +26,8 @@ export interface BodyLoadingDeps<TData>
   overlayEl: HTMLElement;
   /** The progress bar at the top of the grid (`.st-loading-bar`). */
   loadingBarEl: HTMLElement;
-  bodyLeftEl: HTMLElement;
+  /** Holds the body rows (inside the horizontal scroller). */
   bodyCenterInnerEl: HTMLElement;
-  bodyRightEl: HTMLElement;
   rowHeightPx: () => number;
   isCardMode: () => boolean;
   /** Cards per line of the gallery layout. */
@@ -53,11 +52,23 @@ export class BodyLoadingStates<TData> {
     private readonly deps: BodyLoadingDeps<TData>,
   ) {}
 
-  /** The error overlay, with a button that retries the server-side load. */
-  showError(errorMessage: string): void {
+  /**
+   * Shows the overlay with `nodes`. It is a row with one cell, so that inside the grid (role
+   * grid) its text and buttons sit where ARIA allows them.
+   */
+  private showOverlay(...nodes: Node[]): void {
     const { overlayEl } = this.deps;
     overlayEl.hidden = false;
-    overlayEl.replaceChildren();
+    overlayEl.setAttribute('role', 'row');
+    const cell = document.createElement('div');
+    cell.className = 'st-overlay-cell';
+    cell.setAttribute('role', 'gridcell');
+    cell.append(...nodes);
+    overlayEl.replaceChildren(cell);
+  }
+
+  /** The error overlay, with a button that retries the server-side load. */
+  showError(errorMessage: string): void {
     const msg = document.createElement('span');
     msg.textContent = errorMessage;
     const retryBtn = document.createElement('button');
@@ -65,7 +76,7 @@ export class BodyLoadingStates<TData> {
     retryBtn.className = 'st-btn st-btn-primary';
     retryBtn.textContent = this.ctx.t('retry');
     retryBtn.addEventListener('click', () => this.deps.onRetryServerSide());
-    overlayEl.append(msg, retryBtn);
+    this.showOverlay(msg, retryBtn);
   }
 
   /** The skeleton rows instead of an overlay (`loadingSkeleton`). */
@@ -76,12 +87,9 @@ export class BodyLoadingStates<TData> {
 
   /** The "Loading…" overlay. */
   showLoadingText(): void {
-    const { overlayEl } = this.deps;
-    overlayEl.hidden = false;
-    overlayEl.replaceChildren();
     const msg = document.createElement('span');
     msg.textContent = this.ctx.t('loading');
-    overlayEl.appendChild(msg);
+    this.showOverlay(msg);
   }
 
   /**
@@ -89,26 +97,23 @@ export class BodyLoadingStates<TData> {
    * offers to clear the filters.
    */
   showNoRows(totalRows: number): void {
-    const { overlayEl } = this.deps;
-    overlayEl.hidden = false;
-    overlayEl.replaceChildren();
     const msg = document.createElement('span');
     msg.textContent =
       totalRows > 0 ? this.deps.getNoMatchingRowsMessage() : this.deps.getNoRowsMessage();
-    overlayEl.appendChild(msg);
-
-    if (totalRows > 0) {
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.className = 'st-btn';
-      clearBtn.textContent = this.ctx.t('clearFilters');
-      clearBtn.addEventListener('click', () => this.deps.onClearAllFilters());
-      overlayEl.appendChild(clearBtn);
+    if (totalRows === 0) {
+      this.showOverlay(msg);
+      return;
     }
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'st-btn';
+    clearBtn.textContent = this.ctx.t('clearFilters');
+    clearBtn.addEventListener('click', () => this.deps.onClearAllFilters());
+    this.showOverlay(msg, clearBtn);
   }
 
   /**
-   * `loadingSkeleton`: grey placeholder rows in every zone, shaped like the columns, while the
+   * `loadingSkeleton`: grey placeholder rows, shaped like the columns (pinned ones too), while the
    * first rows load. Hidden from screen readers, which get the "Loading…" text instead.
    * `append` adds a few at the end of the rows instead (the next page of a cursor datasource).
    */
@@ -123,19 +128,29 @@ export class BodyLoadingStates<TData> {
       : cardMode
         ? deps.galleryCols() * 2
         : Math.min(14, Math.max(5, Math.ceil(viewportH / Math.max(1, rowHeightPx))));
-    const zoneEls: Array<[ResolvedColDef<TData, unknown>[], HTMLElement]> = [
-      [zones.left, deps.bodyLeftEl],
-      [zones.center, deps.bodyCenterInnerEl],
-      [zones.right, deps.bodyRightEl],
-    ];
+    // The same segments as a body row (see BodyView.createPooledRow)
+    const pinned = zones.left.length > 0 || zones.right.length > 0;
+    const parts: Array<[ResolvedColDef<TData, unknown>[], string | null]> = pinned
+      ? [
+          [zones.left, 'st-row-pinned-left'],
+          [zones.center, 'st-row-center'],
+          [zones.right, 'st-row-pinned-right'],
+        ]
+      : [[zones.center, null]];
     for (let r = 0; r < count; r++) {
-      for (const [cols, container] of zoneEls) {
+      const row = document.createElement('div');
+      row.className = 'st-row st-skeleton-row';
+      row.setAttribute('aria-hidden', 'true');
+      // Cards take their height from the card CSS
+      if (!cardMode) row.style.height = `${rowHeightPx}px`;
+      for (const [cols, segmentClass] of parts) {
         if (cols.length === 0) continue;
-        const row = document.createElement('div');
-        row.className = 'st-row st-skeleton-row';
-        row.setAttribute('aria-hidden', 'true');
-        // Cards take their height from the card CSS
-        if (!cardMode) row.style.height = `${rowHeightPx}px`;
+        let container: HTMLElement = row;
+        if (segmentClass) {
+          container = document.createElement('div');
+          container.className = segmentClass;
+          row.appendChild(container);
+        }
         cols.forEach((col, i) => {
           const cell = document.createElement('div');
           cell.className = 'st-cell';
@@ -147,16 +162,21 @@ export class BodyLoadingStates<TData> {
             bar.style.width = `${40 + ((r * 7 + i * 13) % 45)}%`;
             cell.appendChild(bar);
           }
-          row.appendChild(cell);
+          container.appendChild(cell);
         });
-        container.appendChild(row);
-        this.skeletonEls.push(row);
       }
+      deps.bodyCenterInnerEl.appendChild(row);
+      this.skeletonEls.push(row);
     }
     if (!append) {
-      const sr = document.createElement('span');
+      // A row with one cell, as in the overlay: the rowgroup may hold only rows
+      const sr = document.createElement('div');
       sr.className = 'st-sr-only';
-      sr.textContent = this.ctx.t('loading');
+      sr.setAttribute('role', 'row');
+      const cell = document.createElement('div');
+      cell.setAttribute('role', 'gridcell');
+      cell.textContent = this.ctx.t('loading');
+      sr.appendChild(cell);
       deps.bodyCenterInnerEl.appendChild(sr);
       this.skeletonEls.push(sr);
     }

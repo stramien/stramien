@@ -158,6 +158,7 @@ export const fr: CompleteLocaleText = {
   filterGreaterThanOrEqual: 'Supérieur ou égal à',
   filterInRange: 'Entre',
   rowNumberHeader: 'Numéro de ligne',
+  detailColumnHeader: 'Détails de la ligne',
   findPlaceholder: 'Rechercher…',
   findLabel: 'Rechercher dans la grille',
   findPrevious: 'Résultat précédent',

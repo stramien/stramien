@@ -1844,8 +1844,8 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * display, when the grid resizes, and when columns are shown, hidden or pinned. A column
    * the user resizes keeps that width (also in `getState`), and the others fit around it;
    * `resetState()` lets it fit again. Columns only grow: none gets narrower than its `width`
-   * (or its `minWidth` when it has no `width`), so when they do not fit the grid scrolls
-   * sideways. Row-drag grip columns keep their width.
+   * (or its `minWidth` without a `width`), so when they do not fit the grid scrolls sideways;
+   * `ColDef.flex` shrinks a column with the grid. Row-drag grip columns keep their width.
    */
   fitColumns?: boolean;
   /**

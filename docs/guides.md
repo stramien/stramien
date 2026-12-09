@@ -628,6 +628,10 @@ Columns are as wide as their `width` (default 160px), and the grid scrolls sidew
 
 Leave `flex` and `sizeColumnsToFit()` off for grids with many columns, where narrow, unreadable columns are worse than a horizontal scrollbar; `fitColumns` is safe there, as it never makes a column narrower than its `width`.
 
+To fit a grid whose `width`s add up to more than a narrow screen, use `flex` instead of `fitColumns`: give the column that can best give up space (a title or a description) `flex: 1` and a `minWidth`, and keep `width` on the others. That column grows and shrinks with the grid, while `fitColumns` only grows.
+
+The grid takes its width from its container, never from its columns (it sets `contain: inline-size`). In a row of flex items or a `1fr` grid track it therefore gets narrower with the window, and its `flex` columns with it. A container that is as wide as its content instead, such as a `<dialog>`, an inline-block or an absolutely positioned box without a `width`, needs a width of its own: `dialog { width: min(1000px, 90vw) }`.
+
 To resize a column without a pointer, focus its header cell and press Alt+→ to make it 10px wider or Alt+← to make it 10px narrower (50px with Shift). The width stays within the column's `minWidth` and `maxWidth`, screen readers hear the new width ("Name is now 170 pixels wide"), and `columnResized` fires as it does after a drag. Columns with `resizable: false` keep their width.
 
 ## 16. Row Styles from Data

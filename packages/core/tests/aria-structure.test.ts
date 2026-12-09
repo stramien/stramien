@@ -4,9 +4,10 @@ import { type ColDef, createGrid, type GridOptions } from '../src/index.js';
 type Row = Record<string, string | number>;
 
 const COLS = 30;
-const VIEWPORT = 400;
+/** The body scroller's width, the rows' pinned segments included. */
+const VIEWPORT = 600;
 
-// jsdom has no layout: give the body's center zone a width so the column window applies
+// jsdom has no layout: give the body's scroller a width so the column window applies
 const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
@@ -68,55 +69,44 @@ function setup(options: Partial<GridOptions<Row>> = {}, colOverrides: Partial<Co
   return { el, api, scrollTo, surface };
 }
 
-/** Every rendered center cell must be owned by its row, and every owned id must resolve. */
-function ariaOwnsReport(el: HTMLElement, rowId: string) {
-  const primary = el.querySelector<HTMLElement>(
-    `.st-body-left .st-row[data-st-row-id="${rowId}"]`,
-  )!;
-  const centerRow = el.querySelector<HTMLElement>(
-    `.st-body-center .st-row[data-st-row-id="${rowId}"]`,
-  )!;
-  const owned = (primary.getAttribute('aria-owns') ?? '').split(' ').filter(Boolean);
-  const cells = [...centerRow.querySelectorAll<HTMLElement>('.st-cell')];
+/** A body row's cells, in DOM order (which is what assistive technology reads). */
+function rowReport(el: HTMLElement, rowId: string) {
+  const rows = el.querySelectorAll<HTMLElement>(`.st-body-viewport [data-st-row-id="${rowId}"]`);
+  const row = rows[0]!;
   return {
-    primaryRole: primary.getAttribute('role'),
-    centerRole: centerRow.getAttribute('role'),
-    cellCount: cells.length,
-    unowned: cells.filter((c) => !c.id || !owned.includes(c.id)).map((c) => c.dataset.stColId),
-    dangling: owned.filter((id) => !document.getElementById(id)),
-    // Owned elements follow the row's own children: visual column order
-    ownedCols: owned.map((id) => document.getElementById(id)?.dataset.stColId),
-    renderedCols: cells.map((c) => c.dataset.stColId),
+    elements: rows.length,
+    role: row.getAttribute('role'),
+    ariaOwns: row.getAttribute('aria-owns'),
+    // Between the row and its cells only elements without a role (the pinned segments)
+    between: [...row.querySelectorAll('[role="gridcell"]')].filter(
+      (c) => c.parentElement !== row && c.parentElement?.hasAttribute('role'),
+    ).length,
+    cols: [...row.querySelectorAll<HTMLElement>('[role="gridcell"]')].map((c) => c.dataset.stColId),
   };
 }
 
-describe('aria-owns after a horizontal scroll (C21)', () => {
-  it('owns every rendered center cell and no removed ones, with checkboxes pinned left', () => {
+describe('a row holds its pinned and center cells after a horizontal scroll (C21)', () => {
+  it('in column order, with checkboxes pinned left', () => {
     const { el, api, scrollTo } = setup({ rowSelection: 'multiple' });
-    const before = ariaOwnsReport(el, 'r0');
-    expect(before.primaryRole).toBe('row');
-    expect(before.centerRole).toBe('none');
-    expect(before.unowned).toEqual([]);
-    expect(before.dangling).toEqual([]);
+    const before = rowReport(el, 'r0');
+    expect(before).toMatchObject({ elements: 1, role: 'row', ariaOwns: null, between: 0 });
+    // The checkbox cell (pinned left) first, then the center cells
+    const checkboxCol = before.cols[0];
+    expect(checkboxCol).not.toMatch(/^c\d+$/);
+    expect(before.cols[1]).toBe('c0');
 
     scrollTo(1500);
-    const after = ariaOwnsReport(el, 'r0');
-    expect(after.renderedCols).toContain('c15');
-    expect(after.renderedCols).not.toContain('c0');
-    expect(after.unowned).toEqual([]);
-    expect(after.dangling).toEqual([]);
-    expect(after.ownedCols).toEqual(after.renderedCols);
+    const after = rowReport(el, 'r0');
+    expect(after.cols[0]).toBe(checkboxCol);
+    expect(after.cols).toContain('c15');
+    expect(after.cols).not.toContain('c0');
 
-    // And back again: the cells that come back get ids too
     scrollTo(0);
-    const back = ariaOwnsReport(el, 'r0');
-    expect(back.renderedCols).toContain('c0');
-    expect(back.unowned).toEqual([]);
-    expect(back.dangling).toEqual([]);
+    expect(rowReport(el, 'r0').cols).toContain('c0');
     api.destroy();
   });
 
-  it('keeps the right zone cells owned after the center cells', () => {
+  it('puts the right-pinned cells after the center cells', () => {
     const { el, api, scrollTo } = setup({
       rowSelection: 'multiple',
       columnDefs: [
@@ -125,11 +115,10 @@ describe('aria-owns after a horizontal scroll (C21)', () => {
       ],
     });
     scrollTo(1500);
-    const primary = el.querySelector<HTMLElement>('.st-body-left .st-row[data-st-row-id="r0"]')!;
-    const owned = primary.getAttribute('aria-owns')!.split(' ');
-    const ownedCols = owned.map((id) => document.getElementById(id)?.dataset.stColId);
-    expect(ownedCols.at(-1)).toBe('id');
-    expect(ownedCols).not.toContain(undefined);
+    const { cols, elements } = rowReport(el, 'r0');
+    expect(elements).toBe(1);
+    expect(cols.at(-1)).toBe('id');
+    expect(cols).toContain('c15');
     api.destroy();
   });
 });
@@ -311,5 +300,42 @@ describe('aria-selected and aria-multiselectable (C153)', () => {
     });
     expect(surface.getAttribute('aria-multiselectable')).toBe('true');
     api.destroy();
+  });
+});
+
+describe('what the grid owns between itself and its rows', () => {
+  /**
+   * Elements with neither a role nor a tabindex are left out of the accessibility tree, and
+   * their children count as the grid's. One that is focusable is kept, without a role that a
+   * grid may contain, so it breaks the structure (axe: aria-required-children).
+   */
+  function focusableWithoutRole(surface: HTMLElement): string[] {
+    return [...surface.querySelectorAll<HTMLElement>('[tabindex]:not([role])')]
+      .filter((el) => el.querySelector('[role="row"], [role="gridcell"]'))
+      .map((el) => el.className);
+  }
+
+  it('has no focusable element without a role above the rows', () => {
+    const { surface } = setup();
+    expect(surface.querySelectorAll('[role="row"]').length).toBeGreaterThan(1);
+    expect(focusableWithoutRole(surface)).toEqual([]);
+    expect(surface.querySelector('.st-body-center')!.getAttribute('role')).toBe('rowgroup');
+  });
+
+  it('shows the message of an empty grid as a row with one cell', () => {
+    const { el, surface } = setup({ rowData: [] });
+    const overlay = el.querySelector<HTMLElement>('.st-overlay')!;
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.getAttribute('role')).toBe('row');
+    expect([...overlay.children].map((c) => c.getAttribute('role'))).toEqual(['gridcell']);
+    expect(focusableWithoutRole(surface)).toEqual([]);
+  });
+
+  it('puts the Clear filters button of a search without matches inside that cell', () => {
+    const { el } = setup({ quickFilterText: 'no such value' });
+    const button = el.querySelector<HTMLButtonElement>('.st-overlay button')!;
+    expect(button.textContent).toBe('Clear filters');
+    expect(button.parentElement!.getAttribute('role')).toBe('gridcell');
+    expect(button.closest('[role="row"]')).toBe(el.querySelector('.st-overlay'));
   });
 });

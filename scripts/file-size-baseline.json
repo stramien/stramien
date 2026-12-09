@@ -6,10 +6,10 @@
   "packages/core/src/api/types.ts": 2404,
   "packages/core/src/columns/column-controller.ts": 1354,
   "packages/core/src/columns/column-types.ts": 1466,
-  "packages/core/src/core/grid-module.ts": 1168,
+  "packages/core/src/core/grid-module.ts": 1164,
   "packages/core/src/core/st-grid.ts": 1200,
-  "packages/core/src/renderer/body-view.ts": 1097,
-  "packages/core/src/renderer/dom-renderer.ts": 1502,
-  "packages/core/src/renderer/header-view.ts": 868,
+  "packages/core/src/renderer/body-view.ts": 1049,
+  "packages/core/src/renderer/dom-renderer.ts": 1476,
+  "packages/core/src/renderer/header-view.ts": 866,
   "packages/core/src/styles/st-grid.css": 4668
 }
