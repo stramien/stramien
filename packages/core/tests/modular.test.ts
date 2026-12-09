@@ -13,8 +13,10 @@ import { ALL_MODULES } from '../src/internal.js';
 import {
   type ContextMenuBuiltInItem,
   type ContextMenuItemDef,
+  cellSelectionModule,
   createGridCore,
   excelExportModule,
+  fillHandleModule,
   type GridApi,
   type GridOptions,
   groupBarModule,
@@ -645,5 +647,177 @@ describe('groupBar module', () => {
     api.setRowGroupColumns(['name']);
     expect(api.getRowGroupColumns()).toEqual(['name']);
     expect(api.getDisplayedRows().some((node) => node.isGroupRow)).toBe(true);
+  });
+});
+
+// T06: cell selection and the fill handle are opt-in modules.
+const bodyCell = (el: HTMLElement, row: number, colId: string) =>
+  el.querySelector<HTMLElement>(
+    `.st-body-viewport .st-cell[data-st-row-index="${row}"][data-st-col-id="${colId}"]`,
+  )!;
+const pressKey = (target: Element, init: KeyboardEventInit) =>
+  target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+const statusStrip = (el: HTMLElement) => el.querySelector<HTMLElement>('.st-status-strip');
+/** Focuses a body cell and presses Ctrl+C: the text the grid puts on the clipboard. */
+function copyFrom(el: HTMLElement, row: number, colId: string): string | null {
+  let copied: string | null = null;
+  const writeText = vi.fn((text: string) => {
+    copied = text;
+    return Promise.resolve();
+  });
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const target = bodyCell(el, row, colId);
+  target.focus();
+  pressKey(target, { key: 'c', ctrlKey: true });
+  return copied;
+}
+
+describe('cellSelection module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  it('works alone: the api, the drawn block, the range keys and the summary strip', () => {
+    const { api, el } = mount({ cellSelection: true }, [cellSelectionModule]);
+    api.setCellRange({ startRowIndex: 0, endRowIndex: 1, startColId: 'name', endColId: 'score' });
+    expect(api.getCellRange()).toEqual({
+      startRowIndex: 0,
+      endRowIndex: 1,
+      colIds: ['name', 'score'],
+    });
+    expect(bodyCell(el, 1, 'score').classList.contains('st-cell-range')).toBe(true);
+    expect(api.getCellRangeSummary()).toMatchObject({ numberCount: 2, sum: 40 });
+    expect(el.querySelector('.st-grid-surface')!.getAttribute('aria-multiselectable')).toBe('true');
+    const strip = statusStrip(el)!;
+    expect(strip.hidden).toBe(false);
+    expect(strip.previousElementSibling?.classList.contains('st-main')).toBe(true);
+    expect(strip.nextElementSibling?.classList.contains('st-pagination')).toBe(true);
+
+    // Plain navigation collapses the block, Shift+navigation extends it, Escape clears it
+    const first = bodyCell(el, 0, 'name');
+    first.focus();
+    pressKey(first, { key: 'ArrowRight' });
+    expect(api.getCellRange()?.colIds).toEqual(['score']);
+    pressKey(document.activeElement!, { key: 'ArrowDown', shiftKey: true });
+    expect(api.getCellRange()).toEqual({ startRowIndex: 0, endRowIndex: 1, colIds: ['score'] });
+    pressKey(document.activeElement!, { key: 'Escape' });
+    expect(api.getCellRange()).toBeNull();
+  });
+
+  it('the full grid runs it, with the status strip at the same place in the shell', () => {
+    expect(ALL_MODULES).toContain(cellSelectionModule);
+    const el = host();
+    const full = createGrid<Row>(el, { columnDefs: [{ field: 'name' }], rowData: [] });
+    try {
+      const strip = statusStrip(el)!;
+      expect(strip.hidden).toBe(true);
+      expect(strip.previousElementSibling?.classList.contains('st-main')).toBe(true);
+      expect(strip.nextElementSibling?.classList.contains('st-pagination')).toBe(true);
+    } finally {
+      full.destroy();
+      el.remove();
+    }
+  });
+
+  it('without it, the api methods warn once and return the neutral value', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const range = { startRowIndex: 0, endRowIndex: 1, startColId: 'name', endColId: 'score' };
+    const { api } = mount();
+    expect(api.getCellRange()).toBeNull();
+    expect(api.getCellRange()).toBeNull();
+    expect(api.getCellRangeSummary()).toBeNull();
+    expect(api.setCellRange(range)).toBeUndefined();
+    expect(api.setCellRange(range)).toBeUndefined();
+    const messages = warningsOf(warn);
+    for (const method of ['getCellRange', 'getCellRangeSummary', 'setCellRange']) {
+      expect(messages.filter((m) => m.includes(`api.${method}()`))).toHaveLength(1);
+    }
+    expect(messages.find((m) => m.includes('api.setCellRange()'))).toContain('"cellSelection"');
+  });
+
+  it('without it, cellSelection warns once and is ignored; copy takes the cell or the rows', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { api, el } = mount({
+      cellSelection: true,
+      cellSelectionSummary: true,
+      rowSelection: 'multiple',
+    });
+    api.updateOptions({ cellSelection: { handle: { mode: 'fill' } } });
+    expect(warningsOf(warn).filter((m) => m.includes('needs the'))).toEqual([
+      '[stramien] Grid option "cellSelection" needs the "cellSelection" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+      '[stramien] Grid option "cellSelectionSummary" needs the "cellSelection" module, which this grid was created without: pass it to createGridCore in the modules list. The option is ignored.',
+    ]);
+    expect(statusStrip(el)).toBeNull();
+    expect(el.querySelector('.st-fill-handle')).toBeNull();
+
+    // Shift+navigation only moves focus
+    const first = bodyCell(el, 0, 'name');
+    first.focus();
+    pressKey(first, { key: 'ArrowDown', shiftKey: true });
+    expect(document.activeElement).toBe(bodyCell(el, 1, 'name'));
+    expect(el.querySelector('.st-cell-range')).toBeNull();
+
+    // Copy takes the focused cell, or the selected rows
+    expect(copyFrom(el, 1, 'score')).toBe('10');
+    api.selectAll();
+    expect(copyFrom(el, 0, 'name')).toBe('Grace\t30\nAda\t10\nLinus\t20');
+  });
+
+  it('without it, find still skips the cells a span covers', () => {
+    const { api } = mount({
+      columnDefs: [
+        { field: 'name', colSpan: ({ data }) => (data.id === 2 ? 2 : 1) },
+        { field: 'score' },
+      ],
+      findSearchValue: '10',
+    });
+    // Ada's score (10) is covered by her name's span
+    expect(api.findGetTotalMatches()).toBe(0);
+    api.updateOptions({ findSearchValue: '20' });
+    expect(api.findGetTotalMatches()).toBe(1);
+  });
+});
+
+describe('fillHandle module', () => {
+  beforeEach(() => resetOptionWarnings());
+
+  const fillOptions: Partial<GridOptions<Row>> = {
+    cellSelection: { handle: { mode: 'fill' } },
+    defaultColDef: { editable: true },
+  };
+  const scores = (api: GridApi<Row>) => api.getDisplayedRows().map((node) => node.data.score);
+
+  it('works on top of cellSelection: the handle sits on the corner and a drag fills', () => {
+    const { api, el } = mount(fillOptions, [cellSelectionModule, fillHandleModule]);
+    api.setCellRange({ startRowIndex: 0, endRowIndex: 0, startColId: 'score', endColId: 'score' });
+    const corner = bodyCell(el, 0, 'score');
+    expect(corner.classList.contains('st-fill-handle-cell')).toBe(true);
+    const handle = corner.querySelector<HTMLElement>('.st-fill-handle')!;
+    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    bodyCell(el, 2, 'score').dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+    bodyCell(el, 2, 'score').dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    expect(scores(api)).toEqual([30, 30, 30]);
+    api.undoCellEditing();
+    expect(scores(api)).toEqual([30, 10, 20]);
+  });
+
+  it('the full grid runs it', () => {
+    expect(ALL_MODULES).toContain(fillHandleModule);
+  });
+
+  it('is left out without cellSelection', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { el } = mount(fillOptions, [fillHandleModule]);
+    expect(error).toHaveBeenCalledWith(
+      '[stramien] module "fillHandle" requires module "cellSelection", which is not registered; "fillHandle" was left out.',
+    );
+    expect(el.querySelector('.st-fill-handle')).toBeNull();
+  });
+
+  it('without it, cellSelection.handle shows no handle and cell selection still works', () => {
+    const { api, el } = mount(fillOptions, [cellSelectionModule]);
+    api.setCellRange({ startRowIndex: 0, endRowIndex: 1, startColId: 'score', endColId: 'score' });
+    expect(api.getCellRange()?.colIds).toEqual(['score']);
+    expect(bodyCell(el, 1, 'score').classList.contains('st-cell-range')).toBe(true);
+    expect(el.querySelector('.st-fill-handle, .st-fill-handle-cell')).toBeNull();
   });
 });

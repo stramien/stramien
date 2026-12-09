@@ -28,12 +28,11 @@ import type {
   SelectionController,
 } from '../selection/selection-controller.js';
 import type { EventBus } from '../state/event-bus.js';
-import type { CellRangeController } from './cell-range-controller.js';
+import type { CellRangePort } from './cell-range-port.js';
 import type { ClipboardController } from './clipboard-controller.js';
 import type { FacetValue, FilterPanelColumn } from './column-facets.js';
 import type { EditController } from './edit-controller.js';
 import type { ExportController } from './export-controller.js';
-import type { FillController } from './fill-controller.js';
 import type { FindController } from './find-controller.js';
 import type { ModuleRegistry } from './grid-module.js';
 import type { HierarchyController } from './hierarchy-controller.js';
@@ -100,11 +99,11 @@ export interface GridCoreInternals<TData> {
   readonly hierarchy: HierarchyController<TData>;
   readonly transactions: TransactionQueue<TData>;
   readonly find: FindController<TData>;
-  readonly cellRange: CellRangeController<TData>;
+  /** The selected block of cells (the cell selection module gives it), or null without it. */
+  readonly cellRange: CellRangePort | null;
   readonly plugins: PluginHostController<TData>;
   readonly serverSide: ServerSideLoader<TData>;
   readonly eventBus: EventBus<GridEventMap<TData>>;
-  readonly fill: FillController<TData>;
   readonly clipboard: ClipboardController<TData>;
   readonly exporter: ExportController<TData>;
   /** The grid's modules: their core halves and the hooks those give. */

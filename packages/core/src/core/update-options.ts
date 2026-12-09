@@ -357,9 +357,9 @@ export function applyOptionsUpdate<TData>(
     'pivotMode' in partial && Boolean(partial.pivotMode) === Boolean(host.pivot.modeOption);
   const currentPivotMode = host.options.pivotMode;
   if ('pivotMode' in partial) host.pivot.modeOption = partial.pivotMode;
-  const prevSummaryStrip = host.cellRange.isSummaryEnabled();
+  const prevSummaryStrip = host.cellRange?.isSummaryEnabled() ?? false;
   const prevCellSelectionOn = Boolean(prev.cellSelection);
-  const prevCellRange = host.cellRange.getRange();
+  const prevCellRange = host.cellRange?.getRange() ?? null;
 
   const prevSnapshot =
     host.rowModel.getMode() === 'clientSide' &&
@@ -375,7 +375,7 @@ export function applyOptionsUpdate<TData>(
   // cellSelection switched off drops the selected block, so switching it back on does
   // not bring an old block back
   const cellSelectionOn = Boolean(host.options.cellSelection);
-  const cellRangeCleared = !cellSelectionOn && host.cellRange.drop();
+  const cellRangeCleared = !cellSelectionOn && (host.cellRange?.drop() ?? false);
   if ('getRowClass' in partial || 'rowClassRules' in partial) {
     host.renderer.refreshRowClasses();
   }
@@ -600,7 +600,7 @@ export function applyOptionsUpdate<TData>(
   // does not re-render everything
   const renderOnlyChanged =
     RENDER_OPTION_KEYS.some((key) => changed(key, shallowEqual)) ||
-    host.cellRange.isSummaryEnabled() !== prevSummaryStrip ||
+    (host.cellRange?.isSummaryEnabled() ?? false) !== prevSummaryStrip ||
     cellSelectionOn !== prevCellSelectionOn;
   const localeChanged = changed('localeText', shallowEqual);
   // The toolbar and pagination are built once; rebuild them with the new text. The

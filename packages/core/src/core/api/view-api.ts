@@ -65,7 +65,7 @@ export function viewApi<TData>(host: ViewApiHost<TData>): Pick<GridApi<TData>, V
     goToPage: (pageIndex: number) => {
       host.pendingPage = undefined;
       if (!host.rowModel.setCurrentPage(pageIndex)) return;
-      if (host.cellRange.hasRange()) host.cellRange.set(null, undefined, false);
+      if (host.cellRange?.hasRange()) host.cellRange.set(null, undefined, false);
       if (host.rowModel.getMode() === 'serverSide') {
         host.renderer.renderPagination();
         void host.serverSide.fetchServerSideRows();

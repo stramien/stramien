@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fillSeries } from '../src/editing/fill-series.js';
 import { createGrid, type GridApi, type GridOptions } from '../src/index.js';
-import { fillTarget } from '../src/renderer/dom-renderer.js';
+import { fillTarget } from '../src/renderer/fill-handle-view.js';
 
 type Row = {
   id: number;

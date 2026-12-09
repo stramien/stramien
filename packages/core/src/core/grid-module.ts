@@ -1,10 +1,16 @@
+import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
 import type { ContextMenuBuiltInItem, GridApi, GridOptions, RowNode } from '../api/types.js';
 import type { ContextMenuBuiltIn } from '../renderer/context-menu-view.js';
 import type { ExportControl, ExportStatusPort } from '../renderer/export-controls.js';
-import { type KeyHandler, orderKeyHandlers } from '../renderer/keyboard-controller.js';
+import {
+  type KeyHandler,
+  type NavSelection,
+  orderKeyHandlers,
+} from '../renderer/keyboard-controller.js';
 import type { PopoverHost } from '../renderer/popover-host.js';
 import type { RendererContext } from '../renderer/renderer-context.js';
 import type { ToolbarSlot } from '../renderer/toolbar-view.js';
+import type { CellRangePort } from './cell-range-port.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 
 /**
@@ -34,6 +40,10 @@ export type OptionKey = keyof GridOptions<unknown>;
  * gives the rows and columns every export writes, and saves a file. `pivot` is the core's
  * pivot state (whether pivot mode is in effect, and the flag that a recompute changed the
  * columns); `hierarchy` brings row grouping up to date after a change of pivot mode.
+ * `renderer` draws a change of the cell range and announces it; `clipboard` pastes and `edit`
+ * writes cell values (one undo step each). `cellRange` is the selected block of cells that a
+ * module gives (see CoreFeature.cellRange), null without one; it is set once every core half
+ * is set up, so read it when a hook runs.
  */
 export type CoreModuleHost<TData> = Pick<
   GridCoreInternals<TData>,
@@ -45,9 +55,15 @@ export type CoreModuleHost<TData> = Pick<
   | 'rowModel'
   | 'hierarchy'
   | 'pivot'
+  | 'clipboard'
+  | 'edit'
+  | 'cellRange'
   | 'recomputeAndRender'
+  | 'emit'
   | 'emitStateChanged'
->;
+> & {
+  readonly renderer: Pick<GridCoreInternals<TData>['renderer'], 'syncCellRange' | 'announce'>;
+};
 
 /**
  * A pipeline stage that generates columns from the rows, during the tree build: pivot mode's
@@ -72,8 +88,8 @@ export interface CorePipelineStages<TData> {
 /**
  * What a module's core half gives the grid core.
  *
- * Wired so far: api methods, the `resolveColumns` pipeline stage, default context menu items
- * and `destroy`. The other hook kinds (pipeline stages such as `afterRecompute`) are each added
+ * Wired so far: api methods, the `resolveColumns` pipeline stage, the selected block of cells,
+ * default context menu items and `destroy`. The other hook kinds (pipeline stages such as `afterRecompute`) are each added
  * here by the first step that moves a feature needing them, together with the code that runs
  * them, so no field exists that the core would silently ignore.
  */
@@ -86,6 +102,12 @@ export interface CoreFeature<TData> {
   api?: Partial<GridApi<TData>>;
   /** Stages of the client-side row pipeline. Of each kind the first module's stage runs. */
   pipeline?: CorePipelineStages<TData>;
+  /**
+   * The selected block of body cells (`cellSelection`), which the core's copy, paste, context
+   * menu, paging, recompute and `updateOptions` read and clear (see GridCore.cellRange). The
+   * first module's block is the grid's.
+   */
+  cellRange?: CellRangePort;
   /**
    * Built-in items this module adds to the context menu's default items, after the core's own
    * (read each time the menu opens). The renderer half renders them (see
@@ -100,7 +122,10 @@ export interface CoreFeature<TData> {
  * What a module's renderer half may use of the renderer: the grid's root element, its text,
  * its live region, its lifetime and the ownership checks that keep it out of nested grids,
  * the anchor name its popovers position by, the shared popover, whether rows show as cards,
- * and the toolbar's export status that an export control reports to.
+ * the toolbar's export status that an export control reports to, and the body: its element,
+ * its rendered rows, the cell under a pointer, the row click a gesture swallows and the
+ * grid's own keyboard navigation. The renderer half is set up before the body's views, so
+ * call the functions when a hook or listener runs, not during setup.
  */
 export type RendererModuleHost<TData> = Pick<
   RendererContext<TData>,
@@ -112,14 +137,39 @@ export type RendererModuleHost<TData> = Pick<
   popoverHost: Pick<PopoverHost, 'open' | 'close'>;
   /** Whether rows show as cards (read when a hook runs: the layout is set up later). */
   isCardMode(): boolean;
+  /** The body's scrolling element, which holds the body rows. */
+  bodyViewportEl: HTMLElement;
+  /** The rendered body rows, with their cells. */
+  rowPool: { values(): Iterable<{ cellElsByColId: Map<string, HTMLDivElement> }> };
+  /** The display position of this grid's body cell under `target`, or null. */
+  bodyCellPosition(target: EventTarget | null): GridFocusPosition | null;
+  /** The click that ends this gesture must not select or expand a row. */
+  suppressNextRowClick(): void;
+  /**
+   * The grid's own navigation of a key (arrows, Home/End, Page keys, Enter/F2, Escape),
+   * telling `selection` what it does on the way (see KeyboardController.navigate).
+   */
+  navigate(event: KeyboardEvent, selection: NavSelection): void;
 };
+
+/**
+ * A strip under the rows, above the pagination footer (the status strip of the cell selection
+ * summary): its element goes right before the footer's, in module order, and renders after
+ * the body when the whole grid renders.
+ */
+export interface FooterSlot {
+  /** The strip's element, created by the module. */
+  readonly el: HTMLElement;
+  render(): void;
+}
 
 /**
  * What a module's renderer half gives the renderer.
  *
- * Wired so far: key handlers, an export control, a toolbar slot, context menu built-ins and
- * `destroy`. The other hook kinds (cell and row decorators, after-render hooks, header and
- * footer slots) are each added here by the first step that moves a feature needing them.
+ * Wired so far: key handlers, an export control, toolbar and footer slots, the cell range
+ * sync, a cell decorator, whether cells are multiselectable, context menu built-ins and
+ * `destroy`. The other hook kinds (row decorators, header slots, other after-render hooks)
+ * are each added here by the first step that moves a feature needing them.
  */
 // biome-ignore lint/correctness/noUnusedVariables: hooks added later take the row type
 export interface RendererFeature<TData> {
@@ -138,6 +188,24 @@ export interface RendererFeature<TData> {
    * it renders with the toolbar (see ToolbarSlot).
    */
   toolbarSlot?: ToolbarSlot;
+  /** A strip under the rows (see FooterSlot). */
+  footerSlot?: FooterSlot;
+  /**
+   * Draws the selected block of cells on the rendered body cells (the block, the fill handle
+   * on its corner). Runs after the body renders, after the column window changes and whenever
+   * the block or `cellSelection` changes (DomRenderer.syncCellRange), in module order.
+   */
+  syncCellRange?(): void;
+  /**
+   * Runs after a body cell's content was built or rebuilt (after its find highlight), in
+   * module order: puts back what the module keeps in the cell (the fill handle).
+   */
+  decorateCell?(cell: HTMLElement): void;
+  /**
+   * Whether more than one cell can be selected at once now (a `cellSelection` block): the
+   * grid is then `aria-multiselectable`, as with `rowSelection` `'multiple'`.
+   */
+  isMultiselectable?(): boolean;
   /**
    * Context menu items this module renders, by built-in item name (such as `'exportExcel'`).
    * Without the module, the menu leaves such an item out.
@@ -193,6 +261,10 @@ export type RendererModulePort<TData> = Pick<
   | 'keyHandlers'
   | 'exportControls'
   | 'toolbarSlots'
+  | 'footerSlots'
+  | 'cellRangeSyncs'
+  | 'cellDecorators'
+  | 'isMultiselectable'
   | 'contextMenuBuiltIn'
   | 'destroyRenderer'
 >;
@@ -299,6 +371,14 @@ export class ModuleRegistry<TData> {
     return null;
   }
 
+  /** The first module's selected block of cells, or null without one (see GridCore.cellRange). */
+  cellRange(): CellRangePort | null {
+    for (const { feature } of this.coreFeatures) {
+      if (feature.cellRange) return feature.cellRange;
+    }
+    return null;
+  }
+
   /** The built-in items the modules add to the context menu's default items, in setup order. */
   defaultContextMenuItems(): ContextMenuBuiltInItem[] {
     const items: ContextMenuBuiltInItem[] = [];
@@ -324,6 +404,40 @@ export class ModuleRegistry<TData> {
       if (feature.toolbarSlot) slots.push(feature.toolbarSlot);
     }
     return slots;
+  }
+
+  /** The modules' footer slots, in setup order (see FooterSlot). */
+  footerSlots(): FooterSlot[] {
+    const slots: FooterSlot[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      if (feature.footerSlot) slots.push(feature.footerSlot);
+    }
+    return slots;
+  }
+
+  /** The modules' cell range syncs, in setup order (see RendererFeature.syncCellRange). */
+  cellRangeSyncs(): (() => void)[] {
+    const syncs: (() => void)[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      const sync = feature.syncCellRange;
+      if (sync) syncs.push(() => sync.call(feature));
+    }
+    return syncs;
+  }
+
+  /** The modules' cell decorators, in setup order (see RendererFeature.decorateCell). */
+  cellDecorators(): ((cell: HTMLElement) => void)[] {
+    const decorators: ((cell: HTMLElement) => void)[] = [];
+    for (const { feature } of this.rendererFeatures) {
+      const decorate = feature.decorateCell;
+      if (decorate) decorators.push((cell) => decorate.call(feature, cell));
+    }
+    return decorators;
+  }
+
+  /** Whether a module lets more than one cell be selected now (aria-multiselectable). */
+  isMultiselectable(): boolean {
+    return this.rendererFeatures.some(({ feature }) => feature.isMultiselectable?.() === true);
   }
 
   /** The module's rendering of a built-in context menu item, or undefined without one. */

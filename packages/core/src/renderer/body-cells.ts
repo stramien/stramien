@@ -17,7 +17,6 @@ import type { CellEditorController } from './cell-editor.js';
 import type { CheckboxCells } from './checkbox-cells.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { escapeAttr } from './dom-utils.js';
-import type { FillHandleView } from './fill-handle-view.js';
 import type { FindView } from './find-view.js';
 import type { MasterDetailView } from './master-detail-view.js';
 import type { CellFlashDirection } from './render-types.js';
@@ -102,8 +101,11 @@ export interface BodyCellsDeps<TData>
   rowPool: { clear(): void };
   /** `find`: the match highlights a rendered cell gets. */
   findView(): Pick<FindView<TData>, 'state' | 'applyFindToCell'> | null;
-  /** The fill handle, put back on the block's corner cell after its content is rebuilt. */
-  fillHandle(): Pick<FillHandleView<TData>, 'reattach'>;
+  /**
+   * The modules' cell decorators, run after a cell's content is built or rebuilt (the fill
+   * handle, put back on the block's corner cell). See RendererFeature.decorateCell.
+   */
+  cellDecorators: readonly ((cell: HTMLElement) => void)[];
   /** Starts editing on a click or double click of an editable cell. */
   editor(): Pick<CellEditorController<TData>, 'activateEditableCell'>;
   /** Editable boolean cells: the checkbox they show instead of their value. */
@@ -262,7 +264,7 @@ export class BodyCells<TData> {
     this.fillBodyCell(cell, node, col, handleKey, existingHandle);
     const findView = this.deps.findView();
     if (findView?.state) findView.applyFindToCell(cell, node.id, col.colId);
-    this.deps.fillHandle().reattach(cell);
+    for (const decorate of this.deps.cellDecorators) decorate(cell);
   }
 
   private fillBodyCell(

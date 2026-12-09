@@ -10,7 +10,7 @@ import { isUtilityColumn } from '../columns/utility-columns.js';
 import type { fillSeries } from '../editing/fill-series.js';
 import type { Translate } from '../i18n/locale-text.js';
 import { getRawCellValue } from '../pipeline/filter-engine.js';
-import type { CellRangeController } from './cell-range-controller.js';
+import type { CellRangePort } from './cell-range-port.js';
 import type { EditController, PendingCellChange } from './edit-controller.js';
 
 /** A block of cells as inclusive display indices. */
@@ -35,8 +35,10 @@ export interface FillHost<TData> {
   t: Translate;
   getDisplayedRows(): RowNode<TData>[];
   getDisplayedColumns(): ResolvedColDef<TData, unknown>[];
-  /** The selected block: the fill selects its result, and skips cells a span covers. */
-  range: CellRangeController<TData>;
+  /** The selected block: the fill selects its result. */
+  range: Pick<CellRangePort, 'set'>;
+  /** Which cells a column span covers: the fill skips them (see spanCoverage in col-span). */
+  spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean;
   /** The cell value pipeline: the filled values are checked and written as one undo step. */
   edits: EditController<TData>;
   /** Continues the selected values into the new cells. */
@@ -87,7 +89,7 @@ export class FillController<TData> {
     const fillable = (col: ResolvedColDef<TData, unknown> | undefined) =>
       Boolean(col && !col.suppressFillHandle && !isUtilityColumn(col));
     // Cells a span covers are not shown, so they are not filled either
-    const covered = this.host.range.spanCoverage();
+    const covered = this.host.spanCoverage();
 
     const vertical = target.top !== source.top || target.bottom !== source.bottom;
     const grows = vertical

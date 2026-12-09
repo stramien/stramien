@@ -1,7 +1,6 @@
 import { type GridFocusPosition, KeyboardNavigationController } from '../a11y/keyboard-nav.js';
 import type {
   CellEditorType,
-  CellRangeSummary,
   ColumnFilterModel,
   ColumnInsights,
   ComponentMountAdapter,
@@ -26,14 +25,13 @@ import type {
 } from '../api/types.js';
 
 export { dependsOnRowData } from './body-cells.js';
-export { fillTarget } from './fill-handle-view.js';
 export type { FindRenderState } from './find-view.js';
 export type { PinnedRenderRow } from './pinned-rows-view.js';
 export type { CellChangePatch, CellFlashDirection, RenderBodyMode } from './render-types.js';
 export { ALL_ROWS_CHANGED } from './render-types.js';
 
 import type { ColumnZones, HeaderGroupRowZones } from '../columns/column-controller.js';
-import type { RendererModulePort } from '../core/grid-module.js';
+import type { FooterSlot, RendererModulePort } from '../core/grid-module.js';
 import type { ResolvedCellEditor } from '../editing/cell-editors.js';
 import type { LocaleTextKey, LocaleTextParams, Translate } from '../i18n/locale-text.js';
 import type { HeaderCheckboxState } from '../selection/selection-controller.js';
@@ -42,14 +40,12 @@ import { BodyLoadingStates } from './body-loading.js';
 import { BodyView, type PooledRowEntry } from './body-view.js';
 import { CardLayout } from './card-layout.js';
 import { CellEditorController } from './cell-editor.js';
-import { CellRangeView } from './cell-range-view.js';
 import { CheckboxCells } from './checkbox-cells.js';
 import { ColumnDragController } from './column-drag.js';
 import { ColumnMenus } from './column-menus.js';
 import { ColumnWindowController } from './column-window.js';
 import { ContextMenuView, createContextMenuEl } from './context-menu-view.js';
 import { ExportControls, ExportStatus } from './export-controls.js';
-import { type CellBounds, FillHandleView } from './fill-handle-view.js';
 import type { FacetKind } from './filter-panel.js';
 import { FilterPanelHost } from './filter-panel-host.js';
 import { FilterPopover } from './filter-popover.js';
@@ -119,16 +115,11 @@ export interface RendererCallbacks<TData> {
   getTreeExpandAllState: () => { expandable: boolean; allExpanded: boolean };
   onExpandAllTreeNodes: () => void;
   onCollapseAllTreeNodes: () => void;
-  isCellSelectionEnabled: () => boolean;
   /**
    * Before rendering: lets the grid bring derived state up to date with changes that render
    * without a recompute (columns hidden, moved or pinned; rows loaded).
    */
   beforeRender: () => void;
-  /** The fill handle's directions (`cellSelection.handle`), or null without one. */
-  getFillHandleDirection: () => 'x' | 'y' | 'xy' | null;
-  /** The fill handle was dropped: fill (or clear) from `source` to `target`. */
-  onFillRange: (source: CellBounds, target: CellBounds, alt: boolean) => void;
   /** The find text (`findSearchValue` or the find box). */
   getFindSearchValue: () => string;
   /** The toolbar find box (`find`), or null. */
@@ -138,9 +129,10 @@ export interface RendererCallbacks<TData> {
   onFindPrevious: () => void;
   /** Whether a displayed column has `colSpan`. */
   hasColSpanColumns: () => boolean;
-  /** Whether clicking a row number selects the row's cells (`rowNumbers`). */
-  isRowNumberCellSelection: () => boolean;
-  /** The selected cell block as inclusive display indices, with its fixed corner. */
+  /**
+   * The selected cell block as inclusive display indices, with its fixed corner (null without
+   * the cell selection module).
+   */
   getCellRangeBounds: () => {
     top: number;
     bottom: number;
@@ -148,10 +140,8 @@ export interface RendererCallbacks<TData> {
     right: number;
     anchor: GridFocusPosition;
   } | null;
-  onSetCellRange: (anchor: GridFocusPosition, focus: GridFocusPosition) => void;
   /** Clears the cell block; returns whether there was one. */
   onClearCellRange: () => boolean;
-  onPasteCells: (text: string, focused: GridFocusPosition | null) => void;
   onSetTreeNodeExpanded: (rowId: string, expanded: boolean) => void;
   getSortModel: () => SortModelItem[];
   getFilterModel: () => FilterModel;
@@ -286,13 +276,6 @@ export interface RendererCallbacks<TData> {
   onRetryLoadMore: () => void;
   /** `loadingSkeleton`: placeholder rows instead of the "Loading…" text. */
   isLoadingSkeleton: () => boolean;
-  /** Totals of the selected block of cells, or null for no summary bar. */
-  getCellRangeSummary: () => CellRangeSummary | null;
-  /**
-   * `cellSelection` with `cellSelectionSummary` on: the status strip below the rows is
-   * reserved for the summary, even while no block is selected.
-   */
-  isCellRangeSummaryEnabled: () => boolean;
   /** Summary for the top of the column menu, or null to leave it out. */
   getColumnInsights: (colId: string) => ColumnInsights | null;
   /** Classes from `getRowClass` and `rowClassRules` for a body row. */
@@ -341,6 +324,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private toolbarView!: ToolbarView<TData>;
   /** The modules' bars under the toolbar (the group bar), placed right after `toolbarEl`. */
   private toolbarSlots: readonly ToolbarSlot[] = [];
+  /** The modules' strips under the rows (the status strip), placed right before the footer. */
+  private footerSlots: readonly FooterSlot[] = [];
+  /** The modules' cell range syncs: the block and the fill handle (see syncCellRange). */
+  private cellRangeSyncs: readonly (() => void)[] = [];
   /** The column chooser and the column menus; they open in the shared popover. */
   private columnMenus!: ColumnMenus<TData>;
   /** The filter of a column; it opens in the shared popover. */
@@ -351,10 +338,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
   private cellEditor!: CellEditorController<TData>;
   /** Editable boolean cells: the always-visible checkbox that toggles in place. */
   private checkboxCells!: CheckboxCells<TData>;
-  /** `cellSelection`: mouse selection of cell blocks, paste, the block and its summary. */
-  private cellRange!: CellRangeView<TData>;
-  /** The fill handle on the selected block (`cellSelection.handle`). */
-  private fillHandle!: FillHandleView<TData>;
   /** `ColDef.rowDrag`: the row grips, their pointer drag and Alt+Arrow moves. */
   private rowDrag!: RowDragController<TData>;
   /** `ColDef.movable`: dragging a header cell to move its column. */
@@ -433,12 +416,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
    */
   private contextMenuEl!: HTMLDivElement;
   private contextMenuView!: ContextMenuView<TData>;
-  /**
-   * Strip below the rows (above the pagination footer) that holds the selection summary, so
-   * it never covers a cell. Shown while `isCellRangeSummaryEnabled`, empty or not, so the
-   * body does not change height when a block is selected.
-   */
-  private statusStripEl!: HTMLDivElement;
   /** Tree rows: their classes and aria, the tree cell's toggle, and the header's expand-all. */
   private treeRows!: TreeRowDecorator<TData>;
   /** `cardLayout` / `layout`: cards, the gallery, the card sort bar and the layout toggle. */
@@ -492,10 +469,19 @@ export class DomRenderer<TData = Record<string, unknown>> {
       exportStatus: this.exportStatus,
       popoverHost: this.popoverHost,
       isCardMode: () => this.card.active,
+      bodyViewportEl: this.bodyViewportEl,
+      rowPool: { values: () => this.body.rowPool.values() },
+      bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
+      suppressNextRowClick: () => this.suppressNextRowClick(),
+      navigate: (event, selection) => this.keyboard.navigate(event, selection),
     });
     // Where buildShell placed the group bar before it was a module: right after the toolbar
     this.toolbarSlots = this.modules.toolbarSlots();
     this.toolbarEl.after(...this.toolbarSlots.map((slot) => slot.el));
+    // Where buildShell placed the status strip before it was a module: right before the footer
+    this.footerSlots = this.modules.footerSlots();
+    this.paginationEl.before(...this.footerSlots.map((slot) => slot.el));
+    this.cellRangeSyncs = this.modules.cellRangeSyncs();
     // First: the views built next take its row pool
     this.body = new BodyView<TData>(this.ctx, {
       getDisplayedRows: () => this.callbacks.getDisplayedRows(),
@@ -618,7 +604,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
       masterDetail: this.masterDetail,
       rowPool: this.body.rowPool,
       findView: () => this.findView,
-      fillHandle: () => this.fillHandle,
+      cellDecorators: this.modules.cellDecorators(),
       editor: () => this.cellEditor,
       checkboxCells: () => this.checkboxCells,
       card: () => this.card,
@@ -911,32 +897,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       mountedHandleMap: this.bodyCells.mountedHandleMap,
       checkbox: this.checkboxCells,
     });
-    this.fillHandle = new FillHandleView<TData>(this.ctx, {
-      getFillHandleDirection: () => this.callbacks.getFillHandleDirection(),
-      onFillRange: (source, target, alt) => this.callbacks.onFillRange(source, target, alt),
-      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
-      bodyViewportEl: this.bodyViewportEl,
-      rowPool: this.body.rowPool,
-      isCellSelectionOn: () => this.cellRange.isCellSelectionOn(),
-      bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
-      suppressNextRowClick: () => this.suppressNextRowClick(),
-    });
-    this.cellRange = new CellRangeView<TData>(this.ctx, {
-      isCellSelectionEnabled: () => this.callbacks.isCellSelectionEnabled(),
-      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
-      onSetCellRange: (anchor, focus) => this.callbacks.onSetCellRange(anchor, focus),
-      isRowNumberCellSelection: () => this.callbacks.isRowNumberCellSelection(),
-      getDisplayedColumnsFlat: () => this.callbacks.getDisplayedColumnsFlat(),
-      getCellRangeSummary: () => this.callbacks.getCellRangeSummary(),
-      onPasteCells: (text, focused) => this.callbacks.onPasteCells(text, focused),
-      bodyViewportEl: this.bodyViewportEl,
-      statusStripEl: this.statusStripEl,
-      rowPool: this.body.rowPool,
-      isCardMode: () => this.card.active,
-      bodyCellPosition: (target) => this.keyboard.bodyCellPosition(target),
-      suppressNextRowClick: () => this.suppressNextRowClick(),
-      syncFillHandle: (bounds) => this.fillHandle.sync(bounds),
-    });
     this.rowDrag = new RowDragController<TData>(this.ctx, {
       getRowDragBlockedReason: () => this.callbacks.getRowDragBlockedReason(),
       onRowDragEnd: (rowId, fromIndex, toIndex) =>
@@ -1032,9 +992,6 @@ export class DomRenderer<TData = Record<string, unknown>> {
       onCopy: (rowIndex, colIndex) => this.callbacks.onCopy(rowIndex, colIndex),
       onUndo: () => this.callbacks.onUndo(),
       onRedo: () => this.callbacks.onRedo(),
-      getCellRangeBounds: () => this.callbacks.getCellRangeBounds(),
-      onSetCellRange: (anchor, focus) => this.callbacks.onSetCellRange(anchor, focus),
-      onClearCellRange: () => this.callbacks.onClearCellRange(),
       isTreeDataEnabled: () => this.callbacks.isTreeDataEnabled(),
       getTreeColumnId: () => this.callbacks.getTreeColumnId(),
       onSetTreeNodeExpanded: (rowId, expanded) =>
@@ -1062,12 +1019,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
       revealRowLine: (rowIndex) => this.viewport.revealRowLine(rowIndex),
       isStretched: () => this.viewport.isStretched(),
       isCardMode: () => this.card.active,
-      isCellSelectionOn: () => this.cellRange.isCellSelectionOn(),
       startEditingCell: (rowId, colId) => this.cellEditor.startEditingCell(rowId, colId),
       getBodyViewportHeight: () => this.viewport.getBodyViewportHeight(),
       rowHeightPx: () => this.rowHeights.rowHeightPx,
     });
-    this.cellRange.attachListeners();
     this.attachRowClickSuppression();
   }
 
@@ -1283,11 +1238,8 @@ export class DomRenderer<TData = Record<string, unknown>> {
       });
     }
 
-    // Status strip (selection summary): outside the grid surface, whose children are rows
-    this.statusStripEl = document.createElement('div');
-    this.statusStripEl.className = 'st-status-strip';
-    this.statusStripEl.hidden = true;
-    this.rootEl.appendChild(this.statusStripEl);
+    // The modules' footer slots (the status strip of the selection summary) go here, outside
+    // the grid surface, whose children are rows (see the constructor)
 
     // Pagination Footer
     this.paginationEl = document.createElement('div');
@@ -1481,18 +1433,10 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.renderFloatingFilters();
     this.renderPinnedRows();
     this.renderBody(cellChanges, bodyMode);
-    this.syncStatusStrip();
+    for (const slot of this.footerSlots) slot.render();
     this.renderPagination();
     this.columnWindow.updateHorizontalScrollbar();
     this.columnWindow.syncHorizontalScroll();
-  }
-
-  /** Shows the status strip while it can hold a selection summary (see `statusStripEl`). */
-  private syncStatusStrip(): void {
-    const on = this.cellRange.isCellSelectionOn() && this.callbacks.isCellRangeSummaryEnabled();
-    if (this.statusStripEl.hidden === !on) return;
-    this.statusStripEl.hidden = !on;
-    if (on) this.cellRange.scheduleRangeSummary();
   }
 
   private syncGridRole(): void {
@@ -1503,8 +1447,7 @@ export class DomRenderer<TData = Record<string, unknown>> {
     // More than one row (rowSelection 'multiple') or cell (a cellSelection block) can be
     // selected at once
     const multi =
-      this.callbacks.getSelectionConfig()?.mode === 'multiple' ||
-      this.cellRange.isCellSelectionOn();
+      this.callbacks.getSelectionConfig()?.mode === 'multiple' || this.modules.isMultiselectable();
     if (multi) this.surfaceEl.setAttribute('aria-multiselectable', 'true');
     else this.surfaceEl.removeAttribute('aria-multiselectable');
     this.rootEl.classList.toggle('st-expand-on-row-click', this.callbacks.isExpandOnRowClick());
@@ -1711,9 +1654,12 @@ export class DomRenderer<TData = Record<string, unknown>> {
     }, 0);
   }
 
-  /** Draws the selected cell block on the rendered body cells. */
+  /**
+   * Draws the selected cell block on the rendered body cells, with the fill handle on its
+   * corner: the modules' cell range syncs (see RendererFeature.syncCellRange).
+   */
   syncCellRange(): void {
-    this.cellRange.syncCellRange();
+    for (const sync of this.cellRangeSyncs) sync();
   }
 
   /** Runs `fn` with every center column rendered (used to measure columns). */
@@ -1791,11 +1737,9 @@ export class DomRenderer<TData = Record<string, unknown>> {
     this.destroyed = true;
     this.modules.destroyRenderer();
     this.findView?.destroy();
-    this.fillHandle.endDrag();
     // Drop an open editor without committing: removing it would fire blur → commit
     this.cellEditor.suspend();
     this.viewport.cancelFrames();
-    this.cellRange.cancelRangeSummary();
     this.columnWindow.destroy();
     this.toolbarView.destroy();
     this.exportControls.destroy();

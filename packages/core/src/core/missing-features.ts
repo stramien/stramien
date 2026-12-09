@@ -35,6 +35,9 @@ export const MODULE_METHODS = {
   setPivotColumns: 'pivot',
   getPivotColumns: 'pivot',
   getPivotResultColumns: 'pivot',
+  getCellRange: 'cellSelection',
+  setCellRange: 'cellSelection',
+  getCellRangeSummary: 'cellSelection',
 } as const satisfies Partial<Record<ApiMethodName, string>>;
 
 /** The api methods listed in {@link MODULE_METHODS}. */
@@ -65,6 +68,8 @@ export const NEUTRAL_RESULTS: NeutralResults<ModuleMethodName> = {
   isPivotMode: () => false,
   getPivotColumns: () => [],
   getPivotResultColumns: () => [],
+  getCellRange: () => null,
+  getCellRangeSummary: () => null,
 };
 
 /**
@@ -78,6 +83,8 @@ export const MODULE_OPTIONS: Partial<Record<OptionKey, string>> = {
   pivotMaxColumns: 'pivot',
   pivotPanelShow: 'pivot',
   rowGroupPanelShow: 'groupBar',
+  cellSelection: 'cellSelection',
+  cellSelectionSummary: 'cellSelection',
 };
 
 /**

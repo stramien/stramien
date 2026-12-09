@@ -8,8 +8,6 @@ import type {
   ResolvedColDef,
   RowNode,
 } from '../api/types.js';
-import { spanOwnerIndex } from '../columns/col-span.js';
-import type { ColumnZones } from '../columns/column-controller.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
 import type { Translate } from '../i18n/locale-text.js';
 import {
@@ -20,15 +18,7 @@ import {
 } from '../pipeline/aggregate.js';
 import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
 import { getNumberFormat } from '../values/cell-value.js';
-
-/** The selected block as inclusive display indices, with its fixed corner. */
-export interface CellRangeBounds {
-  top: number;
-  bottom: number;
-  left: number;
-  right: number;
-  anchor: GridFocusPosition;
-}
+import type { CellRangeBounds, CellRangePort } from './cell-range-port.js';
 
 /** What the selected block shows on screen: the drawn block, and the screen reader notice. */
 export interface CellRangeViewPort {
@@ -45,16 +35,14 @@ export interface CellRangeHost<TData> {
   t: Translate;
   getDisplayedRows(): RowNode<TData>[];
   getDisplayedColumns(): ResolvedColDef<TData, unknown>[];
-  getColumnsByZone(): ColumnZones<TData>;
   emitCellSelectionChanged(payload: CellSelectionChangedEvent<TData>): void;
 }
 
 /**
  * The selected block of body cells (`cellSelection`): its bounds, its totals for the summary
- * bar and the API, setting and clearing it (with the `cellSelectionChanged` event), and which
- * cells a column span covers.
+ * bar and the API, and setting and clearing it (with the `cellSelectionChanged` event).
  */
-export class CellRangeController<TData> {
+export class CellRangeController<TData> implements CellRangePort {
   /** Selected block of body cells (`cellSelection`): fixed corner and moving corner. */
   private cellRange: { anchor: GridFocusPosition; focus: GridFocusPosition } | null = null;
 
@@ -203,19 +191,5 @@ export class CellRangeController<TData> {
       this.host.emitCellSelectionChanged(payload);
     }
     return had;
-  }
-
-  /**
-   * Whether a cell is covered by another cell's column span (`colSpan`), so it is not shown:
-   * a test by flat displayed column index. Paste, fill and find all leave covered cells
-   * alone. Build it once per pass; it is always false when no displayed column spans.
-   */
-  spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean {
-    const cols = this.host.getDisplayedColumns();
-    if (!cols.some((c) => c.colSpan !== undefined)) return () => false;
-    const byZone = this.host.getColumnsByZone();
-    const zones = [byZone.left, byZone.center, byZone.right];
-    return (node, flatIndex) =>
-      spanOwnerIndex(node, zones, flatIndex, this.host.getApi()) !== flatIndex;
   }
 }

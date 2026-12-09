@@ -1,5 +1,4 @@
 import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
-import type { RendererCallbacks } from './dom-renderer.js';
 import type { RendererContext } from './renderer-context.js';
 
 /** A block of cells as inclusive display indices. */
@@ -37,11 +36,13 @@ export function fillTarget(
 }
 
 /** What the fill handle needs from the grid. */
-export interface FillHandleDeps<TData>
-  extends Pick<
-    RendererCallbacks<TData>,
-    'getFillHandleDirection' | 'onFillRange' | 'getCellRangeBounds'
-  > {
+export interface FillHandleDeps {
+  /** The fill handle's directions (`cellSelection.handle`), or null without one. */
+  getFillHandleDirection(): 'x' | 'y' | 'xy' | null;
+  /** The fill handle was dropped: fill (or clear) from `source` to `target`. */
+  onFillRange(source: CellBounds, target: CellBounds, alt: boolean): void;
+  /** The selected cell block as inclusive display indices, or null. */
+  getCellRangeBounds(): CellBounds | null;
   bodyViewportEl: HTMLElement;
   /** The rendered body rows, with their cells. */
   rowPool: { values(): Iterable<{ cellElsByColId: Map<string, HTMLDivElement> }> };
@@ -73,7 +74,7 @@ export class FillHandleView<TData> {
       RendererContext<TData>,
       'rootEl' | 't' | 'signal' | 'ownQuery' | 'ownsCell'
     >,
-    private readonly deps: FillHandleDeps<TData>,
+    private readonly deps: FillHandleDeps,
   ) {}
 
   /** Puts the fill handle on the bottom-right cell of the selection, when it is rendered. */

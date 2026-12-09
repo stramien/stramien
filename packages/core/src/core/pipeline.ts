@@ -111,12 +111,12 @@ export function runPipeline<TData>(host: PipelineHost<TData>, run: PipelineRun<T
   let renderEverything = false;
   if (full) {
     // Sorting, filtering or new columns move the cells: drop the selected block
-    if (host.cellRange.hasRange()) host.cellRange.set(null, undefined, false);
+    if (host.cellRange?.hasRange()) host.cellRange.set(null, undefined, false);
   } else if (host.pivot.columnsChanged) {
     // New pivot keys (data or filter changed them), or a resized automatic group column:
     // the columns and header change
     host.pivot.columnsChanged = false;
-    if (host.cellRange.hasRange()) host.cellRange.set(null, undefined, false);
+    if (host.cellRange?.hasRange()) host.cellRange.set(null, undefined, false);
     renderEverything = true;
   }
   // Data: a patch of the rendered cells carries the changed group aggregates too

@@ -1,5 +1,7 @@
 import type { GridModule } from '../core/grid-module.js';
+import { cellSelectionModule } from './cell-selection.js';
 import { excelExportModule } from './excel-export.js';
+import { fillHandleModule } from './fill-handle.js';
 import { groupBarModule } from './group-bar.js';
 import { pivotModule } from './pivot.js';
 
@@ -8,4 +10,10 @@ import { pivotModule } from './pivot.js';
  * Only create-grid.ts and the `/internal` entry import this file; the grid core and the
  * renderer never import a feature.
  */
-export const ALL_MODULES: readonly GridModule[] = [excelExportModule, pivotModule, groupBarModule];
+export const ALL_MODULES: readonly GridModule[] = [
+  excelExportModule,
+  pivotModule,
+  groupBarModule,
+  cellSelectionModule,
+  fillHandleModule,
+];

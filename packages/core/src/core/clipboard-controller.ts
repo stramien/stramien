@@ -26,7 +26,7 @@ import type { Translate } from '../i18n/locale-text.js';
 import { getFormattedCellValue, getRawCellValue } from '../pipeline/filter-engine.js';
 import type { RowModel } from '../pipeline/row-model.js';
 import { isPlainNumberText } from '../values/cell-value.js';
-import type { CellRangeController } from './cell-range-controller.js';
+import type { CellRangePort } from './cell-range-port.js';
 import type { EditController, PendingCellChange } from './edit-controller.js';
 
 /** What copy and paste show on screen: the screen reader notice of what was copied or pasted. */
@@ -66,10 +66,13 @@ export interface ClipboardHost<TData> {
   getView(): ClipboardViewPort;
   t: Translate;
   /**
-   * The selected block of cells, or `null` without one: a copy then takes the selected rows
-   * or the focused cell, and a paste starts at the focused cell.
+   * The selected block of cells, or `null` without one (no cell selection module): a copy then
+   * takes the selected rows or the focused cell, and a paste starts at the focused cell. Read
+   * on every call: the module's core half is set up after this controller is built.
    */
-  range: CellRangeController<TData> | null;
+  range(): Pick<CellRangePort, 'getBounds' | 'set'> | null;
+  /** Which cells a column span covers: a paste skips them (see spanCoverage in col-span). */
+  spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean;
   /** The selected rows (in selection order). */
   selection: { selectedNodes(): RowNode<TData>[] };
   rows: Pick<
@@ -131,7 +134,7 @@ export class ClipboardController<TData> {
     { fromMenu = false, withHeaders = false } = {},
   ): void {
     const selectedNodes = this.getSelectedNodesInDisplayOrder();
-    const range = this.host.range?.getBounds();
+    const range = this.host.range()?.getBounds();
     const displayedCols = this.host.getDisplayedColumns();
     const clickedNode = this.host.rows.getDisplayedNodes()[rowIndex];
     const inRange =
@@ -270,7 +273,7 @@ export class ClipboardController<TData> {
       table = table.map((row) => row.map(stripFormulaGuard));
     }
     const bounds =
-      this.host.range?.getBounds() ??
+      this.host.range()?.getBounds() ??
       (focused
         ? {
             top: focused.rowIndex,
@@ -307,7 +310,7 @@ export class ClipboardController<TData> {
       }
       width = Math.min(width, widest);
     }
-    const covered = this.host.range?.spanCoverage() ?? (() => false);
+    const covered = this.host.spanCoverage();
     // The grid's own copy: numbers it wrote as `String(value)` (`1.234`) are read as written,
     // not in the locale (where `1.234` could be 1234). Text from elsewhere is read by locale.
     const own =
@@ -346,10 +349,9 @@ export class ClipboardController<TData> {
     const applied = this.host.edits.applyCellValueChanges(list, 'paste');
     skipped += list.length - applied.length;
     // Select what was pasted, so it can be checked or copied again
-    this.host.range?.set(
-      { rowIndex: bounds.top, colIndex: firstCol },
-      { rowIndex: lastRow, colIndex: lastCol },
-    );
+    this.host
+      .range()
+      ?.set({ rowIndex: bounds.top, colIndex: firstCol }, { rowIndex: lastRow, colIndex: lastCol });
     const message =
       skipped > 0
         ? this.host.t('pastedCellsSkipped', { count: applied.length, skipped })

@@ -63,3 +63,29 @@ export function spanOwnerIndex<TData>(
   }
   return flatIndex;
 }
+
+/** The displayed columns, flat and per zone, as {@link spanCoverage} reads them. */
+export interface SpanCoverageColumns<TData> {
+  getDisplayedColumnsFlat(): ResolvedColDef<TData, unknown>[];
+  getDisplayedColumnsByZone(): {
+    left: ResolvedColDef<TData, unknown>[];
+    center: ResolvedColDef<TData, unknown>[];
+    right: ResolvedColDef<TData, unknown>[];
+  };
+}
+
+/**
+ * Whether a cell is covered by another cell's column span (`colSpan`), so it is not shown:
+ * a test by flat displayed column index. Paste, fill and find all leave covered cells
+ * alone. Build it once per pass; it is always false when no displayed column spans.
+ */
+export function spanCoverage<TData>(
+  columns: SpanCoverageColumns<TData>,
+  getApi: () => GridApi<TData>,
+): (node: RowNode<TData>, flatIndex: number) => boolean {
+  const cols = columns.getDisplayedColumnsFlat();
+  if (!cols.some((c) => c.colSpan !== undefined)) return () => false;
+  const byZone = columns.getDisplayedColumnsByZone();
+  const zones = [byZone.left, byZone.center, byZone.right];
+  return (node, flatIndex) => spanOwnerIndex(node, zones, flatIndex, getApi()) !== flatIndex;
+}

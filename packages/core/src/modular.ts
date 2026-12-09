@@ -205,7 +205,9 @@ export {
   buildTsvString,
   downloadCsvFile,
 } from './export/csv-exporter.js';
+export { cellSelectionModule } from './features/cell-selection.js';
 export { excelExportModule } from './features/excel-export.js';
+export { fillHandleModule } from './features/fill-handle.js';
 export { groupBarModule } from './features/group-bar.js';
 export { pivotModule } from './features/pivot.js';
 export {

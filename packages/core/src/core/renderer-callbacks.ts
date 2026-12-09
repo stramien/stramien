@@ -59,7 +59,6 @@ export type RendererCallbacksHost<TData> = Pick<
   | 'eventBus'
   | 'expandedRowIds'
   | 'exporter'
-  | 'fill'
   | 'filterModel'
   | 'filterPanelColumns'
   | 'find'
@@ -133,13 +132,7 @@ export function buildRendererCallbacks<TData>(
     isSingleClickEdit: (col) => col.singleClickEdit ?? host.options.singleClickEdit ?? false,
     onToggleTreeNodeExpanded: (rowId) => host.api.toggleTreeNodeExpanded(rowId),
     getTreeExpandAllControl: () => host.hierarchy.resolveTreeExpandAllControl(),
-    isCellSelectionEnabled: () => Boolean(host.options.cellSelection),
     beforeRender: () => host.find.syncIfStale(),
-    getFillHandleDirection: () => {
-      const cfg = host.fill.handleConfig();
-      return cfg ? (cfg.direction ?? 'xy') : null;
-    },
-    onFillRange: (source, target, alt) => host.fill.apply(source, target, alt),
     getFindSearchValue: () => host.find.getQuery(),
     getFindBarConfig: () => {
       const cfg = host.options.find;
@@ -150,14 +143,8 @@ export function buildRendererCallbacks<TData>(
     onFindPrevious: () => host.find.step(-1),
     hasColSpanColumns: () =>
       host.columnController.getDisplayedColumnsFlat().some((c) => c.colSpan !== undefined),
-    isRowNumberCellSelection: () => {
-      const cfg = host.options.rowNumbers;
-      return Boolean(cfg) && !(typeof cfg === 'object' && cfg.suppressCellSelectionIntegration);
-    },
-    getCellRangeBounds: () => host.cellRange.getBounds(),
-    onSetCellRange: (anchor, focus) => host.cellRange.set(anchor, focus),
-    onClearCellRange: () => host.cellRange.set(null),
-    onPasteCells: (text, focused) => host.clipboard.handlePaste(text, focused),
+    getCellRangeBounds: () => host.cellRange?.getBounds() ?? null,
+    onClearCellRange: () => host.cellRange?.set(null) ?? false,
     getTreeExpandAllState: () => host.hierarchy.getTreeExpandAllState(),
     onExpandAllTreeNodes: () => host.api.expandAllTreeNodes(),
     onCollapseAllTreeNodes: () => host.api.collapseAllTreeNodes(),
@@ -284,9 +271,6 @@ export function buildRendererCallbacks<TData>(
     },
     onSetSortModel: (model) => host.withSource('ui', () => host.api.setSortModel(model)),
     onRowDragEnd: (rowId, fromIndex, toIndex) => host.handleRowDragEnd(rowId, fromIndex, toIndex),
-    getCellRangeSummary: () =>
-      host.options.cellSelectionSummary === false ? null : host.cellRange.computeSummary(),
-    isCellRangeSummaryEnabled: () => host.cellRange.isSummaryEnabled(),
     getColumnInsights: (colId) =>
       host.options.columnMenuInsights === false ? null : host.computeColumnInsights(colId),
     isTruncatedTextTooltipEnabled: () => host.options.truncatedTextTooltip !== false,

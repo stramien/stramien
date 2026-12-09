@@ -1,23 +1,28 @@
 import type { GridFocusPosition } from '../a11y/keyboard-nav.js';
+import type { CellRangeSummary, ResolvedColDef } from '../api/types.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
-import type { RendererCallbacks } from './dom-renderer.js';
-import type { CellBounds } from './fill-handle-view.js';
+import type { CellRangeBounds } from '../core/cell-range-port.js';
 import type { RendererContext } from './renderer-context.js';
 
 /** What the cell range view needs from the grid. */
-export interface CellRangeViewDeps<TData>
-  extends Pick<
-    RendererCallbacks<TData>,
-    | 'isCellSelectionEnabled'
-    | 'getCellRangeBounds'
-    | 'onSetCellRange'
-    | 'isRowNumberCellSelection'
-    | 'getDisplayedColumnsFlat'
-    | 'getCellRangeSummary'
-    | 'onPasteCells'
-  > {
+export interface CellRangeViewDeps<TData> {
+  /** Whether `cellSelection` is set. */
+  isCellSelectionEnabled(): boolean;
+  /** The selected cell block as inclusive display indices, with its fixed corner. */
+  getCellRangeBounds(): CellRangeBounds | null;
+  onSetCellRange(anchor: GridFocusPosition, focus: GridFocusPosition): void;
+  /** Whether clicking a row number selects the row's cells (`rowNumbers`). */
+  isRowNumberCellSelection(): boolean;
+  getDisplayedColumnsFlat(): ResolvedColDef<TData, unknown>[];
+  /** Totals of the selected block of cells, or null for no summary bar. */
+  getCellRangeSummary(): CellRangeSummary | null;
+  /** Pastes clipboard text into the block, or from the focused cell. */
+  onPasteCells(text: string, focused: GridFocusPosition | null): void;
   bodyViewportEl: HTMLElement;
-  /** Strip below the rows that holds the selection summary (see DomRenderer.statusStripEl). */
+  /**
+   * Strip below the rows (above the pagination footer) that holds the selection summary, so
+   * it never covers a cell (the cell selection module's footer slot).
+   */
   statusStripEl: HTMLElement;
   /** The rendered body rows, with their cells. */
   rowPool: { values(): Iterable<{ cellElsByColId: Map<string, HTMLDivElement> }> };
@@ -27,8 +32,6 @@ export interface CellRangeViewDeps<TData>
   bodyCellPosition(target: EventTarget | null): GridFocusPosition | null;
   /** The click that ends this gesture must not select or expand a row. */
   suppressNextRowClick(): void;
-  /** Puts the fill handle on the selection (see FillHandleView.sync). */
-  syncFillHandle(bounds: CellBounds | null): void;
 }
 
 /**
@@ -158,7 +161,6 @@ export class CellRangeView<TData> {
   /** Draws the selected cell block on the rendered body cells. */
   syncCellRange(): void {
     const b = this.deps.getCellRangeBounds();
-    this.deps.syncFillHandle(b);
     const multi = b && (b.bottom > b.top || b.right > b.left) ? b : null;
     this.scheduleRangeSummary();
     const rootEl = this.ctx.rootEl;

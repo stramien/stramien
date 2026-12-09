@@ -12,10 +12,10 @@ import type {
   RowNode,
   SortModelItem,
 } from '../api/types.js';
+import { spanCoverage } from '../columns/col-span.js';
 import { AUTO_GROUP_COL_ID, ColumnController } from '../columns/column-controller.js';
 import { inferColumnDefs, inferredColumnsSignature } from '../columns/infer-columns.js';
 import { isUtilityColumn } from '../columns/utility-columns.js';
-import { fillSeries } from '../editing/fill-series.js';
 import { UndoRedoStack } from '../editing/undo-redo-stack.js';
 import { downloadBlob } from '../export/csv-exporter.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
@@ -51,7 +51,7 @@ import { sortFilterApi } from './api/sort-filter-api.js';
 import { stateApi } from './api/state-api.js';
 import { viewApi } from './api/view-api.js';
 import { markRowChanged } from './cell-diff.js';
-import { CellRangeController, type CellRangeHost } from './cell-range-controller.js';
+import type { CellRangePort } from './cell-range-port.js';
 import {
   browserClipboard,
   ClipboardController,
@@ -68,7 +68,6 @@ import {
 import { copyPlain, normalizeFilters } from './copy-plain.js';
 import { EditController, type EditHost } from './edit-controller.js';
 import { ExportController, type ExportHost } from './export-controller.js';
-import { FillController, type FillHost } from './fill-controller.js';
 import { FindController, type FindHost } from './find-controller.js';
 import type { GridCoreInternals } from './grid-core-internals.js';
 import { type GridModule, ModuleRegistry } from './grid-module.js';
@@ -158,11 +157,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
   readonly undoRedoStack: UndoRedoStack;
   /** @internal The cell value pipeline and the undo/redo steps (constructed with the stack). */
   readonly edit: EditController<TData>;
-  /**
-   * The fill handle's fill (constructed with the cell value pipeline it writes through).
-   * @internal
-   */
-  readonly fill: FillController<TData>;
   /**
    * Copy and paste (constructed with the cell value pipeline a paste writes through).
    * @internal
@@ -271,7 +265,6 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     this.pivot.modeOption = options.pivotMode;
     this.undoRedoStack = new UndoRedoStack(options.undoRedoCellEditingLimit ?? 50);
     this.edit = new EditController<TData>(this.createEditHost());
-    this.fill = new FillController<TData>(this.createFillHost());
     this.clipboard = new ClipboardController<TData>(this.createClipboardHost());
     // Restored state often comes from JSON.parse: drop what is invalid instead of throwing
     const initialState = normalizeStateWithWarning(options.initialState, this.stateWarnings);
@@ -292,6 +285,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
 
     // Before the api is built: the modules' core halves read it only when their hooks run
     this.modules.setupCore(this);
+    this.cellRange = this.modules.cellRange();
     this.api = this.createApi();
 
     this.selectionController.setConfig(normalizeSelectionConfig(options.rowSelection));
@@ -555,7 +549,7 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
           ? this.hierarchy.resolveTreeColumnId()
           : null,
       groupRowLabel: (node) => this.hierarchy.groupRowLabel(node),
-      spanCoverage: () => this.cellRange.spanCoverage(),
+      spanCoverage: () => this.spanCoverage(),
       expandAncestors: (rowIds) => {
         for (const id of rowIds) this.api.setTreeNodeExpanded(id, true);
       },
@@ -563,36 +557,18 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
     };
   }
 
-  // ---------------------------------------------------------------- Cell range and fill
+  // ---------------------------------------------------------------- Cell range
 
-  /** @internal */
-  readonly cellRange = new CellRangeController<TData>(this.createCellRangeHost());
+  /**
+   * @internal The selected block of cells (`cellSelection`): the cell selection module
+   * (features/cell-selection.ts) gives it, with the fill handle's module on top; null without
+   * it. Set once the modules' core halves are set up.
+   */
+  readonly cellRange: CellRangePort | null;
 
-  private createCellRangeHost(): CellRangeHost<TData> {
-    return {
-      options: () => this.options,
-      getApi: () => this.api,
-      getView: () => this.renderer,
-      t: this.t,
-      getDisplayedRows: () => this.rowModel.getDisplayedNodes(),
-      getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
-      getColumnsByZone: () => this.columnController.getDisplayedColumnsByZone(),
-      emitCellSelectionChanged: (payload) => this.emit('cellSelectionChanged', payload),
-    };
-  }
-
-  private createFillHost(): FillHost<TData> {
-    return {
-      options: () => this.options,
-      getApi: () => this.api,
-      getView: () => this.renderer,
-      t: this.t,
-      getDisplayedRows: () => this.rowModel.getDisplayedNodes(),
-      getDisplayedColumns: () => this.columnController.getDisplayedColumnsFlat(),
-      range: this.cellRange,
-      edits: this.edit,
-      fillSeries,
-    };
+  /** Which cells a column span covers, for find and paste (see spanCoverage in col-span). */
+  private spanCoverage(): (node: RowNode<TData>, flatIndex: number) => boolean {
+    return spanCoverage(this.columnController, () => this.api);
   }
 
   // ---------------------------------------------------------------- Copy and paste
@@ -603,7 +579,8 @@ export class GridCore<TData = Record<string, unknown>> implements GridCoreIntern
       getApi: () => this.api,
       getView: () => this.renderer,
       t: this.t,
-      range: this.cellRange,
+      range: () => this.cellRange,
+      spanCoverage: () => this.spanCoverage(),
       selection: {
         selectedNodes: () => this.selectionController.getSelectedNodes(this.rowModel.getAllNodes()),
       },

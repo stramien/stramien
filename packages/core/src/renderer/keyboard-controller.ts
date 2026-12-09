@@ -1,4 +1,8 @@
-import type { GridFocusPosition, KeyboardNavigationController } from '../a11y/keyboard-nav.js';
+import type {
+  GridFocusPosition,
+  KeyboardNavCallbacks,
+  KeyboardNavigationController,
+} from '../a11y/keyboard-nav.js';
 import type { RowNode } from '../api/types.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import type { RendererContext } from './renderer-context.js';
@@ -12,6 +16,17 @@ export interface KeyHandler {
   readonly id: string;
   handle(event: KeyboardEvent): boolean;
 }
+
+/**
+ * What a cell selection does while the grid's own navigation moves focus: Shift+navigation
+ * extends the block, plain navigation collapses it onto the focused cell, Escape clears it
+ * (see KeyboardNavCallbacks). The cell selection module gives them, through a key handler that
+ * runs the navigation itself (see KeyboardController.navigate).
+ */
+export type NavSelection = Pick<
+  KeyboardNavCallbacks,
+  'onExtendSelection' | 'onMoveSelection' | 'onClearSelection'
+>;
 
 /** The feature keys that run before the grid's own navigation, each in the view that owns it. */
 export interface KeyHandlerSources<TData> {
@@ -185,9 +200,6 @@ export interface KeyboardControllerDeps<TData>
     | 'onCopy'
     | 'onUndo'
     | 'onRedo'
-    | 'getCellRangeBounds'
-    | 'onSetCellRange'
-    | 'onClearCellRange'
     | 'isTreeDataEnabled'
     | 'getTreeColumnId'
     | 'onSetTreeNodeExpanded'
@@ -214,7 +226,6 @@ export interface KeyboardControllerDeps<TData>
   /** Whether the body is stretched (one scroll px holds several px of rows). */
   isStretched(): boolean;
   isCardMode(): boolean;
-  isCellSelectionOn(): boolean;
   startEditingCell(rowId: string, colId: string): void;
   getBodyViewportHeight(): number;
   rowHeightPx(): number;
@@ -284,6 +295,15 @@ export class KeyboardController<TData> {
     for (const handler of this.deps.handlers) {
       if (handler.handle(event)) return;
     }
+    this.navigate(event);
+  }
+
+  /**
+   * The grid's own navigation of a key: arrows, Home/End, Page keys, Enter/F2, Space, Escape,
+   * copy and undo. `selection` is what a cell selection does on the way; a key handler that
+   * gives it runs the navigation itself and takes the key (see NavSelection).
+   */
+  navigate(event: KeyboardEvent, selection?: NavSelection): void {
     const deps = this.deps;
     const pagination = deps.getPaginationState();
     deps.nav.handleKeyDown(event, {
@@ -327,22 +347,7 @@ export class KeyboardController<TData> {
         }
       },
       onCopy: (rowIndex, colIndex) => deps.onCopy(rowIndex, colIndex),
-      onExtendSelection: (from, to) => {
-        if (!deps.isCellSelectionOn()) return false;
-        const anchor = deps.getCellRangeBounds()?.anchor ?? from;
-        deps.onSetCellRange(anchor, to);
-        return true;
-      },
-      onMoveSelection: (to) => {
-        if (!deps.isCellSelectionOn()) return;
-        if (to.rowIndex >= 0) deps.onSetCellRange(to, to);
-        else deps.onClearCellRange();
-      },
-      onClearSelection: () => {
-        const b = deps.getCellRangeBounds();
-        if (!b || (b.top === b.bottom && b.left === b.right)) return false;
-        return deps.onClearCellRange();
-      },
+      ...selection,
       onUndo: () => deps.onUndo(),
       onRedo: () => deps.onRedo(),
       onTreeArrowRight: (rowIndex, colIndex) => {

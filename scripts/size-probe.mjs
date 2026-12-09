@@ -38,6 +38,10 @@
 // gzip, 109,219 B brotli (+0.61% gzip over T04, from the module indirection and the absent-module
 // handling); createGridCore with no modules 439,190 B min, 121,865 B gzip, 101,999 B brotli, with
 // xl/worksheets, __st_pivot_count__ and st-group-bar-zone absent.
+// At T06 (cell selection and the fill handle are opt-in modules): createGrid 467,538 B min,
+// 131,566 B gzip, 109,806 B brotli (+0.51% gzip over T05, from the module indirection and the
+// new hook kinds); createGridCore with no modules 422,154 B min, 117,174 B gzip, 98,409 B brotli,
+// with st-fill-handle-cell absent too.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -74,6 +78,7 @@ export const OPT_IN_MARKERS = {
   'xl/worksheets': 'excelExportModule',
   __st_pivot_count__: 'pivotModule',
   'st-group-bar-zone': 'groupBarModule',
+  'st-fill-handle-cell': 'fillHandleModule',
 };
 
 /**
