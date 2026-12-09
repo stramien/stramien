@@ -462,3 +462,18 @@ export class StramienGridComponent<TData = Record<string, unknown>> {
     };
   }
 }
+
+/**
+ * Grid options the component has neither an input nor an output for (an output `cellClicked`
+ * wires `onCellClicked`). `_AssertNever` keeps it empty: a GridOptions key added to core fails
+ * the build until the component has it. componentMountAdapter is the component's own (it mounts
+ * Angular templates).
+ */
+type UnwiredGridOption = Exclude<
+  keyof GridOptions,
+  | keyof StramienGridComponent
+  | `on${Capitalize<keyof StramienGridComponent & string>}`
+  | 'componentMountAdapter'
+>;
+type _AssertNever<T extends never> = T;
+type _EveryGridOptionWired = _AssertNever<UnwiredGridOption>;
