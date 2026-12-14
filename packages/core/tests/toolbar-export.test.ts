@@ -91,8 +91,8 @@ describe('export labels and confirmation', () => {
     const { el } = setup({ contextMenu: true, excelExport: true });
     rightClick(el.querySelector<HTMLElement>('.st-cell[data-st-col-id="a"]')!);
     const labels = menuItems(el);
-    expect(labels).toContain('Export all rows as CSV');
-    expect(labels).toContain('Export all rows to Excel');
+    expect(labels).toContain('Export All Rows as CSV');
+    expect(labels).toContain('Export All Rows to Excel');
   });
 
   it('labels the context menu export as a selection export with onlySelected', () => {
@@ -105,8 +105,8 @@ describe('export labels and confirmation', () => {
     api.selectRow('2');
     rightClick(el.querySelector<HTMLElement>('.st-cell[data-st-col-id="a"]')!);
     const labels = menuItems(el);
-    expect(labels).toContain('Export selected rows as CSV');
-    expect(labels).toContain('Export selected rows to Excel');
+    expect(labels).toContain('Export Selected Rows as CSV');
+    expect(labels).toContain('Export Selected Rows to Excel');
     expect(labels.join('|')).not.toContain('all rows');
     const item = [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')].find(
       (b) => b.textContent?.includes('CSV'),
@@ -123,8 +123,8 @@ describe('export labels and confirmation', () => {
     });
     rightClick(el.querySelector<HTMLElement>('.st-cell[data-st-col-id="a"]')!);
     const labels = menuItems(el);
-    expect(labels).toContain('Export all rows as CSV');
-    expect(labels).toContain('Export selected rows to Excel');
+    expect(labels).toContain('Export All Rows as CSV');
+    expect(labels).toContain('Export Selected Rows to Excel');
   });
 
   it('announces a toolbar CSV export with its row count and shows a short status', () => {

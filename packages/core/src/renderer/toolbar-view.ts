@@ -48,7 +48,7 @@ export interface LayoutToggleSlot {
 
 /**
  * The toolbar's Filters button (`filterPanel`), which a module gives (the filter panel module,
- * features/filter-ui.ts). The toolbar places it after the tree Expand all / Collapse all
+ * features/filter-ui.ts). The toolbar places it after the tree Expand All / Collapse All
  * buttons and before the layout toggle, and shows it while `isEnabled()`.
  */
 export interface FilterPanelToggleSlot {
@@ -107,7 +107,7 @@ export type ToolbarViewDeps<TData> = Pick<
 
 /**
  * The toolbar above the grid: the global search box, the find box, the result count, the
- * Clear filters button, the tree Expand all / Collapse all buttons, and the places of the
+ * Clear Filters button, the tree Expand All / Collapse All buttons, and the places of the
  * Filters button, the layout toggle, the plugin items, the column chooser button and the
  * export buttons. Built once, then shown, hidden and refreshed on each render; rebuilt after
  * reset() (a `localeText` change).

@@ -1,6 +1,6 @@
-# Theming, CSS Layers & Accessibility
+# Theming, CSS layers & accessibility
 
-## Importing Styles
+## Importing styles
 
 Import the base stylesheet once in your app entry point:
 
@@ -41,11 +41,11 @@ Normal declarations in `my-overrides` lose to Stramien's (an earlier layer is we
 
 ---
 
-## Light, Dark & Compact Modes
+## Light, dark & compact modes
 
 Set `theme` and `density` via options/props/inputs or imperatively via `api.setTheme(...)` and `api.setDensity(...)`:
 
-- **`theme`**: `'auto'` (default — follows OS `prefers-color-scheme`), `'light'`, `'dark'`, or `'inherit'` (follows the `color-scheme` of the page, see below)
+- **`theme`**: `'auto'` (default, follows the OS through `prefers-color-scheme`), `'light'`, `'dark'`, or `'inherit'` (follows the `color-scheme` of the page, see below)
 - **`density`**: `'default'` (`40px` rows), `'compact'` (`30px` rows, smaller text, tighter padding) or `'comfortable'` (`44px` rows, larger text, more padding)
 
 ```html
@@ -128,13 +128,13 @@ Three things outside the core grid need more than the policy above:
 - **Angular** adds the `<stramien-grid>` component's few host styles as a `<style>` element, like every Angular component. Give Angular your nonce (`ngCspNonce` on the root element or the `CSP_NONCE` provider) as its CSP guide describes.
 - **Server-side rendering**: the React and Vue wrappers set a `style` on their own wrapper element. In the browser that goes through the CSSOM, but server-rendered HTML carries it as a `style` attribute, which a policy without `'unsafe-inline'` (or a `style-src-attr` that allows it) ignores.
 
-## CSS Custom Properties
+## CSS custom properties
 
 Override any `--st-*` token on `.st-grid` or a descendant selector such as `.my-wrapper .st-grid` to match your brand palette. The grid declares every token that has a default on `.st-grid` itself, so a value set for one of those on `:root`, `body` or the wrapper element does not reach it. Light/dark pairs resolve automatically via CSS `light-dark()` with a `@media (prefers-color-scheme: dark)` fallback.
 
 Colours come in pairs. `--st-accent-light` and `--st-accent-dark` hold the two values, and the grid resolves them into `--st-accent`, which is the token the components read. Set the pair to change a colour for each theme, or the resolved token for one colour in both. Two resolved tokens have a different name than their pair: `--st-border-light` / `--st-border-dark` resolve into `--st-border-color`, and `--st-shadow-light` / `--st-shadow-dark` into `--st-shadow-color`.
 
-### Color Tokens
+### Color tokens
 
 | Token | Light Default | Dark Default | Usage |
 | --- | --- | --- | --- |
@@ -179,7 +179,7 @@ Checkboxes (the selection column, editable checkbox cells, the filter panel and 
 | `--st-active-cell-ring` | unset (`1px solid var(--st-accent)`) | Outline of the active cell (`.st-cell-active`) when it does not have keyboard focus. Keyboard focus draws `--st-focus-ring` instead. |
 | `--st-scrim-color` | unset (`rgba(15, 23, 42, 0.4)`) | Tint over the rest of the grid while the narrow filter drawer is open (`.st-filter-scrim`). One value for both themes. |
 
-### Typography & Sizing Tokens
+### Typography & sizing tokens
 
 | Token | Default | Description |
 | --- | --- | --- |
@@ -228,13 +228,13 @@ These classes come from the grid and are styled from the tokens above, so a them
 | `.st-menu-list` | A menu's list of items. The context menu focuses it when no item can take focus | `--st-focus-ring` on keyboard focus |
 | `.st-large-editor-footer`, `.st-large-editor-hint`, `.st-large-editor-counter` | The line under the `largeText` editor: which key saves, and the character count when `maxLength` is set | `--st-text-secondary` text, the counter at the end of the line |
 | `.st-filter-scrim` | The layer behind the narrow filter drawer. A tap on it closes the drawer | `--st-scrim-color`, between the sticky header and the drawer |
-| `.st-filter-panel-footer`, `.st-filter-panel-footer-clear`, `.st-filter-panel-show` | The drawer's footer with Clear all and Show rows. Hidden in sidebar mode | `--st-surface`, at the bottom of the drawer. Show rows is a primary button (`--st-accent` / `--st-on-accent`). |
+| `.st-filter-panel-footer`, `.st-filter-panel-footer-clear`, `.st-filter-panel-show` | The drawer's footer with Clear All and Show rows. Hidden in sidebar mode | `--st-surface`, at the bottom of the drawer. Show rows is a primary button (`--st-accent` / `--st-on-accent`). |
 | `.st-status-strip` | The strip between the rows and the pager that holds the selection summary (`cellSelectionSummary`) | `--st-surface`, one line tall even when no cells are selected, so the rows don't move as the summary comes and goes |
 | `.st-range-summary`, `.st-range-summary-item`, `-label`, `-value` | Sum, Avg, Min, Max and Count of the selected cells, in the strip | Labels in `--st-text-secondary`, values in semibold with tabular figures |
 
 A part the grid hides carries the `hidden` attribute, and the grid's `.st-grid [hidden] { display: none !important }` rule keeps it hidden whatever `display` your CSS gives the class.
 
-## Custom Brand Example
+## Custom brand example
 
 Because `@stramien/core/styles.css` lives inside `@layer stramien.base, stramien.theme`, unlayered CSS rules in your app override any `--st-*` token or structural selector cleanly without `!important`. When forcing a light or dark scheme on a custom theme wrapper, pair `color-scheme` with explicit `background-color`, `color`, and `accent-color` declarations on `.st-grid` so inherited color properties re-resolve cleanly:
 
@@ -257,7 +257,7 @@ Because `@stramien/core/styles.css` lives inside `@layer stramien.base, stramien
 }
 ```
 
-See the four live playgrounds (`Nordic Teal`, `Blueprint`, `Trading Desk`, and `Midnight Plum` in the Theme switcher) for complete light and dark custom theme examples—including custom row heights scoped with `:not([data-st-density="compact"])`, vertical cell hairlines, and monospace numeric columns.
+The four demos have two light and two dark custom themes (`Nordic Teal`, `Blueprint`, `Trading Desk` and `Midnight Plum` in the theme menu). Their CSS, in `apps/demo-vanilla/src/styles.css`, includes row heights scoped with `:not([data-st-density="compact"])`, vertical cell hairlines, and monospace numeric columns.
 
 ## Printing
 
@@ -275,18 +275,18 @@ Right-to-left layouts (`dir="rtl"`) are not supported yet. Most spacing uses log
 
 ---
 
-## Responsive & Touch Support
+## Responsive & touch support
 
-- **Automatic pinned-column collapse (`responsivePinning`):** On narrow viewports where pinned columns would leave less than `220px` for the scrollable center zone, left/right pinned columns temporarily fold into the center scroll area so every column remains reachable. Widening the container restores pinning automatically via `ResizeObserver` without altering saved column state. Opt out with `responsivePinning: false` or tune `responsivePinning: { minCenterWidth: 260 }`.
+- **Pinned columns on narrow screens (`responsivePinning`):** When pinned columns would leave less than `220px` for the scrolling center, they move into the scrolling area for as long as the grid is that narrow, so every column can still be reached. When the grid widens again (watched with `ResizeObserver`), the columns are pinned again; the saved column state does not change. Turn it off with `responsivePinning: false` or tune `responsivePinning: { minCenterWidth: 260 }`.
 - **Narrow grids (`.st-narrow`, 600px or less):** The grid adds the `st-narrow` class to its root when it is 600px wide or less, which switches to a compact toolbar, full-width search box, wrapped toolbar controls, tighter pagination, tighter detail panel padding, and a group/pivot bar that stays on one row and scrolls sideways instead of wrapping each zone onto its own line. Target `.st-grid.st-narrow` to adjust the narrow layout.
 - **Width from the container:** `.st-grid` sets `contain: inline-size`, so the columns never hold its container open: in a flex row or a `1fr` grid track the grid narrows with the window. A container that takes its width from its content (a `<dialog>`, an inline-block, an absolutely positioned box) needs a `width`, or the grid collapses to its border. See [Column widths](./guides.md#15-column-widths).
-- **Touch devices (`@media (hover: none)`):** Column header filter and menu buttons remain visible and tappable without requiring pointer hover. They sit in the header's flex row next to the label, so a long label ends in an ellipsis before the icons and the sort indicator stays visible. In a column narrower than 120px (the renderer marks its header cell `.st-header-narrow`) the filter button folds into the column menu, which has Filter… and Clear Filter, and the multi-sort badge is left out, so the label keeps room; the menu button then takes the filter button's accent colours while the column is filtered. Popovers clamp to `min(300px, calc(100vw - 24px))`.
+- **Touch devices (`@media (hover: none)`):** Column header filter and menu buttons stay visible, so they can be tapped without hovering. They sit in the header's flex row next to the label, so a long label ends in an ellipsis before the icons and the sort indicator stays visible. In a column narrower than 120px (the renderer marks its header cell `.st-header-narrow`) the filter button folds into the column menu, which has Filter… and Clear Filter, and the multi-sort badge is left out, so the label keeps room; the menu button then takes the filter button's accent colours while the column is filtered. Popovers clamp to `min(300px, calc(100vw - 24px))`.
 - **Header layout:** The sort indicator (`.st-sort-indicator`) and multi-sort badge (`.st-sort-order`) follow the header label; in right-aligned headers they come before it, so the label lines up with the values. On hover-capable devices the filter and menu buttons (`.st-header-actions`) are hidden and take no room until the header is hovered or focused, the column is filtered, or one of the buttons has its popover open (it then carries `aria-expanded="true"`); then they join the flex row as on touch screens.
 - **Touch targets (`@media (pointer: coarse)`):** Search, find, floating-filter, popover, page-size and cell-editor inputs use 16px text, so iOS Safari does not zoom the page when one is focused. The find, pager and filter drawer close buttons, the popover action buttons and those inputs are at least 40px tall, and the floating filter row grows to fit them. Header filter and menu buttons are 28px with a gap between them, the selection and checkbox-cell checkboxes (`.st-checkbox`) keep their look but take taps in an invisible 28px square around them, and the fill handle's invisible 28px square grows inward from the cell corner. The rules set `min-height`/`min-width`, so a theme that wants other sizes on touch overrides them inside its own `@media (pointer: coarse)` block.
 
 ---
 
-## Keyboard Shortcuts & Accessibility
+## Keyboard shortcuts & accessibility
 
 Stramien implements the WAI-ARIA `grid` pattern (`role="grid"`, or `treegrid` with tree data or row grouping, `row`, `columnheader`, `gridcell`, `aria-rowcount`, `aria-colcount`, `aria-sort`, `aria-selected`, `aria-expanded`), with one roving tab stop for the header row and one for the body; the arrow keys move within them. Row checkboxes, detail toggles and the header's sort, filter, menu, select-all and expand-all controls are not tab stops of their own: the keys in the table below reach them. The inputs of the floating filter row are still ordinary tab stops.
 
@@ -298,7 +298,7 @@ Every focusable part of the grid (cells, headers, buttons, menu items, inputs, s
 | --- | --- |
 | `ArrowUp` / `ArrowDown` / `ArrowLeft` / `ArrowRight` | Move focus across body cells and header cells |
 | `Enter` / `Space` on a header cell | Sort a sortable column (hold `Shift` to add it to the sort) |
-| `Alt + ArrowDown` on a header cell (or one of its buttons) | Open the column menu: sort, filter, move, pin, size, hide and group, as far as the column allows, plus **Expand all** / **Collapse all** on the tree column when `treeExpandAllControl` puts its chevron in the header |
+| `Alt + ArrowDown` on a header cell (or one of its buttons) | Open the column menu: sort, filter, move, pin, size, hide and group, as far as the column allows, plus **Expand All** / **Collapse All** on the tree column when `treeExpandAllControl` puts its chevron in the header |
 | `Escape` or `Tab` in a menu (column menu, group bar aggregation menu); `Escape`, or `Tab` / `Shift + Tab` past its last / first control, in the filter, the column chooser or the group bar's add menu | Close it and put focus back on the button or header cell it was opened from. Focus moving elsewhere in the page also closes it, and stays where it went |
 | `Alt + ArrowLeft` / `Alt + ArrowRight` on a header cell | Make a resizable column 10px narrower / wider (50px with `Shift`), within its `minWidth` and `maxWidth`; screen readers hear the new width |
 | `Space` / `Enter` on the selection column header | Toggle select-all |

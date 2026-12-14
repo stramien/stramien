@@ -1,11 +1,17 @@
 # Changelog
 
-All notable changes to **Stramien** (formerly YA-Grid) will be documented in this file.
+All notable changes to Stramien are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+### Breaking changes
+- **English labels of commands are in Title Case.** Buttons, menu items, select options and titles that were in sentence case now match the rest of the column menu: "Clear Filters", "Expand All", "Reset Layout", "Leave Pivot Mode", "Group Rows by…", "Does Not Contain", "Less Than or Equal", "Copy With Headers", "Export All Rows as CSV", "Show 12 Rows" and others, and in `@stramien/charts` "Chart Selection", "Selected Rows" and the other scope labels. "Auto-size Column" is now "Auto-Size Column". Messages, placeholders, field labels and screen reader text keep sentence case, and the Dutch, German, French and Spanish texts are unchanged. Tests or scripts that find these controls by their English text need the new text; `localeText` can set the old one.
+
+### Documentation
+- The README, the guides and the package READMEs and npm descriptions are reworded in plainer language, with sentence-case headings. The docs quote the Title Case labels, and the guide no longer names a "Fit all columns" item that the grid called "Fit All Columns". The README feature list is grouped by topic. Heading anchors are unchanged, apart from the `charts.md` heading for `createChart` and the README's demo and framework headings. A broken link from the API reference to the row grouping guide is fixed.
 
 ## [0.22.0] - 2026-12-09
 

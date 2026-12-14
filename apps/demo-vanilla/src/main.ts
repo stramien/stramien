@@ -106,8 +106,8 @@ const app = document.getElementById('app')!;
 app.innerHTML = `
   <main style="max-width: 1460px; margin: clamp(12px, 2.5vw, 24px) auto; padding: 0 clamp(12px, 2.5vw, 20px);">
     <header class="demo-page-header">
-      <h1>Stramien — Vanilla TypeScript Playground</h1>
-      <p>One grid library, nine demos. Each tab shows a different side of it.</p>
+      <h1>Stramien in vanilla TypeScript</h1>
+      <p>Example grids on generated data, built with @stramien/core. The React, Vue and Angular demos show the same grids. <a href="https://github.com/stramien/stramien">Code and docs on GitHub</a></p>
     </header>
     <div class="demo-tabbar">
       <nav class="demo-tabs" aria-label="Demos" id="demoTabs"></nav>
@@ -135,17 +135,17 @@ app.innerHTML = `
     <div id="tab-employees" role="region" aria-labelledby="tab-btn-employees">
       <div class="demo-employees-head">
         <p class="demo-feature-list">
-          25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row actions · Infinite scroll · 500–50k rows · Server-side 100k
+          25 columns · Org tree · Sparklines · Relative times · Bars · Accounting currency · Row actions · Infinite scroll · 500–50k rows · Server-side 100k
         </p>
         <div class="demo-controls">
         <select id="datasetSelect" class="demo-select" aria-label="Dataset mode">
-          <option value="standard">Data: 500 rows (Paginated)</option>
-          <option value="grouped">Data: 500 rows grouped (Department → Team)</option>
+          <option value="standard">Data: 500 Rows (Paginated)</option>
+          <option value="grouped">Data: 500 Rows Grouped (Department → Team)</option>
           <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
-          <option value="virtual10k">Data: 10,000 rows (Virtualized)</option>
-          <option value="virtual50k">Data: 50,000 rows (Virtualized)</option>
-          <option value="infinite">Data: Infinite scroll (50 at a time)</option>
-          <option value="serverSide">Data: Server-Side (100k async)</option>
+          <option value="virtual10k">Data: 10,000 Rows (Virtualized)</option>
+          <option value="virtual50k">Data: 50,000 Rows (Virtualized)</option>
+          <option value="infinite">Data: Infinite Scroll (50 at a Time)</option>
+          <option value="serverSide">Data: Server-Side (100k Rows, Async)</option>
         </select>
         <button id="wrapBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid var(--demo-primary); background:var(--demo-primary); color:var(--demo-on-primary); font-size:13px; font-weight:600; cursor:pointer;">Wrap<span class="demo-label-long"> Text</span>: <span id="wrapState">On</span></button>
         <button id="liveBtn" type="button" style="height:32px; padding:0 11px; border-radius:6px; border:1px solid var(--demo-control-border); background:var(--demo-control-bg); color:var(--demo-text); font-size:13px; font-weight:600; cursor:pointer;">▶ Live<span class="demo-label-long"> Updates</span></button>
@@ -165,7 +165,7 @@ app.innerHTML = `
       <div class="demo-instant" id="scInstant" hidden>
         <textarea id="scJson" spellcheck="false" aria-label="JSON rows"></textarea>
         <div class="demo-instant-actions">
-          <button id="scJsonApply" type="button" class="demo-btn-primary">Show in grid</button>
+          <button id="scJsonApply" type="button" class="demo-btn-primary">Show in Grid</button>
           <span id="scJsonError" role="alert"></span>
         </div>
       </div>

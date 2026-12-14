@@ -53,7 +53,7 @@ const columnDefs: ColumnDefItem<Employee>[] = [
       </template>
 
       <template #detail="{ data }">
-        <div><strong>{{ data.name }}</strong> — {{ data.notes }}</div>
+        <div><strong>{{ data.name }}</strong>: {{ data.notes }}</div>
       </template>
     </StramienGrid>
   </div>

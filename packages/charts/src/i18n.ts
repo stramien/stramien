@@ -2,7 +2,7 @@ import type { GridApi, LocaleText } from '@stramien/core';
 import type { ChartLocaleText } from './types.js';
 
 export const DEFAULT_CHART_LOCALE_TEXT: ChartLocaleText = {
-  chartSelection: 'Chart selection',
+  chartSelection: 'Chart Selection',
   chartToolbarToggle: 'Chart',
   chartTitleDefault: 'Chart',
   chartTypeColumn: 'Column',
@@ -19,11 +19,11 @@ export const DEFAULT_CHART_LOCALE_TEXT: ChartLocaleText = {
   chartNoData: 'No numeric data to plot',
   chartOther: 'Other',
   chartTotal: 'Total',
-  chartScopeCells: 'Selected cells',
-  chartScopeFiltered: 'Filtered rows',
-  chartScopeSelected: 'Selected rows',
-  chartScopeAll: 'All rows',
-  chartScopeDisplayed: 'Displayed rows',
+  chartScopeCells: 'Selected Cells',
+  chartScopeFiltered: 'Filtered Rows',
+  chartScopeSelected: 'Selected Rows',
+  chartScopeAll: 'All Rows',
+  chartScopeDisplayed: 'Displayed Rows',
   chartCategory: 'Category',
   chartValues: 'Values',
   chartAggregation: 'Combine rows',
@@ -32,8 +32,8 @@ export const DEFAULT_CHART_LOCALE_TEXT: ChartLocaleText = {
   chartAggMin: 'Minimum',
   chartAggMax: 'Maximum',
   chartAggCount: 'Count',
-  chartAggMixed: 'Per column',
-  chartScopeLoaded: 'Loaded rows',
+  chartAggMixed: 'Per Column',
+  chartScopeLoaded: 'Loaded Rows',
   chartSampled: 'Showing {shown} of {total} points',
   chartResizePanel: 'Resize chart panel',
 };

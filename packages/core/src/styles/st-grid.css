@@ -2502,7 +2502,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    /* Fixed, so "Clear all" appearing doesn't push the filters down */
+    /* Fixed, so "Clear All" appearing doesn't push the filters down */
     box-sizing: border-box;
     height: 44px;
     flex: 0 0 auto;

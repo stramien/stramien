@@ -62,8 +62,8 @@ describe('tree expand/collapse-all control', () => {
     expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(true);
 
     expect(ids()).toEqual(['a', 'e']);
-    expect(btn.getAttribute('aria-label')).toBe('Expand all');
-    expect(btn.title).toBe('Expand all');
+    expect(btn.getAttribute('aria-label')).toBe('Expand All');
+    expect(btn.title).toBe('Expand All');
     expect(btn.getAttribute('aria-expanded')).toBe('false');
 
     btn.focus();
@@ -77,14 +77,14 @@ describe('tree expand/collapse-all control', () => {
     // Updated in place: same element, still focused
     expect(headerBtn()).toBe(btn);
     expect(document.activeElement).toBe(btn);
-    expect(btn.getAttribute('aria-label')).toBe('Collapse all');
-    expect(btn.title).toBe('Collapse all');
+    expect(btn.getAttribute('aria-label')).toBe('Collapse All');
+    expect(btn.title).toBe('Collapse All');
     expect(btn.getAttribute('aria-expanded')).toBe('true');
 
     btn.click();
     expect(ids()).toEqual(['a', 'e']);
     expect(events[1]).toMatchObject({ source: 'collapseAll', expanded: false, expandedIds: [] });
-    expect(btn.getAttribute('aria-label')).toBe('Expand all');
+    expect(btn.getAttribute('aria-label')).toBe('Expand All');
   });
 
   it('expands all while any node is collapsed, including after a single row toggle', () => {
@@ -93,7 +93,7 @@ describe('tree expand/collapse-all control', () => {
       groupDefaultExpanded: -1,
     });
     const btn = headerBtn()!;
-    expect(btn.getAttribute('aria-label')).toBe('Collapse all');
+    expect(btn.getAttribute('aria-label')).toBe('Collapse All');
 
     el.querySelector<HTMLButtonElement>('[data-st-row-id="b"] .st-tree-toggle-btn')!.click();
     expect(toggled).toHaveLength(1);
@@ -101,18 +101,18 @@ describe('tree expand/collapse-all control', () => {
     expect(events[0]).toMatchObject({ source: 'node', expanded: false });
     expect(events[0]!.node?.id).toBe('b');
     expect(events[0]!.expandedIds.sort()).toEqual(['a', 'e']);
-    expect(btn.getAttribute('aria-label')).toBe('Expand all');
+    expect(btn.getAttribute('aria-label')).toBe('Expand All');
     expect(btn.getAttribute('aria-expanded')).toBe('false');
 
     btn.click();
     expect(ids()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
-    expect(btn.getAttribute('aria-label')).toBe('Collapse all');
+    expect(btn.getAttribute('aria-label')).toBe('Collapse All');
   });
 
   it('follows API calls and keeps its state across a rowData update', () => {
     const { api, events, headerBtn } = setup({ treeExpandAllControl: 'header' });
     api.expandAllTreeNodes();
-    expect(headerBtn()!.getAttribute('aria-label')).toBe('Collapse all');
+    expect(headerBtn()!.getAttribute('aria-label')).toBe('Collapse All');
     expect(events.map((e) => e.source)).toEqual(['expandAll']);
 
     // A new branch under an expanded-all tree is expanded too
@@ -123,10 +123,10 @@ describe('tree expand/collapse-all control', () => {
         { id: 'h', name: 'H', path: ['g', 'h'] },
       ],
     });
-    expect(headerBtn()!.getAttribute('aria-label')).toBe('Collapse all');
+    expect(headerBtn()!.getAttribute('aria-label')).toBe('Collapse All');
 
     api.collapseAllTreeNodes();
-    expect(headerBtn()!.getAttribute('aria-label')).toBe('Expand all');
+    expect(headerBtn()!.getAttribute('aria-label')).toBe('Expand All');
     expect(events.map((e) => e.source)).toEqual(['expandAll', 'collapseAll']);
   });
 
@@ -136,11 +136,11 @@ describe('tree expand/collapse-all control', () => {
     // The filter opens the branches leading to the match
     expect(ids()).toEqual(['a', 'b', 'c']);
     const btn = headerBtn()!;
-    expect(btn.getAttribute('aria-label')).toBe('Collapse all');
+    expect(btn.getAttribute('aria-label')).toBe('Collapse All');
 
     btn.click();
     expect(ids()).toEqual(['a']);
-    expect(btn.getAttribute('aria-label')).toBe('Expand all');
+    expect(btn.getAttribute('aria-label')).toBe('Expand All');
 
     btn.click();
     expect(ids()).toEqual(['a', 'b', 'c']);
@@ -168,14 +168,14 @@ describe('tree expand/collapse-all control', () => {
     expect(ids()).toHaveLength(6);
   });
 
-  it('toolbar: "Expand all" and "Collapse all" buttons', () => {
+  it('toolbar: "Expand All" and "Collapse All" buttons', () => {
     const { el, events, headerBtn, ids } = setup({ treeExpandAllControl: 'toolbar' });
     expect(headerBtn()).toBeNull();
     expect(el.querySelector<HTMLElement>('.st-toolbar')!.hidden).toBe(false);
     const expand = el.querySelector<HTMLButtonElement>('.st-expand-all-btn')!;
     const collapse = el.querySelector<HTMLButtonElement>('.st-collapse-all-btn')!;
-    expect(expand.textContent).toBe('Expand all');
-    expect(collapse.textContent).toBe('Collapse all');
+    expect(expand.textContent).toBe('Expand All');
+    expect(collapse.textContent).toBe('Collapse All');
     expect(expand.hidden).toBe(false);
 
     expand.click();

@@ -65,7 +65,7 @@ function showJson(): void {
     <div v-if="id === 'instant'" class="demo-instant">
       <textarea v-model="json" spellcheck="false" aria-label="JSON rows" />
       <div class="demo-instant-actions">
-        <button type="button" class="demo-btn-primary" @click="showJson">Show in grid</button>
+        <button type="button" class="demo-btn-primary" @click="showJson">Show in Grid</button>
         <span role="alert">{{ error }}</span>
       </div>
     </div>

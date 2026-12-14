@@ -243,7 +243,7 @@ describe('group bar', () => {
     expect(items.some((t) => t?.startsWith('Pivot by') || t?.startsWith('Stop pivoting'))).toBe(
       false,
     );
-    expect(items).not.toContain('Leave pivot mode');
+    expect(items).not.toContain('Leave Pivot Mode');
     expect(items).not.toContain('Ungroup Region');
     document.body.click();
 

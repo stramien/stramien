@@ -58,7 +58,7 @@ const openFromMenu = (el: HTMLElement) => {
   )!;
   cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
   [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')]
-    .find((b) => b.textContent === 'Chart selection')!
+    .find((b) => b.textContent === 'Chart Selection')!
     .click();
 };
 
@@ -239,7 +239,7 @@ describe('opening and closing the panel', () => {
     cell().focus();
     cell().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')]
-      .find((b) => b.textContent === 'Chart selection')!
+      .find((b) => b.textContent === 'Chart Selection')!
       .click();
     const typeBtn = panelButton(el, 'Line');
     typeBtn.focus();
@@ -268,7 +268,7 @@ describe('opening and closing the panel', () => {
     cell.focus();
     cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')]
-      .find((b) => b.textContent === 'Chart selection')!
+      .find((b) => b.textContent === 'Chart Selection')!
       .click();
     api.goToPage(1);
     const typeBtn = panelButton(el, 'Line');
@@ -299,7 +299,7 @@ describe('opening and closing the panel', () => {
     cell.focus();
     cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')]
-      .find((b) => b.textContent === 'Chart selection')!
+      .find((b) => b.textContent === 'Chart Selection')!
       .click();
     api.applyTransaction({ remove: [{ id: 2, region: 'Americas', revenue: 300, profit: 90 }] });
     const typeBtn = panelButton(el, 'Line');
@@ -894,7 +894,7 @@ describe('column pickers', () => {
       endColId: 'revenue',
     });
     openFromMenu(el);
-    expect(panelOf(el).querySelector('.st-chart-panel-scope')!.textContent).toBe('Selected cells');
+    expect(panelOf(el).querySelector('.st-chart-panel-scope')!.textContent).toBe('Selected Cells');
     expect(select(el).disabled).toBe(true);
     expect(valuesBtn(el).disabled).toBe(true);
     expect(select(el).value).toBe('region');
@@ -1014,7 +1014,7 @@ describe('column pickers', () => {
     });
     const agg = aggSelect(el);
     expect(agg.value).toBe('');
-    expect(agg.selectedOptions[0]!.textContent).toBe('Per column');
+    expect(agg.selectedOptions[0]!.textContent).toBe('Per Column');
     expect(agg.selectedOptions[0]!.disabled).toBe(true);
     expect(barLabels(el)).toEqual(
       expect.arrayContaining(['EMEA, Revenue: 700', 'EMEA, Profit: 105']),

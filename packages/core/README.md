@@ -1,6 +1,6 @@
 # @stramien/core
 
-Zero-dependency TypeScript data grid engine with built-in virtualized DOM renderer and layered CSS-variable themes (`light`, `dark`, `auto`, `compact`).
+A TypeScript data grid without dependencies. It renders its own virtualized DOM and has themes built on CSS variables (`light`, `dark`, `auto`, and the `compact` density).
 
 ## Install
 

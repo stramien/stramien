@@ -114,24 +114,24 @@ describe('filter drawer (phone widths)', () => {
     expect(panel.hidden).toBe(true);
   });
 
-  it('has a footer with "Show N rows", which closes the drawer, and "Clear all"', () => {
+  it('has a footer with "Show N rows", which closes the drawer, and "Clear All"', () => {
     const { api, panel, btn, footer, showRows, footerClear } = setup();
     btn.click();
     expect(footer().hidden).toBe(false);
-    expect(showRows().textContent).toBe('Show 12 rows');
+    expect(showRows().textContent).toBe('Show 12 Rows');
     expect(footerClear().hidden).toBe(true);
     panel.querySelector<HTMLInputElement>('.st-filter-section input[value="Audio"]')!.click();
     expect(api.getDisplayedRows()).toHaveLength(4);
-    expect(showRows().textContent).toBe('Show 4 rows');
+    expect(showRows().textContent).toBe('Show 4 Rows');
     expect(footerClear().hidden).toBe(false);
-    // One "Clear all" in the drawer: the footer's
+    // One "Clear All" in the drawer: the footer's
     expect(
       panel.querySelector<HTMLElement>('.st-filter-panel-head .st-filter-panel-clear')!.hidden,
     ).toBe(true);
     footerClear().click();
     expect(api.getFilterModel()).toEqual({});
     expect(api.getDisplayedRows()).toHaveLength(12);
-    expect(showRows().textContent).toBe('Show 12 rows');
+    expect(showRows().textContent).toBe('Show 12 Rows');
     showRows().click();
     expect(panel.hidden).toBe(true);
     expect(document.activeElement).toBe(btn);
@@ -141,7 +141,7 @@ describe('filter drawer (phone widths)', () => {
     const { api, btn, showRows } = setup();
     btn.click();
     api.setFilterModel({ name: { filterType: 'text', operator: 'equals', value: 'Item 3' } });
-    expect(showRows().textContent).toBe('Show 1 row');
+    expect(showRows().textContent).toBe('Show 1 Row');
   });
 
   it('takes the text from localeText', () => {

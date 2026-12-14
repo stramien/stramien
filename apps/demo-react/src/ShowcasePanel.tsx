@@ -143,7 +143,7 @@ export function ShowcasePanel({
                 }
               }}
             >
-              Show in grid
+              Show in Grid
             </button>
             <span role="alert">{error}</span>
           </div>

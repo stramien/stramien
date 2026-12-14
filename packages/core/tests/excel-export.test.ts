@@ -271,7 +271,7 @@ describe('Excel export', () => {
     const labels = [...el.querySelectorAll('.st-context-menu [role="menuitem"]')].map(
       (b) => b.textContent,
     );
-    expect(labels).toContain('Export all rows to Excel');
+    expect(labels).toContain('Export All Rows to Excel');
   });
 
   it('refuses a sheet wider than Excel’s 16,384 columns', () => {

@@ -45,9 +45,9 @@ body {
   color: var(--demo-text);
 }
 
-/* ================= Custom Brand Theme Examples (Pure CSS Overrides) ================= */
+/* ================= Custom theme examples (CSS overrides only) ================= */
 
-/* 1. Nordic Teal (Light) — airy Scandinavian SaaS palette with rounded frame */
+/* 1. Nordic Teal (light): teal accents on white, rounded frame */
 .st-theme-nordic .st-grid,
 .st-theme-nordic .st-chart {
   color-scheme: only light;
@@ -89,7 +89,7 @@ body {
   font-size: 11px;
 }
 
-/* 2. Blueprint (Light) — crisp architectural drafting grid with column hairlines */
+/* 2. Blueprint (light): blue on pale blue, thin lines between columns */
 .st-theme-blueprint .st-grid,
 .st-theme-blueprint .st-chart {
   color-scheme: only light;
@@ -135,7 +135,7 @@ body {
   border-right: 1px solid var(--st-border-color);
 }
 
-/* 3. Trading Desk (Dark) — sharp amber-on-obsidian quant terminal with monospace numbers */
+/* 3. Trading Desk (dark): amber on near-black, small corner radius, monospace numbers */
 .st-theme-terminal .st-grid,
 .st-theme-terminal .st-chart {
   color-scheme: only dark;
@@ -213,7 +213,7 @@ body {
   background-color: var(--st-accent);
 }
 
-/* 4. Midnight Plum (Dark) — plush violet-indigo developer dashboard */
+/* 4. Midnight Plum (dark): violet accents on dark purple, large corner radius */
 .st-theme-plum .st-grid,
 .st-theme-plum .st-chart {
   color-scheme: only dark;
@@ -288,6 +288,10 @@ body {
   margin: 4px 0 0;
   color: var(--demo-text-muted);
   font-size: 13.5px;
+}
+
+.demo-page-header a {
+  color: var(--demo-accent);
 }
 
 .demo-tabs {

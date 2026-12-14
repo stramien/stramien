@@ -265,16 +265,16 @@ describe('docked panel on a cell range', () => {
     )!;
     cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')]
-      .find((b) => b.textContent === 'Chart selection')!
+      .find((b) => b.textContent === 'Chart Selection')!
       .click();
     const badge = el.querySelector('.st-chart-panel-scope')!;
-    expect(badge.textContent).toBe('Selected cells');
+    expect(badge.textContent).toBe('Selected Cells');
     expect(barCount(el)).toBe(2);
 
     api.goToPage(1);
     await settleFrames();
     expect(api.getCellRange()).toBeNull();
-    expect(badge.textContent).toBe('Filtered rows');
+    expect(badge.textContent).toBe('Filtered Rows');
     expect(barCount(el)).toBe(6);
     expect(el.querySelector<HTMLElement>('.st-chart-panel .st-chart-empty')!.hidden).toBe(true);
     api.destroy();
@@ -283,10 +283,10 @@ describe('docked panel on a cell range', () => {
 
 describe('scope badge', () => {
   it.each([
-    ['all', 'All rows'],
-    ['displayed', 'Displayed rows'],
-    ['filtered', 'Filtered rows'],
-    ['selected', 'Selected rows'],
+    ['all', 'All Rows'],
+    ['displayed', 'Displayed Rows'],
+    ['filtered', 'Filtered Rows'],
+    ['selected', 'Selected Rows'],
   ] as const)('names the %s scope', (fallbackScope, label) => {
     const { el, api } = setupGrid({ plugins: [gridCharts({ open: true, fallbackScope })] });
     expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe(label);

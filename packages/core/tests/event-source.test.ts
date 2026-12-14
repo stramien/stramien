@@ -337,7 +337,7 @@ describe('source of sort, filter and column events', () => {
         height: 20,
       } as DOMRect;
     });
-    menuItem(el, 'id', 'Auto-size Column').click();
+    menuItem(el, 'id', 'Auto-Size Column').click();
     expect(onColumnResized).toHaveBeenCalledTimes(1);
     expect(onColumnResized).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'ui' }));
     api.autoSizeColumn('name');

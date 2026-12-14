@@ -217,7 +217,7 @@ describe('DOM lookups of a grid with a nested grid', () => {
     outer.expandAllTreeNodes();
     expect(ownOf(el, '.st-tree-expand-all-btn')[0]?.getAttribute('aria-expanded')).toBe('true');
     expect(innerBtn().getAttribute('aria-expanded')).toBe('false');
-    expect(innerBtn().getAttribute('aria-label')).toBe('Expand all');
+    expect(innerBtn().getAttribute('aria-label')).toBe('Expand All');
   });
 
   it("sizes only its own detail spacers, not the nested grid's for the same row id", () => {
