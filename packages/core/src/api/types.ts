@@ -519,7 +519,7 @@ export interface TreeExpansionChangedEvent<TData = Record<string, unknown>> {
 
 /**
  * Where the grid shows its expand/collapse-all control for tree data: `'header'` (a chevron
- * in the tree column's header), `'toolbar'` ("Expand all" / "Collapse all" buttons),
+ * in the tree column's header), `'toolbar'` ("Expand All" / "Collapse All" buttons),
  * `'both'`, or `false` for none. `true` means `'header'`.
  */
 export type TreeExpandAllControl = 'header' | 'toolbar' | 'both' | boolean;
@@ -1283,8 +1283,8 @@ export interface ColDef<TData = Record<string, unknown>, TValue = any> {
   /**
    * Adds "Pivot by <column>" to this column's menu (it also turns pivot mode on), and lets the
    * group bar (`pivotPanelShow`) add it to the pivot columns. While pivoted without the bar,
-   * every column menu lists "Pivot by" for the other such columns, "Stop pivoting by" items and
-   * "Leave pivot mode". Default: `false`.
+   * every column menu lists "Pivot by" for the other such columns, "Stop Pivoting by" items and
+   * "Leave Pivot Mode". Default: `false`.
    */
   enablePivot?: boolean;
   /**
@@ -1652,7 +1652,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
   /**
    * Built-in expand/collapse-all control for tree data: `'header'` puts a chevron in front of
    * the tree column's header text (it expands all while any node is collapsed, otherwise
-   * collapses all), `'toolbar'` adds "Expand all" / "Collapse all" toolbar buttons, `'both'`
+   * collapses all), `'toolbar'` adds "Expand All" / "Collapse All" toolbar buttons, `'both'`
    * shows both. `true` means `'header'`. Defaults to `false`.
    */
   treeExpandAllControl?: TreeExpandAllControl;
@@ -1755,7 +1755,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
   columnMenuInsights?: boolean;
   csvExport?: boolean | CsvExportParams;
   /**
-   * An Export Excel button in the toolbar and an "Export all rows to Excel" item in the
+   * An Export Excel button in the toolbar and an "Export All Rows to Excel" item in the
    * context menu.
    * Pass `ExcelExportParams` to set the file name, sheet name and columns. Default: `false`.
    */
@@ -1952,8 +1952,8 @@ export interface GridOptions<TData = Record<string, unknown>> {
   clipboardSanitizeFormulas?: boolean;
   /**
    * Opens the grid's own menu on a right-click on a body cell (and with the context menu key
-   * or Shift+F10 on the focused cell): Copy, Copy with headers, Export all rows as CSV
-   * (client-side rows, or with `csvExport`) and Export all rows to Excel (with
+   * or Shift+F10 on the focused cell): Copy, Copy With Headers, Export All Rows as CSV
+   * (client-side rows, or with `csvExport`) and Export All Rows to Excel (with
    * `excelExport`), or the items from `getContextMenuItems`. Cells being edited and detail
    * panels keep the browser's menu. Default: `false`, or `true` when `getContextMenuItems` is
    * set.

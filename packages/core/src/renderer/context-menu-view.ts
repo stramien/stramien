@@ -35,7 +35,7 @@ export interface ContextMenuDeps<TData>
     rowIndex: number,
     event: MouseEvent | KeyboardEvent,
   ) => void;
-  /** Context menu "Copy" / "Copy with headers" for the cell it was opened on. */
+  /** Context menu "Copy" / "Copy With Headers" for the cell it was opened on. */
   onContextMenuCopy: (rowIndex: number, colIndex: number, withHeaders: boolean) => void;
   /** Whether the CSV export's config has `onlySelected`, so its menu item names the selection. */
   isExportOnlySelected: (kind: 'csv') => boolean;

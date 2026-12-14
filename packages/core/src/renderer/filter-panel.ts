@@ -172,7 +172,7 @@ export class FilterPanel<TData> {
     }
     const model = this.deps.getFilterModel();
     const filtered = Object.keys(model).length > 0;
-    // The drawer has its "Clear all" in the footer
+    // The drawer has its "Clear All" in the footer
     this.clearBtn.hidden = !filtered || this.drawer;
     this.footerClearBtn.hidden = !filtered;
     if (this.drawer) {

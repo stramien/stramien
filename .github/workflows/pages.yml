@@ -66,7 +66,7 @@ jobs:
             <head>
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1" />
-              <title>Stramien — Live Playgrounds</title>
+              <title>Stramien demos</title>
               <meta http-equiv="refresh" content="0; url=./angular/" />
               <style>
                 body { font-family: system-ui, -apple-system, sans-serif; padding: 40px 24px; max-width: 640px; margin: 0 auto; color: #0f172a; }
@@ -76,13 +76,13 @@ jobs:
               </style>
             </head>
             <body>
-              <h1>Stramien — Live Playgrounds</h1>
-              <p>Redirecting to the live playground… or pick your framework directly:</p>
+              <h1>Stramien demos</h1>
+              <p>Opening the Angular demo. To pick another framework:</p>
               <ul>
-                <li><a href="./angular/">Angular 22 Playground (Signals + Zoneless)</a></li>
-                <li><a href="./react/">React 19 Playground (Portals)</a></li>
-                <li><a href="./vue/">Vue 3 Playground (Teleport + Scoped Slots)</a></li>
-                <li><a href="./vanilla/">Vanilla TypeScript Playground</a></li>
+                <li><a href="./angular/">Angular 22 (signals, zoneless)</a></li>
+                <li><a href="./react/">React 19 (portals)</a></li>
+                <li><a href="./vue/">Vue 3 (Teleport, scoped slots)</a></li>
+                <li><a href="./vanilla/">Vanilla TypeScript</a></li>
               </ul>
             </body>
           </html>

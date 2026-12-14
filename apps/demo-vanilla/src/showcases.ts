@@ -264,7 +264,7 @@ const tasksShowcase: Showcase = {
     'Notes open a larger text box: Shift+Enter adds a line, Enter saves.',
     'Milestone rows span their title over the status, owner, points and due columns.',
     'Overdue dates are red, due within three days amber; done tasks are greyed out.',
-    'Right-click a task: Mark as done, Duplicate, Delete.',
+    'Right-click a task: Mark as Done, Duplicate, Delete.',
   ],
   createOptions: () => {
     const today = isoDay(0);
@@ -355,7 +355,7 @@ const tasksShowcase: Showcase = {
       pinnedBottomSummary: { label: 'Total', labelColId: 'title' },
       getContextMenuItems: ({ data, node, api, defaultItems }) => [
         {
-          label: 'Mark as done',
+          label: 'Mark as Done',
           disabled: data.status === 'Done',
           action: () => api.applyTransaction({ update: [{ ...data, status: 'Done' }] }),
         },
@@ -436,7 +436,7 @@ const salesShowcase: Showcase = {
     'Click a row number to select the row; Shift+click or drag down the numbers for more rows.',
     'Type “germ” in Find: matches light up without hiding rows; Enter jumps to the next one.',
     'Copy (Ctrl/Cmd+C) and paste into a document or chat: it stays a table.',
-    'Right-click selected cells → Chart selection, or click Chart in the toolbar.',
+    'Right-click selected cells → Chart Selection, or click Chart in the toolbar.',
     'Open the menu (⋮) of a column for what it holds: lowest, highest, average.',
     'Rows are grouped by region, with totals per group and at the bottom: in the bar above the table, + adds Product or Rep, × removes Region.',
   ],
@@ -493,7 +493,7 @@ const salesShowcase: Showcase = {
   },
 };
 
-// ---------------------------------------------------------------- Audit log (cursor datasource)
+// ---------------------------------------------------------------- Audit Log (cursor datasource)
 
 export interface AuditEvent {
   id: number;
@@ -567,7 +567,7 @@ export function createAuditDatasource(): CursorDatasource<AuditEvent> {
 
 const auditShowcase: Showcase = {
   id: 'audit',
-  title: 'Audit log',
+  title: 'Audit Log',
   tagline:
     'Infinite scroll from an API that pages with cursors, with placeholder rows while loading.',
   tryThis: [
@@ -706,7 +706,7 @@ const productsShowcase: Showcase = {
     'Switch between Table and Gallery at the top right.',
     'Tick categories and brands in the filters: the counts follow the other filters.',
     'Search for price<50 rating>=4.5; sort from the column headers or Sort by.',
-    'Add to cart lowers the stock; on a phone the filters open as a drawer.',
+    'Add to Cart lowers the stock; on a phone the filters open as a drawer.',
   ],
   createOptions: () => {
     const columnDefs: ColumnDefItem<Product>[] = [
@@ -768,7 +768,7 @@ const productsShowcase: Showcase = {
           actions: [
             {
               id: 'add',
-              label: 'Add to cart',
+              label: 'Add to Cart',
               icon: 'plus',
               tone: 'primary',
               variant: 'outline',
@@ -798,7 +798,7 @@ const productsShowcase: Showcase = {
   },
 };
 
-// ---------------------------------------------------------------- Instant grid (no columnDefs)
+// ---------------------------------------------------------------- Instant Grid (no columnDefs)
 
 export const INSTANT_SAMPLE = JSON.stringify(
   [
@@ -877,7 +877,7 @@ export function parseInstantJson(
 
 const instantShowcase: Showcase = {
   id: 'instant',
-  title: 'Instant grid',
+  title: 'Instant Grid',
   tagline: 'No column definitions: paste any JSON and the grid picks the columns and their types.',
   fitContent: true,
   tryThis: [
@@ -953,11 +953,11 @@ function makeChartSales(): ChartSaleRow[] {
 const chartsShowcase: Showcase = {
   id: 'charts',
   title: 'Charts',
-  tagline: 'Companion SVG charts linked to the grid, plus live cell-range charting in the panel.',
+  tagline: 'Two charts drawn from the grid rows, and a chart of any cells you select.',
   tryThis: [
-    'Click any region bar or product slice above to filter both the grid and the sibling chart (click again to clear).',
-    'Drag across cells in the grid and right-click → Chart selection to plot any slice in a resizable panel.',
-    'Use the search bar or column filters and watch the companion charts update live.',
+    'Click a region bar or a product slice above to filter the grid and the other chart. Click it again to clear the filter.',
+    'Drag across cells in the grid, right-click and choose Chart Selection: the chart opens in a panel you can resize.',
+    'Search or filter a column: the charts above follow.',
   ],
   createOptions: () => {
     const columnDefs: ColumnDefItem<ChartSaleRow>[] = [

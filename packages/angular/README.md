@@ -1,6 +1,6 @@
 # @stramien/angular
 
-Modern Angular (v18 to v22, standalone, Signals, zoneless-ready) adapter for [Stramien](https://github.com/stramien/stramien).
+Angular adapter (v18 to v22: standalone components, signals, works without zone.js) for [Stramien](https://github.com/stramien/stramien).
 
 ## Install
 

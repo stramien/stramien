@@ -193,13 +193,13 @@ export interface GridChartsOptions<TData = Record<string, unknown>> {
   /** Allowed chart types in the switcher (defaults to all 7). */
   allowedTypes?: ChartType[];
   /**
-   * Add "Chart selection" to the context menu of the grid's cells (default `true`). This turns
+   * Add "Chart Selection" to the context menu of the grid's cells (default `true`). This turns
    * the grid's context menu on, also when the grid has `contextMenu` unset; `false` leaves the
    * menu as the grid has it, and the panel then opens from `toolbarButton` or the handle of
    * `attachGridCharts()`.
    */
   contextMenu?: boolean;
-  /** Custom context menu label (defaults to localized "Chart selection"). */
+  /** Custom context menu label (defaults to localized "Chart Selection"). */
   contextMenuLabel?: string;
   /**
    * Show the Category and Values pickers in the panel, with which the user chooses the

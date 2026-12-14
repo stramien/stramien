@@ -691,8 +691,8 @@ onBeforeUnmount(() => {
 <template>
   <main class="page">
     <header class="demo-page-header">
-      <h1>Stramien — Vue Playground</h1>
-      <p>One grid library, nine demos. Each tab shows a different side of it.</p>
+      <h1>Stramien in Vue</h1>
+      <p>Example grids on generated data, built with @stramien/vue. The React, Angular and vanilla TypeScript demos show the same grids. <a href="https://github.com/stramien/stramien">Code and docs on GitHub</a></p>
     </header>
     <div class="demo-tabbar">
     <nav ref="tabList" class="demo-tabs" aria-label="Demos">
@@ -749,19 +749,19 @@ onBeforeUnmount(() => {
     <div v-else role="region" aria-labelledby="tab-btn-employees">
     <header class="header">
       <p class="demo-feature-list">
-        25 columns · Org Tree · Sparklines · Relative times · Bars · Accounting currency · Row
+        25 columns · Org tree · Sparklines · Relative times · Bars · Accounting currency · Row
         actions · Infinite scroll · 500–50k rows · Server-side 100k
       </p>
 
       <div class="controls demo-controls">
         <select :value="datasetMode" aria-label="Dataset mode" @change="onDatasetChange">
-          <option value="standard">Data: 500 rows (Paginated)</option>
-          <option value="grouped">Data: 500 rows grouped (Department → Team)</option>
+          <option value="standard">Data: 500 Rows (Paginated)</option>
+          <option value="grouped">Data: 500 Rows Grouped (Department → Team)</option>
           <option value="orgTree">Data: Org Tree (VP → Lead → Team)</option>
-          <option value="virtual10k">Data: 10,000 rows (Virtualized)</option>
-          <option value="virtual50k">Data: 50,000 rows (Virtualized)</option>
-          <option value="infinite">Data: Infinite scroll (50 at a time)</option>
-          <option value="serverSide">Data: Server-Side (100k async)</option>
+          <option value="virtual10k">Data: 10,000 Rows (Virtualized)</option>
+          <option value="virtual50k">Data: 50,000 Rows (Virtualized)</option>
+          <option value="infinite">Data: Infinite Scroll (50 at a Time)</option>
+          <option value="serverSide">Data: Server-Side (100k Rows, Async)</option>
         </select>
 
         <button v-if="isOrgTree" type="button" class="toggle-btn" @click="expandAllTree">

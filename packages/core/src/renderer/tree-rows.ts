@@ -164,7 +164,7 @@ export class TreeRowDecorator<TData> {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'st-tree-expand-all-btn';
-    // Not a tab stop: the tree column's menu has Expand all / Collapse all for the keyboard
+    // Not a tab stop: the tree column's menu has Expand All / Collapse All for the keyboard
     btn.tabIndex = -1;
     btn.replaceChildren(svgIcon(CHEVRON_ICON));
     btn.addEventListener('click', (e) => {

@@ -2,7 +2,7 @@
 
 Thanks for your interest in contributing to **Stramien**!
 
-## Development Setup
+## Development setup
 
 Requirements:
 - **Node.js** `^22.22.3`, `^24.15.0` or `>= 26` (the `engines` field of the root `package.json`)
@@ -16,12 +16,12 @@ pnpm build
 pnpm test
 ```
 
-## Useful Scripts
+## Useful scripts
 
 | Command | Description |
 | --- | --- |
 | `pnpm build` | Build `@stramien/core`, `@stramien/charts`, `@stramien/angular`, `@stramien/react`, and `@stramien/vue` |
-| `pnpm build:demos` | Production-build all four playground apps |
+| `pnpm build:demos` | Production-build the four demo apps |
 | `pnpm test` | Run Vitest unit & integration test suites |
 | `pnpm test:browser` | Run the real-browser tests in headless Chromium (see [Browser tests](#browser-tests)) |
 | `pnpm test:coverage` | Run the unit tests with coverage and check the per-package thresholds (see [Coverage](#coverage)). Run `pnpm build` first |
@@ -38,10 +38,10 @@ pnpm test
 | `pnpm release:version` | Apply the pending changesets: bump every `@stramien/*` package, the root and the demos to one version |
 | `pnpm release:check vX.Y.Z` | Check that a release tag matches every `package.json` (the publish workflow runs it too) |
 | `pnpm lint:fix` | Auto-fix safe Biome lint and formatting issues |
-| `pnpm dev:angular` | Start the Angular 22 playground (`http://localhost:4200`) |
-| `pnpm dev:react` | Start the React 19 playground (`http://localhost:5173`) |
-| `pnpm dev:vue` | Start the Vue 3 playground (`http://localhost:5174`) |
-| `pnpm dev:vanilla` | Start the Vanilla TypeScript playground |
+| `pnpm dev:angular` | Start the Angular 22 demo (`http://localhost:4200`) |
+| `pnpm dev:react` | Start the React 19 demo (`http://localhost:5173`) |
+| `pnpm dev:vue` | Start the Vue 3 demo (`http://localhost:5174`) |
+| `pnpm dev:vanilla` | Start the vanilla TypeScript demo |
 
 ## Architecture
 
@@ -68,10 +68,10 @@ string has to be wired into. It is written for coding agents and people alike. I
 
 - **`@stramien/core` stays zero-dependency.** Keep all grid logic, data pipelines, DOM rendering, and theme tokens inside `packages/core`.
 - **Framework adapters stay thin.** `@stramien/angular`, `@stramien/react`, and `@stramien/vue` should delegate grid behavior to `@stramien/core` and focus on idiomatic reactivity and custom component/template mounting.
-- **Playground parity.** All four demo apps (`demo-angular`, `demo-react`, `demo-vue`, `demo-vanilla`) showcase the exact same dataset and feature set. When adding a demo feature, update all four.
+- **The demos match.** All four demo apps (`demo-angular`, `demo-react`, `demo-vue`, `demo-vanilla`) show the same data and the same features. When adding a demo feature, update all four.
 - **Shared demo files stay byte-identical.** Each demo has its own copy of `showcases.ts` and `demo-data.ts` (`apps/demo-*/src/`, and `apps/demo-angular/src/app/`). Edit the copy in `apps/demo-vanilla/src/`, copy it over the other three, and run `node scripts/check-demo-copies.mjs` to confirm they match.
 
-## Writing Tests
+## Writing tests
 
 Tests run in Vitest with jsdom and import from `src`, not from `dist`. Tests that need real layout run in a browser instead (see [Browser tests](#browser-tests)).
 
@@ -121,7 +121,7 @@ The lockfile pins the newest React, Vue, Angular and Node, so CI also tests the 
 - **Angular:** `min-versions-angular` packs core, charts and the adapter and builds a scratch app with strict templates on the lowest Angular major of the `@angular/core` peer range: `pnpm build` and then `node scripts/version-matrix.mjs angular-floor`.
 - **Peer ranges are bounded** (`^18.0.0 || ^19.0.0`, not `>=18.0.0`), so a new framework major is claimed only once CI tests it. `scripts/tests/version-matrix.test.ts` enforces this for the React and Vue peers, and `packages/angular/tests/angular-upgrade-01.test.ts` bounds the Angular peers by the major the adapter is built with.
 
-## Pull Requests
+## Pull requests
 
 1. Fork the repository and create a feature branch from `main`.
 2. Add or update unit tests in `packages/core/tests/` for new behavior or bug fixes (see [Writing Tests](#writing-tests)).

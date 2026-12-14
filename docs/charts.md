@@ -1,6 +1,6 @@
-# Integrated & Companion Charts (`@stramien/charts`)
+# Charts (`@stramien/charts`)
 
-`@stramien/charts` adds lightweight, zero-dependency, accessible SVG charts built specifically for Stramien grids. `@stramien/core` stays chart-free; install `@stramien/charts` only where you use it.
+`@stramien/charts` draws SVG charts from Stramien grids. It has no dependencies, and the charts work with a keyboard and screen readers. `@stramien/core` stays chart-free; install `@stramien/charts` only where you use it.
 
 ## Installation
 
@@ -15,9 +15,9 @@ import '@stramien/core/styles.css';
 import '@stramien/charts/styles.css';
 ```
 
-## 1. Interactive Grid Charts (`gridCharts`)
+## 1. Interactive grid charts (`gridCharts`)
 
-Pass `plugins: [gridCharts()]` on any Stramien grid to enable **Chart selection** in the right-click context menu, an optional toolbar toggle, and a live resizable docked chart panel (`position: 'bottom' | 'right'`). The options are listed under [The chart panel](#the-chart-panel-gridcharts).
+Pass `plugins: [gridCharts()]` on any Stramien grid to enable **Chart Selection** in the right-click context menu, an optional toolbar toggle, and a live resizable docked chart panel (`position: 'bottom' | 'right'`). The options are listed under [The chart panel](#the-chart-panel-gridcharts).
 
 ```ts
 import { createGrid } from '@stramien/core';
@@ -48,7 +48,7 @@ charts.open('filtered');
 
 A grid has one chart panel. On a grid that already has one (from `gridCharts()` or an earlier call), `attachGridCharts()` applies its options to that panel and returns a handle that controls it.
 
-## 2. Companion & Master–Detail Charts (`createChart`)
+## 2. Charts next to the grid or in a detail panel (`createChart`)
 
 Use `createChart()` (or framework components) to mount charts bound either to a live `GridApi` or to a plain `data` array (such as a row's trend history inside a Master–Detail panel).
 
@@ -157,7 +157,7 @@ Without `values`, a chart plots the numeric columns of the grid (not a column na
 When a category holds several rows (a grouped grid, or a region that appears on many rows), the chart draws one combined value a category, and its own pick follows each column's `aggFunc`:
 
 - When some columns add up (`aggFunc: 'sum'` or `'count'`), it plots only those. A column without an `aggFunc` would be summed, and a total of unit prices means nothing; an `avg` column, such as a margin, would be a flat line next to totals.
-- The yardstick for the scale is the largest of those columns, judged on the totals the chart draws, not on single rows. On the Sales showcase, grouped by region, that is Revenue; Units (a hundred times smaller) are left out.
+- The yardstick for the scale is the largest of those columns, judged on the totals the chart draws, not on single rows. On the Sales tab of the demos, grouped by region, that is Revenue; Units (a hundred times smaller) are left out.
 - Without any column that adds up, it plots the columns with an `aggFunc`, and without any `aggFunc` at all, every numeric column, summed.
 
 A chart-wide `aggFunc` (or the panel's aggregation) changes the values drawn and their scale, not which columns count as measures. A scatter chart plots a point a row and keeps the rule of the first column. Name the columns in `values` (or pick them in the panel) to plot an average or a price anyway.
@@ -211,8 +211,8 @@ Rows with the same category are aggregated, so a chart of 100,000 rows by region
 | `fallbackScope` | `'filtered' \| 'displayed' \| 'all' \| 'selected'` | `'filtered'` | The rows to plot when no block of cells is selected. |
 | `panelSize` | `number` | `260` (bottom), `380` (right) | Height or width in pixels. The user can drag the edge. Without it, a bottom panel takes at most 45% of the grid's height (not below 170px), so that rows stay in sight; a grid with `heightMode: 'content'` keeps 260px. |
 | `toolbarButton` | `boolean` | `false` | A Chart button in the grid's toolbar. |
-| `contextMenu` | `boolean` | `true` | Add "Chart selection" to the context menu. See [Context menu](#context-menu). |
-| `contextMenuLabel` | `string` | "Chart selection" | |
+| `contextMenu` | `boolean` | `true` | Add "Chart Selection" to the context menu. See [Context menu](#context-menu). |
+| `contextMenuLabel` | `string` | "Chart Selection" | |
 | `columnPicker` | `boolean` | `true` | Show the Category, Values and Combine rows pickers. |
 | `clickAction` | `'none' \| 'filter' \| 'select'` | `'none'` | As for a chart. |
 | `chartOptions` | object | | For the chart in the panel: `category` and `values` (the columns it starts with), `stacked` (the starting state of the Stacked button), `aggFunc`, `maxSlices`, `title`, `subtitle`, `gridlines`, `dataLabels` and `onDatumClick`. |
@@ -233,7 +233,7 @@ A new function alone, such as an inline `onOpenChange`, `chartOptions.onDatumCli
 
 ### What the user sees
 
-"Chart selection" plots the selected block of cells. With one cell selected it plots the selected rows if there are several, and otherwise the rows of `fallbackScope`. The panel says which: "Selected cells", "Selected rows", "Filtered rows". The chart follows the grid while the panel is open; a closed panel does no work.
+"Chart Selection" plots the selected block of cells. With one cell selected it plots the selected rows if there are several, and otherwise the rows of `fallbackScope`. The panel says which: "Selected cells", "Selected rows", "Filtered rows". The chart follows the grid while the panel is open; a closed panel does no work.
 
 The panel has a **Category** select and a **Values** list to choose the columns, the chart types, a **Stacked** button (disabled for types that cannot stack), and SVG and PNG download buttons. A pie or donut plots one value and a scatter chart two, so ticking another value there replaces the oldest. While the chart plots a block of cells the Category and Values pickers are disabled and show the columns of the block.
 
@@ -241,7 +241,7 @@ A **Combine rows** select says how the rows of a category are combined: Sum, Ave
 
 ### Context menu
 
-`gridCharts()` adds "Chart selection" after the grid's own menu items, or after the items of your `getContextMenuItems`. On a grid without `contextMenu` this turns the menu on, with Copy, Copy with headers and Export all rows as CSV above the chart item. To keep the grid without a menu, pass `gridCharts({ contextMenu: false, toolbarButton: true })`. The grid's `contextMenu: false` also keeps the item out, and so does a `getContextMenuItems` that returns no items for a cell.
+`gridCharts()` adds "Chart Selection" after the grid's own menu items, or after the items of your `getContextMenuItems`. On a grid without `contextMenu` this turns the menu on, with Copy, Copy With Headers and Export All Rows as CSV above the chart item. To keep the grid without a menu, pass `gridCharts({ contextMenu: false, toolbarButton: true })`. The grid's `contextMenu: false` also keeps the item out, and so does a `getContextMenuItems` that returns no items for a cell.
 
 ### Server-side rows
 

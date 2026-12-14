@@ -1,63 +1,87 @@
-# Stramien (Yet Another Grid)
+# Stramien
 
 [![CI](https://github.com/stramien/stramien/actions/workflows/ci.yml/badge.svg)](https://github.com/stramien/stramien/actions/workflows/ci.yml)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-2563eb.svg)](https://stramien.github.io/stramien/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
-A modern, framework-agnostic TypeScript data grid built with a **zero-dependency core engine** and built-in virtualized DOM renderer, with first-class **Angular (v18 to v22, Signals, zoneless)**, **React (18/19)**, and **Vue (3.3+)** adapters.
+A TypeScript data grid. The core has no dependencies and renders its own virtualized DOM. Adapters for Angular (v18 to v22, signals, zoneless), React (18 and 19) and Vue (3.3 and later) wrap the same grid.
 
-### Live Playgrounds
+### Demos
 
-Try all four identical interactive playgrounds directly on GitHub Pages. Each has the same tabs: Employees (the full feature tour), Devices, Products, Tasks, Sales, Charts, Pivot, Audit log and Instant grid:
+The same demo runs in each framework, with the same tabs: Employees (the full feature tour), Devices, Products, Tasks, Sales, Charts, Pivot, Audit Log and Instant Grid.
 
-- **[Angular 22 Playground (Signals + Zoneless)](https://stramien.github.io/stramien/angular/)**
-- **[React 19 Playground (Portals)](https://stramien.github.io/stramien/react/)**
-- **[Vue 3 Playground (Teleport + Scoped Slots)](https://stramien.github.io/stramien/vue/)**
-- **[Vanilla TypeScript Playground](https://stramien.github.io/stramien/vanilla/)**
+- [Angular 22 (signals, zoneless)](https://stramien.github.io/stramien/angular/)
+- [React 19 (portals)](https://stramien.github.io/stramien/react/)
+- [Vue 3 (Teleport, scoped slots)](https://stramien.github.io/stramien/vue/)
+- [Vanilla TypeScript](https://stramien.github.io/stramien/vanilla/)
 
-[![Stramien React playground with its demo tabs: grouped column headers, a pinned sparkline trend column, an expanded detail row, row actions and a pinned summary row](./docs/demo-screenshot.png)](https://stramien.github.io/stramien/)
+[![The React demo on its Employees tab: grouped column headers, a pinned sparkline trend column, an expanded detail row, row actions and a pinned summary row](./docs/demo-screenshot.png)](https://stramien.github.io/stramien/)
 
 ## Packages
 
 | Package | Description |
 | --- | --- |
-| [`@stramien/core`](./packages/core) | Zero-dependency data grid engine, virtualized DOM renderer, and CSS-variable light/dark theme system |
-| [`@stramien/charts`](./packages/charts) | Zero-dependency SVG charts (`column`, `bar`, `line`, `area`, `pie`, `donut`, `scatter`), interactive `gridCharts()` range panel, and React/Vue wrappers |
-| [`@stramien/angular`](./packages/angular) | Modern Angular standalone `<stramien-grid>` and `<stramien-chart>` (`@stramien/angular/charts`) components, Signal inputs/outputs, zoneless-ready |
-| [`@stramien/react`](./packages/react) | React 18/19 `<StramienGrid>` component with Portal-based custom React cell and Master–Detail renderers |
-| [`@stramien/vue`](./packages/vue) | Vue 3.3+ `<StramienGrid>` component with `<Teleport>`-based scoped slots (`#cell-<colId>`, `#detail`) and Vue component renderers |
+| [`@stramien/core`](./packages/core) | The grid engine (no dependencies), its virtualized DOM renderer and the light and dark themes, built on CSS variables |
+| [`@stramien/charts`](./packages/charts) | SVG charts without dependencies (`column`, `bar`, `line`, `area`, `pie`, `donut`, `scatter`), the `gridCharts()` panel that charts a cell range, and React and Vue wrappers |
+| [`@stramien/angular`](./packages/angular) | Standalone Angular components `<stramien-grid>` and `<stramien-chart>` (`@stramien/angular/charts`), with signal inputs and outputs; works without zone.js |
+| [`@stramien/react`](./packages/react) | The `<StramienGrid>` component for React 18 and 19, which renders React cells and detail panels through portals |
+| [`@stramien/vue`](./packages/vue) | The `<StramienGrid>` component for Vue 3.3 and later, with scoped slots (`#cell-<colId>`, `#detail`) rendered through `<Teleport>`, and Vue components as cell and detail renderers |
 
 The React peer range is `^18.0.0 || ^19.0.0` (also for `@stramien/charts/react`) and the Vue peer range is `^3.3.0` (also for `@stramien/charts/vue`). Besides the locked React 19 and Vue 3.5, CI runs the adapter and chart tests on the latest React 18 and Vue 3.3, and builds an app on the lowest Angular major of the `@stramien/angular` peer range.
 
 ## Features
 
-- **Built-in Column Types, Sparklines & Row Actions:** Reusable `columnTypes` registry (`type: 'currency'` or `type: [...]`) plus tree-shakeable zero-dependency presets: `currencyColumn` (including accounting notation & sign coloring), `percentColumn`, `numberColumn` (decimals, locale and grouping), `barColumn` (accessible threshold progress bars), `badgeColumn` (tones from a value map or a function), `booleanColumn`, `sparklineColumn` (inline SVG area/line/bar charts with trend coloring), `imageColumn` (lazy thumbnails with placeholders), `ratingColumn` (stars with review counts), `relativeTimeColumn` ("5 minutes ago" in any locale, kept current), `actionsColumn` (icon/text row action buttons with per-row disabled/hidden state), and `createBuiltInColumnTypes()`.
-- **Integrated & Companion Charts (`@stramien/charts`):** Optional zero-dependency SVG charts (`column`, `bar`, `line`, `area`, `pie`, `donut`, `scatter`) via `gridCharts()` ("Chart selection" context menu + resizable docked panel) and `createChart()` / framework wrappers (`@stramien/charts/react`, `@stramien/charts/vue`, `@stramien/angular/charts`) with live filtering, click-to-filter, and SVG/PNG export.
-- **Built-in Global Search:** One toolbar search box to filter across all searchable fields (multi-term, case- & diacritic-insensitive, debounced, with result count, clear button, `Escape` to clear, and per-column `searchable` / `getQuickFilterText` controls).
-- **Text Wrap & Auto Row Height:** Per-column `wrapText: true` and `autoHeight: true` (plus grid-level defaults) with synchronized row height measurement across pinned-left, center, and pinned-right zones.
-- **Multi-Level Column Headers:** Arbitrary nested `ColGroupDef` (`{ headerName, children: [...] }`) in `columnDefs` with sticky group headers aligned across pinned-left, center, and pinned-right zones, preserving leaf sort, filter, resize, and drag-reorder.
-- **Master–Detail Rows:** `masterDetail: true` with an inline expand chevron column, full-width collapsible detail panel spanning pinned and center zones, programmatic API (`setRowExpanded`, `toggleRowExpanded`, `expandAllRows`, `collapseAllRows`), and native framework templates (`<ng-template stDetail>` in Angular, React Portals in React, DOM elements in Vanilla).
-- **Tree Data (Hierarchical Rows):** `treeData: true` + `getDataPath: (row) => string[]` for org charts (`CEO → VP → Lead → Team`) and folder/category hierarchies, with `treeColumnId`, `groupDefaultExpanded`, auto-synthesized group rows with `aggFunc` rollups, sibling-only sorting, ancestor-preserving search/filtering, WAI-ARIA `treegrid` semantics (`ArrowRight` / `ArrowLeft`), `expandAllTreeNodes` / `collapseAllTreeNodes` APIs, and an optional expand/collapse-all control in the tree column header or toolbar (`treeExpandAllControl`).
-- **Row Grouping:** group rows by column values (`rowGroup: true` on e.g. Department and Team, or `api.setRowGroupColumns([...])`, or **Group by** in the column menu) into collapsible group rows with `aggFunc` aggregates and child counts, built on the tree data model (same expand/collapse APIs, filtering and sorting). Grouping is saved in the grid state, and CSV export writes the grouped data rows.
-- **Pivoting:** `pivotMode: true` with `pivot: true` on a column turns grouped rows into a pivot table, with a column per pivot key and value column, merged key headers, row totals (`pivotRowTotals`) and grand totals (`pinnedBottomSummary`). It follows filters and live data, and exports to CSV and Excel. A group bar above the header (`pivotPanelShow`, `rowGroupPanelShow`) shows the rows, columns and values as chips to add, remove and switch between Sum, Average, Min, Max and Count.
-- **Pinned Summary Rows (Top & Bottom):** Sticky `pinnedTopRowData` / `pinnedBottomRowData` plus live declarative `pinnedBottomSummary` aggregation (`sum`, `avg`, `min`, `max`, `count`, or custom `AggFunc`) that updates automatically on filter, edit, or live transaction ticks.
-- **Translatable Text:** `localeText` replaces every built-in label, placeholder, filter operator and screen reader announcement (English defaults exported as `DEFAULT_LOCALE_TEXT`), with Dutch, German, French and Spanish included in `@stramien/core/locales`.
-- **Row & Column Virtualization:** Windowed vertical rendering (`virtualization: true`) for 10k–100k+ rows at 60fps across pinned-left, center, and pinned-right zones, and windowed center columns for wide grids.
-- **Inline Cell Editing & Undo/Redo:** Double-click / `Enter` / `F2` inline editing (`text`, multi-line `largeText`, `number`, `select`, `date`, `checkbox`), custom `valueParser`/`valueSetter`/`validator`, `Tab`/`Shift+Tab` traversal, and `Cmd/Ctrl+Z` undo / `Cmd/Ctrl+Shift+Z` redo.
-- **Live Data Updates:** replace all the data (`setRowData` or the `rowData` prop) and the grid updates only the cells that changed, or send the changes with `api.applyTransaction({ add, update, remove })`, or batch a busy feed with `api.applyTransactionAsync(...)`. Cells are patched in place without stealing focus, with directional cell change flashing (`enableCellChangeFlash: true`).
-- **Grid State Persistence & Column Chooser:** `api.getState()` / `api.applyState()` / `api.resetState()` + `onStateChanged` + built-in toolbar **Columns** chooser popover.
-- **Cell Range Selection & Paste:** `cellSelection: true` selects blocks of cells by drag, Shift+click or Shift+arrows, copies them as tab-separated text and pastes spreadsheet blocks into editable cells as one undo step.
-- **Colored Values & Spreadsheet Feel:** `cellTone` / `toneColumn()` color values by thresholds or sign (red low battery, green margin), selected cells show their Sum, Avg, Min, Max and Count, column menus summarize what a column holds, and copying several cells pastes as a table in documents and chat apps.
-- **Find & Follow:** search with column terms (`battery<20 status:offline`), rows that slide into place when sorting or live data moves them, and placeholder rows while loading.
-- **Gallery View & Filter Sidebar:** switch between a table and a gallery of cards (`layout`, `layoutToggle`), and filter from a shop-style sidebar with counts per value (`filterPanel`).
-- **Drag to Reorder, Cards on Phones, Instant Grids:** drag rows by a grip (or Alt+↑/↓), show rows as cards on narrow screens (`cardLayout`), and leave out `columnDefs` to have the grid pick typed columns from any JSON.
-- **Cursor Pagination:** `serverSideDatasource: { getRowsAfter({ cursor }) }` for APIs that page with cursors, with infinite scroll, retry and a fresh start on sort or search.
-- **Row Styles, Tooltips & Context Menu:** color rows from their data with `getRowClass` / `rowClassRules`, show the full text of cut-off cells on hover (or your own `tooltip` per column), and a keyboard-accessible right-click menu (`contextMenu`) with Copy, Copy with headers, Export all rows as CSV and items of your own (`getContextMenuItems`).
-- **CSV and Excel Export & Clipboard Copy:** RFC-4180 `api.exportDataAsCsv()` / `api.getDataAsCsv()`, Excel `.xlsx` files with typed numbers and dates, merged group headers and filter buttons (`api.exportDataAsExcel()`, no dependencies), toolbar **Export CSV** and **Export Excel** buttons, and `Cmd/Ctrl+C` TSV clipboard copy.
-- **Server-Side / Async Data Source:** `rowModelType: 'serverSide'` + `serverSideDatasource` with `AbortSignal` cancellation, non-disruptive loading bar, and retryable error overlay.
-- **Sorting, Column Filtering, Pagination, Column Interactions & Row Selection:** Multi-sort, row numbers, column spanning (`colSpan`), find (highlight matches and step through them), a fill handle, `text`/`number`/`date`/`set` filters (text, number and date with an optional second AND/OR condition) + floating filters, a custom external filter, pagination bar, drag resize/reorder/pinning, single/multi/Shift-range selection, Light/Dark/Compact themes, and WAI-ARIA keyboard navigation.
+### Columns and cells
 
-## Quick Start (Monorepo)
+- Column presets that tree-shake and need no dependencies: `currencyColumn` (with accounting notation and sign colors), `percentColumn`, `numberColumn` (decimals, locale and grouping), `barColumn` (progress bars with thresholds, readable by screen readers), `badgeColumn` (tones from a value map or a function), `booleanColumn`, `sparklineColumn` (inline SVG area, line or bar charts colored by trend), `imageColumn` (lazy thumbnails with placeholders), `ratingColumn` (stars with review counts), `relativeTimeColumn` ("5 minutes ago" in any locale, kept current) and `actionsColumn` (icon or text buttons per row, which can be disabled or hidden per row). `createBuiltInColumnTypes()` returns them as a map to pass as `columnTypes`, so a column can say `type: 'currency'` or `type: [...]`.
+- Nested column headers: put `ColGroupDef` objects (`{ headerName, children: [...] }`) in `columnDefs` at any depth. Group headers stay aligned across the pinned and center parts of the grid, and the leaf columns keep sorting, filtering, resizing and drag-reordering.
+- Per-column `wrapText: true` and `autoHeight: true` (or grid-wide defaults). The pinned-left, center and pinned-right parts of a row keep the same height.
+- `cellTone` and `toneColumn()` color values by threshold or sign, such as a red low battery or a green margin.
+- Row styles from data with `getRowClass` or `rowClassRules`, tooltips that show the full text of cut-off cells (or your own `tooltip` per column), row numbers, column spanning (`colSpan`) and a fill handle.
+
+### Rows and data
+
+- Row and column virtualization: `virtualization: true` renders only the rows in view, for 10k–100k+ rows at 60fps, and wide grids render only the center columns in view.
+- Live data: replace all rows (`setRowData` or the `rowData` prop) and the grid updates only the cells that changed. You can also send the changes with `api.applyTransaction({ add, update, remove })`, or batch a busy feed with `api.applyTransactionAsync(...)`. Cells are patched in place without taking focus, and `enableCellChangeFlash: true` flashes them up or down.
+- Server-side data: `rowModelType: 'serverSide'` with a `serverSideDatasource`. Requests are cancelled through an `AbortSignal`, a loading bar shows without blocking the grid, and a failed load shows an error overlay with a retry button.
+- Cursor pagination: `serverSideDatasource: { getRowsAfter({ cursor }) }` for APIs that page with cursors, with infinite scroll, retry, and a fresh start on sort or search. Placeholder rows show while a page loads.
+- Master–detail rows: `masterDetail: true` adds an expand chevron column and a collapsible detail panel across the full width. From code: `setRowExpanded`, `toggleRowExpanded`, `expandAllRows` and `collapseAllRows`. The detail panel is a framework template: `<ng-template stDetail>` in Angular, a portal in React, DOM elements in vanilla TypeScript.
+- Tree data: `treeData: true` with `getDataPath: (row) => string[]` for org charts (`CEO → VP → Lead → Team`) and folder or category trees. It has `treeColumnId` and `groupDefaultExpanded`, adds the missing parent rows with `aggFunc` rollups, sorts among siblings, and keeps ancestors visible when searching and filtering. It uses WAI-ARIA `treegrid` semantics (`ArrowRight` / `ArrowLeft`), and `expandAllTreeNodes` / `collapseAllTreeNodes` or an expand/collapse-all control in the tree column header or toolbar (`treeExpandAllControl`) open and close every level.
+- Row grouping: `rowGroup: true` on columns such as Department and Team, `api.setRowGroupColumns([...])`, or Group by in the column menu. Group rows collapse, show child counts and `aggFunc` aggregates, and use the tree data model, so the same expand and collapse APIs, filters and sorting apply. The grouping is saved in the grid state, and CSV export writes the grouped data rows.
+- Pivoting: `pivotMode: true` with `pivot: true` on a column turns grouped rows into a pivot table, with a column per pivot key and value column, merged key headers, row totals (`pivotRowTotals`) and grand totals (`pinnedBottomSummary`). It follows filters and live data and exports to CSV and Excel. A bar above the header (`pivotPanelShow`, `rowGroupPanelShow`) shows the rows, columns and values as chips that you add, remove and switch between Sum, Average, Min, Max and Count.
+- Pinned rows at the top and bottom (`pinnedTopRowData`, `pinnedBottomRowData`), and `pinnedBottomSummary`, which aggregates a column (`sum`, `avg`, `min`, `max`, `count` or your own `AggFunc`) and updates after filters, edits and live transactions.
+- Drag rows by a grip (or Alt+↑/↓) to reorder them.
+- Leave out `columnDefs` and the grid picks typed columns from any JSON.
+
+### Search, filters and sorting
+
+- A search box in the toolbar filters across all searchable fields. It takes several terms, ignores case and accents, waits for typing to pause, shows a result count and clears with a button or `Escape`. Per column, `searchable` and `getQuickFilterText` control what it matches. Terms can name a column: `battery<20 status:offline`.
+- `text`, `number`, `date` and `set` filters (text, number and date with an optional second AND/OR condition), floating filters, an external filter of your own, and a shop-style filter sidebar with counts per value (`filterPanel`).
+- Multi-column sorting. Rows slide into place when sorting or live data moves them.
+- Find: highlight matches without hiding rows, and step through them.
+
+### Editing, selection and clipboard
+
+- Inline editing on double-click, `Enter` or `F2`, with `text`, multi-line `largeText`, `number`, `select`, `date` and `checkbox` editors, your own `valueParser`, `valueSetter` and `validator`, `Tab` / `Shift+Tab` to move between cells, and `Cmd/Ctrl+Z` undo and `Cmd/Ctrl+Shift+Z` redo.
+- Single, multiple and Shift-range row selection.
+- `cellSelection: true` selects blocks of cells by drag, Shift+click or Shift+arrows. The selected cells show their Sum, Avg, Min, Max and Count. A block copies as tab-separated text, and copying several cells pastes as a table in documents and chat apps. Pasting a block from a spreadsheet into editable cells is one undo step.
+- A right-click menu (`contextMenu`) that works from the keyboard, with Copy, Copy With Headers, Export All Rows as CSV and items of your own (`getContextMenuItems`). Column menus also summarize what a column holds.
+
+### Layout and appearance
+
+- Drag to resize, reorder and pin columns, and a Columns chooser in the toolbar.
+- Pagination bar.
+- A gallery of cards as an alternative to the table (`layout`, `layoutToggle`), and rows as cards on narrow screens (`cardLayout`).
+- Light, dark and compact themes, and WAI-ARIA keyboard navigation.
+- `localeText` replaces every built-in label, placeholder, filter operator and screen reader announcement. The English defaults are exported as `DEFAULT_LOCALE_TEXT`, and `@stramien/core/locales` has Dutch, German, French and Spanish.
+
+### State, export and charts
+
+- `api.getState()`, `api.applyState()` and `api.resetState()`, with `onStateChanged`, save and restore what the user changed.
+- CSV export following RFC 4180 (`api.exportDataAsCsv()`, `api.getDataAsCsv()`), and Excel `.xlsx` export without dependencies (`api.exportDataAsExcel()`) with typed numbers and dates, merged group headers and filter buttons. The toolbar can show Export CSV and Export Excel buttons, and `Cmd/Ctrl+C` copies as TSV.
+- Charts (`@stramien/charts`, optional, no dependencies): `column`, `bar`, `line`, `area`, `pie`, `donut` and `scatter` SVG charts. `gridCharts()` adds "Chart Selection" to the context menu and opens the chart in a resizable panel. `createChart()` and the framework wrappers (`@stramien/charts/react`, `@stramien/charts/vue`, `@stramien/angular/charts`) draw charts next to the grid that follow its filters, filter the grid when clicked, and export to SVG and PNG.
+
+## Quick start (monorepo)
 
 Requires **Node.js 22.22.3+, 24.15+ or 26+** (what the Angular 22 CLI and ng-packagr 22 accept) and **pnpm 10+**. CI builds and tests on Node 22 and 24.
 
@@ -67,12 +91,12 @@ pnpm build
 pnpm test
 ```
 
-### Run the Playgrounds
+### Run the demos
 
-All four playgrounds (`apps/demo-angular`, `apps/demo-react`, `apps/demo-vue`, `apps/demo-vanilla`) implement the exact same feature set for side-by-side parity:
+The four demo apps (`apps/demo-angular`, `apps/demo-react`, `apps/demo-vue`, `apps/demo-vanilla`) show the same features on the same data:
 
 ```bash
-pnpm dev:angular   # Angular 22 (Signals + Zoneless) demo on http://localhost:4200
+pnpm dev:angular   # Angular 22 (signals, zoneless) demo on http://localhost:4200
 pnpm dev:react     # React 19 demo on http://localhost:5173
 pnpm dev:vue       # Vue 3 demo on http://localhost:5174
 pnpm dev:vanilla   # Vanilla TypeScript demo
@@ -80,7 +104,7 @@ pnpm dev:vanilla   # Vanilla TypeScript demo
 
 ## Usage
 
-### Angular (v18 to v22, Signals & Zoneless)
+### Angular (v18 to v22, signals and zoneless)
 
 Add the stylesheet once in your global `styles.css`:
 
@@ -124,7 +148,7 @@ interface Employee {
       </ng-template>
 
       <ng-template [stDetail]="employees()" let-emp>
-        <div><strong>{{ emp.name }}</strong> — {{ emp.notes }}</div>
+        <div><strong>{{ emp.name }}</strong>: {{ emp.notes }}</div>
       </ng-template>
     </stramien-grid>
   `,
@@ -153,7 +177,7 @@ export class EmployeesComponent {
 
 `<stramien-grid>` fills its parent's height by default. Give it a height of your own (for example `.grid { height: 60vh }` on `<stramien-grid class="grid">`) and that height wins, or use `heightMode="content"` to make it as tall as its rows.
 
-### React (18 / 19)
+### React (18 and 19)
 
 ```tsx
 import '@stramien/core/styles.css';
@@ -183,7 +207,7 @@ export function EmployeesTable({ rows }: { rows: Employee[] }) {
 }
 ```
 
-### Vue 3.3+ (Composition API + Scoped Slots)
+### Vue 3.3+ (Composition API and scoped slots)
 
 ```vue
 <script setup lang="ts">
@@ -238,11 +262,11 @@ const grid = createGrid(document.getElementById('grid')!, {
 });
 ```
 
-## ESM Only
+## ESM only
 
 The packages ship as ES modules only. There is no CommonJS build: the export maps have `types`, `import` and `default` conditions and no `require` condition (`@stramien/angular`, built by ng-packagr, has `types` and `default`). Vite, webpack 5, Next.js and the Angular CLI load them without any setup, and Node 22.12 and later can also `require()` them.
 
-Vitest works out of the box. Jest does not: it runs tests as CommonJS and leaves `node_modules` untransformed, so the first test stops with `Must use import to load ES Module`. There are two ways around that.
+Vitest needs no setup. Jest does: it runs tests as CommonJS and leaves `node_modules` untransformed, so the first test stops with `Must use import to load ES Module`. There are two ways around that.
 
 The first is to run Jest in ESM mode. Start it with `NODE_OPTIONS=--experimental-vm-modules npx jest` and write the tests with `import` (`.mjs` files, or `.js` files in a package with `"type": "module"`). TypeScript tests also need ESM output from their transform, such as ts-jest's `useESM` option; see Jest's [ECMAScript Modules](https://jestjs.io/docs/ecmascript-modules) page.
 
@@ -276,20 +300,20 @@ module.exports = {
 
 | Guide | Contents |
 | --- | --- |
-| [API Reference](./docs/api.md) | `GridOptions`, `ColDef` / `ColGroupDef`, `GridApi` methods, and events |
-| [Feature Guides](./docs/guides.md) | Inline editing, live `applyTransaction`, server-side datasource, Master–Detail, pinned summary, text wrap, and state persistence |
-| [Integrated & Companion Charts](./docs/charts.md) | `gridCharts()` range charting, `createChart()`, React/Vue/Angular wrappers, click-to-filter, and `--st-chart-*` tokens |
+| [API reference](./docs/api.md) | `GridOptions`, `ColDef` / `ColGroupDef`, `GridApi` methods, and events |
+| [Feature guides](./docs/guides.md) | How to use each feature: editing, live data, server-side rows, master–detail, grouping, pivoting, export and more |
+| [Charts](./docs/charts.md) | `gridCharts()` for charts of a cell range, `createChart()`, the React, Vue and Angular wrappers, filtering by clicking a chart, and the `--st-chart-*` tokens |
 | [Coming from another grid](./docs/coming-from-another-grid.md) | Option, filter model and API names that differ from other grids |
-| [Theming & Accessibility](./docs/theming.md) | `--st-*` CSS custom properties, `@layer` overrides, dark/compact modes, and keyboard shortcuts |
+| [Theming and accessibility](./docs/theming.md) | `--st-*` CSS custom properties, `@layer` overrides, dark and compact modes, and keyboard shortcuts |
 
 ## Theming
 
-Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and customize any `--st-*` CSS custom property or toggle `theme="auto" | "light" | "dark"` and `density="default" | "compact" | "comfortable"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./docs/theming.md) for the full token reference.
+Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and set any `--st-*` CSS custom property, or set `theme="auto" | "light" | "dark"` and `density="default" | "compact" | "comfortable"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./docs/theming.md) for the full token reference.
 
 ## Limitations
 
-- **Right-to-left layouts** (`dir="rtl"`) are not supported yet.
-- **Printing** prints the rows the grid has rendered (those in view plus a few around them), in the light palette and without the toolbar and pager. Use CSV or Excel export for the full data. See [Printing](./docs/theming.md#printing).
+- Right-to-left layouts (`dir="rtl"`) are not supported yet.
+- Printing prints the rows the grid has rendered (those in view plus a few around them), in the light palette and without the toolbar and pager. Use CSV or Excel export for the full data. See [Printing](./docs/theming.md#printing).
 
 ## Contributing
 

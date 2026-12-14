@@ -10,7 +10,7 @@ pnpm add @stramien/core @stramien/charts
 
 ## Usage
 
-A chart panel in the grid, opened from the context menu ("Chart selection") or a toolbar button:
+A chart panel in the grid, opened from the context menu ("Chart Selection") or a toolbar button:
 
 ```ts
 import '@stramien/core/styles.css';

@@ -46,7 +46,7 @@ import {
             (input)="json = $any($event.target).value"
           ></textarea>
           <div class="demo-instant-actions">
-            <button type="button" class="demo-btn-primary" (click)="showJson()">Show in grid</button>
+            <button type="button" class="demo-btn-primary" (click)="showJson()">Show in Grid</button>
             <span role="alert">{{ error() }}</span>
           </div>
         </div>

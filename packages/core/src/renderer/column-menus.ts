@@ -119,7 +119,7 @@ export class ColumnMenus<TData> {
       note.className = 'st-popover-note';
       note.textContent = t('columnChooserPivotNote');
       // Focus on the note: screen readers read it, and a second Enter on the toolbar button
-      // does not land on Reset layout
+      // does not land on Reset Layout
       note.tabIndex = -1;
       actions.append(resetBtn);
       wrap.append(note, actions);
@@ -426,7 +426,7 @@ export class ColumnMenus<TData> {
 
     // Pivoting: "Pivot by" this column (which turns pivot mode on). While pivoted the source
     // columns are hidden, so every menu lists "Pivot by" each column that can still be added,
-    // "Stop pivoting by" every pivot column and "Leave pivot mode". Only with the pivot module
+    // "Stop Pivoting by" every pivot column and "Leave Pivot Mode". Only with the pivot module
     if (deps.canPivot ? deps.canPivot() : deps.canRowGroup()) {
       const pivotMode = deps.isPivotMode();
       const pivotIds = deps.getPivotColumnIds();
