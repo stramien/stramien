@@ -185,7 +185,7 @@ describe('context menu', () => {
     const { el, cell } = setup({ contextMenu: true });
     const event = rightClick(cell(2, 'name'));
     expect(event.defaultPrevented).toBe(true);
-    expect(menuItems(el)).toEqual(['Copy', 'Copy with headers', 'Export all rows as CSV']);
+    expect(menuItems(el)).toEqual(['Copy', 'Copy With Headers', 'Export All Rows as CSV']);
     const menu = el.querySelector<HTMLElement>('.st-context-menu [role="menu"]')!;
     expect(menu.getAttribute('aria-label')).toBe('Cell actions');
     expect(document.activeElement).toBe(menu.querySelector('.st-menu-item'));
@@ -224,8 +224,8 @@ describe('context menu', () => {
       'Archive',
       'Delete',
       'Copy',
-      'Copy with headers',
-      'Export all rows as CSV',
+      'Copy With Headers',
+      'Export All Rows as CSV',
     ]);
     const buttons = el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item');
     expect(buttons[1]!.disabled).toBe(true);

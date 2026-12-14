@@ -58,7 +58,7 @@ function openPopover(el: HTMLElement, colId: string) {
   return { form, select, from: from!, to: to! };
 }
 
-describe('filter popover: "In range" with an open lower bound', () => {
+describe('filter popover: "In Range" with an open lower bound', () => {
   it('keeps a number filter with only the To value as "at most To"', () => {
     const { el, api } = setup();
     api.setFilterModel({ price: { filterType: 'number', operator: 'greaterThan', value: 0 } });

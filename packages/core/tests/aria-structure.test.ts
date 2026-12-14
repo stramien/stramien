@@ -334,7 +334,7 @@ describe('what the grid owns between itself and its rows', () => {
   it('puts the Clear filters button of a search without matches inside that cell', () => {
     const { el } = setup({ quickFilterText: 'no such value' });
     const button = el.querySelector<HTMLButtonElement>('.st-overlay button')!;
-    expect(button.textContent).toBe('Clear filters');
+    expect(button.textContent).toBe('Clear Filters');
     expect(button.parentElement!.getAttribute('role')).toBe('gridcell');
     expect(button.closest('[role="row"]')).toBe(el.querySelector('.st-overlay'));
   });

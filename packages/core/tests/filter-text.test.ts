@@ -54,7 +54,7 @@ describe('date range summaries', () => {
         join: 'and',
         condition2: { operator: 'notBlank' },
       }),
-    ).toBe('≤ 2024-03-01 AND Not blank');
+    ).toBe('≤ 2024-03-01 AND Not Blank');
   });
 });
 

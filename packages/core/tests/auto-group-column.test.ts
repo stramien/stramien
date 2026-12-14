@@ -498,8 +498,8 @@ describe('sorting the automatic group column', () => {
 
 describe('group bar add-menu text (U26)', () => {
   it('says what the chosen field does, in every locale', () => {
-    expect(DEFAULT_LOCALE_TEXT.groupBarAddRows).toBe('Group rows by…');
-    expect(DEFAULT_LOCALE_TEXT.groupBarAddColumns).toBe('Split columns by…');
+    expect(DEFAULT_LOCALE_TEXT.groupBarAddRows).toBe('Group Rows by…');
+    expect(DEFAULT_LOCALE_TEXT.groupBarAddColumns).toBe('Split Columns by…');
     expect([nl, de, fr, es].map((l) => [l.groupBarAddRows, l.groupBarAddColumns])).toEqual([
       ['Rijen groeperen op…', 'Kolommen splitsen op…'],
       ['Zeilen gruppieren nach…', 'Spalten aufteilen nach…'],

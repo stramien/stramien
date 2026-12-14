@@ -462,7 +462,7 @@ describe('excelExport module', () => {
     expect(excelBtn(el)!.textContent).toBe('Export Excel');
     rightClickCell(el);
     expect(seen.at(-1)).toContain('exportExcel');
-    expect(menuLabels(el)).toContain('Export all rows to Excel');
+    expect(menuLabels(el)).toContain('Export All Rows to Excel');
   });
 
   it('the full grid runs it', () => {
@@ -907,7 +907,7 @@ describe('contextMenu module', () => {
     expect(rightClick(el, 1, 'name')).toBe(true);
     expect(onCellContextMenu).toHaveBeenCalledTimes(1);
     expect(onCellContextMenu.mock.calls[0]![0]).toMatchObject({ data: { name: 'Ada' } });
-    expect(contextMenuLabels(el)).toEqual(['Copy', 'Copy with headers', 'Export all rows as CSV']);
+    expect(contextMenuLabels(el)).toEqual(['Copy', 'Copy With Headers', 'Export All Rows as CSV']);
     // Escape closes it, back on its cell
     pressKey(document.activeElement!, { key: 'Escape' });
     expect(el.querySelector('.st-context-menu .st-menu-item')).toBeNull();
@@ -962,7 +962,7 @@ describe('contextMenu module', () => {
       contextMenuModule,
     ]);
     rightClick(both.el, 0, 'name');
-    expect(contextMenuLabels(both.el)).toContain('Export all rows to Excel');
+    expect(contextMenuLabels(both.el)).toContain('Export All Rows to Excel');
 
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const alone = mount({ contextMenu: true, excelExport: true }, [excelExportModule]);

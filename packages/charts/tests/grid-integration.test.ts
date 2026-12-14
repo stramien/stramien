@@ -63,7 +63,7 @@ describe('gridCharts plugin & GridApi integration', () => {
     const items = [...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item')];
     const labels = items.map((b) => b.textContent);
     expect(labels).toContain('Custom Item');
-    const chartBtn = items.find((b) => b.textContent === 'Chart selection');
+    const chartBtn = items.find((b) => b.textContent === 'Chart Selection');
     expect(chartBtn).toBeDefined();
 
     chartBtn!.click();
@@ -156,9 +156,9 @@ describe('gridCharts plugin & GridApi integration', () => {
     cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     const chartItem = [
       ...el.querySelectorAll<HTMLButtonElement>('.st-context-menu .st-menu-item'),
-    ].find((b) => b.textContent === 'Chart selection')!;
+    ].find((b) => b.textContent === 'Chart Selection')!;
     chartItem.click();
-    expect(panelScope.textContent).toBe('Selected cells');
+    expect(panelScope.textContent).toBe('Selected Cells');
 
     companion.destroy();
     api.destroy();

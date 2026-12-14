@@ -33,6 +33,11 @@ export function plural(
  * `localeText` grid option. `{name}` placeholders are filled in by the grid; a function value
  * gets the same values as an object. Texts with a count are such functions (`plural()`), so
  * they read `1 row` / `2 rows`.
+ *
+ * Commands, menu items, select options and titles are in Title Case ("Clear Filters", "Export
+ * All Rows as CSV"), with articles, conjunctions and prepositions of up to three letters in lower
+ * case. Messages, placeholders, field labels and text only screen readers hear are in sentence
+ * case. `locale-text-casing.test.ts` checks the Title Case keys.
  */
 export const DEFAULT_LOCALE_TEXT = {
   /**
@@ -53,7 +58,7 @@ export const DEFAULT_LOCALE_TEXT = {
   searchPlaceholder: 'Search all columns…',
   searchLabel: 'Search all columns',
   clearSearch: 'Clear search',
-  clearFilters: 'Clear filters',
+  clearFilters: 'Clear Filters',
   columns: 'Columns',
   exportCsv: 'Export CSV',
   exportExcel: 'Export Excel',
@@ -61,8 +66,8 @@ export const DEFAULT_LOCALE_TEXT = {
   exportDone: plural('Exported {count} row to {fileName}', 'Exported {count} rows to {fileName}'),
   /** After a toolbar or context menu export that could not build its file. */
   exportFailed: 'Export failed',
-  expandAll: 'Expand all',
-  collapseAll: 'Collapse all',
+  expandAll: 'Expand All',
+  collapseAll: 'Collapse All',
   /** Result count without filters. Placeholders: `{count}`. */
   rowCount: plural('{count} row', '{count} rows'),
   /** Result count while filtered. Placeholders: `{filtered}`, `{total}`. */
@@ -139,8 +144,8 @@ export const DEFAULT_LOCALE_TEXT = {
 
   // Column chooser
   findColumn: 'Find column…',
-  showAllColumns: 'Show all',
-  resetLayout: 'Reset layout',
+  showAllColumns: 'Show All',
+  resetLayout: 'Reset Layout',
   /** Column chooser, in place of the column list while pivot mode is on. */
   columnChooserPivotNote: 'Not available in pivot mode',
 
@@ -161,7 +166,7 @@ export const DEFAULT_LOCALE_TEXT = {
   columnMovedTo: '{column} moved to column {position} of {count}',
   /** Keyboard column resize (Alt+ArrowLeft/Right). Placeholders: `{column}`, `{width}` (px). */
   columnResizedTo: '{column} is now {width} pixels wide',
-  autoSizeColumn: 'Auto-size Column',
+  autoSizeColumn: 'Auto-Size Column',
   fitAllColumns: 'Fit All Columns',
   hideColumn: 'Hide Column',
   /** Row grouping. Placeholders: `{column}`. */
@@ -171,8 +176,8 @@ export const DEFAULT_LOCALE_TEXT = {
   /** Pivoting. Placeholders: `{column}`. */
   pivotBy: 'Pivot by {column}',
   /** Pivoting. Placeholders: `{column}`. */
-  stopPivotBy: 'Stop pivoting by {column}',
-  leavePivotMode: 'Leave pivot mode',
+  stopPivotBy: 'Stop Pivoting by {column}',
+  leavePivotMode: 'Leave Pivot Mode',
   /** Header of a pivot value column. Placeholders: `{agg}`, `{column}`. */
   pivotValueHeader: '{agg} of {column}',
   pivotTotal: 'Total',
@@ -191,9 +196,9 @@ export const DEFAULT_LOCALE_TEXT = {
   groupBarNoRows: 'No grouping',
   groupBarNoColumns: 'None',
   groupBarNoValues: 'Count of rows',
-  groupBarAddRows: 'Group rows by…',
-  groupBarAddColumns: 'Split columns by…',
-  groupBarAddValues: 'Add a value',
+  groupBarAddRows: 'Group Rows by…',
+  groupBarAddColumns: 'Split Columns by…',
+  groupBarAddValues: 'Add a Value',
   /** Group bar. Placeholders: `{column}`. */
   groupBarRemove: 'Remove {column}',
   /** Group bar, a value chip. Placeholders: `{value}` (e.g. "Sum of Revenue"). */
@@ -208,19 +213,19 @@ export const DEFAULT_LOCALE_TEXT = {
   /** Placeholders: `{column}`. */
   filterTitle: 'Filter: {column}',
   filterContains: 'Contains',
-  filterNotContains: 'Does not contain',
+  filterNotContains: 'Does Not Contain',
   filterEquals: 'Equals',
-  filterTextNotEqual: 'Does not equal',
-  filterNotEqual: 'Not equal',
-  filterStartsWith: 'Starts with',
-  filterEndsWith: 'Ends with',
+  filterTextNotEqual: 'Does Not Equal',
+  filterNotEqual: 'Not Equal',
+  filterStartsWith: 'Starts With',
+  filterEndsWith: 'Ends With',
   filterBlank: 'Blank',
-  filterNotBlank: 'Not blank',
-  filterLessThan: 'Less than',
-  filterLessThanOrEqual: 'Less than or equal',
-  filterGreaterThan: 'Greater than',
-  filterGreaterThanOrEqual: 'Greater than or equal',
-  filterInRange: 'In range',
+  filterNotBlank: 'Not Blank',
+  filterLessThan: 'Less Than',
+  filterLessThanOrEqual: 'Less Than or Equal',
+  filterGreaterThan: 'Greater Than',
+  filterGreaterThanOrEqual: 'Greater Than or Equal',
+  filterInRange: 'In Range',
   rowNumberHeader: 'Row number',
   /** The header of the master-detail toggle column, for screen readers. */
   detailColumnHeader: 'Row details',
@@ -262,17 +267,17 @@ export const DEFAULT_LOCALE_TEXT = {
 
   // Filter panel (filterPanel) and layouts (layoutToggle)
   filterPanelTitle: 'Filters',
-  filterPanelClear: 'Clear all',
+  filterPanelClear: 'Clear All',
   filterPanelClearOne: 'Clear',
   filterPanelClose: 'Close filters',
   filterPanelToggle: 'Filters',
   /** Placeholders: `{count}`. */
   filterPanelToggleActive: 'Filters ({count})',
   /** Placeholders: `{count}`. */
-  filterPanelShowMore: plural('Show {count} more', 'Show {count} more'),
-  filterPanelShowLess: 'Show less',
+  filterPanelShowMore: plural('Show {count} More', 'Show {count} More'),
+  filterPanelShowLess: 'Show Less',
   /** The filter drawer's footer button that closes it. Placeholders: `{count}`. */
-  filterPanelShowRows: plural('Show {count} row', 'Show {count} rows'),
+  filterPanelShowRows: plural('Show {count} Row', 'Show {count} Rows'),
   filterPanelMin: 'Min',
   filterPanelMax: 'Max',
   filterPanelFrom: 'From',
@@ -319,11 +324,11 @@ export const DEFAULT_LOCALE_TEXT = {
   // Context menu (contextMenu)
   contextMenu: 'Cell actions',
   contextMenuCopy: 'Copy',
-  contextMenuCopyWithHeaders: 'Copy with headers',
-  contextMenuExportCsv: 'Export all rows as CSV',
-  contextMenuExportExcel: 'Export all rows to Excel',
-  contextMenuExportSelectedCsv: 'Export selected rows as CSV',
-  contextMenuExportSelectedExcel: 'Export selected rows to Excel',
+  contextMenuCopyWithHeaders: 'Copy With Headers',
+  contextMenuExportCsv: 'Export All Rows as CSV',
+  contextMenuExportExcel: 'Export All Rows to Excel',
+  contextMenuExportSelectedCsv: 'Export Selected Rows as CSV',
+  contextMenuExportSelectedExcel: 'Export Selected Rows to Excel',
 
   // Screen reader announcements
   copied: 'Copied to clipboard',

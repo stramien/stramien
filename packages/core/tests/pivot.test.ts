@@ -266,17 +266,17 @@ describe('pivot mode', () => {
     expect(api.getPivotColumns()).toEqual(['quarter']);
 
     const groupMenu = menu('__st_pivot_group__').map((b) => b.textContent);
-    expect(groupMenu).toContain('Stop pivoting by Quarter');
-    expect(groupMenu).toContain('Leave pivot mode');
+    expect(groupMenu).toContain('Stop Pivoting by Quarter');
+    expect(groupMenu).toContain('Leave Pivot Mode');
     expect(groupMenu).not.toContain('Hide Column');
     expect(groupMenu).not.toContain('Pin Left');
     expect(groupMenu).not.toContain('Pivot by Quarter');
     menu('__st_pivot_group__')
-      .find((b) => b.textContent === 'Stop pivoting by Quarter')!
+      .find((b) => b.textContent === 'Stop Pivoting by Quarter')!
       .click();
     expect(api.getPivotColumns()).toEqual([]);
     menu('__st_pivot_group__')
-      .find((b) => b.textContent === 'Leave pivot mode')!
+      .find((b) => b.textContent === 'Leave Pivot Mode')!
       .click();
     expect(api.isPivotMode()).toBe(false);
   });
@@ -302,11 +302,11 @@ describe('pivot mode', () => {
       .click();
     expect(api.getPivotColumns()).toEqual(['quarter', 'year']);
     menu('__st_pivot_group__')
-      .find((b) => b.textContent === 'Stop pivoting by Quarter')!
+      .find((b) => b.textContent === 'Stop Pivoting by Quarter')!
       .click();
     expect(api.getPivotColumns()).toEqual(['year']);
     menu('__st_pivot_group__')
-      .find((b) => b.textContent === 'Leave pivot mode')!
+      .find((b) => b.textContent === 'Leave Pivot Mode')!
       .click();
     expect(api.isPivotMode()).toBe(false);
   });

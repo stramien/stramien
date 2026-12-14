@@ -260,7 +260,7 @@ describe('column chooser and column menu in pivot mode', () => {
     // Focus on the note, not on Reset layout
     expect(document.activeElement?.classList.contains('st-popover-note')).toBe(true);
     const buttons = [...popover(el).querySelectorAll('button')].map((b) => b.textContent);
-    expect(buttons).not.toContain('Show all');
+    expect(buttons).not.toContain('Show All');
   });
 
   it('the column menu offers no Show "…" items in pivot mode', () => {
@@ -284,7 +284,7 @@ describe('column chooser and column menu in pivot mode', () => {
       product.checked = false;
       product.dispatchEvent(new Event('change'));
     }
-    [...popover(el).querySelectorAll('button')].find((b) => b.textContent === 'Show all')?.click();
+    [...popover(el).querySelectorAll('button')].find((b) => b.textContent === 'Show All')?.click();
     api.setPivotMode(false);
     const headers = [...el.querySelectorAll('.st-header-cell[data-st-col-id]')].map(
       (h) => (h as HTMLElement).dataset.stColId,

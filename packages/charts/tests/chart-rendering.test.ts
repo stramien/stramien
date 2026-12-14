@@ -241,7 +241,7 @@ describe('renders per grid change', () => {
       endColId: 'revenue',
     });
     // The panel was opened on the rows: a range does not take it over
-    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered rows');
+    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered Rows');
     api.destroy();
   });
 
@@ -412,7 +412,7 @@ describe('chart texts', () => {
 });
 
 describe('server-side rows', () => {
-  it('labels the panel "Loaded rows" when the grid holds only part of the rows', async () => {
+  it('labels the panel "Loaded Rows" when the grid holds only part of the rows', async () => {
     const all = Array.from({ length: 40 }, (_, i) => ({
       id: i + 1,
       region: `R${i % 4}`,
@@ -435,12 +435,12 @@ describe('server-side rows', () => {
     await new Promise((r) => setTimeout(r, 0));
     await settleFrames();
     expect(api.getFilteredRows()).toHaveLength(10);
-    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Loaded rows');
+    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Loaded Rows');
     expect(el.querySelectorAll('.st-chart-bars rect').length).toBeGreaterThan(0);
     api.destroy();
   });
 
-  it('labels the rows of a cursor datasource "Loaded rows" until the last page is in', async () => {
+  it('labels the rows of a cursor datasource "Loaded Rows" until the last page is in', async () => {
     const all = Array.from({ length: 30 }, (_, i) => ({
       id: i + 1,
       region: `R${i % 3}`,
@@ -478,14 +478,14 @@ describe('server-side rows', () => {
     await new Promise((r) => setTimeout(r, 0));
     await settleFrames();
     expect(partial.api.getFilteredRows()).toHaveLength(10);
-    expect(partial.el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Loaded rows');
+    expect(partial.el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Loaded Rows');
     expect(complete.api.getFilteredRows()).toHaveLength(30);
-    expect(complete.el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered rows');
+    expect(complete.el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered Rows');
     partial.api.destroy();
     complete.api.destroy();
   });
 
-  it('keeps "Filtered rows" for a client-side grid with row groups', () => {
+  it('keeps "Filtered Rows" for a client-side grid with row groups', () => {
     const { el, api } = setupGrid({
       columnDefs: [
         { field: 'region', rowGroup: true },
@@ -495,17 +495,17 @@ describe('server-side rows', () => {
       plugins: [gridCharts({ open: true })],
     });
     expect(api.getDisplayedRows().some((n) => n.isGroupRow)).toBe(true);
-    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered rows');
+    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered Rows');
     api.destroy();
   });
 
-  it('keeps "Filtered rows" for a client-side grid with pages', () => {
+  it('keeps "Filtered Rows" for a client-side grid with pages', () => {
     const { el, api } = setupGrid({
       pagination: true,
       paginationPageSize: 2,
       plugins: [gridCharts({ open: true })],
     });
-    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered rows');
+    expect(el.querySelector('.st-chart-panel-scope')!.textContent).toBe('Filtered Rows');
     api.destroy();
   });
 });

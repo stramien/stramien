@@ -281,12 +281,12 @@ describe('header row', () => {
       [...popover(el).querySelectorAll<HTMLButtonElement>('.st-menu-item')].find(
         (b) => b.textContent === label,
       );
-    expect(find('Collapse all')).toBeUndefined();
-    find('Expand all')!.click();
+    expect(find('Collapse All')).toBeUndefined();
+    find('Expand All')!.click();
     expect(api.getDisplayedRows().map((n) => n.id)).toEqual(['a', 'b']);
     expect(active()).toBe(headerCell(el, 'name'));
     key(active(), 'ArrowDown', { altKey: true });
-    find('Collapse all')!.click();
+    find('Collapse All')!.click();
     expect(api.getDisplayedRows().map((n) => n.id)).toEqual(['a']);
   });
 });
