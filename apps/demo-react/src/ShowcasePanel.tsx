@@ -14,6 +14,9 @@ import {
   type AnyRow,
   INSTANT_SAMPLE,
   parseInstantJson,
+  REGION_CHART_REFERENCE_LINES,
+  REGION_CHART_TITLE,
+  REGION_CHART_VALUES,
   SHOWCASES,
   showcaseHeightMode,
   showcaseOptions,
@@ -154,9 +157,10 @@ export function ShowcasePanel({
           <StramienChart
             api={showcaseApi}
             type="column"
-            title="Revenue & Profit by Region"
+            title={REGION_CHART_TITLE}
             category="region"
-            values={['revenue', 'profit']}
+            values={REGION_CHART_VALUES}
+            referenceLines={REGION_CHART_REFERENCE_LINES}
             height={220}
             clickAction="filter"
           />

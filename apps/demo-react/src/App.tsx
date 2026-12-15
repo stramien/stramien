@@ -50,6 +50,7 @@ import {
   WORK_MODES,
 } from './demo-data';
 import { DemoTabs, ShowcasePanel, useDemoNarrow, useHashTab } from './ShowcasePanel';
+import { TREND_REFERENCE_LINES } from './showcases';
 
 const STATE_KEY = 'st-grid-demo-state-v7';
 const DEFAULT_COL_DEF: Partial<ColDef<Employee>> = {
@@ -228,6 +229,7 @@ function EmployeeDetailPanel({ data: emp }: DetailCellRendererParams<Employee>) 
           height={150}
           legend={false}
           title="Quarterly Trend (8Q)"
+          referenceLines={TREND_REFERENCE_LINES}
         />
       </div>
     </div>

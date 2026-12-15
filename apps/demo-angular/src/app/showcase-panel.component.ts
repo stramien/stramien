@@ -13,6 +13,9 @@ import {
   type AnyRow,
   INSTANT_SAMPLE,
   parseInstantJson,
+  REGION_CHART_REFERENCE_LINES,
+  REGION_CHART_TITLE,
+  REGION_CHART_VALUES,
   SHOWCASES,
   showcaseHeightMode,
   showcaseOptions,
@@ -56,9 +59,10 @@ import {
           <stramien-chart
             [api]="api"
             type="column"
-            title="Revenue & Profit by Region"
+            [title]="regionChart.title"
             category="region"
-            [values]="['revenue', 'profit']"
+            [values]="regionChart.values"
+            [referenceLines]="regionChart.referenceLines"
             [height]="220"
             clickAction="filter"
           />
@@ -132,6 +136,12 @@ import {
 })
 export class ShowcasePanelComponent implements OnDestroy {
   readonly id = input.required<string>();
+  /** The region chart above the charts showcase. */
+  readonly regionChart = {
+    title: REGION_CHART_TITLE,
+    values: REGION_CHART_VALUES,
+    referenceLines: REGION_CHART_REFERENCE_LINES,
+  };
   /** From the pickers next to the tabs. */
   readonly theme = input<DemoThemeId>('auto');
   readonly density = input<GridDensity>('default');
