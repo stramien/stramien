@@ -27,6 +27,13 @@ import {
 } from '@stramien/charts';
 import type { GridApi, GridThemeMode } from '@stramien/core';
 
+/**
+ * Every chart option, each given (`undefined` for unset). The component builds its options as
+ * this, so a `ChartOptions` key added to the chart fails the typecheck until the component has
+ * an input for it and passes it on.
+ */
+type EveryChartOption<TData> = ChartOptions<TData> & Record<keyof ChartOptions<TData>, unknown>;
+
 @Component({
   selector: 'stramien-chart',
   standalone: true,
@@ -110,7 +117,7 @@ export class StramienChartComponent<TData = Record<string, unknown>> {
     return this.chart;
   }
 
-  private buildOptions(): ChartOptions<TData> {
+  private buildOptions(): EveryChartOption<TData> {
     return {
       api: this.api(),
       data: this.data(),

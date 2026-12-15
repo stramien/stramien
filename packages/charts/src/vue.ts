@@ -26,6 +26,13 @@ import type {
   ChartType,
 } from './types.js';
 
+/**
+ * Every chart option, each given (`undefined` for unset). The component builds its options as
+ * this, so a `ChartOptions` key added to the chart fails the typecheck until the component has
+ * a prop for it and passes it on.
+ */
+type EveryChartOption<TData> = ChartOptions<TData> & Record<keyof ChartOptions<TData>, unknown>;
+
 function unwrapRaw<T>(val: T): T {
   return isProxy(val) ? toRaw(val) : val;
 }
@@ -89,7 +96,7 @@ export const StramienChart = defineComponent({
     // One function for the life of the component: a new inline listener is not a changed option
     const forwardDatumClick = (e: ChartDatumClickEvent<any>) => emit('datumClick', e);
 
-    const snapshotOptions = (): ChartOptions<any> => {
+    const snapshotOptions = (): EveryChartOption<any> => {
       const rawData = props.data ? props.data.map((r) => unwrapRaw(r)) : undefined;
       return {
         api: unwrapRaw(props.api),
