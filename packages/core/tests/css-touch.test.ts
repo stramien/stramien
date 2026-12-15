@@ -1,7 +1,14 @@
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bundleCss } from '../../../scripts/bundle-css.mjs';
+import {
+  compare,
+  declarations,
+  gridCss,
+  layerRank,
+  parseRules,
+  type Rule,
+  specificity,
+  splitTopLevel,
+} from './css-rules.js';
 
 /*
  * jsdom has no coarse pointer and does not lay out, so these tests read st-grid.css itself
@@ -9,88 +16,7 @@ import { bundleCss } from '../../../scripts/bundle-css.mjs';
  * page on focus below that) and its controls must be big enough to tap. Measuring the targets
  * and the absence of zoom on an emulated iPhone is done separately.
  */
-const here = dirname(fileURLToPath(import.meta.url));
-const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
-
-interface Rule {
-  selectors: string[];
-  body: string;
-  /** Preludes of the enclosing at-rules. */
-  ancestors: string[];
-}
-
-function splitTopLevel(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-function matchingBrace(source: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  throw new Error('unbalanced braces in st-grid.css');
-}
-
-function parseRules(source: string): Rule[] {
-  const rules: Rule[] = [];
-  const stack: string[] = [];
-  let start = 0;
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === '{') {
-      const prelude = source.slice(start, i).trim().replace(/\s+/g, ' ');
-      const close = matchingBrace(source, i);
-      const inner = source.slice(i + 1, close);
-      if (prelude.startsWith('@') || inner.includes('{')) {
-        stack.push(prelude);
-        start = i + 1;
-        continue;
-      }
-      rules.push({ selectors: splitTopLevel(prelude), body: inner, ancestors: [...stack] });
-      i = close;
-      start = i + 1;
-    } else if (ch === '}') {
-      stack.pop();
-      start = i + 1;
-    } else if (ch === ';' && stack.length === 0) {
-      start = i + 1;
-    }
-  }
-  return rules;
-}
-
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const part of body.split(/;(?![^(]*\))/)) {
-    const colon = part.indexOf(':');
-    if (colon < 0) continue;
-    out.set(
-      part.slice(0, colon).trim(),
-      part
-        .slice(colon + 1)
-        .trim()
-        .replace(/\s+/g, ' '),
-    );
-  }
-  return out;
-}
+const css = gridCss();
 
 const rules = parseRules(css);
 
@@ -99,27 +25,6 @@ const holdsOnTouch = (r: Rule) =>
   r.ancestors.every(
     (a) => a.startsWith('@layer') || /^@media \((pointer: coarse|hover: none)\)$/.test(a),
   );
-
-/** Layer order of `@layer stramien.base, stramien.theme`; unlayered styles come last. */
-function layerRank(r: Rule): number {
-  const layer = r.ancestors.find((a) => a.startsWith('@layer'));
-  if (!layer) return 2;
-  return layer.includes('stramien.theme') ? 1 : 0;
-}
-
-/** Specificity of a plain compound/descendant selector, as [ids, classes, types]. */
-function specificity(selector: string): [number, number, number] {
-  // :where() adds nothing
-  const plain = selector.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '');
-  if (plain.includes('(')) throw new Error(`specificity() does not handle ${selector}`);
-  const s = plain.replace(/\[[^\]]*\]/g, ' .attr ');
-  const ids = (s.match(/#[\w-]+/g) ?? []).length;
-  const classes =
-    (s.match(/\.[\w-]+/g) ?? []).length + (s.match(/(^|[^:]):(?!:)[\w-]+/g) ?? []).length;
-  const types =
-    (s.match(/::[\w-]+/g) ?? []).length + (s.match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
-  return [ids, classes, types];
-}
 
 /**
  * What the cascade gives an element on a touch screen (coarse pointer, no hover), per property.
@@ -148,11 +53,6 @@ function touch(...selectors: string[]): Map<string, string> {
     }
   });
   return new Map([...won].map(([prop, { value }]) => [prop, value]));
-}
-
-function compare(a: number[], b: number[]): number {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
-  return 0;
 }
 
 /** A compact rule for a pager control, written as in st-grid.css */

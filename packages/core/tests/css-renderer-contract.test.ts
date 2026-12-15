@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { bundleCss } from '../../../scripts/bundle-css.mjs';
+import { declarations, gridCss, parseRules, type Rule } from './css-rules.js';
 
 /*
  * The renderer emits these classes and roles; st-grid.css styles them (css-13). jsdom does not
@@ -10,8 +10,7 @@ import { bundleCss } from '../../../scripts/bundle-css.mjs';
  * the class names in step. How they look (light, dark, forced colors) is checked in a browser.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+const css = gridCss();
 /** Every .ts file under `dir` (recursively, sorted); none when `dir` does not exist. */
 function sourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -28,93 +27,6 @@ const rendererSource = [
 ]
   .map((file) => readFileSync(file, 'utf8'))
   .join('\n');
-
-interface Rule {
-  prelude: string;
-  /** Top-level selectors (commas inside `:is()`/`:has()` do not split). */
-  selectors: string[];
-  body: string;
-  /** Preludes of the enclosing at-rules. */
-  ancestors: string[];
-}
-
-function splitTopLevel(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-function matchingBrace(source: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  throw new Error('unbalanced braces in st-grid.css');
-}
-
-function parseRules(source: string): Rule[] {
-  const rules: Rule[] = [];
-  const stack: string[] = [];
-  let start = 0;
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === '{') {
-      const prelude = source.slice(start, i).trim().replace(/\s+/g, ' ');
-      const close = matchingBrace(source, i);
-      const inner = source.slice(i + 1, close);
-      if (prelude.startsWith('@') || inner.includes('{')) {
-        stack.push(prelude);
-        start = i + 1;
-        continue;
-      }
-      rules.push({
-        prelude,
-        selectors: splitTopLevel(prelude),
-        body: inner,
-        ancestors: [...stack],
-      });
-      i = close;
-      start = i + 1;
-    } else if (ch === '}') {
-      stack.pop();
-      start = i + 1;
-    } else if (ch === ';' && stack.length === 0) {
-      start = i + 1;
-    }
-  }
-  return rules;
-}
-
-/** Declarations in order; a property declared twice (a fallback) keeps the last value. */
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const part of body.split(/;(?![^(]*\))/)) {
-    const colon = part.indexOf(':');
-    if (colon < 0) continue;
-    out.set(
-      part.slice(0, colon).trim(),
-      part
-        .slice(colon + 1)
-        .trim()
-        .replace(/\s+/g, ' '),
-    );
-  }
-  return out;
-}
 
 const rules = parseRules(css);
 const isPlain = (r: Rule) => r.ancestors.every((a) => a.startsWith('@layer'));

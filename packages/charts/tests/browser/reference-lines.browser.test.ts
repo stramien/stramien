@@ -3,7 +3,6 @@
  * placement is estimated from the text length when drawing, so these check against the real
  * text boxes that the labels stay inside the plot and the axis labels inside the chart.
  */
-import '../../src/styles/chart-tokens.css';
 import '../../src/styles/st-charts.css';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createChart } from '../../src/chart.js';

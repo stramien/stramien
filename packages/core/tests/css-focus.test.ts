@@ -1,105 +1,13 @@
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bundleCss } from '../../../scripts/bundle-css.mjs';
 import { createGrid } from '../src/index.js';
+import { declarations, gridCss, parseRules, type Rule } from './css-rules.js';
 
 /*
  * jsdom cannot paint focus rings, forced colors or appearance: none, so these tests read
  * st-grid.css itself (C110, C111, U34, U13). The real-browser check (forced colors emulated,
  * dark mode) is done separately.
  */
-const here = dirname(fileURLToPath(import.meta.url));
-const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
-
-interface Rule {
-  /** The selector list as written, whitespace collapsed. */
-  prelude: string;
-  /** Top-level selectors (commas inside `:is()`/`:not()` do not split). */
-  selectors: string[];
-  body: string;
-  /** Preludes of the enclosing at-rules (`@layer`, `@media`, `@supports`, `@keyframes`). */
-  ancestors: string[];
-}
-
-function splitTopLevel(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-function matchingBrace(source: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  throw new Error('unbalanced braces in st-grid.css');
-}
-
-/** Flattens the stylesheet into its leaf rules, keeping the at-rules around each one. */
-function parseRules(source: string): Rule[] {
-  const rules: Rule[] = [];
-  const stack: string[] = [];
-  let start = 0;
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === '{') {
-      const prelude = source.slice(start, i).trim().replace(/\s+/g, ' ');
-      const close = matchingBrace(source, i);
-      const inner = source.slice(i + 1, close);
-      if (prelude.startsWith('@') || inner.includes('{')) {
-        stack.push(prelude);
-        start = i + 1;
-        continue;
-      }
-      rules.push({
-        prelude,
-        selectors: splitTopLevel(prelude),
-        body: inner,
-        ancestors: [...stack],
-      });
-      i = close;
-      start = i + 1;
-    } else if (ch === '}') {
-      stack.pop();
-      start = i + 1;
-    } else if (ch === ';' && stack.length === 0) {
-      start = i + 1;
-    }
-  }
-  return rules;
-}
-
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const part of body.split(/;(?![^(]*\))/)) {
-    const colon = part.indexOf(':');
-    if (colon < 0) continue;
-    out.set(
-      part.slice(0, colon).trim(),
-      part
-        .slice(colon + 1)
-        .trim()
-        .replace(/\s+/g, ' '),
-    );
-  }
-  return out;
-}
+const css = gridCss();
 
 const rules = parseRules(css);
 const isForcedColors = (r: Rule) => r.ancestors.some((a) => /forced-colors\s*:\s*active/.test(a));

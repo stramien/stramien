@@ -1,9 +1,12 @@
 /*
- * Components of the charts: layout, plot, legend, tooltip, panel. Its colour tokens (series
- * palette, reference line tones, the standalone chart's light and dark values) are in
- * chart-tokens.css; the build puts both in dist/styles.css, tokens first.
+ * The charts stylesheet, published as @stramien/charts/styles.css: the components of the charts
+ * (layout, plot, legend, tooltip, panel). It imports its colour tokens (series palette, reference
+ * line tones, the standalone chart's light and dark values) from chart-tokens.css first; the
+ * build (scripts/bundle-css.mjs) inlines them into one file.
  */
 @layer stramien.base, stramien.theme;
+
+@import "./chart-tokens.css";
 
 @layer stramien.base {
   .st-chart,

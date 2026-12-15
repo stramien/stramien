@@ -8,9 +8,9 @@ import { createChart } from '../src/chart.js';
 const read = (p: string) =>
   readFileSync(resolve(process.cwd(), p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 /** As the build joins them into dist/styles.css: the tokens, then the components. */
-const chartsCss = ['chart-tokens.css', 'st-charts.css']
-  .map((f) => read(`packages/charts/src/styles/${f}`))
-  .join('\n');
+const chartsCss = bundleCss(
+  resolve(process.cwd(), 'packages/charts/src/styles/st-charts.css'),
+).replace(/\/\*[\s\S]*?\*\//g, '');
 const gridCss = bundleCss(resolve(process.cwd(), 'packages/core/src/styles/st-grid.css')).replace(
   /\/\*[\s\S]*?\*\//g,
   '',
