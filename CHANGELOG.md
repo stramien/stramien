@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The from–to fields of a date filter in the filter panel fit the panel. Before, the two date fields kept their full width side by side, so the To field was cut off in the sidebar and the drawer scrolled sideways. Each filter section can now be narrower than its content, and where two date fields do not fit side by side (the sidebar, a phone's drawer) From goes above To. Number ranges stay on one line.
+
 ## [0.23.0] - 2026-12-15
 
 ### Breaking changes

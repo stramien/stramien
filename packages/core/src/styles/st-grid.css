@@ -2551,6 +2551,9 @@
   }
 
   .st-filter-section {
+    /* A fieldset is at least as wide as its content by default: the from–to fields would
+       hold the panel open instead of fitting it */
+    min-inline-size: 0;
     margin: 0;
     padding: 10px 0;
     border: none;
@@ -2633,6 +2636,25 @@
 
   .st-filter-range-dash {
     color: var(--st-text-secondary);
+  }
+
+  /*
+   * A date field cuts its text off below about 118px, so two side by side need about 260px.
+   * In a narrower panel (the sidebar, a phone's drawer) the From field goes above the To one.
+   */
+  .st-filter-range-date {
+    flex-wrap: wrap;
+    container: st-filter-range / inline-size;
+  }
+
+  @container st-filter-range (max-width: 259.98px) {
+    .st-filter-range-date > .st-popover-input {
+      flex-basis: 100%;
+    }
+
+    .st-filter-range-date > .st-filter-range-dash {
+      display: none;
+    }
   }
 
   .st-filter-custom {
