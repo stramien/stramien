@@ -1,6 +1,6 @@
 {
   "name": "@stramien/core",
-  "version": "0.23.0",
+  "version": "0.23.1",
   "description": "TypeScript data grid without dependencies, with a virtualized DOM renderer and themes built on CSS variables",
   "license": "MIT",
   "author": "Erik-Jan van Baaren <erikjan@gmail.com>",
