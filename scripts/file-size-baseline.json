@@ -1,8 +1,7 @@
 {
-  "packages/charts/src/chart.ts": 987,
-  "packages/charts/src/data/extract.ts": 1338,
-  "packages/charts/src/plugin/grid-charts-plugin.ts": 1173,
-  "packages/charts/src/styles/st-charts.css": 820,
+  "packages/charts/src/chart.ts": 860,
+  "packages/charts/src/data/extract.ts": 1343,
+  "packages/charts/src/plugin/grid-charts-plugin.ts": 1174,
   "packages/core/src/api/types.ts": 2404,
   "packages/core/src/columns/column-controller.ts": 1354,
   "packages/core/src/columns/column-types.ts": 1466,
@@ -11,5 +10,5 @@
   "packages/core/src/renderer/body-view.ts": 1049,
   "packages/core/src/renderer/dom-renderer.ts": 1476,
   "packages/core/src/renderer/header-view.ts": 866,
-  "packages/core/src/styles/st-grid.css": 4668
+  "packages/core/src/styles/st-grid.css": 4670
 }

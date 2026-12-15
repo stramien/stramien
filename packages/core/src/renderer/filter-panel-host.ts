@@ -128,7 +128,30 @@ export class FilterPanelHost<TData> {
       else this.deps.mainEl.insertBefore(panel.el, this.deps.surfaceEl);
     }
     this.syncFilterDrawerModal(drawer && shown);
+    this.syncDrawerRoom(drawer && shown);
     if (shown) panel.render();
+  }
+
+  /**
+   * The open drawer's room: the grid's width, and no more than the viewport has past the
+   * grid's inline-start edge. A page-scrolling grid's drawer is fixed to the viewport, where
+   * a percentage width is the viewport's: in a grid that starts away from the viewport's edge
+   * (an app sidebar beside it) it would run off the screen.
+   */
+  private syncDrawerRoom(open: boolean): void {
+    const el = this.filterPanel?.el;
+    if (!el) return;
+    if (!open) {
+      el.style.removeProperty('--st-filter-drawer-room');
+      return;
+    }
+    const rootEl = this.ctx.rootEl;
+    const rect = rootEl.getBoundingClientRect();
+    const viewport = rootEl.ownerDocument.documentElement.clientWidth;
+    const rtl = getComputedStyle(rootEl).direction === 'rtl';
+    const past = rtl ? rect.right : viewport - rect.left;
+    const room = Math.max(0, Math.min(rect.width || rootEl.clientWidth, past));
+    el.style.setProperty('--st-filter-drawer-room', `${Math.floor(room)}px`);
   }
 
   /**

@@ -12,6 +12,36 @@ export type ChartClickAction = 'none' | 'filter' | 'select';
 /** Aggregation applied when multiple rows share the same category value. */
 export type ChartAggFunc = 'sum' | 'avg' | 'min' | 'max' | 'count' | 'none';
 
+/**
+ * The value axis a series is plotted on. `'primary'` is the axis beside the category labels'
+ * start (the left), `'secondary'` the one on the far side of the plot (the right).
+ */
+export type ChartValueAxis = 'primary' | 'secondary';
+
+/** Colour of a reference line, from the grid's status colours (`'neutral'`: the axis text colour). */
+export type ChartReferenceLineTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
+
+/** A dashed marker line across the plot, at a category or at a value. */
+export interface ChartReferenceLine {
+  /**
+   * `'category'`: a line across the category axis at the category `value` names (vertical on
+   * column, line and area charts). `'value'`: a line at the number `value` on the value axis.
+   */
+  axis: 'category' | 'value';
+  /**
+   * For a category line, the category: its label, its value, or a date (a `Date`, a timestamp
+   * or a `YYYY-MM-DD` text), which on a date category falls on that day, in the category whose
+   * days hold it, or between the two dates around it. For a value line, a number.
+   */
+  value: string | number | Date;
+  /** Text beside the line, inside the plot. Shortened with … when it does not fit. */
+  label?: string;
+  /** Colour of the line and its label (default `'neutral'`). */
+  tone?: ChartReferenceLineTone;
+  /** For a value line on a chart with a secondary axis: the axis `value` is on (default `'primary'`). */
+  valueAxis?: ChartValueAxis;
+}
+
 /** Explicit series configuration (or pass column id / field strings directly). */
 export interface ChartSeriesDef<TData = Record<string, unknown>> {
   /** Column id (or property path) providing numeric values for this series. */
@@ -26,6 +56,12 @@ export interface ChartSeriesDef<TData = Record<string, unknown>> {
   valueFormatter?: (value: number) => string;
   /** Optional value extractor when plotting plain `data` without grid columns. */
   valueGetter?: (row: TData) => unknown;
+  /**
+   * The value axis of this series on `line`, `area` and `column` charts (default `'primary'`).
+   * Series on the `'secondary'` axis get a scale of their own, labelled on the right of the plot.
+   * Ignored on stacked charts and on `bar`, `pie`, `donut` and `scatter` charts.
+   */
+  valueAxis?: ChartValueAxis;
 }
 
 export type ChartSeriesInput<TData = Record<string, unknown>> = string | ChartSeriesDef<TData>;
@@ -102,6 +138,12 @@ export interface ChartLocaleText {
   /** Shown when a chart draws a sample; `{shown}` and `{total}` are replaced by the counts. */
   chartSampled: string;
   chartResizePanel: string;
+  /** A series on the secondary value axis, in the legend and for screen readers; `{series}` is its name. */
+  chartSeriesSecondaryAxis: string;
+  /** A reference line without a label, for screen readers; `{value}` is where it is. */
+  chartReferenceLine: string;
+  /** A reference line with a label, for screen readers; `{label}` and `{value}` are replaced. */
+  chartReferenceLineLabelled: string;
 }
 
 export interface ChartOptions<TData = Record<string, unknown>> {
@@ -148,6 +190,12 @@ export interface ChartOptions<TData = Record<string, unknown>> {
   gridlines?: boolean;
   /** Show numeric value labels on bars/points when space permits (default `false`). */
   dataLabels?: boolean;
+  /**
+   * Dashed marker lines at a category (a launch date) or at a value (a target) on `column`,
+   * `bar`, `line` and `area` charts. A line whose category the chart does not have, or whose
+   * value is outside its axis, is left out. Ignored on `pie`, `donut` and `scatter` charts.
+   */
+  referenceLines?: ChartReferenceLine[];
   /** Explicit chart height in px (defaults to container height or `240`). */
   height?: number;
   /** Theme mode when used without a parent `.st-grid` (`'auto' | 'light' | 'dark' | 'inherit'`). */
@@ -229,6 +277,7 @@ export interface GridChartsOptions<TData = Record<string, unknown>> {
       | 'subtitle'
       | 'gridlines'
       | 'dataLabels'
+      | 'referenceLines'
       | 'onDatumClick'
     >
   >;

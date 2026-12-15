@@ -36,6 +36,9 @@ export const DEFAULT_CHART_LOCALE_TEXT: ChartLocaleText = {
   chartScopeLoaded: 'Loaded Rows',
   chartSampled: 'Showing {shown} of {total} points',
   chartResizePanel: 'Resize chart panel',
+  chartSeriesSecondaryAxis: '{series} (right axis)',
+  chartReferenceLine: 'Reference line at {value}',
+  chartReferenceLineLabelled: 'Reference line {label} at {value}',
 };
 
 export const CHART_LOCALE_NL: ChartLocaleText = {
@@ -73,6 +76,9 @@ export const CHART_LOCALE_NL: ChartLocaleText = {
   chartScopeLoaded: 'Geladen rijen',
   chartSampled: '{shown} van {total} punten weergegeven',
   chartResizePanel: 'Formaat grafiekpaneel wijzigen',
+  chartSeriesSecondaryAxis: '{series} (rechteras)',
+  chartReferenceLine: 'Referentielijn bij {value}',
+  chartReferenceLineLabelled: 'Referentielijn {label} bij {value}',
 };
 
 export const CHART_LOCALE_DE: ChartLocaleText = {
@@ -110,6 +116,9 @@ export const CHART_LOCALE_DE: ChartLocaleText = {
   chartScopeLoaded: 'Geladene Zeilen',
   chartSampled: '{shown} von {total} Punkten angezeigt',
   chartResizePanel: 'Größe des Diagrammbereichs ändern',
+  chartSeriesSecondaryAxis: '{series} (rechte Achse)',
+  chartReferenceLine: 'Referenzlinie bei {value}',
+  chartReferenceLineLabelled: 'Referenzlinie {label} bei {value}',
 };
 
 export const CHART_LOCALE_FR: ChartLocaleText = {
@@ -147,6 +156,9 @@ export const CHART_LOCALE_FR: ChartLocaleText = {
   chartScopeLoaded: 'Lignes chargées',
   chartSampled: '{shown} points affichés sur {total}',
   chartResizePanel: 'Redimensionner le panneau graphique',
+  chartSeriesSecondaryAxis: '{series} (axe de droite)',
+  chartReferenceLine: 'Ligne de référence à {value}',
+  chartReferenceLineLabelled: 'Ligne de référence {label} à {value}',
 };
 
 export const CHART_LOCALE_ES: ChartLocaleText = {
@@ -184,6 +196,9 @@ export const CHART_LOCALE_ES: ChartLocaleText = {
   chartScopeLoaded: 'Filas cargadas',
   chartSampled: 'Se muestran {shown} de {total} puntos',
   chartResizePanel: 'Cambiar tamaño del panel de gráfico',
+  chartSeriesSecondaryAxis: '{series} (eje derecho)',
+  chartReferenceLine: 'Línea de referencia en {value}',
+  chartReferenceLineLabelled: 'Línea de referencia {label} en {value}',
 };
 
 const CHART_LOCALES: Record<string, ChartLocaleText> = {

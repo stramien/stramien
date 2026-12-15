@@ -99,7 +99,7 @@ export function filterPanelColumns<TData>(
  * the search and every other column's filter (a column's own filter doesn't narrow its own
  * counts). One pass over the rows: a row failing no filter counts for every column, a row
  * failing only one column's filter counts for that column. Server-side rows give the
- * known values without counts.
+ * values the set filter offers (as `columnFilterValues`) without counts.
  */
 export function computeFacetValues<TData>(
   colIds: string[],
@@ -116,9 +116,13 @@ export function computeFacetValues<TData>(
   if (!rows.clientSide) {
     const { distinctValues } = rows;
     for (const col of cols) {
-      out[col.colId] = distinctValues
-        ? distinctValues(col).map((key) => ({ key, count: null }))
-        : [];
+      // Without the loaded values (no renderer yet) only a filterValues list is known
+      const values = distinctValues
+        ? offeredFilterValues(col, () => distinctValues(col), api)
+        : Array.isArray(col.filterValues)
+          ? col.filterValues
+          : [];
+      out[col.colId] = values.map((key) => ({ key, count: null }));
     }
     return out;
   }
@@ -192,13 +196,28 @@ export function columnFilterValues<TData>(
 ): readonly string[] {
   const col = host.columnController.getColumn(colId);
   if (!col) return [];
+  return offeredFilterValues(
+    col,
+    () => host.rowModel.getDistinctValues(col, host.api, Boolean(host.options.treeData)),
+    host.api,
+  );
+}
+
+/**
+ * The values a set filter offers: `filterValues` when it is a list (`distinct` is not
+ * called), else the column's distinct values, passed through `filterValues` when it is a
+ * function.
+ */
+function offeredFilterValues<TData>(
+  col: ResolvedColDef<TData, unknown>,
+  distinct: () => readonly string[],
+  api: GridApi<TData>,
+): readonly string[] {
   const fv = col.filterValues;
   if (Array.isArray(fv)) return fv;
   // The row model's cached list, not a copy: only the app's own function gets one
-  const values = host.rowModel.getDistinctValues(col, host.api, Boolean(host.options.treeData));
-  return typeof fv === 'function'
-    ? fv({ values: [...values], colDef: col, api: host.api })
-    : values;
+  const values = distinct();
+  return typeof fv === 'function' ? fv({ values: [...values], colDef: col, api }) : values;
 }
 
 /**

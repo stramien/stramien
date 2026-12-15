@@ -1,30 +1,34 @@
-import { niceLinearScale } from '../scales/nice-scale.js';
+import type { ExtractedSeries } from '../data/extract.js';
 import { seriesColorVar, seriesDashArray, svgEl, truncateLabel } from '../svg-utils.js';
+import { bindDatumInteraction, type PlotFrame, type RendererContext } from './render-context.js';
 import {
-  bindDatumInteraction,
-  drawHorizontalGridlines,
-  makeAxisTickFormatter,
-  type RendererContext,
-} from './render-context.js';
+  axisMapper,
+  axisOfSeries,
+  buildValueAxes,
+  drawValueAxes,
+  frameValueAccess,
+  hasSecondaryAxis,
+  SECONDARY_AXIS_ROOM,
+} from './value-axes.js';
 
-export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
-  const { svg, width, height, model, visibleSeries } = ctx;
-  const categories = model.categories;
-  if (categories.length === 0 || visibleSeries.length === 0) return;
-
-  const isArea = model.type === 'area';
-  const stacked = model.stacked && isArea;
-
+/**
+ * Lowest and highest value of `series`. Stacked, the tops of the positive stacks and the
+ * bottoms of the negative ones, as in a stacked column.
+ */
+function lineExtents<TData>(
+  series: ExtractedSeries<TData>[],
+  categoryCount: number,
+  stacked: boolean,
+): { min: number; max: number } {
   let min = Infinity;
   let max = -Infinity;
   if (stacked) {
     min = 0;
     max = 0;
-    // Positive values stack up from zero and negative ones down from it, as in a stacked column
-    for (let i = 0; i < categories.length; i++) {
+    for (let i = 0; i < categoryCount; i++) {
       let pos = 0;
       let neg = 0;
-      for (const s of visibleSeries) {
+      for (const s of series) {
         const v = s.datums[i]?.value ?? 0;
         if (v >= 0) pos += v;
         else neg += v;
@@ -32,34 +36,53 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
       if (pos > max) max = pos;
       if (neg < min) min = neg;
     }
-  } else {
-    for (const s of visibleSeries) {
-      for (const d of s.datums) {
-        if (!d) continue;
-        if (d.value < min) min = d.value;
-        if (d.value > max) max = d.value;
-      }
-    }
-    if (!Number.isFinite(min)) min = 0;
-    if (!Number.isFinite(max)) max = 0;
+    return { min, max };
   }
+  for (const s of series) {
+    for (const d of s.datums) {
+      if (!d) continue;
+      if (d.value < min) min = d.value;
+      if (d.value > max) max = d.value;
+    }
+  }
+  return { min: Number.isFinite(min) ? min : 0, max: Number.isFinite(max) ? max : 0 };
+}
 
-  const scale = niceLinearScale(min, max, 5, isArea);
-  const span = Math.max(1e-9, scale.max - scale.min);
-  const tickFmt = makeAxisTickFormatter(visibleSeries, scale.ticks);
+export function renderLineChart<TData>(ctx: RendererContext<TData>): PlotFrame | undefined {
+  const { svg, width, height, model, visibleSeries } = ctx;
+  const categories = model.categories;
+  if (categories.length === 0 || visibleSeries.length === 0) return undefined;
 
-  const pad = { top: 14, right: 16, bottom: 32, left: 54 };
+  const isArea = model.type === 'area';
+  const stacked = model.stacked && isArea;
+
+  const axes = buildValueAxes(
+    visibleSeries,
+    (list) => lineExtents(list, categories.length, stacked),
+    isArea,
+  );
+
+  const pad = {
+    top: 14,
+    right: hasSecondaryAxis(model) ? SECONDARY_AXIS_ROOM : 16,
+    bottom: 32,
+    left: 54,
+  };
   const plotW = Math.max(40, width - pad.left - pad.right);
   const plotH = Math.max(40, height - pad.top - pad.bottom);
 
-  const valToY = (v: number) => pad.top + ((scale.max - v) / span) * plotH;
-  const baselineY = valToY(Math.max(scale.min, Math.min(scale.max, 0)));
+  const toY = axisMapper(axes, pad.top, plotH, true);
+  /** Where an area of a series on `axis` closes: at zero, or the axis's end nearest to it. */
+  const baselineOf = (axis: 'primary' | 'secondary') => {
+    const scale = (axes[axis] ?? axes.primary ?? axes.secondary)!.scale;
+    return toY(Math.max(scale.min, Math.min(scale.max, 0)), axis);
+  };
   const stepX = categories.length > 1 ? plotW / (categories.length - 1) : 0;
   const idxToX = (i: number) =>
     categories.length > 1 ? pad.left + i * stepX : pad.left + plotW / 2;
 
   const gridG = svgEl('g', { class: 'st-chart-grid' });
-  drawHorizontalGridlines(gridG, pad.left, plotW, scale.ticks, valToY, ctx.gridlines, tickFmt);
+  drawValueAxes(gridG, pad.left, plotW, axes, toY, ctx.gridlines);
   svg.appendChild(gridG);
 
   const areasG = svgEl('g', { class: 'st-chart-areas' });
@@ -72,6 +95,9 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
   const showAllDots = categories.length <= 45;
 
   for (const ser of visibleSeries) {
+    const axis = axisOfSeries(ser);
+    const valToY = (v: number) => toY(v, axis);
+    const baselineY = baselineOf(axis);
     const color = seriesColorVar(ser.colorIndex, ser.colorOverride);
     // Line series 2 on are dashed, by colour slot so that hiding a series keeps the others' patterns
     const dash = isArea ? undefined : seriesDashArray(ser.colorIndex);
@@ -179,4 +205,14 @@ export function renderLineChart<TData>(ctx: RendererContext<TData>): void {
   }
 
   svg.append(areasG, linesG, pointsG, labelsG);
+
+  return {
+    left: pad.left,
+    top: pad.top,
+    width: plotW,
+    height: plotH,
+    orientation: 'columns',
+    categoryPos: idxToX,
+    ...frameValueAccess(axes, toY),
+  };
 }

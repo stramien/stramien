@@ -21,6 +21,28 @@ export interface RendererContext<TData = Record<string, unknown>> {
 }
 
 /**
+ * Where a chart of categories drew its plot, for what is drawn over it (reference lines).
+ * `'columns'`: the categories run left to right (column, line, area); `'rows'`: top to
+ * bottom (bar).
+ */
+export interface PlotFrame {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  orientation: 'columns' | 'rows';
+  /** The position of category `index` along the category axis; between two for a fraction. */
+  categoryPos: (index: number) => number;
+  /**
+   * The position of `value` along the value axis `axis`, or `null` when the chart has no such
+   * axis or the value is outside it.
+   */
+  valuePos: (value: number, axis: 'primary' | 'secondary') => number | null;
+  /** `value` as the values of axis `axis` are written, for screen readers. */
+  valueText: (value: number, axis: 'primary' | 'secondary') => string;
+}
+
+/**
  * Makes `el` a point of the chart: its role, label, place in the keyboard order and filter
  * state, and its datum in `ctx.datums`. It adds no listeners: the chart has one of each for
  * all points.
@@ -124,25 +146,51 @@ export function drawHorizontalGridlines(
   showGridlines: boolean,
   tickFormatter: (v: number) => string = formatAxisTick,
 ): void {
+  drawHorizontalGridlineRows(parent, plotLeft, plotWidth, ticks, valueToY, showGridlines);
+  drawValueTickLabels(parent, plotLeft - 8, 'end', ticks, valueToY, tickFormatter);
+}
+
+/** The lines of `drawHorizontalGridlines`: one per tick, and the zero line always. */
+export function drawHorizontalGridlineRows(
+  parent: SVGGElement,
+  plotLeft: number,
+  plotWidth: number,
+  ticks: number[],
+  valueToY: (val: number) => number,
+  showGridlines: boolean,
+): void {
   for (const t of ticks) {
     const y = valueToY(t);
     const isZero = t === 0;
-    if (showGridlines || isZero) {
-      parent.appendChild(
-        svgEl('line', {
-          x1: plotLeft,
-          y1: y,
-          x2: plotLeft + plotWidth,
-          y2: y,
-          class: isZero ? 'st-chart-axis-line' : 'st-chart-gridline',
-        }),
-      );
-    }
+    if (!showGridlines && !isZero) continue;
+    parent.appendChild(
+      svgEl('line', {
+        x1: plotLeft,
+        y1: y,
+        x2: plotLeft + plotWidth,
+        y2: y,
+        class: isZero ? 'st-chart-axis-line' : 'st-chart-gridline',
+      }),
+    );
+  }
+}
+
+/** The labels of a vertical value axis, one per tick, at `x` on the side `anchor` says. */
+export function drawValueTickLabels(
+  parent: SVGGElement,
+  x: number,
+  anchor: 'start' | 'end',
+  ticks: number[],
+  valueToY: (val: number) => number,
+  tickFormatter: (v: number) => string,
+  extraClass?: string,
+): void {
+  for (const t of ticks) {
     const label = svgEl('text', {
-      x: plotLeft - 8,
-      y: y + 3.5,
-      'text-anchor': 'end',
-      class: 'st-chart-tick-label',
+      x,
+      y: valueToY(t) + 3.5,
+      'text-anchor': anchor,
+      class: extraClass ? `st-chart-tick-label ${extraClass}` : 'st-chart-tick-label',
     });
     label.textContent = tickFormatter(t);
     parent.appendChild(label);
