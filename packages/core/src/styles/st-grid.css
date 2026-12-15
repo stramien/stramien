@@ -2677,8 +2677,10 @@
 
   /*
    * A page-scrolling grid (data-st-page-scroll) is as tall as all its rows, so the drawer and
-   * scrim are fixed to the viewport: head and footer stay in view, the body scrolls. Below a
-   * sticky header's top offset, at the grid's inline-start edge, as wide as the grid's room.
+   * scrim are fixed to the viewport instead: the drawer's head and footer stay in view and its
+   * body scrolls. They start below a sticky header's top offset (a fixed app bar). The drawer
+   * keeps its static inline position, the grid's inline-start edge. Its width is measured
+   * against the room the grid has in the viewport (set while it is open), not the viewport.
    */
   .st-grid[data-st-page-scroll] > .st-filter-panel.st-filter-panel-drawer {
     position: fixed;
