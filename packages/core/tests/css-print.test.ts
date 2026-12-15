@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bundleCss } from '../../../scripts/bundle-css.mjs';
 
 /*
  * jsdom does not print or lay out, so these tests read st-grid.css itself (C121, C122).
@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
  * end up light on white paper. The print preview itself is checked in a real browser.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
+const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
 
 interface Rule {

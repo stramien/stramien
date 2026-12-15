@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bundleCss } from '../../../scripts/bundle-css.mjs';
 
 /*
  * The renderer emits these classes and roles; st-grid.css styles them (css-13). jsdom does not
@@ -9,7 +10,7 @@ import { describe, expect, it } from 'vitest';
  * the class names in step. How they look (light, dark, forced colors) is checked in a browser.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
+const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
 /** Every .ts file under `dir` (recursively, sorted); none when `dir` does not exist. */
 function sourceFiles(dir: string): string[] {

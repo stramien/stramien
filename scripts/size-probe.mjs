@@ -69,8 +69,8 @@ export const coreSrcDir = join(repoRoot, 'packages', 'core', 'src');
 
 /**
  * Marker string -> the one source file (relative to packages/core/src, with forward slashes) that
- * contains it. Only .ts files count: the same class names also occur in styles/st-grid.css, which is
- * not part of the JS bundle. When a later step moves a feature file, update its path here.
+ * contains it. Only .ts files count: the same class names also occur in the stylesheets (styles/),
+ * which are not part of the JS bundle. When a later step moves a feature file, update its path here.
  */
 export const MARKERS = {
   'xl/worksheets': 'export/xlsx-writer.ts',

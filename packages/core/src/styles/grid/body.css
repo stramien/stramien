@@ -1,0 +1,295 @@
+/*
+ * The body viewport, the scrollbars and master-detail panels. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* ================= Body Viewport ================= */
+  .st-body-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    /* Always reserve the vertical scrollbar's space; the header, filter, pinned and
+       scrollbar rows reserve the same gutter so right-pinned columns stay aligned */
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--st-scrollbar-thumb) var(--st-scrollbar-track);
+    /* The renderer keeps the visible rows in place itself when rows above them change
+       height; the browser's own scroll anchoring would apply the same correction twice */
+    overflow-anchor: none;
+    display: flex;
+    align-items: flex-start;
+    background-color: var(--st-bg);
+  }
+
+  /* A row's pinned cells: segments at its ends that stay at the scroller's sides */
+  .st-row-pinned-left,
+  .st-row-center,
+  .st-row-pinned-right {
+    display: flex;
+    flex-shrink: 0;
+  }
+
+  .st-row-pinned-left,
+  .st-row-pinned-right {
+    position: sticky;
+    z-index: 2;
+    background-color: inherit;
+  }
+
+  .st-row-pinned-left {
+    left: 0;
+    border-right: 1px solid var(--st-border-strong);
+  }
+
+  .st-row-pinned-right {
+    right: 0;
+    margin-inline-start: auto;
+    border-left: 1px solid var(--st-border-strong);
+  }
+
+  .st-body-center {
+    min-height: 100%; /* Full height: the pinned zones' edge lines go on below the rows */
+    background-image: linear-gradient(
+      to right,
+      transparent calc(var(--st-pinned-left-width, 0px) - 1px),
+      var(--st-border-strong) 0 var(--st-pinned-left-width, 0px),
+      transparent 0 calc(100% - var(--st-pinned-right-width, 0px)),
+      var(--st-border-strong) 0 calc(100% - var(--st-pinned-right-width, 0px) + 1px),
+      transparent 0
+    );
+    /* A focused cell scrolls clear of the pinned segments */
+    scroll-padding-inline: var(--st-pinned-left-width, 0px) var(--st-pinned-right-width, 0px);
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    /* Scrolled through .st-hscroll at the bottom of the body viewport (and trackpad/wheel/touch) */
+    scrollbar-width: none;
+  }
+
+  .st-body-center::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* ================= Bottom Horizontal Scrollbar ================= */
+  .st-hscroll {
+    display: flex;
+    flex-shrink: 0;
+    background-color: var(--st-bg);
+    overflow: hidden;
+    /* Thin, like the body viewport's gutter it lines up with */
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+  }
+
+  .st-hscroll-spacer {
+    position: relative;
+    flex-shrink: 0;
+    z-index: 2;
+    background-color: var(--st-bg);
+  }
+
+  .st-hscroll-spacer-left.st-hscroll-spacer-active {
+    border-right: 1px solid var(--st-border-strong);
+  }
+
+  .st-hscroll-spacer-right.st-hscroll-spacer-active {
+    border-left: 1px solid var(--st-border-strong);
+  }
+
+  .st-hscroll-viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--st-scrollbar-thumb) var(--st-scrollbar-track);
+    /* Room for overlay scrollbars (macOS), which take no layout space of their own */
+    min-height: 10px;
+  }
+
+  /* Legacy WebKit fallback when standard scrollbar-color is unsupported */
+  @supports not (scrollbar-color: auto) {
+    .st-body-viewport,
+    .st-hscroll-viewport,
+    .st-header-root,
+    .st-floating-root,
+    .st-header-groups-root,
+    .st-pinned-top-root,
+    .st-pinned-bottom-root,
+    .st-hscroll {
+      scrollbar-width: auto;
+    }
+
+    /* The rows that mirror the body's gutter reserve it at the same 8px */
+    .st-body-viewport::-webkit-scrollbar,
+    .st-hscroll-viewport::-webkit-scrollbar,
+    .st-header-root::-webkit-scrollbar,
+    .st-floating-root::-webkit-scrollbar,
+    .st-header-groups-root::-webkit-scrollbar,
+    .st-pinned-top-root::-webkit-scrollbar,
+    .st-pinned-bottom-root::-webkit-scrollbar,
+    .st-hscroll::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    .st-body-viewport::-webkit-scrollbar-thumb,
+    .st-hscroll-viewport::-webkit-scrollbar-thumb {
+      background: var(--st-scrollbar-thumb);
+      border-radius: 999px;
+    }
+
+    .st-body-viewport::-webkit-scrollbar-track,
+    .st-hscroll-viewport::-webkit-scrollbar-track {
+      background: var(--st-scrollbar-track);
+    }
+  }
+
+  .st-hscroll-inner {
+    height: 1px;
+  }
+
+  .st-body-center-inner {
+    min-width: 100%;
+    width: max-content;
+  }
+
+  .st-row {
+    display: flex;
+    align-items: stretch;
+    height: var(--st-row-height);
+    border-bottom: 1px solid var(--st-border-color);
+    background-color: var(--st-row-odd);
+    transition: background-color 80ms ease;
+  }
+
+  .st-row.st-row-auto-height {
+    height: auto;
+    min-height: var(--st-row-height);
+  }
+
+  .st-grid.st-expand-on-row-click
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-row:where(:not(.st-row-pinned-summary):not(.st-row-tree-group)) {
+    cursor: pointer;
+  }
+
+  .st-cell.st-cell-wrap {
+    align-items: flex-start;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  /* getRowHref: the link cell's text, a real link that looks like the other cells */
+  .st-row-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .st-row-link:hover {
+    text-decoration: underline;
+  }
+
+  /* Links in cells (inferred URL columns) */
+  .st-cell-link {
+    color: var(--st-accent);
+    text-decoration: none;
+  }
+
+  .st-cell-link:hover {
+    text-decoration: underline;
+  }
+
+  /* pre-line: wrapped text keeps its line breaks ("1\n2" shows two lines) */
+  .st-cell.st-cell-wrap .st-cell-value {
+    white-space: pre-line;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: break-word;
+    line-height: 1.45;
+  }
+
+  /* ================= Master-Detail ================= */
+  .st-detail-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--st-text-secondary);
+    cursor: pointer;
+    padding: 0;
+    transition:
+      transform 140ms ease,
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .st-detail-toggle-btn:hover {
+    background-color: var(--st-row-hover);
+    color: var(--st-text-primary);
+  }
+
+  .st-detail-toggle-btn:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
+  }
+
+  .st-detail-toggle-btn[aria-expanded="true"] {
+    transform: rotate(90deg);
+    color: var(--st-accent);
+  }
+
+  .st-detail-spacer {
+    flex-shrink: 0;
+    width: 100%;
+    border-bottom: 1px solid transparent;
+  }
+
+  .st-detail-row {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 3;
+    background-color: var(--st-surface);
+    border-bottom: 1px solid var(--st-border-strong);
+    box-shadow: inset 0 2px 6px var(--st-shadow-color);
+    padding: 14px 20px;
+    box-sizing: border-box;
+  }
+
+  .st-detail-default-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 10px 16px;
+  }
+
+  .st-detail-default-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .st-detail-default-label {
+    font-size: calc(var(--st-ui-font-size) - 2px);
+    font-weight: 600;
+    text-transform: var(--st-detail-label-text-transform);
+    letter-spacing: var(--st-detail-label-letter-spacing);
+    color: var(--st-text-secondary);
+  }
+
+  .st-detail-default-value {
+    font-size: var(--st-ui-font-size);
+    color: var(--st-text-primary);
+  }
+}

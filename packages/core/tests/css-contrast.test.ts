@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bundleCss } from '../../../scripts/bundle-css.mjs';
 
 /*
  * jsdom cannot paint, so these tests read st-grid.css itself: they resolve each token in the
@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * contrast ratio of every text-on-fill pair the grid ships (C109, C113, C117, U12).
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
+const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
 
 interface Rule {

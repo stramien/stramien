@@ -1,0 +1,537 @@
+/*
+ * Pinned summary rows, cell states and selection, editors and checkboxes. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* ================= Pinned Summary Rows (Top & Bottom) ================= */
+  .st-pinned-top-root,
+  .st-pinned-bottom-root {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    background-color: var(--st-surface);
+  }
+
+  .st-pinned-top-root {
+    border-bottom: 1px solid var(--st-border-strong);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--st-shadow-color) 45%, transparent);
+    z-index: 3;
+  }
+
+  .st-pinned-bottom-root {
+    border-top: 1px solid var(--st-border-strong);
+    box-shadow: 0 -1px 3px color-mix(in srgb, var(--st-shadow-color) 45%, transparent);
+    z-index: 3;
+  }
+
+  .st-pinned-row-wrap {
+    display: flex;
+    flex-shrink: 0;
+  }
+
+  .st-row.st-row-pinned-summary {
+    background-color: var(--st-surface);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-text-primary);
+  }
+
+  .st-pinned-bottom-root .st-pinned-row-wrap:last-child .st-row {
+    border-bottom: none;
+  }
+
+  .st-row.st-row-even {
+    background-color: var(--st-row-even);
+  }
+
+  .st-row.st-row-hovered {
+    background-color: var(--st-row-hover);
+  }
+
+  .st-row.st-row-selected {
+    background-color: var(--st-row-selected);
+  }
+
+  .st-row.st-row-selected.st-row-hovered {
+    background-color: var(--st-row-selected-hover);
+  }
+
+  .st-cell {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    height: 100%;
+    padding: 0 var(--st-cell-padding-x);
+    border-inline-end: 1px solid transparent;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  /*
+   * The pivot total column: bold, with a see-through tint that adds to the row under it.
+   * :where lets the cell range and other cell states win.
+   */
+  .st-cell:where(.st-cell-pivot-total) {
+    background-color: var(
+      --st-pivot-total-bg,
+      color-mix(in srgb, var(--st-text-primary) 4%, transparent)
+    );
+    font-weight: 600;
+  }
+
+  /*
+   * The active cell: where typing, paste and Delete act, also after a mouse click. An outline
+   * rather than a box-shadow, so forced colors paints it and the find ring keeps its own. Not
+   * while editing: the editor draws its own border (red when invalid). :where keeps the
+   * specificity of the focus rule below, which must still win.
+   */
+  .st-cell.st-cell-active:where(:not(.st-cell-editing)) {
+    outline: var(--st-active-cell-ring, 1px solid var(--st-accent));
+    outline-offset: -1px;
+  }
+
+  /* Keyboard focus keeps the thicker ring, also on the active cell (same specificity above) */
+  .st-cell:focus-visible,
+  .st-cell.st-cell-active:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The cell a context menu was opened on, while the menu has focus */
+  .st-cell.st-cell-context-target {
+    outline: var(--st-focus-ring);
+    outline-offset: -2px;
+    background-color: var(--st-accent-subtle);
+  }
+
+  /* Selected block of cells (cellSelection) */
+  .st-cell.st-cell-range {
+    position: relative;
+    background-color: var(--st-range-bg, var(--st-accent-subtle));
+  }
+
+  /* The range's active (focused) cell, where typing acts, on the plain background as in a
+     spreadsheet. After a drag it is the anchor; after Shift+Arrow it is the moving end. */
+  .st-cell.st-cell-range.st-cell-active {
+    background-color: var(--st-bg);
+  }
+
+  .st-cell.st-cell-range::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 0 solid var(--st-range-border, var(--st-accent));
+    pointer-events: none;
+  }
+
+  .st-cell.st-range-top::after {
+    border-top-width: 1px;
+  }
+
+  .st-cell.st-range-bottom::after {
+    border-bottom-width: 1px;
+  }
+
+  .st-cell.st-range-left::after {
+    border-left-width: 1px;
+  }
+
+  .st-cell.st-range-right::after {
+    border-right-width: 1px;
+  }
+
+  /* Fill handle (cellSelection.handle) */
+  .st-cell.st-fill-handle-cell {
+    position: relative;
+  }
+
+  .st-fill-handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 7px;
+    height: 7px;
+    border: 1px solid var(--st-bg);
+    background-color: var(--st-range-border, var(--st-accent));
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .st-fill-handle::before {
+    /* A bigger target than it looks, for touch and unsteady hands */
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+
+  .st-cell-editing .st-fill-handle {
+    display: none;
+  }
+
+  .st-cell.st-fill-preview {
+    position: relative;
+  }
+
+  .st-cell.st-fill-preview::after,
+  .st-cell.st-fill-clear::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .st-cell.st-fill-preview::after {
+    border: 1px dashed var(--st-range-border, var(--st-accent));
+  }
+
+  .st-cell.st-fill-clear::after {
+    background-color: var(--st-surface);
+    opacity: 0.6;
+  }
+
+  .st-grid.st-fill-dragging,
+  .st-grid.st-fill-dragging > :where(.st-main) > :where(.st-grid-surface) > .st-body-viewport {
+    user-select: none;
+    cursor: crosshair;
+  }
+
+  .st-grid.st-range-dragging > :where(.st-main) > :where(.st-grid-surface) > .st-body-viewport {
+    user-select: none;
+    cursor: cell;
+  }
+
+  /* colSpan: the covered cells make room for the spanning one */
+  .st-cell.st-cell-span-covered {
+    display: none;
+  }
+
+  /* rowNumbers: a row header column */
+  .st-cell.st-cell-row-number {
+    justify-content: flex-end;
+    color: var(--st-text-secondary);
+    font-variant-numeric: tabular-nums;
+    background-color: var(--st-surface);
+    user-select: none;
+  }
+
+  .st-cell-editing {
+    padding: 2px 4px;
+    overflow: visible;
+    position: relative;
+    z-index: 4;
+  }
+
+  .st-cell-editor-input,
+  .st-cell-editor-select {
+    width: 100%;
+    height: calc(var(--st-row-height) - 8px);
+    padding: 2px 7px;
+    border: 2px solid var(--st-accent);
+    border-radius: 5px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: var(--st-font-size);
+    outline: none;
+  }
+
+  /* largeText: a text box in a panel over the cell, wider than the cell when needed */
+  .st-cell-editor-large {
+    position: fixed;
+    z-index: 1000;
+    padding: 4px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 8px;
+    background-color: var(--st-surface-elevated);
+    box-shadow: 0 8px 22px var(--st-shadow-color);
+  }
+
+  .st-cell-editor-textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 3em;
+    padding: 6px 8px;
+    border: 2px solid var(--st-accent);
+    border-radius: 5px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: var(--st-font-size);
+    line-height: 1.45;
+    resize: vertical;
+    outline: none;
+  }
+
+  /* Under the text box: which key saves, and the character count when maxLength is set */
+  .st-large-editor-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding-block: 5px 1px;
+    padding-inline: 4px;
+    color: var(--st-text-secondary);
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
+    line-height: 1.35;
+    cursor: default;
+    user-select: none;
+  }
+
+  .st-large-editor-hint {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .st-large-editor-counter {
+    margin-inline-start: auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* Custom editors fill the cell; the editor itself decides its look */
+  .st-cell-editor-custom {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .st-cell-editor-custom.st-cell-editor-invalid {
+    outline: 2px solid var(--st-danger);
+    outline-offset: -1px;
+    border-radius: 5px;
+  }
+
+  .st-cell-editor-invalid {
+    /*
+     * Beats the editor's focus border color. Layered !important also beats app !important, so
+     * the value comes from --st-danger to stay themable.
+     */
+    /* biome-ignore lint/complexity/noImportantStyles: overrides the editor's focus border color */
+    border-color: var(--st-danger) !important;
+  }
+
+  .st-cell-editor-error {
+    position: absolute;
+    inset-inline-start: 4px;
+    top: calc(100% + 2px);
+    padding: 4px 8px;
+    border-radius: 6px;
+    background-color: var(--st-danger);
+    color: var(--st-on-danger);
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
+    font-weight: 500;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px var(--st-shadow-color);
+    z-index: 20;
+    pointer-events: none;
+  }
+
+  .st-cell-flash-up {
+    animation: st-flash-up 750ms ease-out;
+  }
+
+  .st-cell-flash-down {
+    animation: st-flash-down 750ms ease-out;
+  }
+
+  .st-cell-flash-change {
+    animation: st-flash-change 750ms ease-out;
+  }
+
+  @keyframes st-flash-up {
+    0% {
+      background-color: color-mix(in srgb, var(--st-success) 26%, transparent);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+
+  @keyframes st-flash-down {
+    0% {
+      background-color: color-mix(in srgb, var(--st-danger) 24%, transparent);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+
+  @keyframes st-flash-change {
+    0% {
+      background-color: color-mix(in srgb, var(--st-accent) 24%, transparent);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .st-cell-flash-up,
+    .st-cell-flash-down,
+    .st-cell-flash-change {
+      animation: none;
+    }
+  }
+
+  .st-cell-align-right {
+    justify-content: flex-end;
+    text-align: right;
+  }
+
+  .st-cell-align-center {
+    justify-content: center;
+    text-align: center;
+  }
+
+  .st-cell-value,
+  /* largeText: the text the cell keeps under the panel, one clipped line too: the editing
+     cell's overflow is visible, and wrapped text would spill over the rows around it */
+  .st-cell-editing > .st-cell-content {
+    display: block;
+    min-inline-size: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* In a wrapText column it wraps like the cell's value did, clipped to the cell */
+  .st-cell.st-cell-wrap.st-cell-editing > .st-cell-content {
+    white-space: pre-line;
+    word-break: break-word;
+    line-height: 1.45;
+    max-block-size: 100%;
+  }
+
+  /* Value plus cellSubtitle */
+  .st-cell-text {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  /* The value keeps its width; the subtitle gives way first when the cell is narrow */
+  .st-cell-subtitle {
+    flex: 0 100 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--st-text-secondary);
+    font-size: 0.86em;
+  }
+
+  .st-cell-text-stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    line-height: 1.25;
+  }
+
+  /* Checkboxes are drawn by the theme, so they follow the palette in dark mode instead of the
+     browser's grey squares: the selection column, editable checkbox cells, the filter panel
+     and the set lists of popovers (column chooser, set filter). Forced colors falls back to
+     the native control, see the forced-colors block. */
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    box-sizing: border-box;
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    /* text-secondary keeps the edge at 3:1 or more on every surface (WCAG 1.4.11) */
+    border: 1.5px solid var(--st-text-secondary);
+    border-radius: 4px;
+    background-color: transparent;
+    vertical-align: middle;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  )::before {
+    content: "";
+    width: 12px;
+    height: 12px;
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):hover:not(:disabled) {
+    border-color: var(--st-accent);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):is(:checked, :indeterminate) {
+    border-color: var(--st-accent);
+    background-color: var(--st-accent);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):checked::before {
+    background-color: var(--st-on-accent);
+    /* The check is clipped out of the square rather than masked with an SVG image, so a
+       strict img-src CSP cannot block it (12px box, 1.8px stroke from (2.5,6.2) via
+       (4.8,8.5) to (9.5,3.5)) */
+    clip-path: polygon(
+      1.86px 6.84px,
+      4.82px 9.79px,
+      10.16px 4.12px,
+      8.84px 2.88px,
+      4.78px 7.21px,
+      3.14px 5.56px
+    );
+  }
+
+  /* After :checked, so a box that is both shows the dash */
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):indeterminate::before {
+    background-color: var(--st-on-accent);
+    clip-path: inset(5.1px 2.1px round 0.9px);
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 2px;
+  }
+
+  :is(
+    .st-checkbox,
+    .st-filter-value input[type="checkbox"],
+    .st-set-option input[type="checkbox"]
+  ):disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}

@@ -1,0 +1,287 @@
+/*
+ * filterPanel: the filter sidebar and the drawer on narrow grids. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* The surface and the filter panel side by side */
+  .st-main {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .st-main > .st-grid-surface {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* filterPanel: filters as a sidebar (a drawer on narrow grids) */
+  .st-filter-panel {
+    display: flex;
+    flex: 0 0 240px;
+    flex-direction: column;
+    width: 240px;
+    min-height: 0;
+    overflow: hidden;
+    border-inline-end: 1px solid var(--st-border-color);
+    background-color: var(--st-surface);
+    color: var(--st-text-primary);
+    font-size: var(--st-ui-font-size);
+  }
+
+  .st-filter-panel[hidden] {
+    display: none;
+  }
+
+  .st-filter-panel.st-filter-panel-right {
+    order: 1;
+    border-inline-end: none;
+    border-inline-start: 1px solid var(--st-border-color);
+  }
+
+  .st-filter-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    /* Fixed, so "Clear All" appearing doesn't push the filters down */
+    box-sizing: border-box;
+    height: 44px;
+    flex: 0 0 auto;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--st-border-color);
+  }
+
+  .st-filter-panel-title {
+    flex: 1 1 auto;
+    margin: 0;
+    font-size: var(--st-ui-font-size);
+    font-weight: 700;
+  }
+
+  .st-filter-panel-clear,
+  .st-filter-more {
+    padding: 2px 4px;
+    border: none;
+    background: none;
+    color: var(--st-accent);
+    font: inherit;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
+    cursor: pointer;
+  }
+
+  .st-filter-panel-clear[hidden] {
+    display: none;
+  }
+
+  .st-filter-panel-close {
+    display: none;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--st-text-secondary);
+    font-size: 18px;
+    cursor: pointer;
+  }
+
+  .st-filter-panel-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 4px 12px 12px;
+  }
+
+  .st-filter-section {
+    /* A fieldset is at least as wide as its content by default: the from–to fields would
+       hold the panel open instead of fitting it */
+    min-inline-size: 0;
+    margin: 0;
+    padding: 10px 0;
+    border: none;
+    border-bottom: 1px solid var(--st-border-color);
+  }
+
+  .st-filter-section:last-child {
+    border-bottom: none;
+  }
+
+  .st-filter-section-title {
+    padding: 0 0 6px;
+    color: var(--st-text-secondary);
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+
+  .st-filter-values {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .st-filter-value {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 2px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+
+  .st-filter-value:hover {
+    background-color: var(--st-row-hover);
+  }
+
+  .st-filter-value-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .st-filter-value-count {
+    color: var(--st-text-secondary);
+    font-size: calc(var(--st-ui-font-size) - 1px);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .st-filter-value.st-filter-value-empty {
+    opacity: 0.55;
+  }
+
+  .st-filter-more {
+    margin-top: 4px;
+    padding-inline: 2px;
+  }
+
+  .st-filter-more[hidden],
+  .st-filter-values[hidden],
+  .st-filter-range[hidden],
+  .st-filter-text[hidden],
+  .st-filter-custom[hidden] {
+    display: none;
+  }
+
+  .st-filter-range {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .st-filter-range .st-popover-input {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .st-filter-range-dash {
+    color: var(--st-text-secondary);
+  }
+
+  /*
+   * A date field cuts its text off below about 118px, so two side by side need about 260px.
+   * In a narrower panel (the sidebar, a phone's drawer) the From field goes above the To one.
+   */
+  .st-filter-range-date {
+    flex-wrap: wrap;
+    container: st-filter-range / inline-size;
+  }
+
+  @container st-filter-range (max-width: 259.98px) {
+    .st-filter-range-date > .st-popover-input {
+      flex-basis: 100%;
+    }
+
+    .st-filter-range-date > .st-filter-range-dash {
+      display: none;
+    }
+  }
+
+  .st-filter-custom {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--st-text-secondary);
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
+  }
+
+  /* Narrow grids: the panel slides over the rows */
+  .st-grid.st-has-filter-panel {
+    position: relative;
+  }
+
+  .st-filter-panel.st-filter-panel-drawer {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 0 auto;
+    z-index: 20;
+    width: min(320px, 88%);
+    box-shadow: 0 12px 32px var(--st-shadow-color);
+  }
+
+  .st-filter-panel.st-filter-panel-drawer .st-filter-panel-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /*
+   * Behind the open drawer: dims the rest of the grid and takes the tap that closes it. A direct
+   * child of .st-grid, above the sticky header (7) and below the drawer (20).
+   */
+  .st-filter-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 19;
+    background-color: var(--st-scrim-color, rgba(15, 23, 42, 0.4));
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /*
+   * A page-scrolling grid (data-st-page-scroll) is as tall as all its rows, so the drawer and
+   * scrim are fixed to the viewport instead: the drawer's head and footer stay in view and its
+   * body scrolls. They start below a sticky header's top offset (a fixed app bar). The drawer
+   * keeps its static inline position, the grid's inline-start edge. Its width is measured
+   * against the room the grid has in the viewport (set while it is open), not the viewport.
+   */
+  .st-grid[data-st-page-scroll] > .st-filter-panel.st-filter-panel-drawer {
+    position: fixed;
+    inset-block: var(--st-sticky-top, 0px) 0;
+    inset-inline: auto;
+    width: min(320px, calc(var(--st-filter-drawer-room, 100vw) * 0.88));
+  }
+
+  .st-grid[data-st-page-scroll] > .st-filter-scrim {
+    position: fixed;
+    inset: var(--st-sticky-top, 0px) 0 0;
+  }
+
+  .st-grid[data-st-page-scroll] > .st-filter-panel-drawer > .st-filter-panel-body {
+    overscroll-behavior-y: contain;
+  }
+
+  /* Drawer only (hidden in the sidebar): Clear all and Show rows, at the bottom of the drawer */
+  .st-filter-panel-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    position: sticky;
+    inset-block-end: 0;
+    flex: 0 0 auto;
+    margin-block-start: auto;
+    padding: 10px 12px;
+    border-block-start: 1px solid var(--st-border-color);
+    background-color: var(--st-surface);
+  }
+
+  .st-filter-panel-footer[hidden] {
+    display: none;
+  }
+
+  .st-filter-panel-footer > .st-filter-panel-show {
+    flex: 1 1 auto;
+  }
+}

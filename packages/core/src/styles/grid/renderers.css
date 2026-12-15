@@ -1,0 +1,505 @@
+/*
+ * The built-in column type renderers. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* ================= Built-in Column Type Renderers ================= */
+  .st-col-numeric {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .st-num-pos {
+    color: var(--st-success);
+    font-weight: 600;
+  }
+
+  .st-num-neg {
+    color: var(--st-danger);
+    font-weight: 600;
+  }
+
+  .st-num-zero {
+    color: var(--st-text-secondary);
+  }
+
+  .st-bar-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .st-bar-track {
+    flex: 1 1 auto;
+    min-width: 32px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: color-mix(in srgb, currentColor 13%, transparent);
+    overflow: hidden;
+  }
+
+  .st-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background-color: var(--st-accent);
+    transition: width 160ms ease;
+  }
+
+  .st-bar-fill[data-tone="success"] {
+    background-color: var(--st-success);
+  }
+
+  .st-bar-fill[data-tone="warning"] {
+    background-color: var(--st-warning);
+  }
+
+  .st-bar-fill[data-tone="danger"] {
+    background-color: var(--st-danger);
+  }
+
+  .st-bar-value {
+    flex: 0 0 auto;
+    font-size: 0.89em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-text-primary);
+    min-width: 34px;
+    text-align: end;
+  }
+
+  /* imageColumn: thumbnails with a neutral placeholder */
+  .st-image {
+    display: inline-flex;
+    flex: 0 0 auto;
+    overflow: hidden;
+    border-radius: 6px;
+    background-color: color-mix(in srgb, var(--st-text-secondary) 12%, transparent);
+  }
+
+  .st-image[data-shape="circle"] {
+    border-radius: 999px;
+  }
+
+  .st-image[data-shape="square"] {
+    border-radius: 0;
+  }
+
+  .st-image img {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* ratingColumn: stars filled to the rating, with the value and the review count */
+  .st-rating {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .st-rating-value {
+    font-weight: 600;
+  }
+
+  .st-rating-stars {
+    position: relative;
+    display: inline-block;
+    color: color-mix(in srgb, var(--st-text-secondary) 35%, transparent);
+    font-size: 1.04em;
+    letter-spacing: 1px;
+    line-height: 1;
+  }
+
+  .st-rating-stars::after {
+    content: attr(data-stars);
+    position: absolute;
+    inset-block: 0;
+    inset-inline: 0 auto;
+    width: var(--st-rating-fill);
+    overflow: hidden;
+    color: var(--st-rating-color);
+    white-space: nowrap;
+  }
+
+  .st-rating-count {
+    color: var(--st-text-secondary);
+    font-size: 0.89em;
+  }
+
+  /* ColDef.cellTone: colored value text, or a shaped dot before the value */
+  .st-cell[data-st-tone]:not([data-st-tone-style]) {
+    color: var(--st-tone-color);
+    font-weight: 600;
+  }
+
+  .st-cell[data-st-tone="success"] {
+    --st-tone-color: var(--st-success);
+  }
+
+  .st-cell[data-st-tone="info"] {
+    --st-tone-color: var(--st-info);
+  }
+
+  .st-cell[data-st-tone="warning"] {
+    --st-tone-color: var(--st-warning);
+  }
+
+  .st-cell[data-st-tone="danger"] {
+    --st-tone-color: var(--st-danger);
+  }
+
+  .st-cell[data-st-tone="purple"] {
+    --st-tone-color: var(--st-purple);
+  }
+
+  .st-cell[data-st-tone="neutral"] {
+    --st-tone-color: var(--st-text-secondary);
+  }
+
+  .st-cell[data-st-tone][data-st-tone-style="dot"]::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    margin-inline-end: 7px;
+    border-radius: 999px;
+    background-color: var(--st-tone-color);
+  }
+
+  /* Shapes as well as colors: diamond for warning, triangle for danger */
+  .st-cell[data-st-tone="warning"][data-st-tone-style="dot"]::before {
+    border-radius: 1px;
+    transform: rotate(45deg) scale(0.85);
+  }
+
+  .st-cell[data-st-tone="danger"][data-st-tone-style="dot"]::before {
+    width: 10px;
+    height: 9px;
+    border-radius: 0;
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+
+  /*
+   * A badge wider than its cell shrinks to the cell instead of being cut off flat by the
+   * cell's overflow: it keeps its padding and rounded end, and its text (.st-badge-text)
+   * ends in an ellipsis.
+   */
+  .st-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.89em;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    background-color: color-mix(in srgb, var(--st-text-secondary) 14%, transparent);
+    color: var(--st-text-primary);
+  }
+
+  .st-badge-text {
+    min-inline-size: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .st-badge[data-tone="success"] {
+    background-color: color-mix(in srgb, var(--st-success) 15%, transparent);
+    color: var(--st-success);
+  }
+
+  .st-badge[data-tone="info"] {
+    background-color: color-mix(in srgb, var(--st-info) 15%, transparent);
+    color: var(--st-info);
+  }
+
+  .st-badge[data-tone="warning"] {
+    background-color: color-mix(in srgb, var(--st-warning) 16%, transparent);
+    color: var(--st-warning);
+  }
+
+  .st-badge[data-tone="danger"] {
+    background-color: color-mix(in srgb, var(--st-danger) 15%, transparent);
+    color: var(--st-danger);
+  }
+
+  .st-badge[data-tone="purple"] {
+    background-color: color-mix(in srgb, var(--st-purple) 15%, transparent);
+    color: var(--st-purple);
+  }
+
+  .st-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background-color: currentColor;
+    flex-shrink: 0;
+  }
+
+  .st-bool-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+  }
+
+  .st-bool-icon.st-bool-true {
+    color: var(--st-success);
+    background-color: color-mix(in srgb, var(--st-success) 14%, transparent);
+  }
+
+  .st-bool-icon.st-bool-false {
+    color: var(--st-text-secondary);
+    opacity: 0.7;
+  }
+
+  .st-bool-text {
+    font-size: 0.93em;
+    font-weight: 600;
+  }
+
+  .st-bool-text.st-bool-true {
+    color: var(--st-success);
+  }
+
+  .st-bool-text.st-bool-false {
+    color: var(--st-text-secondary);
+  }
+
+  .st-sparkline-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    color: var(--st-accent);
+  }
+
+  .st-sparkline-cell[data-trend="up"] {
+    color: var(--st-success);
+  }
+
+  .st-sparkline-cell[data-trend="down"] {
+    color: var(--st-danger);
+  }
+
+  .st-sparkline-cell[data-trend="flat"] {
+    color: var(--st-text-secondary);
+  }
+
+  .st-sparkline-svg {
+    display: block;
+    flex-shrink: 0;
+    overflow: visible;
+  }
+
+  .st-sparkline-value {
+    font-size: 0.89em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--st-text-primary);
+  }
+
+  .st-actions-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+  }
+
+  .st-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--st-text-secondary);
+    font-family: inherit;
+    font-size: 0.89em;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .st-action-btn-icon-only {
+    width: 26px;
+    padding: 0;
+  }
+
+  .st-action-btn[data-variant="outline"] {
+    border-color: var(--st-border-strong);
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+  }
+
+  .st-action-btn[data-variant="solid"] {
+    background-color: var(--st-surface);
+    border-color: var(--st-border-strong);
+    color: var(--st-text-primary);
+  }
+
+  .st-action-btn[data-tone="primary"] {
+    color: var(--st-accent);
+  }
+
+  .st-action-btn[data-tone="danger"] {
+    color: var(--st-danger);
+  }
+
+  /* The shared focus ring (U34); forced colors repaints it in Highlight */
+  .st-action-btn:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: 1px;
+    border-color: var(--st-accent);
+  }
+
+  @media (forced-colors: active) {
+    /* The drop lines are backgrounds, which forced colors would paint away */
+    .st-column-drop-line,
+    .st-row-drop-line {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+
+    .st-action-btn {
+      border-color: ButtonText;
+    }
+
+    .st-action-btn:focus-visible {
+      outline-color: Highlight;
+    }
+
+    .st-action-btn:disabled {
+      border-color: GrayText;
+      color: GrayText;
+    }
+
+    /* The selection background is painted away, so outline selected rows instead */
+    .st-row.st-row-selected {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+
+    /* The themed check and dash are backgrounds; the native control draws its state itself */
+    :is(
+        .st-checkbox,
+        .st-filter-value input[type="checkbox"],
+        .st-set-option input[type="checkbox"]
+      ) {
+      appearance: auto;
+    }
+
+    :is(
+        .st-checkbox,
+        .st-filter-value input[type="checkbox"],
+        .st-set-option input[type="checkbox"]
+      )::before {
+      content: none;
+    }
+  }
+
+  .st-action-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .st-action-btn[data-tone="primary"][data-variant="outline"] {
+    border-color: color-mix(in srgb, var(--st-accent) 45%, transparent);
+  }
+
+  .st-action-btn[data-tone="primary"][data-variant="solid"] {
+    background-color: var(--st-accent);
+    border-color: var(--st-accent);
+    color: var(--st-on-accent);
+  }
+
+  .st-action-btn[data-tone="danger"][data-variant="outline"] {
+    border-color: color-mix(in srgb, var(--st-danger) 45%, transparent);
+  }
+
+  .st-action-btn[data-tone="danger"][data-variant="solid"] {
+    background-color: var(--st-danger);
+    border-color: var(--st-danger);
+    color: var(--st-on-danger);
+  }
+
+  .st-action-btn:hover:not(:disabled) {
+    background-color: color-mix(in srgb, currentColor 11%, transparent);
+    color: var(--st-text-primary);
+  }
+
+  .st-action-btn[data-tone="primary"]:hover:not(:disabled) {
+    color: var(--st-accent);
+  }
+
+  /* Hover moves the fill toward the page text colour, away from the on-colour, so contrast grows */
+  .st-action-btn[data-tone="primary"][data-variant="solid"]:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--st-accent) 88%, var(--st-text-primary));
+    color: var(--st-on-accent);
+  }
+
+  .st-action-btn[data-tone="danger"]:hover:not(:disabled) {
+    color: var(--st-danger);
+  }
+
+  .st-action-btn[data-tone="danger"][data-variant="solid"]:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--st-danger) 88%, var(--st-text-primary));
+    color: var(--st-on-danger);
+  }
+
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-action-btn,
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-action-btn {
+    height: 22px;
+    padding: 0 6px;
+  }
+
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-action-btn-icon-only,
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-action-btn-icon-only {
+    width: 22px;
+    padding: 0;
+  }
+
+  .st-action-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+}

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bundleCss } from '../../../scripts/bundle-css.mjs';
 
 /*
  * jsdom enforces no Content Security Policy, so these tests read the stylesheets (C120).
@@ -15,10 +16,11 @@ const styleDirs = [resolve(here, '../src/styles'), resolve(here, '../../charts/s
 const sheets = styleDirs.flatMap((dir) =>
   readdirSync(dir)
     .filter((f) => f.endsWith('.css'))
-    .map((f) => ({ file: f, text: readFileSync(resolve(dir, f), 'utf8') })),
+    // Through bundleCss, so a sheet's text includes the parts it imports (styles/grid/)
+    .map((f) => ({ file: f, text: bundleCss(resolve(dir, f)) })),
 );
 
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
+const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
 
 interface Rule {

@@ -1,0 +1,261 @@
+/*
+ * Layout (heightMode, maxHeight, stickyHeader) and print. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* ================= Layout: heightMode, maxHeight, stickyHeader ================= */
+  .st-header-stack {
+    display: contents;
+  }
+
+  /* As tall as the rows (capped by maxHeight, set inline) */
+  .st-grid[data-st-height="content"] {
+    height: auto;
+    min-height: 0;
+  }
+
+  /* Page scrolling: the body grows with its rows and the page (or a scrolling ancestor)
+     scrolls them. `clip` instead of `hidden` so the grid is no scroll container and sticky
+     parts stick to the page. */
+  .st-grid[data-st-page-scroll] {
+    overflow: clip;
+  }
+
+  .st-grid[data-st-page-scroll] > :where(.st-main) > :where(.st-grid-surface) > .st-body-viewport {
+    flex: none;
+    overflow-x: clip;
+    overflow-y: visible;
+    /* The page's own scroll anchoring keeps visible rows in place */
+    overflow-anchor: auto;
+  }
+
+  /* An empty grid still has room for its "no rows" / loading overlay */
+  .st-grid[data-st-height="content"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport:has(> .st-overlay:not([hidden])) {
+    min-height: 120px;
+  }
+
+  /* No vertical scrollbar in the body, so no gutter to line the other rows up with */
+  .st-grid[data-st-page-scroll]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :is(.st-body-viewport, .st-pinned-bottom-root, .st-hscroll),
+  .st-grid[data-st-page-scroll]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack)
+    > :is(.st-header-root, .st-floating-root, .st-header-groups-root, .st-pinned-top-root) {
+    scrollbar-gutter: auto;
+  }
+
+  .st-grid[data-st-page-scroll] > :where(.st-main) > :where(.st-grid-surface) > .st-hscroll {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+  }
+
+  .st-grid[data-st-sticky] > :where(.st-main) > :where(.st-grid-surface) > .st-header-stack {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    position: sticky;
+    /* A sticky offset counts from inside the scroll container's top padding; the grid sets
+       --st-sticky-inset to that padding so `top` counts from the container's visible edge */
+    top: calc(var(--st-sticky-top, 0px) - var(--st-sticky-inset, 0px));
+    z-index: 7;
+    background-color: var(--st-surface);
+  }
+
+  /* Keyboard navigation scrolls focused cells clear of the sticky header and scrollbar */
+  .st-grid[data-st-sticky]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell {
+    scroll-margin-top: calc(var(--st-sticky-top, 0px) + var(--st-header-stack-height, 0px));
+    scroll-margin-bottom: 16px;
+  }
+
+  /* The same for the cells of the pinned rows */
+  .st-grid[data-st-sticky]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-cell {
+    scroll-margin-top: calc(var(--st-sticky-top, 0px) + var(--st-header-stack-height, 0px));
+    scroll-margin-bottom: 16px;
+  }
+
+  /*
+   * Printing (C121) shows the rows the grid has rendered: those in view plus a few above and
+   * below, not all rows (export to CSV or Excel for the full data). They flow onto the page
+   * instead of being clipped to the scroll box, and the interactive chrome is left out. The
+   * palette switches to light in the theme layer.
+   */
+  @media print {
+    .st-grid .st-toolbar,
+    .st-grid .st-pagination,
+    .st-grid .st-hscroll,
+    .st-grid .st-header-actions,
+    .st-grid .st-resize-handle,
+    .st-grid .st-loading-bar,
+    .st-grid .st-status-strip,
+    .st-grid .st-filter-scrim,
+    .st-grid .st-filter-panel-drawer {
+      display: none;
+    }
+
+    /* Where the user was working is no part of the printout */
+    .st-grid .st-cell.st-cell-active,
+    .st-grid .st-cell.st-cell-context-target {
+      outline: none;
+    }
+
+    .st-grid,
+    .st-grid[data-st-page-scroll] {
+      height: auto;
+      min-height: 0;
+      /* heightMode 'content' sets maxHeight inline on the grid. A printed 70vh cap would leave
+         the rows running past the grid's bottom border */
+      /* biome-ignore lint/complexity/noImportantStyles: beats the inline maxHeight */
+      max-height: none !important;
+      overflow: visible;
+    }
+
+    .st-grid .st-body-viewport {
+      flex: none;
+      overflow: visible;
+    }
+
+    /* The rows above and below the rendered ones are inline padding; the printout starts at the
+       first rendered row */
+    .st-body-center-inner {
+      /* biome-ignore lint/complexity/noImportantStyles: beats the inline virtual-scroll padding */
+      padding-block: 0 !important;
+    }
+
+    /* No scrollbar, so no gutter to line the header and pinned rows up with */
+    .st-grid
+      :is(
+        .st-body-viewport,
+        .st-header-root,
+        .st-floating-root,
+        .st-header-groups-root,
+        .st-pinned-top-root,
+        .st-pinned-bottom-root
+      ) {
+      scrollbar-gutter: auto;
+    }
+
+    /* The header prints once above the rows, not at its sticky offset from the page scroll */
+    .st-grid[data-st-sticky] > :where(.st-main) > :where(.st-grid-surface) > .st-header-stack {
+      position: static;
+    }
+  }
+
+  /* Touch screens (C114, U2, U6). Text entry uses 16px, below which iOS Safari zooms the page on
+     focus and leaves it zoomed. Controls are at least 40px tall and small icons get a 24px or
+     larger hit area (WCAG 2.5.8). Sizes are min-height/min-width, so they win over a desktop
+     `height`/`width` whatever its specificity. This block stays last in the layer: where a
+     desktop rule sets the same font-size or min-width, the touch rule repeats its selector
+     (compact density) and wins by coming later. */
+  @media (pointer: coarse) {
+    .st-search-input,
+    .st-find-input,
+    .st-floating-input,
+    .st-floating-select,
+    .st-popover-input,
+    .st-popover-select,
+    .st-page-size-select,
+    .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-size-select {
+      min-height: 40px;
+      font-size: 16px;
+    }
+
+    .st-cell-editor-input,
+    .st-cell-editor-select,
+    .st-cell-editor-textarea {
+      font-size: max(16px, var(--st-font-size));
+    }
+
+    /* Room for the 40px floating filter inputs */
+    .st-floating-root {
+      min-height: max(48px, var(--st-floating-filter-height));
+    }
+
+    .st-floating-cell {
+      min-height: 48px;
+    }
+
+    .st-find-btn,
+    .st-page-btn,
+    .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-btn,
+    .st-filter-panel-close {
+      min-width: 40px;
+      min-height: 40px;
+    }
+
+    /* Borderless glyphs do not read as buttons without hover */
+    .st-find-btn {
+      border: 1px solid var(--st-border-strong);
+      background-color: var(--st-control-bg);
+    }
+
+    .st-btn {
+      min-height: 40px;
+    }
+
+    /* Filter and menu: 28px each, far enough apart that 24px circles do not overlap */
+    .st-header-actions {
+      gap: 4px;
+    }
+
+    .st-header-icon-btn {
+      min-width: 28px;
+      min-height: 28px;
+      /* Above the wider resize handle, so a tap on a button never starts a resize */
+      z-index: 4;
+    }
+
+    /* The column resize handle: 24px wide, centred on the column edge, with the 2px line still
+       on the edge */
+    .st-resize-handle {
+      right: -12px;
+      width: 24px;
+    }
+
+    .st-resize-handle::after {
+      left: 11px;
+    }
+
+    /* The aggregation button of a pivot value chip fills the 32px chip's height */
+    .st-group-chip-agg {
+      min-height: 28px;
+    }
+
+    /* The box keeps its look; an invisible square around it takes the tap */
+    .st-checkbox {
+      position: relative;
+    }
+
+    .st-checkbox::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 28px;
+      height: 28px;
+      transform: translate(-50%, -50%);
+    }
+
+    /* The cell clips its overflow, so the square grows inward from the cell's corner */
+    .st-fill-handle::before {
+      inset: auto -1px -1px auto;
+      width: 28px;
+      height: 28px;
+    }
+  }
+}

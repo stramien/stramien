@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { bundleCss } from '../../../scripts/bundle-css.mjs';
 import {
   badgeColumn,
   booleanColumn,
@@ -158,10 +158,7 @@ describe('auto-size of badge columns', () => {
 /* ---- CSS rules ---- */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  '',
-);
+const css = bundleCss(resolve(here, '../src/styles/st-grid.css')).replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Merged declarations of every rule whose selector list contains exactly `selector`. */
 function declarationsOf(selector: string): Map<string, string> {

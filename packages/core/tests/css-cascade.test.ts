@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bundleCss } from '../../../scripts/bundle-css.mjs';
 
 /*
  * jsdom cannot evaluate light-dark(), prefers-color-scheme or the reversed layer order for
@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * (a forced `color-scheme: only light` under OS dark keeps light popovers) is done separately.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
+const raw = bundleCss(resolve(here, '../src/styles/st-grid.css'));
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** The body (between the braces) of the block whose prelude starts at `start`. */
