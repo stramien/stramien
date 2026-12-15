@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-15
+
 ### Breaking changes
 - **English labels of commands are in Title Case.** Buttons, menu items, select options and titles that were in sentence case now match the rest of the column menu: "Clear Filters", "Expand All", "Reset Layout", "Leave Pivot Mode", "Group Rows by…", "Does Not Contain", "Less Than or Equal", "Copy With Headers", "Export All Rows as CSV", "Show 12 Rows" and others, and in `@stramien/charts` "Chart Selection", "Selected Rows" and the other scope labels. "Auto-size Column" is now "Auto-Size Column". Messages, placeholders, field labels and screen reader text keep sentence case, and the Dutch, German, French and Spanish texts are unchanged. Tests or scripts that find these controls by their English text need the new text; `localeText` can set the old one.
 
