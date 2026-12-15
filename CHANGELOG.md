@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking changes
 - **English labels of commands are in Title Case.** Buttons, menu items, select options and titles that were in sentence case now match the rest of the column menu: "Clear Filters", "Expand All", "Reset Layout", "Leave Pivot Mode", "Group Rows by…", "Does Not Contain", "Less Than or Equal", "Copy With Headers", "Export All Rows as CSV", "Show 12 Rows" and others, and in `@stramien/charts` "Chart Selection", "Selected Rows" and the other scope labels. "Auto-size Column" is now "Auto-Size Column". Messages, placeholders, field labels and screen reader text keep sentence case, and the Dutch, German, French and Spanish texts are unchanged. Tests or scripts that find these controls by their English text need the new text; `localeText` can set the old one.
 
+### Fixed
+- The filter panel's checkboxes with server-side rows now list the values of a set filter's `filterValues`, as the column menu does. An array gives exactly those values; a function gets the values of the loaded rows. Before, the panel listed only the values on the loaded rows, so a value the loaded page lacked could not be picked.
+- The filter drawer of a page-scrolling grid (`heightMode: 'content'`) stays inside the viewport when the grid does not start at the viewport's edge, for example beside an app's sidebar on a phone. Its width is now measured against the room the grid has, not the whole viewport; before, it could run off the screen and cut off the close button and the second field of a date range.
+
 ### Documentation
 - The README, the guides and the package READMEs and npm descriptions are reworded in plainer language, with sentence-case headings. The docs quote the Title Case labels, and the guide no longer names a "Fit all columns" item that the grid called "Fit All Columns". The README feature list is grouped by topic. Heading anchors are unchanged, apart from the `charts.md` heading for `createChart` and the README's demo and framework headings. A broken link from the API reference to the row grouping guide is fixed.
 

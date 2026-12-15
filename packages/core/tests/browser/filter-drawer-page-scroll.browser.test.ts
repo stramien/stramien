@@ -137,6 +137,33 @@ describe('filter drawer in a page-scrolling grid', () => {
     expect(panel.right).toBeLessThanOrEqual(grid.right);
   });
 
+  it('stays inside a phone viewport when the grid starts away from its edge', async () => {
+    // An app sidebar puts the grid 82px in on a 375px phone
+    await page.viewport(375, 700);
+    const { el, root } = mount();
+    el.style.marginInlineStart = '82px';
+    el.style.width = '293px';
+    const parts = await openDrawer(root);
+    expectInView(parts);
+    const panel = parts.panel.getBoundingClientRect();
+    expect(Math.abs(panel.left - root.getBoundingClientRect().left)).toBeLessThan(2);
+    expect(panel.right).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    const close = q(parts.panel, '.st-filter-panel-close').getBoundingClientRect();
+    expect(close.right).toBeLessThanOrEqual(document.documentElement.clientWidth);
+  });
+
+  it('stays inside the viewport in a right-to-left page', async () => {
+    await page.viewport(375, 700);
+    const { el, root } = mount();
+    el.dir = 'rtl';
+    el.style.marginInlineStart = '82px';
+    el.style.width = '293px';
+    const parts = await openDrawer(root);
+    const panel = parts.panel.getBoundingClientRect();
+    expect(panel.left).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(panel.right - root.getBoundingClientRect().right)).toBeLessThan(2);
+  });
+
   it('stays inside a grid with a maxHeight (no page scrolling)', async () => {
     const { root } = mount({ maxHeight: '500px' });
     expect(root.hasAttribute('data-st-page-scroll')).toBe(false);
