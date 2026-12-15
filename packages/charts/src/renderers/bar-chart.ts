@@ -1,12 +1,21 @@
-import { niceLinearScale } from '../scales/nice-scale.js';
+import type { ExtractedSeries } from '../data/extract.js';
 import { seriesColorVar, svgEl, truncateLabel } from '../svg-utils.js';
 import {
   bindDatumInteraction,
-  drawHorizontalGridlines,
   drawVerticalGridlines,
-  makeAxisTickFormatter,
+  type PlotFrame,
   type RendererContext,
 } from './render-context.js';
+import {
+  axisMapper,
+  axisOfSeries,
+  buildValueAxes,
+  drawValueAxes,
+  frameValueAccess,
+  hasSecondaryAxis,
+  SECONDARY_AXIS_ROOM,
+  type ValueAxes,
+} from './value-axes.js';
 
 /**
  * Thickness of a bar and the gap between the bars of one category, for a band of `band` px
@@ -26,13 +35,15 @@ function layoutBand(
   return { thickness: Math.min(maxThickness, (group - gap * (count - 1)) / count), gap };
 }
 
-function computeValueExtents<TData>(ctx: RendererContext<TData>): { min: number; max: number } {
-  const { categories } = ctx.model;
-  const series = ctx.visibleSeries;
+function computeValueExtents<TData>(
+  series: ExtractedSeries<TData>[],
+  categoryCount: number,
+  stacked: boolean,
+): { min: number; max: number } {
   let min = 0;
   let max = 0;
-  if (ctx.model.stacked) {
-    for (let i = 0; i < categories.length; i++) {
+  if (stacked) {
+    for (let i = 0; i < categoryCount; i++) {
       let pos = 0;
       let neg = 0;
       for (const s of series) {
@@ -55,41 +66,40 @@ function computeValueExtents<TData>(ctx: RendererContext<TData>): { min: number;
   return { min, max };
 }
 
-export function renderBarChart<TData>(ctx: RendererContext<TData>): void {
+export function renderBarChart<TData>(ctx: RendererContext<TData>): PlotFrame | undefined {
   const isHorizontal = ctx.model.type === 'bar';
   const categories = ctx.model.categories;
   const series = ctx.visibleSeries;
-  if (categories.length === 0 || series.length === 0) return;
+  if (categories.length === 0 || series.length === 0) return undefined;
 
-  const { min, max } = computeValueExtents(ctx);
-  const scale = niceLinearScale(min, max, 5, true);
-  const span = Math.max(1e-9, scale.max - scale.min);
-  const tickFmt = makeAxisTickFormatter(series, scale.ticks);
-
-  if (isHorizontal) {
-    renderHorizontalBars(ctx, scale, span, tickFmt);
-  } else {
-    renderVerticalColumns(ctx, scale, span, tickFmt);
-  }
+  // A bar chart has no secondary axis (`extractChartModel` puts no series on it)
+  const axes = buildValueAxes(
+    series,
+    (list) => computeValueExtents(list, categories.length, ctx.model.stacked),
+    true,
+  );
+  return isHorizontal ? renderHorizontalBars(ctx, axes) : renderVerticalColumns(ctx, axes);
 }
 
 function renderVerticalColumns<TData>(
   ctx: RendererContext<TData>,
-  scale: ReturnType<typeof niceLinearScale>,
-  span: number,
-  tickFmt: (v: number) => string,
-): void {
+  axes: ValueAxes<TData>,
+): PlotFrame {
   const { svg, width, height, model, visibleSeries } = ctx;
   const categories = model.categories;
-  const pad = { top: 14, right: 14, bottom: 32, left: 54 };
+  const pad = {
+    top: 14,
+    right: hasSecondaryAxis(model) ? SECONDARY_AXIS_ROOM : 14,
+    bottom: 32,
+    left: 54,
+  };
   const plotW = Math.max(40, width - pad.left - pad.right);
   const plotH = Math.max(40, height - pad.top - pad.bottom);
 
-  const valToY = (v: number) => pad.top + ((scale.max - v) / span) * plotH;
-  const zeroY = valToY(0);
+  const toY = axisMapper(axes, pad.top, plotH, true);
 
   const gridG = svgEl('g', { class: 'st-chart-grid' });
-  drawHorizontalGridlines(gridG, pad.left, plotW, scale.ticks, valToY, ctx.gridlines, tickFmt);
+  drawValueAxes(gridG, pad.left, plotW, axes, toY, ctx.gridlines);
   svg.appendChild(gridG);
 
   const bandW = plotW / categories.length;
@@ -115,6 +125,9 @@ function renderVerticalColumns<TData>(
       const datum = ser.datums[i];
       if (!datum) continue;
       const color = seriesColorVar(ser.colorIndex, ser.colorOverride);
+      const axis = axisOfSeries(ser);
+      const valToY = (v: number) => toY(v, axis);
+      const zeroY = valToY(0);
 
       let yTop: number;
       let yBottom: number;
@@ -175,14 +188,23 @@ function renderVerticalColumns<TData>(
   }
 
   svg.append(barsG, labelsG);
+
+  return {
+    left: pad.left,
+    top: pad.top,
+    width: plotW,
+    height: plotH,
+    orientation: 'columns',
+    categoryPos: (i) => pad.left + (i + 0.5) * bandW,
+    ...frameValueAccess(axes, toY),
+  };
 }
 
 function renderHorizontalBars<TData>(
   ctx: RendererContext<TData>,
-  scale: ReturnType<typeof niceLinearScale>,
-  span: number,
-  tickFmt: (v: number) => string,
-): void {
+  axes: ValueAxes<TData>,
+): PlotFrame {
+  const { scale, format: tickFmt } = axes.primary!;
   const { svg, width, height, model, visibleSeries } = ctx;
   const categories = model.categories;
   const maxCatChars = Math.min(18, Math.max(6, Math.floor((width * 0.25) / 6.8)));
@@ -196,7 +218,8 @@ function renderHorizontalBars<TData>(
   const plotW = Math.max(40, width - pad.left - pad.right);
   const plotH = Math.max(40, height - pad.top - pad.bottom);
 
-  const valToX = (v: number) => pad.left + ((v - scale.min) / span) * plotW;
+  const toX = axisMapper(axes, pad.left, plotW, false);
+  const valToX = (v: number) => toX(v, 'primary');
   const zeroX = valToX(0);
 
   const gridG = svgEl('g', { class: 'st-chart-grid' });
@@ -285,4 +308,14 @@ function renderHorizontalBars<TData>(
   }
 
   svg.append(barsG, labelsG);
+
+  return {
+    left: pad.left,
+    top: pad.top,
+    width: plotW,
+    height: plotH,
+    orientation: 'rows',
+    categoryPos: (i) => pad.top + (i + 0.5) * bandH,
+    ...frameValueAccess(axes, toX),
+  };
 }

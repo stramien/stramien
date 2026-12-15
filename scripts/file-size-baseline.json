@@ -1,8 +1,7 @@
 {
-  "packages/charts/src/chart.ts": 987,
-  "packages/charts/src/data/extract.ts": 1338,
-  "packages/charts/src/plugin/grid-charts-plugin.ts": 1173,
-  "packages/charts/src/styles/st-charts.css": 820,
+  "packages/charts/src/chart.ts": 860,
+  "packages/charts/src/data/extract.ts": 1342,
+  "packages/charts/src/plugin/grid-charts-plugin.ts": 1174,
   "packages/core/src/api/types.ts": 2404,
   "packages/core/src/columns/column-controller.ts": 1354,
   "packages/core/src/columns/column-types.ts": 1466,

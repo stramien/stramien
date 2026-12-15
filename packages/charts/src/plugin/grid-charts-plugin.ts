@@ -1136,12 +1136,13 @@ export function attachGridCharts<TData = Record<string, unknown>>(
 /**
  * Whether two option objects are the same, value for value: plain objects and arrays by
  * their contents (to a few levels, as `gridCharts({ chartOptions: { values: [...] } })`
- * nests them), anything else by identity. With `anyFunction`, two functions count as the
+ * nests them), dates by their time, anything else by identity. With `anyFunction`, two functions count as the
  * same: an inline callback is a new function on every render of a framework.
  */
 function sameOptions(a: unknown, b: unknown, anyFunction = false, depth = 0): boolean {
   if (Object.is(a, b)) return true;
   if (anyFunction && typeof a === 'function' && typeof b === 'function') return true;
+  if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime());
   if (depth > 4 || typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
   if (Array.isArray(a)) {
     return (

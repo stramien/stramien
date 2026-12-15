@@ -15,10 +15,13 @@ export type {
   ChartInstance,
   ChartLocaleText,
   ChartOptions,
+  ChartReferenceLine,
+  ChartReferenceLineTone,
   ChartScope,
   ChartSeriesDef,
   ChartSeriesInput,
   ChartType,
+  ChartValueAxis,
   GridChartsHandle,
   GridChartsOptions,
 } from './types.js';

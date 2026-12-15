@@ -33,6 +33,19 @@ describe('option diff', () => {
     expect(sameOptionValue({ a: 1 }, { a: 1 })).toBe(false);
   });
 
+  it('compares plain-object items by their values, and dates in them by their time', () => {
+    const lines = (day: number) => [
+      { axis: 'category', value: new Date(2026, 2, day), label: 'Launch' },
+      { axis: 'value', value: 100 },
+    ];
+    expect(sameOptionValue(lines(1), lines(1))).toBe(true);
+    expect(sameOptionValue(lines(1), lines(2))).toBe(false);
+    expect(sameOptionValue([{ field: 'a' }], [{ field: 'a', valueAxis: 'secondary' }])).toBe(false);
+    // A function is compared as it is: a new inline formatter is a change for the chart
+    const def = () => ({ field: 'a', valueFormatter: (v: number) => String(v) });
+    expect(sameOptionValue([def()], [def()])).toBe(false);
+  });
+
   it('returns only the changed keys, and undefined for a key no longer passed', () => {
     expect(changedOptions({ values: ['a'], title: 'T' }, { values: ['a'], title: 'T' })).toBeNull();
     expect(changedOptions({ values: ['a'], title: 'T' }, { values: ['a'] })).toEqual({
@@ -161,6 +174,21 @@ describe('gridCharts(): redraws only on a real option change', () => {
 
     datum.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(clicks).toEqual(['2:EMEA']);
+  });
+
+  it('does not redraw for new inline reference lines with the same values', () => {
+    const options = () =>
+      declared({
+        chartOptions: {
+          category: 'region',
+          values: [{ field: 'revenue' }],
+          referenceLines: [{ axis: 'category', value: new Date(2026, 2, 1), label: 'Launch' }],
+        },
+      });
+    const { api } = setup(options());
+    const update = vi.spyOn(StramienChartCore.prototype, 'update');
+    api.updateOptions({ plugins: [gridCharts(options())] });
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('still redraws when a chart option really changes', () => {
