@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The filter panel's checkboxes with server-side rows now list the values of a set filter's `filterValues`, as the column menu does. An array gives exactly those values; a function gets the values of the loaded rows. Before, the panel listed only the values on the loaded rows, so a value the loaded page lacked could not be picked.
 - The filter drawer of a page-scrolling grid (`heightMode: 'content'`) stays inside the viewport when the grid does not start at the viewport's edge, for example beside an app's sidebar on a phone. Its width is now measured against the room the grid has, not the whole viewport; before, it could run off the screen and cut off the close button and the second field of a date range.
+- A chart of plain `data` labels a `Date` category with its local calendar day, as the grid does. Before, it used the UTC day, so east of UTC (all of Europe) every local-midnight date read one day early: 1 March showed as 28 February. An invalid `Date` in such data no longer makes the chart throw a `RangeError`; its label is blank.
 - In a right-to-left page, the value and category labels of a chart no longer swap to the wrong side of their tick and run outside the plot. The chart's SVG is drawn left to right in any page.
 
 ### Changed

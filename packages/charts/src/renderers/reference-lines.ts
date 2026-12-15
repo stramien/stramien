@@ -54,7 +54,7 @@ export function categoryPosition<TData>(
       : toDayKey(typeof value === 'string' ? value.trim() : value);
   const at = (i: number) => ({ index: i, text: categories[i]! });
   // On a date category by the day first: a label need not be written the way the day is
-  // (a label of plain data is the UTC day, the category's day the local one)
+  // (a column's valueFormatter may write it otherwise)
   const days = rawCategories.map((raw) => (dateCategory ? toDayKey(raw) : null));
   if (day !== null && dateCategory) {
     const exact = days.indexOf(day);

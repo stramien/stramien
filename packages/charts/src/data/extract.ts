@@ -213,7 +213,8 @@ function buildPlainColumnMetas<TData>(rows: TData[]): ChartColumnMeta<TData>[] {
       nodeToRaw: (node) => resolveProperty(node.data, key),
       nodeToFormatted: (_node, raw) => {
         if (raw === null || raw === undefined) return '';
-        if (raw instanceof Date) return raw.toISOString().slice(0, 10);
+        // The local day, as the grid writes a Date (its UTC day is a day early east of UTC)
+        if (raw instanceof Date) return toDayKey(raw) ?? '';
         return String(raw);
       },
     };
