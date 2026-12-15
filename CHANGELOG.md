@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking changes
 - **English labels of commands are in Title Case.** Buttons, menu items, select options and titles that were in sentence case now match the rest of the column menu: "Clear Filters", "Expand All", "Reset Layout", "Leave Pivot Mode", "Group Rows by…", "Does Not Contain", "Less Than or Equal", "Copy With Headers", "Export All Rows as CSV", "Show 12 Rows" and others, and in `@stramien/charts` "Chart Selection", "Selected Rows" and the other scope labels. "Auto-size Column" is now "Auto-Size Column". Messages, placeholders, field labels and screen reader text keep sentence case, and the Dutch, German, French and Spanish texts are unchanged. Tests or scripts that find these controls by their English text need the new text; `localeText` can set the old one.
 
+### Added
+- **A second value axis in `@stramien/charts`.** A series with `valueAxis: 'secondary'` in `values` is plotted on a scale of its own, labelled on the right of the plot, on `line`, `area` and `column` charts. The right axis has as many ticks as the left one and puts zero on the same gridline, so both share the gridlines. The legend, the screen reader table and the chart's description mark those series "(right axis)". Stacked charts and `bar`, `pie`, `donut` and `scatter` charts ignore the option.
+- **Reference lines in `@stramien/charts`.** `referenceLines` draws dashed lines at a category, such as a launch date on a time series, or at a value, such as a target, on `column`, `bar`, `line` and `area` charts. A date between two plotted dates falls between them. A line can have a label, which stays inside the plot, and a tone (`info`, `success`, `warning`, `danger`) in the grid's status colors. Lines take no clicks or focus, are read out in the chart's description and are kept in exported images. The option is also a Vue prop, an Angular input and part of the docked panel's `chartOptions`.
+- New chart texts `chartSeriesSecondaryAxis`, `chartReferenceLine` and `chartReferenceLineLabelled`, translated into Dutch, German, French and Spanish.
+
+### Fixed
+- In a right-to-left page, the value and category labels of a chart no longer swap to the wrong side of their tick and run outside the plot. The chart's SVG is drawn left to right in any page.
+
+### Changed
+- The Vue and React chart components no longer draw the chart again when an inline array option holds new objects with the same values, such as `referenceLines` or series definitions without functions in them.
+
 ### Documentation
 - The README, the guides and the package READMEs and npm descriptions are reworded in plainer language, with sentence-case headings. The docs quote the Title Case labels, and the guide no longer names a "Fit all columns" item that the grid called "Fit All Columns". The README feature list is grouped by topic. Heading anchors are unchanged, apart from the `charts.md` heading for `createChart` and the README's demo and framework headings. A broken link from the API reference to the row grouping guide is fixed.
 

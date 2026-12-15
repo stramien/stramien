@@ -6,7 +6,10 @@ import { createChart } from '../src/chart.js';
 /** The stylesheet without its comments, which may name light-dark() or tokens. */
 const read = (p: string) =>
   readFileSync(resolve(process.cwd(), p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-const chartsCss = read('packages/charts/src/styles/st-charts.css');
+/** As the build joins them into dist/styles.css: the tokens, then the components. */
+const chartsCss = ['chart-tokens.css', 'st-charts.css']
+  .map((f) => read(`packages/charts/src/styles/${f}`))
+  .join('\n');
 const gridCss = read('packages/core/src/styles/st-grid.css');
 
 const SERIES_TOKENS = [
@@ -108,6 +111,30 @@ describe('chart CSS without light-dark()', () => {
       const at = chartsCss.indexOf(`:where(.st-chart[data-st-theme="${theme}"]) {`);
       expect(at, theme).toBeGreaterThan(-1);
       expect(at, theme).toBeLessThan(supportsAt);
+    }
+  });
+
+  it('gives the reference line tones the grid status colour, with light and dark fallbacks', () => {
+    const media = blockBody(withoutSupports, '@media (prefers-color-scheme: dark)');
+    const supports = blockBody(chartsCss, '@supports (color: light-dark(');
+    for (const tone of ['info', 'success', 'warning', 'danger']) {
+      const token = `--st-chart-ref-${tone}`;
+      const status = `var(--st-${tone},`;
+      // Light outside @supports, dark under the @media fallback and the dark theme
+      const light = declarations(
+        blockBody(withoutSupports, ':where(.st-chart, .st-chart-panel)'),
+        token,
+      );
+      expect(light, token).toEqual([`${status} var(${token}-light))`]);
+      expect(declarations(media, token), token).toEqual([`${status} var(${token}-dark))`]);
+      for (const theme of ['light', 'dark']) {
+        const rule = blockBody(chartsCss, `:where(.st-chart[data-st-theme="${theme}"]) {`);
+        expect(declarations(rule, token), `${token} ${theme}`).toEqual([
+          `${status} var(${token}-${theme}))`,
+        ]);
+      }
+      const modern = declarations(supports, token)[0]?.replace(/\s+/g, ' ');
+      expect(modern, token).toContain(`light-dark(var(${token}-light), var(${token}-dark))`);
     }
   });
 

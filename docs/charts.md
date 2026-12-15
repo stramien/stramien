@@ -101,7 +101,7 @@ import { StramienChart } from '@stramien/charts/vue';
 </template>
 ```
 
-The Vue and React components pass the chart only the props that changed. An array with the same items, such as the inline `:values` above, or a new `@datum-click` listener is no change, so a parent that renders again for something else does not make the chart read its data and draw again.
+The Vue and React components pass the chart only the props that changed. An array with the same items, such as the inline `:values` above, an inline `referenceLines` array whose lines have the same values (dates compared by their time), or a new `@datum-click` listener is no change, so a parent that renders again for something else does not make the chart read its data and draw again.
 
 ### Angular (`@stramien/angular/charts`)
 
@@ -140,6 +140,7 @@ import { StramienChartComponent } from '@stramien/angular/charts';
 | `legend` | `boolean` | on with several series, and for pie and donut | |
 | `gridlines` | `boolean` | `true` | |
 | `dataLabels` | `boolean` | `false` | Values on bars and points where there is room. |
+| `referenceLines` | `ChartReferenceLine[]` | | Dashed marker lines at a category (a launch date) or at a value (a target). See [Reference lines](#reference-lines). |
 | `height` | `number` | height of the container, else `240` | In pixels. |
 | `theme` | `'auto' \| 'light' \| 'dark' \| 'inherit'` | the grid's theme | For a chart outside a grid. |
 | `clickAction` | `'none' \| 'filter' \| 'select'` | `'none'` | What a click (or Enter) on a bar, slice or point does to the grid. See [Clicking a chart](#clicking-a-chart). |
@@ -180,10 +181,49 @@ values: [
 | `aggFunc` | Aggregation for this series. |
 | `valueFormatter` | `(value: number) => string` for tooltips, labels and the axis. Default: the column's `valueFormatter`. |
 | `valueGetter` | `(row) => unknown`, for plain `data` without grid columns. |
+| `valueAxis` | `'primary'` (default) or `'secondary'`. See [A second value axis](#a-second-value-axis). |
 
 The axis uses the format of the series when all series format a value the same way (one series, or several in the same currency or unit). Otherwise it shows short plain numbers (`150K`).
 
 A category column with `dataType: 'date'` is plotted in time order, whatever the sort of the grid.
+
+### A second value axis
+
+Two measures on very different scales, such as course completions next to learner counts, can each get their own axis. Put the smaller one on the secondary axis:
+
+```ts
+values: ['learners', { field: 'completions', valueAxis: 'secondary' }]
+```
+
+Series on the secondary axis get a scale of their own, with its labels on the right of the plot. It has as many ticks as the left axis, so its labels sit on the same gridlines, and zero is on the same gridline on both axes when both show zero, unless the values of one axis are all above zero and those of the other all below it. The gridlines follow the left axis. When the legend switches off every series of the left axis, they follow the right one. The legend, the table for screen readers and the chart's description add "(right axis)" to the name of each series on it (`chartSeriesSecondaryAxis` in `localeText`). Tooltips and exported images work as for any other series.
+
+The secondary axis works on `line`, `area` and `column` charts. Columns of both axes stand side by side in each category, each measured against its own axis. `valueAxis` is ignored on a stacked chart, where all series stack on one axis, and on `bar`, `pie`, `donut` and `scatter` charts. The right axis stays on the right in a right-to-left page, because the plot itself is not mirrored. That is why the option is named `'secondary'` and not `'right'`.
+
+### Reference lines
+
+`referenceLines` draws dashed lines across the plot of a `column`, `bar`, `line` or `area` chart:
+
+```ts
+referenceLines: [
+  { axis: 'category', value: new Date(2026, 2, 12), label: 'Launch', tone: 'danger' },
+  { axis: 'value', value: 2000, label: 'Target', tone: 'success' },
+  { axis: 'value', value: 30, valueAxis: 'secondary', label: 'Completion goal' },
+]
+```
+
+| Property | Description |
+| --- | --- |
+| `axis` | `'category'`: a line at a category, upright on column, line and area charts and level on a bar chart. `'value'`: a line at a number on the value axis. |
+| `value` | For a category line, the category's label or value. On a date category it can be a `Date`, a timestamp or a `YYYY-MM-DD` text. It marks that day, the category whose days hold it (a month, when the column's `valueFormatter` groups dates by month), or the point between the two dates around it when no row has that day. For a value line, a number. |
+| `label` | Text beside the line, inside the plot. It goes on whichever side of the line has room and is shortened with … when the plot is too narrow. |
+| `tone` | `'neutral'` (default), `'info'`, `'success'`, `'warning'` or `'danger'`. |
+| `valueAxis` | For a value line on a chart with a second axis: `'secondary'` measures `value` against the right axis. |
+
+A category line whose category the chart does not have, a date before the first or after the last date, and a value outside its axis are left out. A value line on an axis with no series on screen is left out too. Reference lines are not drawn on `pie`, `donut` and `scatter` charts.
+
+The lines are drawn over the series but take no clicks, hover or focus: the pointer reaches the bar or point below. Screen readers get them from the chart's description ("Reference line Target at 2,000"; `chartReferenceLine` and `chartReferenceLineLabelled` in `localeText`). They are in exported images.
+
+The colors are `--st-chart-ref-neutral` (the axis text color) and `--st-chart-ref-info`, `-success`, `-warning` and `-danger`, which follow the grid's `--st-info`, `--st-success`, `--st-warning` and `--st-danger` inside a grid and have the same light and dark values outside one.
 
 ### Clicking a chart
 
@@ -215,7 +255,7 @@ Rows with the same category are aggregated, so a chart of 100,000 rows by region
 | `contextMenuLabel` | `string` | "Chart Selection" | |
 | `columnPicker` | `boolean` | `true` | Show the Category, Values and Combine rows pickers. |
 | `clickAction` | `'none' \| 'filter' \| 'select'` | `'none'` | As for a chart. |
-| `chartOptions` | object | | For the chart in the panel: `category` and `values` (the columns it starts with), `stacked` (the starting state of the Stacked button), `aggFunc`, `maxSlices`, `title`, `subtitle`, `gridlines`, `dataLabels` and `onDatumClick`. |
+| `chartOptions` | object | | For the chart in the panel: `category` and `values` (the columns it starts with), `stacked` (the starting state of the Stacked button), `aggFunc`, `maxSlices`, `title`, `subtitle`, `gridlines`, `dataLabels`, `referenceLines` and `onDatumClick`. A series in `values` keeps its `valueAxis` when the user picks columns. |
 | `localeText` | `Partial<ChartLocaleText>` | | Replaces chart texts. |
 
 Options passed with `gridCharts()` are declarative: pass the plugin again with other options (as a framework does on every render) and the panel follows. An option you no longer pass goes back to its default. What the user did in the meantime, such as resizing the panel or closing it, stays.
@@ -269,7 +309,7 @@ Charts take their language from the grid: a grid with `localeText` from `@strami
 gridCharts({ localeText: { chartStacked: 'Staplad', chartClose: 'Stäng diagrammet' } });
 ```
 
-`DEFAULT_CHART_LOCALE_TEXT`, exported from `@stramien/charts`, has every key. `chartSampled` takes `{shown}` and `{total}`.
+`DEFAULT_CHART_LOCALE_TEXT`, exported from `@stramien/charts`, has every key. `chartSampled` takes `{shown}` and `{total}`, `chartSeriesSecondaryAxis` takes `{series}`, and `chartReferenceLine` and `chartReferenceLineLabelled` take `{value}` and `{label}`.
 
 ## Theming
 

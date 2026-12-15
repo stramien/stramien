@@ -6,26 +6,15 @@ import {
 } from '@stramien/core';
 import { type ExtractedChartModel, extractChartModel, toDayKey } from './data/extract.js';
 import { resolveChartLocale } from './i18n.js';
-import { renderBarChart } from './renderers/bar-chart.js';
-import { renderLineChart } from './renderers/line-chart.js';
-import { renderPieChart } from './renderers/pie-chart.js';
+import { renderLegend } from './legend-view.js';
+import { drawChart } from './renderers/draw-chart.js';
 import {
   hideSliceFocusRing,
   type RendererContext,
   showSliceFocusRing,
 } from './renderers/render-context.js';
-import { renderScatterChart } from './renderers/scatter-chart.js';
-import {
-  buildExportSvg,
-  exportSvgToPng,
-  LEGEND_LINE_SAMPLE,
-  SVG_NS,
-  seriesColorVar,
-  seriesDashArray,
-  sliceColorVar,
-  svgEl,
-  triggerBlobDownload,
-} from './svg-utils.js';
+import { seriesAxisLabel } from './renderers/value-axes.js';
+import { buildExportSvg, exportSvgToPng, SVG_NS, triggerBlobDownload } from './svg-utils.js';
 import type {
   ChartAggFunc,
   ChartDatum,
@@ -500,7 +489,16 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     this.svgEl.replaceChildren();
     this.hideTooltip();
 
-    this.renderLegend(model);
+    renderLegend(model, {
+      el: this.legendEl,
+      show: this.options.legend,
+      hiddenSeries: this.hiddenSeries,
+      actions: this.legendActions,
+      slicesClickable: Boolean(this.options.api) && (this.options.clickAction ?? 'none') !== 'none',
+      locale,
+      redraw: () => this.renderNow(),
+      activate: (datum, event) => this.handleActivateDatum(datum, event),
+    });
     this.renderDataTable(model, ariaLabel, locale);
 
     const sampled = model.isEmpty ? undefined : model.sampled;
@@ -551,15 +549,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
       datums: this.datumData,
     };
 
-    if (model.type === 'column' || model.type === 'bar') {
-      renderBarChart(ctx);
-    } else if (model.type === 'line' || model.type === 'area') {
-      renderLineChart(ctx);
-    } else if (isPie) {
-      renderPieChart(ctx);
-    } else if (model.type === 'scatter') {
-      renderScatterChart(ctx);
-    }
+    drawChart(ctx, this.options.referenceLines);
     this.applyRovingTabStop(focused !== null);
   }
 
@@ -663,7 +653,7 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
       model.categoryHeaderName ?? '',
       ...(isScatter
         ? [model.scatterXLabel ?? 'X', model.scatterYLabel ?? 'Y']
-        : model.series.map((s) => s.label)),
+        : model.series.map((s) => seriesAxisLabel(s, locale))),
     ];
     const total = isScatter ? model.scatterPoints.length : model.categories.length;
     const shown = Math.min(total, MAX_TABLE_ROWS);
@@ -713,123 +703,6 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
     }
     if (model.series.length < 2 || this.hiddenSeries.size >= model.series.length) {
       this.hiddenSeries.clear();
-    }
-  }
-
-  private renderLegend(model: ExtractedChartModel<TData>): void {
-    const isPie = model.type === 'pie' || model.type === 'donut';
-    const items = isPie
-      ? model.categories.map((cat, i) => ({
-          // By position: a real category can have the same text as the "Other" slice
-          id: String(i),
-          label: cat,
-          color: sliceColorVar(i, model.series[0]?.datums[i]?.isOther),
-          dash: undefined as string | undefined,
-          toggleable: false,
-          datum: model.series[0]?.datums[i] ?? undefined,
-          active:
-            model.hasFilterSelection &&
-            !model.series[0]?.datums[i]?.isOther &&
-            model.activeCategories.has(cat),
-        }))
-      : model.series.map((s) => ({
-          id: s.id,
-          label: s.label,
-          color: seriesColorVar(s.colorIndex, s.colorOverride),
-          // A line sample with the series' dash pattern, so the legend matches lines by more than colour
-          dash: model.type === 'line' ? (seriesDashArray(s.colorIndex) ?? '') : undefined,
-          toggleable: model.series.length > 1,
-          datum: undefined,
-          active: false,
-        }));
-
-    const showLegend =
-      this.options.legend !== undefined ? this.options.legend : items.length > 1 || isPie;
-
-    if (!showLegend || items.length === 0 || model.isEmpty) {
-      this.legendEl.hidden = true;
-      this.legendEl.replaceChildren();
-      return;
-    }
-
-    // The items are made again: the one that has focus (a series just switched off or on
-    // from the keyboard) gets it back
-    const root = this.legendEl.getRootNode() as Document | ShadowRoot;
-    const active = root.activeElement;
-    const focusedId =
-      active instanceof HTMLElement && this.legendEl.contains(active)
-        ? active.dataset.stItem
-        : undefined;
-
-    this.legendEl.hidden = false;
-    this.legendEl.replaceChildren();
-
-    for (const item of items) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'st-chart-legend-item';
-      btn.dataset.stColor = item.color;
-      btn.dataset.stItem = item.id;
-      if (item.toggleable && this.hiddenSeries.has(item.id)) {
-        btn.classList.add('is-muted');
-        btn.setAttribute('aria-pressed', 'false');
-      } else if (item.toggleable) {
-        btn.setAttribute('aria-pressed', 'true');
-      }
-      if (item.active) btn.classList.add('is-active');
-
-      const swatch = document.createElement('span');
-      swatch.className = 'st-chart-legend-swatch';
-      swatch.setAttribute('aria-hidden', 'true');
-      if (item.dash === undefined) {
-        swatch.style.backgroundColor = item.color;
-      } else {
-        swatch.classList.add('st-chart-legend-swatch-line');
-        swatch.style.color = item.color;
-        btn.dataset.stDash = item.dash;
-        const sample = svgEl('svg', {
-          width: LEGEND_LINE_SAMPLE,
-          height: 9,
-          viewBox: `0 0 ${LEGEND_LINE_SAMPLE} 9`,
-        });
-        const line = svgEl('line', {
-          x1: 1,
-          y1: 4.5,
-          x2: LEGEND_LINE_SAMPLE - 1,
-          y2: 4.5,
-          stroke: 'currentColor',
-          'stroke-width': 2,
-          'stroke-linecap': 'round',
-        });
-        if (item.dash) line.setAttribute('stroke-dasharray', item.dash);
-        sample.appendChild(line);
-        swatch.appendChild(sample);
-      }
-
-      const lbl = document.createElement('span');
-      lbl.className = 'st-chart-legend-label';
-      lbl.textContent = item.label;
-
-      btn.append(swatch, lbl);
-
-      if (item.toggleable) {
-        this.legendActions.set(btn, () => {
-          if (this.hiddenSeries.has(item.id)) this.hiddenSeries.delete(item.id);
-          else if (items.length - this.hiddenSeries.size > 1) this.hiddenSeries.add(item.id);
-          this.renderNow();
-        });
-      } else {
-        btn.disabled =
-          !isPie || !this.options.api || (this.options.clickAction ?? 'none') === 'none';
-        if (!btn.disabled) {
-          this.legendActions.set(btn, (e) => {
-            if (item.datum) this.handleActivateDatum(item.datum, e);
-          });
-        }
-      }
-
-      this.legendEl.appendChild(btn);
-      if (item.id === focusedId) btn.focus({ preventScroll: true });
     }
   }
 

@@ -19,6 +19,7 @@ import {
   type ChartInstance,
   type ChartLocaleText,
   type ChartOptions,
+  type ChartReferenceLine,
   type ChartScope,
   type ChartSeriesInput,
   type ChartType,
@@ -64,6 +65,7 @@ export class StramienChartComponent<TData = Record<string, unknown>> {
   readonly legend = input<boolean | undefined>(undefined);
   readonly gridlines = input<boolean | undefined>(undefined);
   readonly dataLabels = input<boolean | undefined>(undefined);
+  readonly referenceLines = input<ChartReferenceLine[] | undefined>(undefined);
   readonly height = input<number | undefined>(undefined);
   readonly theme = input<GridThemeMode | undefined>(undefined);
   readonly clickAction = input<ChartClickAction | undefined>(undefined);
@@ -127,6 +129,7 @@ export class StramienChartComponent<TData = Record<string, unknown>> {
       legend: this.legend(),
       gridlines: this.gridlines(),
       dataLabels: this.dataLabels(),
+      referenceLines: this.referenceLines(),
       height: this.height(),
       theme: this.theme(),
       clickAction: this.clickAction(),

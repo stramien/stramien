@@ -30,6 +30,8 @@ export interface ExtractedSeries<TData = Record<string, unknown>> {
   datums: Array<ChartDatum<TData> | null>;
   /** How the rows of a category are combined, when several rows share one. */
   aggFunc?: ChartAggFunc;
+  /** Set on a series of an unstacked line, area or column chart that asked for the right axis. */
+  valueAxis?: 'secondary';
 }
 
 export interface ExtractedScatterPoint<TData = Record<string, unknown>> {
@@ -1083,6 +1085,7 @@ function extractFromNodes<TData>(
   }
 
   // Categorical bar / column / line / area
+  const twoAxes = !stacked && (type === 'line' || type === 'area' || type === 'column');
   const seriesModels: ExtractedSeries<TData>[] = effectiveSeries.map((sm, sIdx) => {
     const colAgg =
       typeof sm.meta?.colDef?.aggFunc === 'string' ? sm.meta.colDef.aggFunc : undefined;
@@ -1115,6 +1118,7 @@ function extractFromNodes<TData>(
       formatter: sm.formatter,
       datums,
       aggFunc: groupAgg,
+      ...(twoAxes && sm.def.valueAxis === 'secondary' ? { valueAxis: 'secondary' as const } : null),
     };
   });
 

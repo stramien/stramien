@@ -76,7 +76,7 @@
     "vue": "^3.5.13"
   },
   "scripts": {
-    "build": "tsup src/index.ts src/react.tsx src/vue.ts --format esm --dts --clean --sourcemap --external react --external react-dom --external vue --external @stramien/core && node -e \"const fs=require('fs'); fs.copyFileSync('src/styles/st-charts.css', 'dist/styles.css');\"",
+    "build": "tsup src/index.ts src/react.tsx src/vue.ts --format esm --dts --clean --sourcemap --external react --external react-dom --external vue --external @stramien/core && node -e \"const fs=require('fs'); fs.writeFileSync('dist/styles.css', ['chart-tokens.css', 'st-charts.css'].map((f) => fs.readFileSync('src/styles/' + f, 'utf8')).join('\\n'));\"",
     "typecheck": "tsc --noEmit"
   }
 }
