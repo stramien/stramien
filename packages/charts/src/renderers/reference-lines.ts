@@ -25,6 +25,23 @@ const LABEL_GAP = 4;
 const LABEL_HEIGHT = 14;
 const LABEL_BASELINE = 10.5;
 
+/** The room a label takes, for keeping labels apart. */
+interface LabelBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** A label to draw at `x` (its anchor), with the room it takes. */
+interface PlacedLabel {
+  text: string;
+  x: number;
+  top: number;
+  anchor: 'start' | 'end';
+  box: LabelBox;
+}
+
 /** What a drawn reference line says to a screen reader. */
 export interface DrawnReferenceLine {
   label?: string;
@@ -108,6 +125,8 @@ export function drawReferenceLines<TData>(
     'pointer-events': 'none',
   });
   const drawn: DrawnReferenceLine[] = [];
+  // The labels drawn so far: a later label goes where it overlaps none of them
+  const taken: LabelBox[] = [];
   const right = frame.left + frame.width;
   const bottom = frame.top + frame.height;
 
@@ -145,9 +164,12 @@ export function drawReferenceLines<TData>(
     const label = line.label?.trim();
     if (label) {
       const placed = upright
-        ? labelBesideUpright(frame, pos, label)
-        : labelAboveLevel(frame, pos, label);
-      if (placed) g.append(...placed);
+        ? labelBesideUpright(frame, pos, label, taken)
+        : labelAboveLevel(frame, pos, label, taken);
+      if (placed) {
+        taken.push(placed.box);
+        g.append(...labelParts(placed));
+      }
     }
     group.appendChild(g);
     drawn.push({ label: label || undefined, where });
@@ -156,14 +178,33 @@ export function drawReferenceLines<TData>(
   return drawn;
 }
 
-/** A label and the backdrop that keeps it legible over the series. */
-function labelParts(text: string, x: number, top: number, anchor: 'start' | 'end'): SVGElement[] {
+/** `text` placed at `x` and `top`, with the room its backdrop takes. */
+function placeLabel(text: string, x: number, top: number, anchor: 'start' | 'end'): PlacedLabel {
   const width = text.length * LABEL_CHAR_WIDTH;
-  const bgX = anchor === 'start' ? x - 2 : x - width - 2;
+  const left = anchor === 'start' ? x - 2 : x - width - 2;
+  return {
+    text,
+    x,
+    top,
+    anchor,
+    box: { left, top, right: left + width + 4, bottom: top + LABEL_HEIGHT },
+  };
+}
+
+const overlaps = (a: LabelBox, b: LabelBox): boolean =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+/** The first of `candidates` that overlaps no label in `taken`; null when each does. */
+function firstFree(candidates: PlacedLabel[], taken: LabelBox[]): PlacedLabel | null {
+  return candidates.find((c) => !taken.some((t) => overlaps(c.box, t))) ?? null;
+}
+
+/** A label and the backdrop that keeps it legible over the series. */
+function labelParts({ text, x, top, anchor, box }: PlacedLabel): SVGElement[] {
   const bg = svgEl('rect', {
-    x: bgX.toFixed(1),
+    x: box.left.toFixed(1),
     y: top.toFixed(1),
-    width: (width + 4).toFixed(1),
+    width: (box.right - box.left).toFixed(1),
     height: LABEL_HEIGHT,
     rx: 2,
     class: 'st-chart-ref-label-bg',
@@ -182,36 +223,74 @@ function labelParts(text: string, x: number, top: number, anchor: 'start' | 'end
 const charsThatFit = (room: number): number => Math.floor(room / LABEL_CHAR_WIDTH);
 
 /**
- * The label of an upright line, at the top of the plot: right of the line when it fits there,
- * else left of it, else on the roomier side, shortened.
+ * The label of an upright line, near the top of the plot: right of the line when it fits
+ * there, else left of it, else on the roomier side, shortened. Where another label is, a row
+ * lower; null when every row down the plot is taken.
  */
-function labelBesideUpright(frame: PlotFrame, x: number, text: string): SVGElement[] | null {
+function labelBesideUpright(
+  frame: PlotFrame,
+  x: number,
+  text: string,
+  taken: LabelBox[],
+): PlacedLabel | null {
   const roomRight = frame.left + frame.width - LABEL_GAP - (x + LABEL_GAP);
   const roomLeft = x - LABEL_GAP - (frame.left + LABEL_GAP);
   const need = text.length * LABEL_CHAR_WIDTH;
-  const top = frame.top + 2;
-  if (need <= roomRight) return labelParts(text, x + LABEL_GAP, top, 'start');
-  if (need <= roomLeft) return labelParts(text, x - LABEL_GAP, top, 'end');
-  const toRight = roomRight >= roomLeft;
-  const chars = charsThatFit(toRight ? roomRight : roomLeft);
-  if (chars < 2) return null;
-  const short = truncateLabel(text, chars);
-  return toRight
-    ? labelParts(short, x + LABEL_GAP, top, 'start')
-    : labelParts(short, x - LABEL_GAP, top, 'end');
+  const sides: Array<{ text: string; x: number; anchor: 'start' | 'end' }> = [];
+  if (need <= roomRight) sides.push({ text, x: x + LABEL_GAP, anchor: 'start' });
+  if (need <= roomLeft) sides.push({ text, x: x - LABEL_GAP, anchor: 'end' });
+  if (sides.length === 0) {
+    const toRight = roomRight >= roomLeft;
+    const chars = charsThatFit(toRight ? roomRight : roomLeft);
+    if (chars < 2) return null;
+    const short = truncateLabel(text, chars);
+    sides.push(
+      toRight
+        ? { text: short, x: x + LABEL_GAP, anchor: 'start' }
+        : { text: short, x: x - LABEL_GAP, anchor: 'end' },
+    );
+  }
+  const candidates: PlacedLabel[] = [];
+  const lastTop = frame.top + frame.height - LABEL_HEIGHT;
+  for (let top = frame.top + 2; top <= lastTop; top += LABEL_HEIGHT + 2) {
+    for (const side of sides) candidates.push(placeLabel(side.text, side.x, top, side.anchor));
+  }
+  return firstFree(candidates, taken);
 }
 
 /**
  * The label of a level line, at the end of the plot: above the line, or below it when the
- * line is too near the top. Shortened to the plot's width.
+ * line is too near the top or another label is above it; a row or two further off when both
+ * are taken, else null. Shortened to the plot's width.
  */
-function labelAboveLevel(frame: PlotFrame, y: number, text: string): SVGElement[] | null {
+function labelAboveLevel(
+  frame: PlotFrame,
+  y: number,
+  text: string,
+  taken: LabelBox[],
+): PlacedLabel | null {
   const chars = charsThatFit(frame.width - 2 * LABEL_GAP);
   if (chars < 2) return null;
   const short = truncateLabel(text, chars);
+  const x = frame.left + frame.width - LABEL_GAP;
   const above = y - 2 - LABEL_HEIGHT;
-  const top = above >= frame.top ? above : Math.min(y + 2, frame.top + frame.height - LABEL_HEIGHT);
-  return labelParts(short, frame.left + frame.width - LABEL_GAP, top, 'end');
+  const below = y + 2;
+  const bottom = frame.top + frame.height;
+  const candidates: PlacedLabel[] = [];
+  // Next to the line first, then up to two rows further off, so it still reads as its label
+  for (let row = 0; row < 3; row++) {
+    const off = row * (LABEL_HEIGHT + 2);
+    if (above - off >= frame.top) candidates.push(placeLabel(short, x, above - off, 'end'));
+    if (below + off + LABEL_HEIGHT <= bottom) {
+      candidates.push(placeLabel(short, x, below + off, 'end'));
+    }
+  }
+  // A line at the very top or bottom: the label as close to it as the plot allows
+  if (candidates.length === 0) {
+    const top = Math.max(frame.top, Math.min(below, bottom - LABEL_HEIGHT));
+    candidates.push(placeLabel(short, x, top, 'end'));
+  }
+  return firstFree(candidates, taken);
 }
 
 /** The sentences of the chart's description for the reference lines drawn. */

@@ -1,29 +1,18 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { gridCss, matchingBrace } from './css-rules.js';
 
 /*
  * jsdom cannot evaluate light-dark(), prefers-color-scheme or the reversed layer order for
  * !important, so these tests check the shape of st-grid.css itself. The real-browser check
  * (a forced `color-scheme: only light` under OS dark keeps light popovers) is done separately.
  */
-const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+const css = gridCss();
 
 /** The body (between the braces) of the block whose prelude starts at `start`. */
 function blockBody(source: string, start: number): { body: string; end: number } {
   const open = source.indexOf('{', start);
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}') {
-      depth--;
-      if (depth === 0) return { body: source.slice(open + 1, i), end: i };
-    }
-  }
-  throw new Error('unbalanced braces in st-grid.css');
+  const end = matchingBrace(source, open);
+  return { body: source.slice(open + 1, end), end };
 }
 
 /** Every `@supports not (color: light-dark(...))` block body. */

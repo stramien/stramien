@@ -4,7 +4,7 @@
  * render it: `<StramienGrid {...options}>`, `v-bind="options"`, Angular inputs, or
  * `createGrid(el, options)`.
  */
-import { gridCharts } from '@stramien/charts';
+import { type ChartReferenceLine, type ChartSeriesInput, gridCharts } from '@stramien/charts';
 import {
   actionsColumn,
   badgeColumn,
@@ -956,6 +956,7 @@ const chartsShowcase: Showcase = {
   tagline: 'Two charts drawn from the grid rows, and a chart of any cells you select.',
   tryThis: [
     'Click a region bar or a product slice above to filter the grid and the other chart. Click it again to clear the filter.',
+    'The region chart puts customers on a second axis, on the right, with the revenue target as a dashed line.',
     'Drag across cells in the grid, right-click and choose Chart Selection: the chart opens in a panel you can resize.',
     'Search or filter a column: the charts above follow.',
   ],
@@ -1000,6 +1001,26 @@ const chartsShowcase: Showcase = {
     };
   },
 };
+
+/** Title of the region chart above the charts showcase. */
+export const REGION_CHART_TITLE = 'Revenue & Customers by Region';
+
+/** The region chart's series: revenue in euros on the left axis, customers on the right. */
+export const REGION_CHART_VALUES: ChartSeriesInput[] = [
+  'revenue',
+  { field: 'customers', valueAxis: 'secondary' },
+];
+
+/** A revenue target across the region chart. */
+export const REGION_CHART_REFERENCE_LINES: ChartReferenceLine[] = [
+  { axis: 'value', value: 450_000, label: 'Target', tone: 'success' },
+];
+
+/** The score target and a reorganisation in the detail panel's quarterly trend chart. */
+export const TREND_REFERENCE_LINES: ChartReferenceLine[] = [
+  { axis: 'value', value: 75, label: 'Target', tone: 'success' },
+  { axis: 'category', value: 'Q5', label: 'Reorg', tone: 'info' },
+];
 
 // ---------------------------------------------------------------- Pivot (sales by quarter)
 

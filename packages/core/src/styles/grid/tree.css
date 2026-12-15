@@ -1,0 +1,184 @@
+/*
+ * Tree data: hierarchical rows. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* ================= Tree Data (Hierarchical Rows) ================= */
+  .st-row.st-row-tree-group {
+    background-color: var(--st-surface);
+    font-weight: 600;
+  }
+
+  /*
+   * Pivot mode: the innermost groups are the table's data rows, striped like any other row;
+   * the subtotal rows above them get a clearer tint than ordinary group rows. :where keeps
+   * the hover rule below in charge.
+   */
+  .st-row.st-row-tree-group:where(.st-row-pivot-leaf) {
+    background-color: var(--st-row-odd);
+    font-weight: inherit;
+  }
+
+  .st-row.st-row-tree-group:where(.st-row-pivot-leaf.st-row-even) {
+    background-color: var(--st-row-even);
+  }
+
+  .st-row.st-row-tree-group:where(.st-row-pivot-subtotal) {
+    background-color: var(
+      --st-pivot-subtotal-bg,
+      color-mix(in srgb, var(--st-text-primary) 5%, var(--st-bg))
+    );
+  }
+
+  .st-row.st-row-tree-group.st-row-hovered {
+    background-color: var(--st-row-hover);
+  }
+
+  .st-tree-cell-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    height: 100%;
+    min-inline-size: 0;
+    padding-inline-start: calc(var(--st-tree-level, 0) * var(--st-tree-indent, 22px));
+  }
+
+  .st-tree-cell-wrap.st-tree-has-guides {
+    background-image: repeating-linear-gradient(
+      to right,
+      transparent 0,
+      transparent 11px,
+      color-mix(in srgb, var(--st-border-strong) 65%, transparent) 11px,
+      color-mix(in srgb, var(--st-border-strong) 65%, transparent) 12px,
+      transparent 12px,
+      transparent var(--st-tree-indent, 22px)
+    );
+    background-repeat: no-repeat;
+    background-size: calc(var(--st-tree-level, 0) * var(--st-tree-indent, 22px)) 100%;
+    background-position: left top;
+  }
+
+  .st-tree-toggle-btn,
+  .st-tree-expand-all-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--st-text-secondary);
+    cursor: pointer;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .st-tree-expand-all-btn {
+    margin-inline-start: var(--st-cell-padding-x);
+  }
+
+  .st-tree-expand-all-btn.st-tree-expand-all-empty {
+    visibility: hidden;
+  }
+
+  .st-tree-toggle-btn:hover,
+  .st-tree-expand-all-btn:hover {
+    background-color: var(--st-accent-subtle);
+    color: var(--st-accent);
+  }
+
+  .st-tree-toggle-btn:focus-visible,
+  .st-tree-expand-all-btn:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
+  }
+
+  .st-tree-toggle-btn svg,
+  .st-tree-expand-all-btn svg {
+    transition: transform 140ms ease;
+  }
+
+  .st-tree-toggle-btn[aria-expanded="true"] svg,
+  .st-tree-expand-all-btn[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+
+  .st-tree-leaf-spacer {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    inline-size: 24px;
+    block-size: 24px;
+  }
+
+  .st-tree-leaf-spacer::before {
+    content: "";
+    inline-size: 4px;
+    block-size: 4px;
+    border-radius: 999px;
+    background-color: var(--st-border-strong);
+  }
+
+  .st-tree-content {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+  }
+
+  .st-row-tree-parent .st-tree-content {
+    font-weight: 600;
+  }
+
+  .st-tree-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-inline-size: 20px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background-color: var(--st-surface);
+    border: 1px solid var(--st-border-color);
+    color: var(--st-text-secondary);
+    font-size: 0.81em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .st-grid[data-st-density="compact"] > .st-pagination {
+    padding: 5px 10px;
+  }
+
+  .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-btn,
+  .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-size-select {
+    height: 24px;
+    min-width: 24px;
+  }
+
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-tree-count,
+  .st-grid[data-st-density="compact"]
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack, .st-pinned-bottom-root)
+    .st-tree-count {
+    height: 16px;
+    min-inline-size: 18px;
+    padding: 0 5px;
+  }
+}

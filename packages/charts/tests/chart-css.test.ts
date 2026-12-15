@@ -1,16 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { bundleCss } from '../../../scripts/bundle-css.mjs';
 import { createChart } from '../src/chart.js';
 
 /** The stylesheet without its comments, which may name light-dark() or tokens. */
 const read = (p: string) =>
   readFileSync(resolve(process.cwd(), p), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 /** As the build joins them into dist/styles.css: the tokens, then the components. */
-const chartsCss = ['chart-tokens.css', 'st-charts.css']
-  .map((f) => read(`packages/charts/src/styles/${f}`))
-  .join('\n');
-const gridCss = read('packages/core/src/styles/st-grid.css');
+const chartsCss = bundleCss(
+  resolve(process.cwd(), 'packages/charts/src/styles/st-charts.css'),
+).replace(/\/\*[\s\S]*?\*\//g, '');
+const gridCss = bundleCss(resolve(process.cwd(), 'packages/core/src/styles/st-grid.css')).replace(
+  /\/\*[\s\S]*?\*\//g,
+  '',
+);
 
 const SERIES_TOKENS = [
   ...Array.from({ length: 8 }, (_, i) => `--st-chart-${i + 1}`),

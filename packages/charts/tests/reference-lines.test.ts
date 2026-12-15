@@ -213,6 +213,47 @@ describe('reference lines', () => {
     }
   });
 
+  it('keeps the labels of lines close together apart', () => {
+    const { host } = dayChart({
+      referenceLines: [
+        { axis: 'category', value: local(2026, 3, 2), label: 'Launch day' },
+        { axis: 'category', value: local(2026, 3, 3), label: 'Press release' },
+        { axis: 'value', value: 20, label: 'Target' },
+        { axis: 'value', value: 21, label: 'Stretch target' },
+      ],
+    });
+    const boxes = [...host.querySelectorAll<SVGRectElement>('.st-chart-ref-label-bg')].map((r) => ({
+      x: num(r, 'x'),
+      y: num(r, 'y'),
+      right: num(r, 'x') + num(r, 'width'),
+      bottom: num(r, 'y') + num(r, 'height'),
+    }));
+    expect(refLabels(host)).toHaveLength(4);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!;
+        const b = boxes[j]!;
+        const overlap = a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom;
+        expect(overlap, `labels ${i} and ${j} overlap`).toBe(false);
+      }
+    }
+  });
+
+  it('leaves out a label that has no free place, keeping its line', () => {
+    const { host } = saleChart({
+      type: 'column',
+      height: 160,
+      referenceLines: Array.from({ length: 30 }, () => ({
+        axis: 'category' as const,
+        value: 'Americas',
+        label: 'Same place',
+      })),
+    });
+    expect(refLines(host)).toHaveLength(30);
+    expect(refLabels(host).length).toBeLessThan(30);
+    expect(refLabels(host).length).toBeGreaterThan(0);
+  });
+
   it('keeps the label inside the plot at the last category', () => {
     const { host } = dayChart({
       referenceLines: [

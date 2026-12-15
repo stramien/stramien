@@ -265,7 +265,7 @@ export class FilterPanel<TData> {
     }
 
     const row = document.createElement('div');
-    row.className = 'st-filter-range';
+    row.className = `st-filter-range st-filter-range-${kind}`;
     const make = (part: 'min' | 'max') => {
       const input = document.createElement('input');
       input.type = kind === 'date' ? 'date' : 'number';

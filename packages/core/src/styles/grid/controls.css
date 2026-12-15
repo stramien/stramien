@@ -1,0 +1,318 @@
+/*
+ * The pagination footer, touch and narrow containers, select controls. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* ================= Pagination Footer ================= */
+  .st-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 7px 12px;
+    background-color: var(--st-surface);
+    border-top: 1px solid var(--st-border-color);
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
+    font-variant-numeric: tabular-nums;
+    color: var(--st-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .st-pagination-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .st-page-size-select {
+    height: 28px;
+    padding: 0 26px 0 8px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 6px;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: calc(var(--st-ui-font-size) - 0.5px);
+  }
+
+  .st-page-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 6px;
+    background-color: var(--st-control-bg);
+    color: var(--st-text-primary);
+    font-family: inherit;
+    font-size: var(--st-ui-font-size);
+    cursor: pointer;
+  }
+
+  .st-page-btn:hover:not(:disabled) {
+    border-color: var(--st-accent);
+    color: var(--st-accent);
+  }
+
+  /* biome-ignore lint/style/noDescendingSpecificity: state rule; specificity, not order, decides */
+  .st-page-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* ================= Touch & Narrow Container Responsiveness ================= */
+  @media (hover: none) {
+    /* On touch devices there is no hover; keep header filter & menu controls discoverable, in
+       the header's flex row so they never cover the label or the sort indicator (C139, U5) */
+    .st-header-actions {
+      position: static;
+      transform: none;
+      flex: none;
+      margin-inline-end: 4px;
+      padding-inline-start: 0;
+      background: none;
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* The buttons have their own room around the glyph: the label runs closer to them */
+    .st-header-cell:has(> .st-header-actions > .st-header-icon-btn) .st-header-sort-btn {
+      padding-inline-end: 4px;
+    }
+
+    /* A narrow column (.st-header-narrow, set by the renderer) cannot fit the label and two
+       buttons: the filter button folds into the column menu, which has Filter… and Clear
+       filter. It stays while its popover is open, so the popover keeps its anchor */
+    .st-header-narrow
+      > .st-header-actions:has(> .st-menu-btn)
+      > .st-filter-btn:not([aria-expanded="true"]) {
+      display: none;
+    }
+
+    /* Nor the multi-sort badge next to the sort indicator: the label goes first */
+    .st-header-narrow .st-sort-order {
+      display: none;
+    }
+
+    /* An active filter then shows on the menu button */
+    .st-header-narrow
+      > .st-header-actions:has(> .st-filter-btn.st-active:not([aria-expanded="true"]))
+      > .st-menu-btn {
+      color: var(--st-accent);
+      background-color: var(--st-accent-subtle);
+    }
+  }
+
+  /* Narrow grids (600px or less). The renderer sets .st-narrow from the grid's measured width;
+     a CSS container query would need inline-size containment on .st-grid, which makes the grid
+     collapse to zero width inside shrink-to-fit parents (inline-block, unsized flex items). */
+  .st-grid.st-narrow > .st-toolbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .st-grid.st-narrow > :where(.st-toolbar) .st-search-box,
+  .st-grid.st-narrow > :where(.st-toolbar) .st-find-box {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .st-grid.st-narrow > :where(.st-toolbar) .st-toolbar-meta {
+    width: 100%;
+    margin-inline-start: 0;
+    justify-content: space-between;
+  }
+
+  .st-grid.st-narrow > .st-pagination {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .st-grid.st-narrow
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > .st-detail-row {
+    padding: 12px 14px;
+  }
+
+  /* The group/pivot bar is one row that scrolls sideways (C146), instead of a line per zone.
+     The 4px block padding keeps the chip buttons' focus ring inside the scroll box. */
+  .st-grid.st-narrow > .st-group-bar {
+    flex-wrap: nowrap;
+    gap: 6px 14px;
+    padding: 4px 10px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 10px;
+    scrollbar-width: thin;
+  }
+
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-zone {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    scroll-snap-align: start;
+  }
+
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-label {
+    font-size: calc(var(--st-ui-font-size) - 2px);
+    white-space: nowrap;
+  }
+
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-empty {
+    white-space: nowrap;
+  }
+
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-chip,
+  .st-grid.st-narrow > :where(.st-group-bar) .st-group-bar-switch {
+    flex-shrink: 0;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
+  /* ================= Select Controls ================= */
+  .st-floating-select,
+  .st-popover-select,
+  .st-page-size-select,
+  .st-cell-editor-select {
+    appearance: none;
+    padding-right: 26px;
+    /* A CSS-only chevron: two gradient triangles side by side that meet in a point. Gradients
+       are not images, so a strict img-src CSP cannot block them, and they follow the theme. */
+    background-image:
+      linear-gradient(
+        45deg,
+        transparent calc(50% - 0.5px),
+        var(--st-text-secondary) calc(50% + 0.5px)
+      ),
+      linear-gradient(
+        135deg,
+        var(--st-text-secondary) calc(50% - 0.5px),
+        transparent calc(50% + 0.5px)
+      );
+    background-repeat: no-repeat;
+    background-position:
+      right 14px top 55%,
+      right 9px top 55%;
+    background-size: 5px 5px;
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+  }
+
+  .st-floating-select:hover,
+  .st-popover-select:hover,
+  .st-page-size-select:hover {
+    border-color: var(--st-accent);
+  }
+
+  .st-floating-input:focus-visible,
+  .st-floating-select:focus-visible,
+  .st-popover-input:focus-visible,
+  .st-popover-select:focus-visible,
+  .st-page-size-select:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
+    border-color: var(--st-accent);
+    box-shadow: 0 0 0 2px var(--st-accent-subtle);
+  }
+
+  /* Forced colors paints gradient backgrounds away, so the selects that draw the chevron fall
+     back to the native control and its arrow. Before the base-select block: the branded
+     picker draws its icon as text, which forced colors keeps. */
+  @media (forced-colors: active) {
+    .st-floating-select,
+    .st-popover-select,
+    .st-page-size-select,
+    .st-cell-editor-select {
+      appearance: auto;
+      background-image: none;
+    }
+  }
+
+  /* Progressive enhancement: branded top-layer select picker on desktop hover devices
+     (preserve native OS pickers on touch devices such as iOS scroll wheels) */
+  @media (hover: hover) {
+    @supports (appearance: base-select) {
+      .st-floating-select,
+      .st-floating-select::picker(select),
+      .st-popover-select,
+      .st-popover-select::picker(select),
+      .st-page-size-select,
+      .st-page-size-select::picker(select) {
+        appearance: base-select;
+      }
+
+      .st-floating-select,
+      .st-popover-select,
+      .st-page-size-select {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding-right: 8px;
+        background-image: none;
+      }
+
+      .st-floating-select::picker-icon,
+      .st-popover-select::picker-icon,
+      .st-page-size-select::picker-icon {
+        color: var(--st-text-secondary);
+        font-size: 10px;
+        margin-inline-start: auto;
+        transition: transform 140ms ease;
+      }
+
+      .st-floating-select:open::picker-icon,
+      .st-popover-select:open::picker-icon,
+      .st-page-size-select:open::picker-icon {
+        transform: rotate(180deg);
+      }
+
+      .st-floating-select::picker(select),
+      .st-popover-select::picker(select),
+      .st-page-size-select::picker(select) {
+        margin-top: 4px;
+        padding: 4px;
+        border: 1px solid var(--st-border-strong);
+        border-radius: 8px;
+        background-color: var(--st-surface-elevated);
+        color: var(--st-text-primary);
+        box-shadow: 0 10px 28px var(--st-shadow-color);
+      }
+
+      .st-floating-select option,
+      .st-popover-select option,
+      .st-page-size-select option {
+        padding: 5px 8px;
+        border-radius: 5px;
+        font-size: calc(var(--st-ui-font-size) - 0.5px);
+        color: var(--st-text-primary);
+        cursor: pointer;
+      }
+
+      .st-floating-select option:hover,
+      .st-popover-select option:hover,
+      .st-page-size-select option:hover {
+        background-color: var(--st-row-hover);
+      }
+
+      .st-floating-select option:checked,
+      .st-popover-select option:checked,
+      .st-page-size-select option:checked {
+        color: var(--st-accent-text);
+        background-color: var(--st-accent-subtle);
+      }
+
+      .st-floating-select option::checkmark,
+      .st-popover-select option::checkmark,
+      .st-page-size-select option::checkmark {
+        color: var(--st-accent);
+      }
+    }
+  }
+}

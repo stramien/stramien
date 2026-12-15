@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { declarationList, gridCss, parseRules } from './css-rules.js';
 
 /*
  * jsdom does not lay out or stick, so these tests read st-grid.css itself (U8, U23, U31).
@@ -11,88 +9,7 @@ import { describe, expect, it } from 'vitest';
  * is now a `.st-header-group-label` span (renderer-14) that sticks to the start of the visible
  * part of its span and ends in an ellipsis. Seeing it stick is a real-browser check.
  */
-const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
-
-interface Rule {
-  selectors: string[];
-  body: string;
-  /** Preludes of the enclosing at-rules. */
-  ancestors: string[];
-}
-
-function matchingBrace(source: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  throw new Error('unbalanced braces in st-grid.css');
-}
-
-function splitTopLevel(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-function parseRules(source: string): Rule[] {
-  const rules: Rule[] = [];
-  const stack: string[] = [];
-  let start = 0;
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === '{') {
-      const prelude = source.slice(start, i).trim().replace(/\s+/g, ' ');
-      const close = matchingBrace(source, i);
-      const inner = source.slice(i + 1, close);
-      if (prelude.startsWith('@') || inner.includes('{')) {
-        stack.push(prelude);
-        start = i + 1;
-        continue;
-      }
-      rules.push({ selectors: splitTopLevel(prelude), body: inner, ancestors: [...stack] });
-      i = close;
-      start = i + 1;
-    } else if (ch === '}') {
-      stack.pop();
-      start = i + 1;
-    } else if (ch === ';' && stack.length === 0) {
-      start = i + 1;
-    }
-  }
-  return rules;
-}
-
-function declarations(body: string): [string, string][] {
-  const out: [string, string][] = [];
-  for (const part of body.split(/;(?![^(]*\))/)) {
-    const colon = part.indexOf(':');
-    if (colon < 0) continue;
-    out.push([
-      part.slice(0, colon).trim(),
-      part
-        .slice(colon + 1)
-        .trim()
-        .replace(/\s+/g, ' '),
-    ]);
-  }
-  return out;
-}
+const css = gridCss();
 
 const rules = parseRules(css);
 
@@ -102,7 +19,7 @@ function base(selector: string): Map<string, string> {
   for (const r of rules) {
     if (!r.ancestors.every((a) => a.startsWith('@layer'))) continue;
     if (!r.selectors.includes(selector)) continue;
-    for (const [prop, value] of declarations(r.body)) out.set(prop, value);
+    for (const [prop, value] of declarationList(r.body)) out.set(prop, value);
   }
   return out;
 }
@@ -116,7 +33,7 @@ function anywhere(cls: string, prop: string): string[] {
   const found: string[] = [];
   for (const r of rules) {
     if (!r.selectors.some((s) => own.test(s))) continue;
-    const values = declarations(r.body).filter(([p]) => p === prop);
+    const values = declarationList(r.body).filter(([p]) => p === prop);
     if (values.length > 0) found.push(values[values.length - 1]![1]);
   }
   return found;

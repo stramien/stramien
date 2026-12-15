@@ -7,6 +7,9 @@ import {
   type AnyRow,
   INSTANT_SAMPLE,
   parseInstantJson,
+  REGION_CHART_REFERENCE_LINES,
+  REGION_CHART_TITLE,
+  REGION_CHART_VALUES,
   SHOWCASES,
   showcaseHeightMode,
   showcaseOptions,
@@ -77,9 +80,10 @@ function showJson(): void {
       <StramienChart
         :api="showcaseApi"
         type="column"
-        title="Revenue & Profit by Region"
+        :title="REGION_CHART_TITLE"
         category="region"
-        :values="['revenue', 'profit']"
+        :values="REGION_CHART_VALUES"
+        :reference-lines="REGION_CHART_REFERENCE_LINES"
         :height="220"
         click-action="filter"
       />

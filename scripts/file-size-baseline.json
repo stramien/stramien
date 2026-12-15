@@ -9,6 +9,5 @@
   "packages/core/src/core/st-grid.ts": 1200,
   "packages/core/src/renderer/body-view.ts": 1049,
   "packages/core/src/renderer/dom-renderer.ts": 1476,
-  "packages/core/src/renderer/header-view.ts": 866,
-  "packages/core/src/styles/st-grid.css": 4670
+  "packages/core/src/renderer/header-view.ts": 866
 }

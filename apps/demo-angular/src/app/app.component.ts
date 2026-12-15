@@ -73,7 +73,7 @@ import {
 } from './demo-data';
 import { SalaryBarComponent } from './salary-bar.component';
 import { ShowcasePanelComponent } from './showcase-panel.component';
-import { SHOWCASES, tabFromHash } from './showcases';
+import { SHOWCASES, TREND_REFERENCE_LINES, tabFromHash } from './showcases';
 
 const STATE_KEY = 'st-grid-demo-state-v7';
 /** The columns the "grouped" dataset groups the rows by, outermost first. */
@@ -329,6 +329,7 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
                   [height]="150"
                   [legend]="false"
                   title="Quarterly Trend (8Q)"
+                  [referenceLines]="trendReferenceLines"
                 />
               </div>
             </div>
@@ -530,6 +531,8 @@ const COLUMN_TYPES: Record<string, ColumnTypeDef<Employee>> = {
   `,
 })
 export class AppComponent {
+  /** The score target and a reorganisation in the detail panel's trend chart. */
+  readonly trendReferenceLines = TREND_REFERENCE_LINES;
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
 

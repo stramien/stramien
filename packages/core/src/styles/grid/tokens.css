@@ -1,0 +1,322 @@
+/*
+ * Theme tokens: the light and dark palettes, densities and the other --st-* custom properties. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.theme {
+  .st-grid {
+    /* Light/dark base palette tokens (unregistered so light-dark() stays live across subtrees) */
+    --st-bg-light: #ffffff;
+    --st-bg-dark: #11161f;
+    --st-surface-light: #f8fafc;
+    --st-surface-dark: #18202c;
+    --st-surface-elevated-light: #ffffff;
+    --st-surface-elevated-dark: #1f2937;
+    --st-row-odd-light: #ffffff;
+    --st-row-odd-dark: #11161f;
+    --st-row-even-light: #fafbfc;
+    --st-row-even-dark: #141a24;
+    --st-row-hover-light: #f1f5f9;
+    --st-row-hover-dark: #1e293b;
+    --st-row-selected-light: #eff6ff;
+    --st-row-selected-dark: #172554;
+    --st-row-selected-hover-light: #dbeafe;
+    --st-row-selected-hover-dark: #1d3178;
+    --st-border-light: #e2e8f0;
+    --st-border-dark: #2a3444;
+    --st-border-strong-light: #cbd5e1;
+    --st-border-strong-dark: #3b475c;
+    --st-text-primary-light: #0f172a;
+    --st-text-primary-dark: #f1f5f9;
+    --st-text-secondary-light: #475569;
+    --st-text-secondary-dark: #94a3b8;
+    --st-accent-light: #2563eb;
+    --st-accent-dark: #60a5fa;
+    --st-accent-subtle-light: rgba(37, 99, 235, 0.12);
+    --st-accent-subtle-dark: rgba(96, 165, 250, 0.18);
+    --st-shadow-light: rgba(15, 23, 42, 0.1);
+    --st-shadow-dark: rgba(0, 0, 0, 0.45);
+    --st-success-light: #166534;
+    --st-success-dark: #4ade80;
+    --st-info-light: #1e40af;
+    --st-info-dark: #a5cdfd;
+    --st-warning-light: #92400e;
+    --st-warning-dark: #fbbf24;
+    --st-danger-light: #991b1b;
+    --st-danger-dark: #fdb4b4;
+    --st-purple-light: #6d28d9;
+    --st-purple-dark: #ddc0fe;
+    /* Text on a solid accent or danger fill: dark text on the lighter dark-mode fills */
+    --st-on-accent-light: #ffffff;
+    --st-on-accent-dark: #0b1220;
+    --st-on-danger-light: #ffffff;
+    --st-on-danger-dark: #0b1220;
+    --st-rating-color-light: #b45309;
+    --st-rating-color-dark: #f59e0b;
+    --st-scrollbar-thumb-light: #64748b;
+    --st-scrollbar-thumb-dark: #7c8ea6;
+    --st-scrollbar-track: transparent;
+
+    /* Fallback defaults (light mode) */
+    --st-bg: var(--st-bg-light);
+    --st-surface: var(--st-surface-light);
+    --st-surface-elevated: var(--st-surface-elevated-light);
+    --st-row-odd: var(--st-row-odd-light);
+    --st-row-even: var(--st-row-even-light);
+    --st-row-hover: var(--st-row-hover-light);
+    --st-row-selected: var(--st-row-selected-light);
+    --st-row-selected-hover: var(--st-row-selected-hover-light);
+    --st-border-color: var(--st-border-light);
+    --st-border-strong: var(--st-border-strong-light);
+    --st-text-primary: var(--st-text-primary-light);
+    --st-text-secondary: var(--st-text-secondary-light);
+    --st-accent: var(--st-accent-light);
+    --st-accent-subtle: var(--st-accent-subtle-light);
+    --st-shadow-color: var(--st-shadow-light);
+    --st-success: var(--st-success-light);
+    --st-info: var(--st-info-light);
+    --st-warning: var(--st-warning-light);
+    --st-danger: var(--st-danger-light);
+    --st-purple: var(--st-purple-light);
+    --st-on-accent: var(--st-on-accent-light);
+    --st-on-danger: var(--st-on-danger-light);
+    --st-rating-color: var(--st-rating-color-light);
+    --st-scrollbar-thumb: var(--st-scrollbar-thumb-light);
+    /* Buttons and chips sit raised on the elevated surface; inputs stay on --st-bg */
+    --st-control-bg: var(--st-surface-elevated);
+    /* Accent text on the --st-accent-subtle tint (multi-sort bubble, filter summary chip, pressed
+       buttons): the accent moved a fifth of the way to the text colour, darker in light mode and
+       lighter in dark mode, so it reaches 4.5:1 on the tint and still follows --st-accent */
+    --st-accent-text: color-mix(in srgb, var(--st-accent) 80%, var(--st-text-primary));
+
+    /* Typography & sizing tokens */
+    /* --st-font-family is unset by default: the grid uses the host page's font */
+    --st-font-size: 13.5px;
+    --st-header-font-size: 12.5px;
+    /*
+     * Toolbar, popover, menu, filter panel and pager text. It follows --st-font-size, so the
+     * density presets and a themed cell size move it too; set it to size the chrome on its own.
+     * In-cell renderers (badges, bars, ratings, action buttons) size in em from the cell text.
+     */
+    --st-ui-font-size: calc(var(--st-font-size) - 0.5px);
+    --st-row-height: 40px;
+    --st-header-height: 42px;
+    --st-floating-filter-height: 36px;
+    --st-cell-padding-x: 12px;
+    --st-border-radius: 10px;
+    --st-focus-ring: 2px solid var(--st-accent);
+    /* Column group header and detail panel labels */
+    --st-header-group-font-size: 11px;
+    --st-header-group-text-transform: uppercase;
+    --st-header-group-letter-spacing: 0.04em;
+    --st-detail-label-text-transform: uppercase;
+    --st-detail-label-letter-spacing: 0.03em;
+
+    color-scheme: light dark;
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    accent-color: var(--st-accent);
+  }
+
+  /*
+   * Fallback for browsers without light-dark() when theme is auto. Only there: its selector
+   * outranks the light-dark() rule below, so outside @supports not it would pin every token to
+   * its -dark value under OS dark even when the grid's color-scheme is forced to light.
+   */
+  @supports not (color: light-dark(white, black)) {
+    @media (prefers-color-scheme: dark) {
+      .st-grid:not([data-st-theme="light"]):not([data-st-theme="inherit"]) {
+        --st-bg: var(--st-bg-dark);
+        --st-surface: var(--st-surface-dark);
+        --st-surface-elevated: var(--st-surface-elevated-dark);
+        --st-row-odd: var(--st-row-odd-dark);
+        --st-row-even: var(--st-row-even-dark);
+        --st-row-hover: var(--st-row-hover-dark);
+        --st-row-selected: var(--st-row-selected-dark);
+        --st-row-selected-hover: var(--st-row-selected-hover-dark);
+        --st-border-color: var(--st-border-dark);
+        --st-border-strong: var(--st-border-strong-dark);
+        --st-text-primary: var(--st-text-primary-dark);
+        --st-text-secondary: var(--st-text-secondary-dark);
+        --st-accent: var(--st-accent-dark);
+        --st-accent-subtle: var(--st-accent-subtle-dark);
+        --st-shadow-color: var(--st-shadow-dark);
+        --st-success: var(--st-success-dark);
+        --st-info: var(--st-info-dark);
+        --st-warning: var(--st-warning-dark);
+        --st-danger: var(--st-danger-dark);
+        --st-purple: var(--st-purple-dark);
+        --st-on-accent: var(--st-on-accent-dark);
+        --st-on-danger: var(--st-on-danger-dark);
+        --st-rating-color: var(--st-rating-color-dark);
+        --st-scrollbar-thumb: var(--st-scrollbar-thumb-dark);
+      }
+    }
+  }
+
+  /* Modern light-dark() resolution */
+  @supports (color: light-dark(white, black)) {
+    .st-grid {
+      --st-bg: light-dark(var(--st-bg-light), var(--st-bg-dark));
+      --st-surface: light-dark(var(--st-surface-light), var(--st-surface-dark));
+      --st-surface-elevated: light-dark(
+        var(--st-surface-elevated-light),
+        var(--st-surface-elevated-dark)
+      );
+      --st-row-odd: light-dark(var(--st-row-odd-light), var(--st-row-odd-dark));
+      --st-row-even: light-dark(var(--st-row-even-light), var(--st-row-even-dark));
+      --st-row-hover: light-dark(var(--st-row-hover-light), var(--st-row-hover-dark));
+      --st-row-selected: light-dark(var(--st-row-selected-light), var(--st-row-selected-dark));
+      --st-row-selected-hover: light-dark(
+        var(--st-row-selected-hover-light),
+        var(--st-row-selected-hover-dark)
+      );
+      --st-border-color: light-dark(var(--st-border-light), var(--st-border-dark));
+      --st-border-strong: light-dark(var(--st-border-strong-light), var(--st-border-strong-dark));
+      --st-text-primary: light-dark(var(--st-text-primary-light), var(--st-text-primary-dark));
+      --st-text-secondary: light-dark(
+        var(--st-text-secondary-light),
+        var(--st-text-secondary-dark)
+      );
+      --st-accent: light-dark(var(--st-accent-light), var(--st-accent-dark));
+      --st-accent-subtle: light-dark(var(--st-accent-subtle-light), var(--st-accent-subtle-dark));
+      --st-shadow-color: light-dark(var(--st-shadow-light), var(--st-shadow-dark));
+      --st-success: light-dark(var(--st-success-light), var(--st-success-dark));
+      --st-info: light-dark(var(--st-info-light), var(--st-info-dark));
+      --st-warning: light-dark(var(--st-warning-light), var(--st-warning-dark));
+      --st-danger: light-dark(var(--st-danger-light), var(--st-danger-dark));
+      --st-purple: light-dark(var(--st-purple-light), var(--st-purple-dark));
+      --st-on-accent: light-dark(var(--st-on-accent-light), var(--st-on-accent-dark));
+      --st-on-danger: light-dark(var(--st-on-danger-light), var(--st-on-danger-dark));
+      --st-rating-color: light-dark(var(--st-rating-color-light), var(--st-rating-color-dark));
+      --st-scrollbar-thumb: light-dark(
+        var(--st-scrollbar-thumb-light),
+        var(--st-scrollbar-thumb-dark)
+      );
+    }
+  }
+
+  /* theme: 'inherit': the page (or a wrapper) decides through its color-scheme, not the OS */
+  .st-grid[data-st-theme="inherit"] {
+    color-scheme: inherit;
+  }
+
+  /* Component-level theme overrides: re-specify background + inherited colors so light-dark() re-resolves */
+  .st-grid[data-st-theme="light"] {
+    color-scheme: only light;
+    --st-bg: var(--st-bg-light);
+    --st-surface: var(--st-surface-light);
+    --st-surface-elevated: var(--st-surface-elevated-light);
+    --st-row-odd: var(--st-row-odd-light);
+    --st-row-even: var(--st-row-even-light);
+    --st-row-hover: var(--st-row-hover-light);
+    --st-row-selected: var(--st-row-selected-light);
+    --st-row-selected-hover: var(--st-row-selected-hover-light);
+    --st-border-color: var(--st-border-light);
+    --st-border-strong: var(--st-border-strong-light);
+    --st-text-primary: var(--st-text-primary-light);
+    --st-text-secondary: var(--st-text-secondary-light);
+    --st-accent: var(--st-accent-light);
+    --st-accent-subtle: var(--st-accent-subtle-light);
+    --st-shadow-color: var(--st-shadow-light);
+    --st-success: var(--st-success-light);
+    --st-info: var(--st-info-light);
+    --st-warning: var(--st-warning-light);
+    --st-danger: var(--st-danger-light);
+    --st-purple: var(--st-purple-light);
+    --st-on-accent: var(--st-on-accent-light);
+    --st-on-danger: var(--st-on-danger-light);
+    --st-rating-color: var(--st-rating-color-light);
+    --st-scrollbar-thumb: var(--st-scrollbar-thumb-light);
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    accent-color: var(--st-accent);
+  }
+
+  .st-grid[data-st-theme="dark"] {
+    color-scheme: only dark;
+    --st-bg: var(--st-bg-dark);
+    --st-surface: var(--st-surface-dark);
+    --st-surface-elevated: var(--st-surface-elevated-dark);
+    --st-row-odd: var(--st-row-odd-dark);
+    --st-row-even: var(--st-row-even-dark);
+    --st-row-hover: var(--st-row-hover-dark);
+    --st-row-selected: var(--st-row-selected-dark);
+    --st-row-selected-hover: var(--st-row-selected-hover-dark);
+    --st-border-color: var(--st-border-dark);
+    --st-border-strong: var(--st-border-strong-dark);
+    --st-text-primary: var(--st-text-primary-dark);
+    --st-text-secondary: var(--st-text-secondary-dark);
+    --st-accent: var(--st-accent-dark);
+    --st-accent-subtle: var(--st-accent-subtle-dark);
+    --st-shadow-color: var(--st-shadow-dark);
+    --st-success: var(--st-success-dark);
+    --st-info: var(--st-info-dark);
+    --st-warning: var(--st-warning-dark);
+    --st-danger: var(--st-danger-dark);
+    --st-purple: var(--st-purple-dark);
+    --st-on-accent: var(--st-on-accent-dark);
+    --st-on-danger: var(--st-on-danger-dark);
+    --st-rating-color: var(--st-rating-color-dark);
+    --st-scrollbar-thumb: var(--st-scrollbar-thumb-dark);
+    background-color: var(--st-bg);
+    color: var(--st-text-primary);
+    accent-color: var(--st-accent);
+  }
+
+  .st-grid[data-st-density="compact"] {
+    --st-font-size: 12.5px;
+    --st-header-font-size: 11.5px;
+    --st-row-height: 30px;
+    --st-header-height: 34px;
+    --st-floating-filter-height: 30px;
+    --st-cell-padding-x: 8px;
+  }
+
+  .st-grid[data-st-density="comfortable"] {
+    --st-font-size: 14px;
+    --st-header-font-size: 13px;
+    --st-row-height: 44px;
+    --st-header-height: 46px;
+    --st-floating-filter-height: 40px;
+    --st-cell-padding-x: 14px;
+  }
+
+  /*
+   * Print with the light palette (C121). Browsers leave out background colours when printing, so
+   * dark-theme text would come out light on white paper. Layered !important outranks
+   * [data-st-theme="dark"], the OS-dark fallback and tokens an app sets outside the layers; the
+   * values still come from the -light tokens, so a theme styles its printout through those.
+   */
+  @media print {
+    .st-grid,
+    .st-grid[data-st-theme] {
+      color-scheme: only light;
+      /* biome-ignore-start lint/complexity/noImportantStyles: the printout is always light */
+      --st-bg: var(--st-bg-light) !important;
+      --st-surface: var(--st-surface-light) !important;
+      --st-surface-elevated: var(--st-surface-elevated-light) !important;
+      --st-row-odd: var(--st-row-odd-light) !important;
+      --st-row-even: var(--st-row-even-light) !important;
+      --st-row-hover: var(--st-row-hover-light) !important;
+      --st-row-selected: var(--st-row-selected-light) !important;
+      --st-row-selected-hover: var(--st-row-selected-hover-light) !important;
+      --st-border-color: var(--st-border-light) !important;
+      --st-border-strong: var(--st-border-strong-light) !important;
+      --st-text-primary: var(--st-text-primary-light) !important;
+      --st-text-secondary: var(--st-text-secondary-light) !important;
+      --st-accent: var(--st-accent-light) !important;
+      --st-accent-subtle: var(--st-accent-subtle-light) !important;
+      --st-shadow-color: var(--st-shadow-light) !important;
+      --st-success: var(--st-success-light) !important;
+      --st-info: var(--st-info-light) !important;
+      --st-warning: var(--st-warning-light) !important;
+      --st-danger: var(--st-danger-light) !important;
+      --st-purple: var(--st-purple-light) !important;
+      --st-on-accent: var(--st-on-accent-light) !important;
+      --st-on-danger: var(--st-on-danger-light) !important;
+      --st-rating-color: var(--st-rating-color-light) !important;
+      --st-scrollbar-thumb: var(--st-scrollbar-thumb-light) !important;
+      /* biome-ignore-end lint/complexity/noImportantStyles: the printout is always light */
+    }
+  }
+}

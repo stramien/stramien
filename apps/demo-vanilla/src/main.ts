@@ -56,10 +56,14 @@ import {
   type AnyRow,
   INSTANT_SAMPLE,
   parseInstantJson,
+  REGION_CHART_REFERENCE_LINES,
+  REGION_CHART_TITLE,
+  REGION_CHART_VALUES,
   SHOWCASES,
   type Showcase,
   showcaseHeightMode,
   showcaseOptions,
+  TREND_REFERENCE_LINES,
   tabFromHash,
 } from './showcases';
 
@@ -605,6 +609,7 @@ const api = createGrid<Employee>(document.getElementById('grid')!, {
       height: 150,
       legend: false,
       title: 'Quarterly Trend (8Q)',
+      referenceLines: TREND_REFERENCE_LINES,
     });
     return card;
   },
@@ -866,9 +871,10 @@ function mountShowcase(sc: Showcase, override: Partial<GridOptions<AnyRow>> = {}
       createChart(regionHost, {
         api: showcaseApi,
         type: 'column',
-        title: 'Revenue & Profit by Region',
+        title: REGION_CHART_TITLE,
         category: 'region',
-        values: ['revenue', 'profit'],
+        values: REGION_CHART_VALUES,
+        referenceLines: REGION_CHART_REFERENCE_LINES,
         height: 220,
         clickAction: 'filter',
       }),

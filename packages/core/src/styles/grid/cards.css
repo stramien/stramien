@@ -1,0 +1,467 @@
+/*
+ * layoutToggle, cardLayout and the gallery layout. Part of st-grid.css, which imports the parts in cascade order;
+ * a later part may rely on coming after an earlier one.
+ */
+@layer stramien.base {
+  /* layoutToggle: Table / Gallery buttons */
+  .st-layout-toggle {
+    display: inline-flex;
+  }
+
+  .st-layout-toggle[hidden],
+  .st-filter-panel-btn[hidden] {
+    display: none;
+  }
+
+  .st-layout-toggle .st-layout-btn {
+    border-radius: 0;
+  }
+
+  .st-layout-toggle .st-layout-btn:first-child {
+    border-start-start-radius: 6px;
+    border-end-start-radius: 6px;
+  }
+
+  .st-layout-toggle .st-layout-btn:last-child {
+    border-start-end-radius: 6px;
+    border-end-end-radius: 6px;
+  }
+
+  .st-layout-toggle .st-layout-btn + .st-layout-btn {
+    margin-inline-start: -1px;
+  }
+
+  .st-layout-toggle .st-layout-btn[aria-pressed="true"],
+  .st-filter-panel-btn[aria-expanded="true"] {
+    border-color: var(--st-accent);
+    background-color: var(--st-accent-subtle);
+    color: var(--st-accent-text);
+  }
+
+  /* cardLayout: rows as cards on narrow screens */
+  .st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > .st-header-stack,
+  .st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > .st-hscroll {
+    display: none;
+  }
+
+  .st-card-sortbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--st-border-color);
+    background-color: var(--st-surface);
+    font-size: var(--st-ui-font-size);
+  }
+
+  .st-card-sort-label {
+    color: var(--st-text-secondary);
+    white-space: nowrap;
+  }
+
+  .st-card-sort-select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .st-card-sort-dir {
+    min-width: 34px;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > .st-body-center {
+    overflow-x: hidden;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(.st-body-center)
+    > .st-body-center-inner {
+    /* biome-ignore lint/complexity/noImportantStyles: overrides the inline column width sum */
+    width: 100% !important;
+  }
+
+  /*
+   * A card is a grid: the picture on the left over all lines, then the checkbox, title and
+   * expand toggle on the first line, a line per field, and the buttons at the bottom.
+   */
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-row {
+    display: grid;
+    grid-template-columns: [media] auto [sel] auto [main] minmax(0, 1fr) [tail] auto;
+    grid-template-rows: repeat(var(--st-card-lines, 1), auto);
+    align-content: start;
+    height: var(--st-card-height);
+    min-height: var(--st-card-height);
+    padding: 10px 14px;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell {
+    grid-column: sel / -1;
+    /* biome-ignore lint/complexity/noImportantStyles: overrides the inline column width */
+    width: auto !important;
+    height: 24px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    gap: 10px;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-hidden {
+    display: none;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-two-line {
+    height: 40px;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-title {
+    grid-column: main;
+    grid-row: 1;
+    height: 26px;
+    font-size: calc(var(--st-font-size) + 1.5px);
+    font-weight: 600;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-title.st-card-two-line {
+    height: 44px;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-image {
+    grid-column: media;
+    grid-row: 1 / -1;
+    align-items: flex-start;
+    height: auto;
+    margin-inline-end: 12px;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-image
+    .st-image {
+    /* Layered !important beats app !important, so the size is set through --st-card-image-size */
+    /* biome-ignore lint/complexity/noImportantStyles: a bigger picture than the table's inline size */
+    width: var(--st-card-image-size, 76px) !important;
+    /* biome-ignore lint/complexity/noImportantStyles: a bigger picture than the table's inline size */
+    height: var(--st-card-image-size, 76px) !important;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-actions {
+    order: 1;
+    height: 40px;
+    align-items: flex-end;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-col-id="__st_selection__"] {
+    grid-column: sel;
+    grid-row: 1;
+    margin-inline-end: 8px;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-col-id="__st_detail__"] {
+    grid-column: tail;
+    grid-row: 1;
+  }
+
+  .st-card-label {
+    flex: 0 0 min(38%, 112px);
+    overflow: hidden;
+    color: var(--st-text-secondary);
+    font-size: 0.89em;
+    font-weight: 400;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* Next to a picture there is less room: narrower labels */
+  .st-grid.st-card-has-image
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-label {
+    flex-basis: min(30%, 80px);
+  }
+
+  /* A tone dot goes between the label and the value */
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell
+    .st-card-label {
+    order: -2;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-tone][data-st-tone-style="dot"]::before {
+    order: -1;
+    margin-inline-end: -3px;
+  }
+
+  /* Cards read left to right: right-aligned (number) columns too */
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-right,
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-center {
+    justify-content: flex-start;
+    text-align: start;
+  }
+
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-right
+    .st-cell-value,
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell.st-cell-align-center
+    .st-cell-value {
+    text-align: start;
+  }
+
+  /* layout: 'gallery': cards side by side, picture on top */
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(.st-body-center)
+    > .st-body-center-inner {
+    display: grid;
+    grid-template-columns: repeat(var(--st-gallery-cols, 1), minmax(0, 1fr));
+    align-content: start;
+    column-gap: 14px;
+    padding-inline: 14px;
+    box-sizing: border-box;
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-row {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: var(--st-card-height);
+    min-height: var(--st-card-height);
+    margin-bottom: 14px;
+    padding: 0 0 12px;
+    border: 1px solid var(--st-border-color);
+    border-radius: 10px;
+    /* No zebra stripes; hover and selection keep their own colors */
+    --st-row-even: var(--st-row-odd);
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell {
+    flex: 0 0 auto;
+    height: 22px;
+    padding: 0 12px;
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-two-line {
+    height: 38px;
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-image {
+    order: -1;
+    height: var(--st-gallery-image-height, 150px);
+    margin: 0 0 10px;
+    padding: 0;
+  }
+
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-image
+    .st-image {
+    /* biome-ignore lint/complexity/noImportantStyles: the picture fills the card's width */
+    width: 100% !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the picture fills the card's width */
+    height: 100% !important;
+    border-radius: 0;
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-title {
+    height: 24px;
+    font-size: calc(var(--st-font-size) + 1px);
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-title.st-card-two-line {
+    height: 42px;
+  }
+
+  /* Labels stay for screen readers; the card shows the values */
+  /* biome-ignore lint/style/noDescendingSpecificity: gallery labels; specificity, not order, decides */
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-card-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell.st-card-actions {
+    margin-top: auto;
+    height: 36px;
+    padding-top: 6px;
+  }
+
+  .st-grid.st-card-layout.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > .st-body-viewport
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-col-id="__st_selection__"] {
+    position: absolute;
+    top: 8px;
+    inset-inline-start: 8px;
+    z-index: 1;
+    height: auto;
+    padding: 4px;
+    border-radius: 6px;
+    background-color: var(--st-surface-elevated);
+  }
+
+  /* Pinned top/bottom rows are table rows: cards leave them out */
+  .st-grid.st-card-layout
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-header-stack)
+    > .st-pinned-top-root,
+  .st-grid.st-card-layout > :where(.st-main) > :where(.st-grid-surface) > .st-pinned-bottom-root {
+    display: none;
+  }
+
+  /* biome-ignore lint/style/noDescendingSpecificity: the gallery hides these; specificity, not order, decides */
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-cell[data-st-col-id="__st_detail__"],
+  .st-grid.st-card-gallery
+    > :where(.st-main)
+    > :where(.st-grid-surface)
+    > :where(.st-body-viewport)
+    > :where(:not(.st-detail-row))
+    .st-row-drag-handle {
+    display: none;
+  }
+}

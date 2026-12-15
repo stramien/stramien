@@ -38,6 +38,7 @@ Before writing code, look beyond the feature you were asked for:
 | `renderer/` | The DOM. `dom-renderer.ts` (`DomRenderer`) builds the shell and coordinates views; each part of the UI is its own view or controller (`body-view.ts`, `header-view.ts`, `popover-host.ts`, `pagination-view.ts`, ...). Views get a `RendererContext` and a narrow `Pick<RendererCallbacks, ...>`, never the whole grid. |
 | `pipeline/` | Pure row logic: filter, sort, group, aggregate, pivot, tree. No DOM. |
 | `values/` | Cell values: reading, comparing, formatting (`cell-value.ts`, `value-semantics.ts`) and URL safety. |
+| `styles/` | The stylesheet. `st-grid.css` declares the cascade layers and imports the parts in `styles/grid/` (one per area of the UI) in cascade order; `scripts/bundle-css.mjs` joins them into `dist/styles.css`. Add rules to the part for their area. |
 | `columns/`, `selection/`, `editing/`, `export/`, `state/`, `i18n/`, `locales/`, `a11y/` | What the names say. |
 
 Entry points: `index.ts` (`createGrid`, every feature), `modular.ts` (`createGridCore` plus

@@ -1,7 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import {
+  compare,
+  declarations,
+  gridCss,
+  layerRank,
+  parseRules,
+  type Rule,
+  specificity,
+} from './css-rules.js';
 
 /*
  * Header cell layout (C139, U5, U24, U32). jsdom does not lay out, so these tests read
@@ -14,88 +20,7 @@ import { describe, expect, it } from 'vitest';
  * - the ▲/▼ glyph is at least 12px.
  * Measuring the result in a real browser is done separately.
  */
-const here = dirname(fileURLToPath(import.meta.url));
-const raw = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8');
-const css = raw.replace(/\/\*[\s\S]*?\*\//g, '');
-
-interface Rule {
-  selectors: string[];
-  body: string;
-  /** Preludes of the enclosing at-rules. */
-  ancestors: string[];
-}
-
-function splitTopLevel(s: string): string[] {
-  const out: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else cur += ch;
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-function matchingBrace(source: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < source.length; i++) {
-    if (source[i] === '{') depth++;
-    else if (source[i] === '}') {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  throw new Error('unbalanced braces in st-grid.css');
-}
-
-function parseRules(source: string): Rule[] {
-  const rules: Rule[] = [];
-  const stack: string[] = [];
-  let start = 0;
-  for (let i = 0; i < source.length; i++) {
-    const ch = source[i];
-    if (ch === '{') {
-      const prelude = source.slice(start, i).trim().replace(/\s+/g, ' ');
-      const close = matchingBrace(source, i);
-      const inner = source.slice(i + 1, close);
-      if (prelude.startsWith('@') || inner.includes('{')) {
-        stack.push(prelude);
-        start = i + 1;
-        continue;
-      }
-      rules.push({ selectors: splitTopLevel(prelude), body: inner, ancestors: [...stack] });
-      i = close;
-      start = i + 1;
-    } else if (ch === '}') {
-      stack.pop();
-      start = i + 1;
-    } else if (ch === ';' && stack.length === 0) {
-      start = i + 1;
-    }
-  }
-  return rules;
-}
-
-function declarations(body: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const part of body.split(/;(?![^(]*\))/)) {
-    const colon = part.indexOf(':');
-    if (colon < 0) continue;
-    out.set(
-      part.slice(0, colon).trim(),
-      part
-        .slice(colon + 1)
-        .trim()
-        .replace(/\s+/g, ' '),
-    );
-  }
-  return out;
-}
+const css = gridCss();
 
 const rules = parseRules(css);
 
@@ -109,28 +34,6 @@ function holdsOn(device: Device, r: Rule): boolean {
     if (/^@media \((pointer: fine|hover: hover)\)$/.test(a)) return device === 'mouse';
     return false;
   });
-}
-
-function layerRank(r: Rule): number {
-  const layer = r.ancestors.find((a) => a.startsWith('@layer'));
-  if (!layer) return 2;
-  return layer.includes('stramien.theme') ? 1 : 0;
-}
-
-/** Specificity as [ids, classes, types]; `:has(x)` and `:not(x)` count as `x`. */
-function specificity(selector: string): [number, number, number] {
-  const s = selector.replace(/:(has|not|is)\(([^)]*)\)/g, ' $2 ').replace(/\[[^\]]*\]/g, ' .attr ');
-  const ids = (s.match(/#[\w-]+/g) ?? []).length;
-  const classes =
-    (s.match(/\.[\w-]+/g) ?? []).length + (s.match(/(^|[^:]):(?!:)[\w-]+/g) ?? []).length;
-  const types =
-    (s.match(/::[\w-]+/g) ?? []).length + (s.match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
-  return [ids, classes, types];
-}
-
-function compare(a: number[], b: number[]): number {
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
-  return 0;
 }
 
 /**

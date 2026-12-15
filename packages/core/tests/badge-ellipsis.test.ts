@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   badgeColumn,
@@ -11,6 +8,7 @@ import {
   type GridApi,
   type GridOptions,
 } from '../src/index.js';
+import { declarations, gridCss, parseRules } from './css-rules.js';
 
 /*
  * U4: a badge wider than its cell was cut off flat by the cell's overflow, mid-glyph and
@@ -157,30 +155,14 @@ describe('auto-size of badge columns', () => {
 
 /* ---- CSS rules ---- */
 
-const here = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(resolve(here, '../src/styles/st-grid.css'), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  '',
-);
+const rules = parseRules(gridCss());
 
 /** Merged declarations of every rule whose selector list contains exactly `selector`. */
 function declarationsOf(selector: string): Map<string, string> {
   const out = new Map<string, string>();
-  const re = /([^{}]+)\{([^{}]*)\}/g;
-  for (let m = re.exec(css); m; m = re.exec(css)) {
-    const selectors = m[1]!.split(',').map((s) => s.trim().replace(/\s+/g, ' '));
-    if (!selectors.includes(selector)) continue;
-    for (const part of m[2]!.split(';')) {
-      const colon = part.indexOf(':');
-      if (colon < 0) continue;
-      out.set(
-        part.slice(0, colon).trim(),
-        part
-          .slice(colon + 1)
-          .trim()
-          .replace(/\s+/g, ' '),
-      );
-    }
+  for (const r of rules) {
+    if (!r.selectors.includes(selector)) continue;
+    for (const [prop, value] of declarations(r.body)) out.set(prop, value);
   }
   return out;
 }

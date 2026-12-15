@@ -58,7 +58,7 @@ import {
 } from './demo-data';
 import SalaryBar from './SalaryBar.vue';
 import ShowcasePanel from './ShowcasePanel.vue';
-import { SHOWCASES, tabFromHash } from './showcases';
+import { SHOWCASES, TREND_REFERENCE_LINES, tabFromHash } from './showcases';
 
 const STATE_KEY = 'st-grid-demo-state-v7';
 
@@ -897,6 +897,7 @@ onBeforeUnmount(() => {
                 :height="150"
                 :legend="false"
                 title="Quarterly Trend (8Q)"
+                :reference-lines="TREND_REFERENCE_LINES"
               />
             </div>
           </div>
