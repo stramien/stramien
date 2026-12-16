@@ -73,7 +73,7 @@
     "@types/react": "^19.1.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "vue": "^3.5.13"
+    "vue": "^3.5.47"
   },
   "scripts": {
     "build": "tsup src/index.ts src/react.tsx src/vue.ts --format esm --dts --clean --sourcemap --external react --external react-dom --external vue --external @stramien/core && node ../../scripts/bundle-css.mjs src/styles/st-charts.css dist/styles.css",
