@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.2] - 2026-12-17
+
 ### Added
 - **The documentation ships in the npm packages.** An install from a mirror, or on a network without access to the repository, can be read offline, and the docs match the installed version. `@stramien/core` has `docs/` (feature guides, API reference, theming, coming from another grid) and `@stramien/charts` has `docs/charts.md`. Every package has `CHANGELOG.md` and `llms.txt`, a map of the docs for coding agents with the mistakes to avoid. Links in the READMEs and docs point at the files in `node_modules` (`../core/docs/guides.md`) instead of the repository.
 - The JSDoc of `createGrid`, `createGridCore`, `GridOptions`, `createChart`, `gridCharts` and the React, Vue and Angular components names the shipped docs.
