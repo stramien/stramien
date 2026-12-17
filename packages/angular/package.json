@@ -53,7 +53,7 @@
     "tslib": "^2.8.1"
   },
   "scripts": {
-    "build": "ng-packagr -p ng-package.json",
+    "build": "ng-packagr -p ng-package.json && node ../../scripts/copy-changelog.mjs dist/CHANGELOG.md",
     "typecheck": "tsc -p tsconfig.lib.json --noEmit"
   }
 }

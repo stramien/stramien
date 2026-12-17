@@ -3,5 +3,6 @@
   "dest": "./dist",
   "lib": {
     "entryFile": "src/public-api.ts"
-  }
+  },
+  "assets": ["llms.txt"]
 }

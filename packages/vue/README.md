@@ -73,7 +73,7 @@ const columnDefs: ColumnDefItem<Employee>[] = [
 - **Grid API:** Access the API via `@grid-ready="({ api }) => ..."` or `gridRef.value?.getApi()`.
 - **Typed rows:** `StramienGrid` is generic over the row type, like the React and Angular components. vue-tsc infers it from `:row-data` (or `:column-defs`), and then checks the column definitions, callbacks such as `getRowId`, the event payloads (`@cell-clicked="(e) => e.data.name"`) and the `#cell-*`, `#editor-*` and `#detail` slot params against it. The slot `value` is typed `any`. For a typed template ref, name the row type: `ref<InstanceType<typeof StramienGrid<Row>>>()`. The types are exported as `StramienGridProps<TData>`, `StramienGridEmits<TData>`, `StramienGridSlots<TData>` and `StramienGridInstance<TData>`. Render functions (`h(StramienGrid, ...)`) keep loose `any` rows.
 
-See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
+Every option, api method and event is in the [API reference](../core/docs/api.md) of `@stramien/core`.
 
 ## Smaller bundles
 
@@ -94,6 +94,10 @@ const modules = [cellEditingModule, paginationModule];
 The modular entry exports the 18 modules and the same types and helpers as `@stramien/vue`. Without modules the component is about 74 kB instead of 111 kB (minified and brotli-compressed, Vue excluded). See [Smaller bundles](../core/README.md#smaller-bundles) in the core README for what each module adds and what works without any.
 
 `modules` is read once, when the grid is created. To switch modules, give the component a new `key`.
+
+## Documentation
+
+The grid's documentation ships in @stramien/core and matches the installed version: [feature guides](../core/docs/guides.md), [API reference](../core/docs/api.md), [theming](../core/docs/theming.md), and [llms.txt](../core/llms.txt), a map for coding agents. This package has its own [llms.txt](./llms.txt) and [CHANGELOG.md](./CHANGELOG.md).
 
 ## License
 

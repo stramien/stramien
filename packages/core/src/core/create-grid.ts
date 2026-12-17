@@ -15,6 +15,17 @@ export class StramienGridCore<TData = Record<string, unknown>> extends GridCore<
   }
 }
 
+/**
+ * Creates a grid in `container` with every feature. For a smaller bundle with only the features
+ * you pass, use `createGridCore` from `@stramien/core/modular`.
+ *
+ * Docs ship in this package (they match the installed version): node_modules/@stramien/core/llms.txt
+ * maps them, docs/guides.md shows each feature and docs/api.md lists every option and method.
+ *
+ * @param container The element the grid renders into. Give it a height.
+ * @param options The grid options.
+ * @returns The grid api. Call `destroy()` on it when the element is removed.
+ */
 export function createGrid<TData = Record<string, unknown>>(
   container: HTMLElement,
   options: GridOptions<TData>,

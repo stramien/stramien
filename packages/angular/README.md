@@ -69,14 +69,14 @@ export class ExampleComponent {
 - `getApi()` already returns the API inside a `(gridReady)` handler.
 - Adding or removing `stCell` / `stDetail` templates re-renders the cells that use them.
 - Typed cell templates: `<ng-template stCell="device" [stCellRows]="devices()" let-row="data">` types `row` as the row type, so strict templates check `row.name` without `$any()`. The context also has `subtitle` (the column's `cellSubtitle`), e.g. `let-sub="subtitle"`.
-- Custom cell editors: `<ng-template stEditor="tags" let-p>` registers an editor named `tags` for `cellEditor: 'tags'` (also from the per-row function form). The context has `value`, `setValue(value)` and `stopEditing(cancel?)`. Import `StEditorDirective`. Components work too, through `[cellEditors]="{ tags: TagsEditorComponent }"`. See the [guide](../../docs/guides.md#custom-cell-editors).
+- Custom cell editors: `<ng-template stEditor="tags" let-p>` registers an editor named `tags` for `cellEditor: 'tags'` (also from the per-row function form). The context has `value`, `setValue(value)` and `stopEditing(cancel?)`. Import `StEditorDirective`. Components work too, through `[cellEditors]="{ tags: TagsEditorComponent }"`. See the [guide](../core/docs/guides.md#custom-cell-editors).
 
 ### Component cell renderers
 
 A component used as `cellRenderer` receives the cell parameters as `params`, declared
 either as an input (`params = input<CellRendererParams<Row>>()`) or as a plain field.
 
-See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
+Every option, api method and event is in the [API reference](../core/docs/api.md) of `@stramien/core`.
 
 ## Smaller bundles
 
@@ -105,6 +105,10 @@ export class OrdersComponent {
 The modular entry also exports everything `@stramien/core/modular` exports: the 18 modules, `createGridCore`, and the types and helpers. See [Smaller bundles](../core/README.md#smaller-bundles) in the core README for what each module adds and what works without any.
 
 `modules` is read once, when the grid is created. To switch modules, create the component again (for example inside `@if`).
+
+## Documentation
+
+The grid's documentation ships in @stramien/core and matches the installed version: [feature guides](../core/docs/guides.md), [API reference](../core/docs/api.md), [theming](../core/docs/theming.md), and [llms.txt](../core/llms.txt), a map for coding agents. This package has its own [llms.txt](./llms.txt) and [CHANGELOG.md](./CHANGELOG.md).
 
 ## License
 

@@ -6,13 +6,17 @@
 //   3. runs publint on the tarball;
 //   4. runs @arethetypeswrong/cli on the tarball with the esm-only profile (the packages ship ESM only);
 //   5. installs the extracted tarballs into a scratch node_modules and checks that require() resolves
-//      every JS entry in the export map, then require()s the entries that need no peer dependencies.
+//      every JS entry in the export map, then require()s the entries that need no peer dependencies;
+//   6. checks the docs in the installed packages (check-package-docs.mjs): each package has its
+//      README, llms.txt, CHANGELOG.md and docs, and every link in them reaches a file and heading
+//      that is there, so an install from a mirror can be read without the repository.
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkPackageDocs } from './check-package-docs.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packages = ['core', 'charts', 'react', 'vue', 'angular'];
@@ -110,6 +114,11 @@ try {
 
     cpSync(packageDir, join(consumer, 'node_modules', '@stramien', pkg), { recursive: true });
   }
+
+  check('docs ship in every package and their links resolve in node_modules', () => {
+    const errors = checkPackageDocs(join(consumer, 'node_modules', '@stramien'));
+    if (errors.length > 0) throw new Error(errors.join('\n'));
+  });
 
   const requireFromConsumer = createRequire(join(consumer, 'index.cjs'));
   for (const pkg of packages) {

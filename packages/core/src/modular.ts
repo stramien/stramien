@@ -252,7 +252,9 @@ export type { FormatCellValueOptions } from './values/cell-value.js';
  * Creates a grid in `container` that runs the feature modules in `modules` and no others.
  *
  * An optional feature that is a module is left out unless it is passed here. A module listed
- * twice is set up once, and a module comes after the modules it requires.
+ * twice is set up once, and a module comes after the modules it requires. The modules are listed
+ * under "Smaller bundles" in node_modules/@stramien/core/README.md; llms.txt next to it maps the
+ * rest of the docs, which ship in the package.
  *
  * @param container The element the grid renders into.
  * @param options The grid options, as for `createGrid`.

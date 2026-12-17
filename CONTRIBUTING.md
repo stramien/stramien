@@ -30,8 +30,8 @@ pnpm test
 | `pnpm typecheck:tests` | Typecheck every package's tests against the source (`tsconfig.test.json`). Part of `pnpm typecheck`, so CI runs it |
 | `pnpm lint` | Run Biome linter and formatter checks |
 | `pnpm check:demos` | Check that the four demos' copies of `showcases.ts` and `demo-data.ts` are byte-identical |
-| `pnpm check:docs` | Check that `docs/api.md` documents every `GridOptions` and `ColDef` key |
-| `pnpm check:packages` | Pack every package and run publint, attw and a `require()` check on the tarballs. Run `pnpm build` first |
+| `pnpm check:docs` | Check that `packages/core/docs/api.md` documents every `GridOptions` and `ColDef` key |
+| `pnpm check:packages` | Pack every package and run publint, attw and a `require()` check on the tarballs, and check that each ships its docs with every link resolving in `node_modules`. Run `pnpm build` first |
 | `pnpm check:file-size` | Fail when a file under `packages/*/src` passes 800 lines (see [Architecture](#architecture)). `--update` lowers the baseline after a file shrank |
 | `pnpm size` | Check the bundle budgets in `.size-limit.json`. Run `pnpm build` first |
 | `pnpm changeset` | Add a changeset that says how your change bumps the version (see [Releasing](#releasing)) |

@@ -119,7 +119,7 @@ describe('CSS-only checkbox marks (C120)', () => {
 });
 
 describe('theming.md documents the CSP requirements (C120)', () => {
-  const doc = readFileSync(resolve(here, '../../../docs/theming.md'), 'utf8');
+  const doc = readFileSync(resolve(here, '../docs/theming.md'), 'utf8');
 
   it('has a Content Security Policy section covering style-src, img-src and Trusted Types', () => {
     const at = doc.indexOf('## Content Security Policy');

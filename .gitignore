@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Copied from the root by each package's build (scripts/copy-changelog.mjs)
+/packages/*/CHANGELOG.md
 .angular/
 .vite/
 .pnpm-store/

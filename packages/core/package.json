@@ -59,11 +59,14 @@
   },
   "files": [
     "dist",
+    "docs",
+    "llms.txt",
+    "CHANGELOG.md",
     "LICENSE",
     "README.md"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/locales.ts src/internal.ts src/modular.ts --format esm --dts --clean --sourcemap && node -e \"const fs=require('fs'); fs.copyFileSync('src/styles/reset-guard.css', 'dist/reset-guard.css');\" && node ../../scripts/bundle-css.mjs src/styles/st-grid.css dist/styles.css",
+    "build": "tsup src/index.ts src/locales.ts src/internal.ts src/modular.ts --format esm --dts --clean --sourcemap && node -e \"const fs=require('fs'); fs.copyFileSync('src/styles/reset-guard.css', 'dist/reset-guard.css');\" && node ../../scripts/bundle-css.mjs src/styles/st-grid.css dist/styles.css && node ../../scripts/copy-changelog.mjs CHANGELOG.md",
     "typecheck": "tsc --noEmit"
   }
 }

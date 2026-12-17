@@ -1,0 +1,18 @@
+# @stramien/angular
+
+> The Angular 18 to 22, with signals and zoneless change detection adapter for Stramien, a TypeScript data grid. It renders the `<stramien-grid>` component around the grid in @stramien/core. Everything below can be read offline from node_modules; the docs match the installed version.
+
+## Start here
+
+- [README.md](README.md): install, usage, how inputs are applied, custom cells, and the `/modular` entry
+- [../core/llms.txt](../core/llms.txt): the map of the grid's own docs; every option, api method and event is the same as in @stramien/core
+- [../core/docs/guides.md](../core/docs/guides.md): how to use each feature
+- [../core/docs/api.md](../core/docs/api.md): every option, column definition key, api method and event
+- [CHANGELOG.md](CHANGELOG.md): every release, with breaking changes listed separately
+
+## Mistakes to avoid
+
+- Import the stylesheet once: `import '@stramien/core/styles.css'`.
+- Install @stramien/core next to this package; it is a peer dependency. Install the same version of every @stramien package.
+- In this adapter options are inputs and events are outputs; the grid fills its parent's height.
+- `@stramien/angular` has every feature. `@stramien/angular/modular` has only the modules passed in the `modules` input; an option of a missing module does nothing, and in development the grid logs a warning that names the module.

@@ -1084,6 +1084,7 @@ interface GridChartsPluginInternal<TData> extends GridPlugin<TData> {
  * grid's context menu, optional toolbar button, and a live resizable docked chart panel.
  * Given inline in `plugins`, it takes the grid's row type. Made beforehand, its row type is
  * `any` unless given (`gridCharts<Row>()`), so it still fits a typed `createGrid<Row>`.
+ * Every option is in docs/charts.md of @stramien/charts (shipped in the package).
  */
 // biome-ignore lint/suspicious/noExplicitAny: as GridPlugin's own default, so it fits any grid
 export function gridCharts<TData = any>(options: GridChartsOptions<TData> = {}): GridPlugin<TData> {

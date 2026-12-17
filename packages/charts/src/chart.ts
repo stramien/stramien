@@ -852,6 +852,10 @@ export class StramienChartCore<TData = Record<string, unknown>> implements Chart
   }
 }
 
+/**
+ * Draws a chart in `container`, from a grid (`api`) or from plain rows (`data`). Every option is
+ * in docs/charts.md of @stramien/charts (shipped in the package, so it matches this version).
+ */
 export function createChart<TData = Record<string, unknown>>(
   container: HTMLElement,
   options: ChartOptions<TData> = {},

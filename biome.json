@@ -10,7 +10,9 @@
       "apps/demo-angular/**",
       "scripts/**",
       "!**/dist",
-      "!**/.angular"
+      "!**/.angular",
+      "!packages/*/docs",
+      "!packages/*/CHANGELOG.md"
     ]
   },
   "formatter": {
