@@ -103,7 +103,7 @@ constant, `useMemo` or state): a new `columnDefs` array re-renders every cell.
 An error thrown by one cell renderer is logged and leaves that cell empty instead of
 unmounting your app.
 
-See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
+Every option, api method and event is in the [API reference](../core/docs/api.md) of `@stramien/core`.
 
 ## Smaller bundles
 

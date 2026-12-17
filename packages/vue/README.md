@@ -73,7 +73,7 @@ const columnDefs: ColumnDefItem<Employee>[] = [
 - **Grid API:** Access the API via `@grid-ready="({ api }) => ..."` or `gridRef.value?.getApi()`.
 - **Typed rows:** `StramienGrid` is generic over the row type, like the React and Angular components. vue-tsc infers it from `:row-data` (or `:column-defs`), and then checks the column definitions, callbacks such as `getRowId`, the event payloads (`@cell-clicked="(e) => e.data.name"`) and the `#cell-*`, `#editor-*` and `#detail` slot params against it. The slot `value` is typed `any`. For a typed template ref, name the row type: `ref<InstanceType<typeof StramienGrid<Row>>>()`. The types are exported as `StramienGridProps<TData>`, `StramienGridEmits<TData>`, `StramienGridSlots<TData>` and `StramienGridInstance<TData>`. Render functions (`h(StramienGrid, ...)`) keep loose `any` rows.
 
-See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
+Every option, api method and event is in the [API reference](../core/docs/api.md) of `@stramien/core`.
 
 ## Smaller bundles
 

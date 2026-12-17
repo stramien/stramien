@@ -76,7 +76,7 @@ export class ExampleComponent {
 A component used as `cellRenderer` receives the cell parameters as `params`, declared
 either as an input (`params = input<CellRendererParams<Row>>()`) or as a plain field.
 
-See the [Stramien documentation](https://github.com/stramien/stramien#readme) for full API details.
+Every option, api method and event is in the [API reference](../core/docs/api.md) of `@stramien/core`.
 
 ## Smaller bundles
 

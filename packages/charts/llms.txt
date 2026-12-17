@@ -12,4 +12,4 @@
 ## Mistakes to avoid
 
 - Import both stylesheets: `import '@stramien/core/styles.css'` and `import '@stramien/charts/styles.css'`.
-- Install @stramien/core next to this package; it is a peer dependency with the same version.
+- Install @stramien/core next to this package; it is a peer dependency. Install the same version of every @stramien package.

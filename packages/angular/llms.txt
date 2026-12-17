@@ -13,6 +13,6 @@
 ## Mistakes to avoid
 
 - Import the stylesheet once: `import '@stramien/core/styles.css'`.
-- Install @stramien/core next to this package; it is a peer dependency with the same version.
+- Install @stramien/core next to this package; it is a peer dependency. Install the same version of every @stramien package.
 - In this adapter options are inputs and events are outputs; the grid fills its parent's height.
-- `@stramien/angular` has every feature. `@stramien/angular/modular` has only the modules passed in the `modules` input; an option of a missing module does nothing and logs a warning that names the module.
+- `@stramien/angular` has every feature. `@stramien/angular/modular` has only the modules passed in the `modules` input; an option of a missing module does nothing, and in development the grid logs a warning that names the module.

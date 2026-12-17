@@ -21,7 +21,7 @@ The docs match the installed version. Prefer them over anything online, which ma
 
 - Import the stylesheet once: `import '@stramien/core/styles.css'`. Without it the grid has no layout.
 - The grid fills its container, so give the container a height; a container of height 0 shows no rows. To size the grid to its rows and let the page scroll, set `heightMode: 'content'` (docs/guides.md, "Content-height layout & sticky header").
-- `createGrid` (from `@stramien/core`) has every feature. `createGridCore` (from `@stramien/core/modular`) has only the modules passed to it; an option or api method of a missing module does nothing and logs a warning that names the module. The "Smaller bundles" sections of README.md and docs/guides.md list the modules.
+- `createGrid` (from `@stramien/core`) has every feature. `createGridCore` (from `@stramien/core/modular`) has only the modules passed to it; an option or api method of a missing module does nothing, and in development the grid logs a warning that names the module. The "Smaller bundles" sections of README.md and docs/guides.md list the modules.
 - Call `grid.destroy()` when the grid's element is removed. The framework components do this for you.
 - With Tailwind or another CSS reset, declare the cascade layer order: see "Using Stramien with Tailwind CSS" in docs/theming.md.
 - The package is ESM only.
