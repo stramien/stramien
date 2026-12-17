@@ -1119,4 +1119,4 @@ const modules = [cellEditingModule, paginationModule];
 <stramien-grid [rowData]="rows" [columnDefs]="columns" [pagination]="true" [modules]="modules" />
 ```
 
-`modules` is read once, when the grid is created; to switch modules, create the component again (a new `key` in React and Vue, `@if` in Angular). An option or api method of a module the grid was created without does nothing and, in development, warns once with the module's name. The core README's [Smaller bundles](../packages/core/README.md#smaller-bundles) section lists the 18 modules. Without modules, the modular entries are about a third smaller than the full ones.
+`modules` is read once, when the grid is created; to switch modules, create the component again (a new `key` in React and Vue, `@if` in Angular). An option or api method of a module the grid was created without does nothing and, in development, warns once with the module's name. The core README's [Smaller bundles](../README.md#smaller-bundles) section lists the 18 modules. Without modules, the modular entries are about a third smaller than the full ones.

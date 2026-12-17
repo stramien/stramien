@@ -50,4 +50,6 @@ Pass `data` in place of `api` to chart plain rows.
 - The grid's column names, formats, aggregations, theme and language (English, Dutch, German, French, Spanish).
 - Keyboard access to every bar, slice and point, with names for screen readers.
 
-The [charts guide](https://github.com/stramien/stramien/blob/main/docs/charts.md) has every option.
+## Documentation
+
+The documentation ships in this package and matches the installed version: [docs/charts.md](./docs/charts.md) has every option, [llms.txt](./llms.txt) is a map for coding agents and [CHANGELOG.md](./CHANGELOG.md) lists every release. The grid's own docs are in [@stramien/core](../core/README.md#documentation).

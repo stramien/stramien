@@ -264,56 +264,26 @@ const grid = createGrid(document.getElementById('grid')!, {
 
 ## ESM only
 
-The packages ship as ES modules only. There is no CommonJS build: the export maps have `types`, `import` and `default` conditions and no `require` condition (`@stramien/angular`, built by ng-packagr, has `types` and `default`). Vite, webpack 5, Next.js and the Angular CLI load them without any setup, and Node 22.12 and later can also `require()` them.
-
-Vitest needs no setup. Jest does: it runs tests as CommonJS and leaves `node_modules` untransformed, so the first test stops with `Must use import to load ES Module`. There are two ways around that.
-
-The first is to run Jest in ESM mode. Start it with `NODE_OPTIONS=--experimental-vm-modules npx jest` and write the tests with `import` (`.mjs` files, or `.js` files in a package with `"type": "module"`). TypeScript tests also need ESM output from their transform, such as ts-jest's `useESM` option; see Jest's [ECMAScript Modules](https://jestjs.io/docs/ecmascript-modules) page.
-
-The second is to have Babel turn the Stramien packages into CommonJS. Stop Jest from skipping `@stramien/*` in `node_modules` and transform their `.js` and `.mjs` files with `babel-jest`:
-
-```js
-// jest.config.cjs
-module.exports = {
-  testEnvironment: 'jsdom',
-  transform: {
-    '^.+\\.m?js$': 'babel-jest',
-    // plus your TypeScript transform, e.g. '^.+\\.tsx?$': 'ts-jest'
-  },
-  // Works for npm and Yarn (node_modules/@stramien/...) and pnpm (node_modules/.pnpm/@stramien+...)
-  transformIgnorePatterns: ['/node_modules/(?!(\\.pnpm/)?@stramien)'],
-  // Jest cannot parse CSS, so map `import '@stramien/core/styles.css'` to an empty module
-  moduleNameMapper: { '\\.css$': '<rootDir>/style-stub.cjs' },
-};
-```
-
-```js
-// babel.config.cjs: a project-wide config, because .babelrc files do not apply to node_modules
-module.exports = {
-  presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
-};
-```
-
-`style-stub.cjs` holds one line, `module.exports = {};`. ESM mode needs the same `moduleNameMapper` entry if your tests import the stylesheet. Presets that set their own `transformIgnorePatterns`, such as `jest-preset-angular`, need `@stramien` added to the exceptions in their pattern.
+The packages ship as ES modules only, with no CommonJS build. Vitest needs no setup; Jest does. See [ESM only](./packages/core/README.md#esm-only) in the core README for both ways to set up Jest.
 
 ## Documentation
 
 | Guide | Contents |
 | --- | --- |
-| [API reference](./docs/api.md) | `GridOptions`, `ColDef` / `ColGroupDef`, `GridApi` methods, and events |
-| [Feature guides](./docs/guides.md) | How to use each feature: editing, live data, server-side rows, master–detail, grouping, pivoting, export and more |
-| [Charts](./docs/charts.md) | `gridCharts()` for charts of a cell range, `createChart()`, the React, Vue and Angular wrappers, filtering by clicking a chart, and the `--st-chart-*` tokens |
-| [Coming from another grid](./docs/coming-from-another-grid.md) | Option, filter model and API names that differ from other grids |
-| [Theming and accessibility](./docs/theming.md) | `--st-*` CSS custom properties, `@layer` overrides, dark and compact modes, and keyboard shortcuts |
+| [API reference](./packages/core/docs/api.md) | `GridOptions`, `ColDef` / `ColGroupDef`, `GridApi` methods, and events |
+| [Feature guides](./packages/core/docs/guides.md) | How to use each feature: editing, live data, server-side rows, master–detail, grouping, pivoting, export and more |
+| [Charts](./packages/charts/docs/charts.md) | `gridCharts()` for charts of a cell range, `createChart()`, the React, Vue and Angular wrappers, filtering by clicking a chart, and the `--st-chart-*` tokens |
+| [Coming from another grid](./packages/core/docs/coming-from-another-grid.md) | Option, filter model and API names that differ from other grids |
+| [Theming and accessibility](./packages/core/docs/theming.md) | `--st-*` CSS custom properties, `@layer` overrides, dark and compact modes, and keyboard shortcuts |
 
 ## Theming
 
-Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and set any `--st-*` CSS custom property, or set `theme="auto" | "light" | "dark"` and `density="default" | "compact" | "comfortable"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./docs/theming.md) for the full token reference.
+Import `@stramien/core/styles.css` (wrapped in `@layer stramien.base, stramien.theme`) and set any `--st-*` CSS custom property, or set `theme="auto" | "light" | "dark"` and `density="default" | "compact" | "comfortable"`. The default, `auto`, follows the operating system's light or dark mode; pass `theme="light"` in an app that is always light. See [docs/theming.md](./packages/core/docs/theming.md) for the full token reference.
 
 ## Limitations
 
 - Right-to-left layouts (`dir="rtl"`) are not supported yet.
-- Printing prints the rows the grid has rendered (those in view plus a few around them), in the light palette and without the toolbar and pager. Use CSV or Excel export for the full data. See [Printing](./docs/theming.md#printing).
+- Printing prints the rows the grid has rendered (those in view plus a few around them), in the light palette and without the toolbar and pager. Use CSV or Excel export for the full data. See [Printing](./packages/core/docs/theming.md#printing).
 
 ## Contributing
 

@@ -54,6 +54,8 @@ const createModularGrid: CreateGridFn = (el, options, modules) =>
 /**
  * The Stramien grid as a React component, with only the feature modules passed in `modules`
  * (none by default). Read once, when the grid is created.
+ *
+ * Docs ship in the packages: node_modules/@stramien/react/llms.txt maps them.
  */
 export function StramienGrid<TData = Record<string, unknown>>(props: StramienGridProps<TData>) {
   return <GridHost<TData> {...props} create={createModularGrid} />;

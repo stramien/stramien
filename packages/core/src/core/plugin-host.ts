@@ -10,7 +10,7 @@ import type {
   RowNode,
 } from '../api/types.js';
 import { getRawCellValue } from '../pipeline/filter-engine.js';
-import { optionValidationEnabled } from './validate-options.js';
+import { needsModule, optionValidationEnabled } from './validate-options.js';
 
 /** What plugins see of the renderer: the grid's elements and the toolbar refresh. */
 export interface PluginViewPort {
@@ -188,7 +188,7 @@ export class PluginHostController<TData> {
     if (this.deps.hasModule('contextMenu') || !optionValidationEnabled()) return;
     this.menuWarned.add(plugin.id);
     console.warn(
-      `[stramien] plugin "${plugin.id}": getContextMenuItems needs the "contextMenu" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). Its items are not shown.`,
+      `[stramien] plugin "${plugin.id}": getContextMenuItems ${needsModule('contextMenu')}. Its items are not shown.`,
     );
   }
 

@@ -6,6 +6,8 @@ import { createGrid, type GridApi, type GridOptions } from '@stramien/core';
  * The Stramien grid with every feature. For a smaller bundle with only the features you pass,
  * use `StramienGridComponent` from `@stramien/angular/modular`.
  *
+ * Docs ship in the packages: node_modules/@stramien/angular/llms.txt maps them.
+ *
  * The template and styles are the same as those of the modular component
  * (modular/src/st-grid.component.ts); a test checks that the two stay equal.
  */

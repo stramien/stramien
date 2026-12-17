@@ -75,7 +75,7 @@ The same goes for `rowData`: pass the array from state, not `items.map(...)` in 
 
 ### React 19 and Tailwind CSS
 
-The adapter works with React 18 and 19, including StrictMode's double mount. With Tailwind, declare the cascade layer order so Tailwind's preflight doesn't reset the grid's buttons and inputs: see [Using Stramien with Tailwind CSS](../../docs/theming.md#using-stramien-with-tailwind-css-or-another-css-reset). Tailwind 3's preflight is not in a layer, so there import `@stramien/core/reset-guard.css` right after `tailwindcss/base` instead. The grid has no Tailwind dependency; style it through the `--st-*` tokens or with utilities on a wrapper element.
+The adapter works with React 18 and 19, including StrictMode's double mount. With Tailwind, declare the cascade layer order so Tailwind's preflight doesn't reset the grid's buttons and inputs: see [Using Stramien with Tailwind CSS](../core/docs/theming.md#using-stramien-with-tailwind-css-or-another-css-reset). Tailwind 3's preflight is not in a layer, so there import `@stramien/core/reset-guard.css` right after `tailwindcss/base` instead. The grid has no Tailwind dependency; style it through the `--st-*` tokens or with utilities on a wrapper element.
 
 ### Custom cell renderers
 
@@ -121,6 +121,10 @@ const modules = [cellEditingModule, paginationModule];
 The modular entry exports the 18 modules and the same types and helpers as `@stramien/react`. Without modules the component is about 73 kB instead of 109 kB (minified and brotli-compressed, React excluded). See [Smaller bundles](../core/README.md#smaller-bundles) in the core README for what each module adds and what works without any.
 
 `modules` is read once. Passing a new array with the same modules on a re-render is fine; to switch modules, give the component a new `key`.
+
+## Documentation
+
+The grid's documentation ships in @stramien/core and matches the installed version: [feature guides](../core/docs/guides.md), [API reference](../core/docs/api.md), [theming](../core/docs/theming.md), and [llms.txt](../core/llms.txt), a map for coding agents. This package has its own [llms.txt](./llms.txt) and [CHANGELOG.md](./CHANGELOG.md).
 
 ## License
 

@@ -1556,7 +1556,10 @@ export interface GridEventMap<TData = Record<string, unknown>> {
   rowsNearEnd: RowsNearEndEvent<TData>;
 }
 
-/** Top-level configuration options for `createGrid()`, `<stramien-grid>`, and `<StramienGrid>`. */
+/**
+ * Top-level configuration options for `createGrid()`, `<stramien-grid>`, and `<StramienGrid>`.
+ * Every key, with its default, is in docs/api.md of @stramien/core (shipped in the package).
+ */
 export interface GridOptions<TData = Record<string, unknown>> {
   /**
    * The rows, for the client-side row model. Defaults to `[]`. The server-side row model
@@ -1879,7 +1882,7 @@ export interface GridOptions<TData = Record<string, unknown>> {
    * CSS class(es) for a body row, from its data, e.g. `({ data }) => data.overdue ? 'overdue'
    * : undefined`. Set on the row in every zone (pinned and center), and updated when the
    * row's data changes. Not used for pinned top/bottom rows. Row backgrounds: see
-   * docs/theming.md.
+   * docs/theming.md (in this package).
    */
   getRowClass?: (params: RowClassParams<TData>) => string | string[] | null | undefined;
   /**

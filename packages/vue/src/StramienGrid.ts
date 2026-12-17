@@ -17,6 +17,8 @@ export {
  * event payloads and the `#cell-*`, `#editor-*` and `#detail` slot params are typed for `Row`.
  * It has every feature; for a smaller bundle with only the features you pass, use `StramienGrid`
  * from `@stramien/vue/modular`.
+ *
+ * Docs ship in the packages: node_modules/@stramien/vue/llms.txt maps them.
  */
 export const StramienGrid = defineStramienGrid((el, options) =>
   createGrid(el, options),

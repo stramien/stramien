@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Checks that docs/api.md documents every `GridOptions` and `ColDef` key that
+ * Checks that packages/core/docs/api.md documents every `GridOptions` and `ColDef` key that
  * packages/core/src/api/types.ts declares.
  *
  * Usage: `node scripts/check-api-docs.mjs [repo-root]`
@@ -18,7 +18,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const TYPES_PATH = 'packages/core/src/api/types.ts';
-export const DOCS_PATH = 'docs/api.md';
+export const DOCS_PATH = 'packages/core/docs/api.md';
 
 /**
  * Blanks out comments and string literals, keeping line breaks and offsets, so

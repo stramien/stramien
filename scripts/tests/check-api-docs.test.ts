@@ -66,7 +66,7 @@ describe('docSection', () => {
   });
 });
 
-describe('docs/api.md', () => {
+describe('packages/core/docs/api.md', () => {
   it('documents every GridOptions and ColDef key of types.ts', () => {
     expect(findMissingApiDocs(repoRoot)).toEqual([]);
   });

@@ -30,6 +30,8 @@ function sameModules(
  *
  * The template and styles are the same as those of `StramienGridComponent` in
  * `@stramien/angular` (src/st-grid.component.ts); a test checks that the two stay equal.
+ *
+ * Docs ship in the packages: node_modules/@stramien/angular/llms.txt maps them.
  */
 @Component({
   selector: 'stramien-grid',

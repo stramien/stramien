@@ -24,6 +24,15 @@ export function resetOptionWarnings(): void {
 }
 
 /**
+ * The middle of every warning about an absent module: what is missing, how to add it, and where
+ * the shipped docs list the modules (an install from a mirror has no access to the repository).
+ * @internal
+ */
+export function needsModule(id: string): string {
+  return `needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component; "Smaller bundles" in the README of @stramien/core lists them)`;
+}
+
+/**
  * Whether the checks run: not when `process.env.NODE_ENV` is `'production'`. Bundlers replace
  * `process.env.NODE_ENV` by its value, but not `typeof process`, so a `typeof` guard would stay
  * true in a production browser bundle; the replaced expression decides here on its own. In a
@@ -271,9 +280,7 @@ function validateColDef(
     if (value === undefined || value === false) continue;
     const id = missingModule(key);
     if (id !== undefined) {
-      warnOnce(
-        `Column option "${key}" on ${where} needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
-      );
+      warnOnce(`Column option "${key}" on ${where} ${needsModule(id)}. The option is ignored.`);
     }
   }
 }
@@ -446,9 +453,7 @@ export function validateGridOptions(
       const effect = Object.hasOwn(MISSING_VALUE_EFFECTS, key)
         ? MISSING_VALUE_EFFECTS[key]
         : 'The option stays set.';
-      warnOnce(
-        `Grid option "${key}": ${JSON.stringify(value)} needs the "${valueId}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). ${effect}`,
-      );
+      warnOnce(`Grid option "${key}": ${JSON.stringify(value)} ${needsModule(valueId)}. ${effect}`);
     }
     if (!missingModule || value === undefined || value === false) continue;
     if (Object.hasOwn(FEATURE_OFF_VALUES, key) && FEATURE_OFF_VALUES[key] === value) continue;
@@ -458,9 +463,7 @@ export function validateGridOptions(
     if (/^on[A-Z]/.test(key)) continue;
     const id = missingModule(key);
     if (id !== undefined) {
-      warnOnce(
-        `Grid option "${key}" needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The option is ignored.`,
-      );
+      warnOnce(`Grid option "${key}" ${needsModule(id)}. The option is ignored.`);
     }
   }
   if ('rowSelection' in options) validateRowSelection(options.rowSelection);

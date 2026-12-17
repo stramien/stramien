@@ -95,6 +95,10 @@ The modular entry exports the 18 modules and the same types and helpers as `@str
 
 `modules` is read once, when the grid is created. To switch modules, give the component a new `key`.
 
+## Documentation
+
+The grid's documentation ships in @stramien/core and matches the installed version: [feature guides](../core/docs/guides.md), [API reference](../core/docs/api.md), [theming](../core/docs/theming.md), and [llms.txt](../core/llms.txt), a map for coding agents. This package has its own [llms.txt](./llms.txt) and [CHANGELOG.md](./CHANGELOG.md).
+
 ## License
 
 MIT © 2026 Erik-Jan van Baaren

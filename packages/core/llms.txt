@@ -1,0 +1,34 @@
+# @stramien/core
+
+> A TypeScript data grid without dependencies: a virtualized DOM grid with sorting, filtering, grouping, pivoting, editing, cell ranges, master-detail, server-side rows and Excel export. This package holds the grid itself; @stramien/react, @stramien/vue and @stramien/angular wrap it, and @stramien/charts draws charts from it. Everything below ships in this package, so it can be read offline from node_modules/@stramien/core/.
+
+The docs match the installed version. Prefer them over anything online, which may describe a newer release.
+
+## Start here
+
+- [README.md](README.md): install, a first grid, and the modular entry for smaller bundles
+- [docs/guides.md](docs/guides.md): how to use each feature (editing, live data, server-side rows, master-detail, grouping, pivoting, export, filter panel, find, smaller bundles, and more), one numbered section per feature
+- [docs/api.md](docs/api.md): every `GridOptions` and `ColDef` key, every `GridApi` method and every event
+
+## More
+
+- [docs/theming.md](docs/theming.md): importing the CSS, light/dark/compact, `--st-*` custom properties, Tailwind and other CSS resets, Content Security Policy, printing, right-to-left, touch, keyboard shortcuts and accessibility
+- [docs/coming-from-another-grid.md](docs/coming-from-another-grid.md): option, filter model, api and event names that differ from other grids
+- [CHANGELOG.md](CHANGELOG.md): every release, with breaking changes listed separately; read it when upgrading
+- The type definitions in `dist/*.d.ts` carry JSDoc on every public option, method and event
+
+## Mistakes to avoid
+
+- Import the stylesheet once: `import '@stramien/core/styles.css'`. Without it the grid has no layout.
+- The grid fills its container, so give the container a height; a container of height 0 shows no rows. To size the grid to its rows and let the page scroll, set `heightMode: 'content'` (docs/guides.md, "Content-height layout & sticky header").
+- `createGrid` (from `@stramien/core`) has every feature. `createGridCore` (from `@stramien/core/modular`) has only the modules passed to it; an option or api method of a missing module does nothing and logs a warning that names the module. The "Smaller bundles" sections of README.md and docs/guides.md list the modules.
+- Call `grid.destroy()` when the grid's element is removed. The framework components do this for you.
+- With Tailwind or another CSS reset, declare the cascade layer order: see "Using Stramien with Tailwind CSS" in docs/theming.md.
+- The package is ESM only.
+
+## Frameworks
+
+- React: `@stramien/react` (node_modules/@stramien/react/README.md)
+- Vue 3: `@stramien/vue` (node_modules/@stramien/vue/README.md)
+- Angular 18 to 22: `@stramien/angular` (node_modules/@stramien/angular/README.md)
+- Charts: `@stramien/charts` (node_modules/@stramien/charts/docs/charts.md)

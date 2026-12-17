@@ -85,8 +85,8 @@ A new grid option:
 3. Add a Vue prop (`packages/vue/src/grid-props.ts`) and an Angular input
    (`packages/angular/modular/src/st-grid-base.ts`). Both typechecks fail until you do. The React
    component takes `GridOptions` as props and passes them on.
-4. Document it in `docs/api.md` (`pnpm check:docs` fails otherwise) and, for a feature, in
-   `docs/guides.md`.
+4. Document it in `packages/core/docs/api.md` (`pnpm check:docs` fails otherwise) and, for a feature, in
+   `packages/core/docs/guides.md`.
 5. If plain-JavaScript users can get its value wrong, add a check to `validate-options.ts`.
 6. If a module owns it, add it to `MODULE_OPTIONS`.
 
@@ -99,6 +99,20 @@ function option whose presence changes behaviour goes in React's `OPTIONAL_FN_KE
 A new UI string: add the key to `i18n/locale-text.ts` and a real translation to each of
 `locales/{nl,de,fr,es}.ts`. `locales.test.ts` fails when a locale is missing a key or a
 placeholder.
+
+## Documentation
+
+The docs ship in the npm packages, because some users install from a mirror and cannot reach
+the repository: `packages/core/docs/` (guides, API reference, theming), `packages/charts/docs/`,
+and in every package a `README.md` and an `llms.txt` that maps the docs for coding agents. The
+build copies the root `CHANGELOG.md` into each package.
+
+- Write the docs in the package that owns the feature, not in the root README.
+- Link with relative paths that work in `node_modules` as well as in the repository
+  (`../core/docs/guides.md#12-row-grouping`), never to the repository on GitHub.
+  `scripts/tests/check-package-docs.test.ts` and `pnpm check:packages` fail on a link to a file
+  or heading that is not there.
+- When a feature or entry point changes what an agent should know first, update `llms.txt`.
 
 ## Tests
 

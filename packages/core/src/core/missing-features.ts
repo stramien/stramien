@@ -1,6 +1,6 @@
 import type { ColDef, ColumnDefItem, GridApi, GridLayout } from '../api/types.js';
 import type { ColumnInferencePort, OptionKey } from './grid-module.js';
-import { optionValidationEnabled } from './validate-options.js';
+import { needsModule, optionValidationEnabled } from './validate-options.js';
 
 /**
  * What a grid does when a feature's module is absent (finding C77).
@@ -186,9 +186,7 @@ export function fillMissingFeatures(
     target[name] = () => {
       if (!warned.has(name) && optionValidationEnabled()) {
         warned.add(name);
-        console.warn(
-          `[stramien] api.${name}() needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The call does nothing.`,
-        );
+        console.warn(`[stramien] api.${name}() ${needsModule(id)}. The call does nothing.`);
       }
       return result?.();
     };
@@ -274,7 +272,7 @@ export function warnMissingState(
   if (!optionValidationEnabled() || warned.has(`module:${key}`)) return;
   warned.add(`module:${key}`);
   console.warn(
-    `[stramien] ${source}: the "${key}" state needs the "${id}" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component). The state is ignored.`,
+    `[stramien] ${source}: the "${key}" state ${needsModule(id)}. The state is ignored.`,
   );
 }
 
@@ -312,7 +310,7 @@ export function missingColumnInference<TData>(): ColumnInferencePort<TData> {
       if (!warned && optionValidationEnabled()) {
         warned = true;
         console.warn(
-          '[stramien] columnDefs is not set: picking the columns from the data needs the "inferColumns" module, which this grid was created without: add it to the modules list (createGridCore, or the modules prop of the framework component), or set columnDefs. The grid shows no columns.',
+          `[stramien] columnDefs is not set: picking the columns from the data ${needsModule('inferColumns')}, or set columnDefs. The grid shows no columns.`,
         );
       }
       current = none;

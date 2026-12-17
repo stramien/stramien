@@ -60,6 +60,8 @@ export {
  * The Stramien data grid as a Vue 3 component, with only the feature modules passed in
  * `modules` (none by default), read once when the grid is created. Generic over the row type,
  * like `StramienGrid` from `@stramien/vue`.
+ *
+ * Docs ship in the packages: node_modules/@stramien/vue/llms.txt maps them.
  */
 export const StramienGrid = defineStramienGrid((el, options, modules) =>
   createGridCore(el, options, modules),

@@ -51,7 +51,7 @@ jobs:
         if: ${{ matrix.node == 24 }}
         run: pnpm check:demos
 
-      # docs/api.md documents every GridOptions and ColDef key of packages/core/src/api/types.ts
+      # packages/core/docs/api.md documents every GridOptions and ColDef key of packages/core/src/api/types.ts
       - name: Check API docs
         if: ${{ matrix.node == 24 }}
         run: pnpm check:docs
