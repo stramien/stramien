@@ -41,11 +41,11 @@
     }
   },
   "devDependencies": {
-    "@angular/common": "^22.3.2",
-    "@angular/compiler": "^22.3.2",
-    "@angular/compiler-cli": "^22.3.2",
-    "@angular/core": "^22.3.2",
-    "@angular/platform-browser": "^22.3.2",
+    "@angular/common": "^22.3.3",
+    "@angular/compiler": "^22.3.3",
+    "@angular/compiler-cli": "^22.3.3",
+    "@angular/core": "^22.3.3",
+    "@angular/platform-browser": "^22.3.3",
     "@stramien/charts": "workspace:*",
     "@stramien/core": "workspace:*",
     "ng-packagr": "^22.3.0",

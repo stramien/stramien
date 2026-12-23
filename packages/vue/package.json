@@ -54,7 +54,7 @@
   },
   "devDependencies": {
     "@stramien/core": "workspace:*",
-    "vue": "^3.5.13"
+    "vue": "^3.5.47"
   },
   "scripts": {
     "build": "tsup src/index.ts src/modular.ts --format esm --dts --clean --sourcemap --external vue --external @stramien/core && node ../../scripts/copy-changelog.mjs CHANGELOG.md",
