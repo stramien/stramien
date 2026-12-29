@@ -74,16 +74,42 @@
     display: none;
   }
 
+  /* Collapses the sidebar, closes the drawer */
   .st-filter-panel-close {
-    display: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
     width: 28px;
     height: 28px;
+    margin-inline-end: -6px;
+    padding: 0;
     border: none;
     border-radius: 6px;
     background: none;
     color: var(--st-text-secondary);
     font-size: 18px;
     cursor: pointer;
+  }
+
+  .st-filter-panel-close:hover {
+    background-color: var(--st-row-hover);
+    color: var(--st-text-primary);
+  }
+
+  .st-filter-panel-close:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The icon points at the side the panel folds away to */
+  .st-filter-panel-right .st-filter-panel-close > svg,
+  .st-filter-panel:dir(rtl) .st-filter-panel-close > svg {
+    transform: scaleX(-1);
+  }
+
+  .st-filter-panel-right:dir(rtl) .st-filter-panel-close > svg {
+    transform: none;
   }
 
   .st-filter-panel-body {
@@ -171,7 +197,8 @@
     gap: 6px;
   }
 
-  .st-filter-range .st-popover-input {
+  .st-filter-range > .st-popover-input,
+  .st-filter-range > .st-date-field {
     flex: 1 1 0;
     min-width: 0;
   }
@@ -190,13 +217,23 @@
   }
 
   @container st-filter-range (max-width: 259.98px) {
-    .st-filter-range-date > .st-popover-input {
+    .st-filter-range-date > .st-popover-input,
+    .st-filter-range-date > .st-date-field {
       flex-basis: 100%;
     }
 
     .st-filter-range-date > .st-filter-range-dash {
       display: none;
     }
+  }
+
+  /* With times the two never fit side by side */
+  .st-filter-range-time > .st-date-field {
+    flex-basis: 100%;
+  }
+
+  .st-filter-range-time > .st-filter-range-dash {
+    display: none;
   }
 
   .st-filter-custom {
@@ -219,12 +256,6 @@
     z-index: 20;
     width: min(320px, 88%);
     box-shadow: 0 12px 32px var(--st-shadow-color);
-  }
-
-  .st-filter-panel.st-filter-panel-drawer .st-filter-panel-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   /*

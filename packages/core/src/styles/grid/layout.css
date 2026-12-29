@@ -193,7 +193,9 @@
     .st-find-btn,
     .st-page-btn,
     .st-grid[data-st-density="compact"] > :where(.st-pagination) .st-page-btn,
-    .st-filter-panel-close {
+    .st-filter-panel-close,
+    .st-calendar-step,
+    .st-calendar-day {
       min-width: 40px;
       min-height: 40px;
     }

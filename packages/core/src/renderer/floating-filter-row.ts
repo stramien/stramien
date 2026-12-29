@@ -6,8 +6,11 @@ import {
   formatNumberFilterText,
   parseNumberFilterText,
 } from '../pipeline/filter-text.js';
+import { splitDateTime } from '../values/date-text.js';
+import { DateField } from './date-field.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { SET_FILTER_LIST_CAP } from './dom-utils.js';
+import { dateInputValue } from './filter-conditions.js';
 import type { RendererContext } from './renderer-context.js';
 
 /** Value of the floating set filter's "N selected" placeholder option. */
@@ -15,6 +18,12 @@ const FLOATING_MULTI_VALUE = '\u0001st-multi';
 
 /** Value of the floating set filter's "More…" option, which opens the column's filter. */
 const FLOATING_MORE_VALUE = '\u0001st-more';
+
+/** Whether a date filter has a time in its first condition. */
+function hasFilterTime(model: ColumnFilterModel): boolean {
+  if (model.filterType !== 'date') return false;
+  return [model.value, model.valueTo].some((v) => Boolean(v && splitDateTime(v).time));
+}
 
 /** What the floating filter row needs from the grid. */
 export interface FloatingFilterRowDeps<TData>
@@ -69,9 +78,11 @@ export class FloatingFilterRow<TData> {
   /** Floating row cells of filterable columns without a floating control. */
   private summaryCells = new Map<string, HTMLElement>();
   private controls = new Map<string, HTMLInputElement | HTMLSelectElement>();
+  /** The date fields whose inputs are in `controls`. */
+  private dateFields = new Map<string, DateField>();
 
   constructor(
-    ctx: Pick<RendererContext<TData>, 't' | 'setValueLabel'>,
+    private readonly ctx: Pick<RendererContext<TData>, 't' | 'setValueLabel' | 'signal'>,
     private readonly deps: FloatingFilterRowDeps<TData>,
   ) {
     this.t = ctx.t;
@@ -120,7 +131,8 @@ export class FloatingFilterRow<TData> {
           return `${c.colId}:${ft ?? ''}`;
         })
         .join('|');
-    const signature = `${zoneSig(zones.left)}||${zoneSig(zones.center)}||${zoneSig(zones.right)}`;
+    // Date fields are built for one locale
+    const signature = `${this.deps.getLocale() ?? ''}||${zoneSig(zones.left)}||${zoneSig(zones.center)}||${zoneSig(zones.right)}`;
 
     // Reuse existing floating filter inputs when columns haven't changed so typing/filtering never loses focus
     if (signature === this.layoutSignature) {
@@ -143,6 +155,7 @@ export class FloatingFilterRow<TData> {
 
     this.layoutSignature = signature;
     this.controls.clear();
+    this.dateFields.clear();
     this.leftEl.replaceChildren();
     this.centerInnerEl.replaceChildren();
     this.rightEl.replaceChildren();
@@ -185,20 +198,32 @@ export class FloatingFilterRow<TData> {
           this.controls.set(col.colId, select);
           cell.appendChild(select);
         } else if (filterType) {
-          const input = document.createElement('input');
+          const label = this.t('filterColumn', { column: columnAccessibleName(col) });
+          const field =
+            filterType === 'date'
+              ? new DateField({
+                  locale: this.deps.getLocale(),
+                  inputClass: 'st-floating-input',
+                  label,
+                  t: this.t,
+                  signal: this.ctx.signal,
+                })
+              : null;
+          if (field) this.dateFields.set(col.colId, field);
+          const input = field?.input ?? document.createElement('input');
           input.className = 'st-floating-input';
           input.dataset.stFilterType = filterType;
           // Number filters take text so comparisons like "<20" or "10-20" can be typed
-          input.type = filterType === 'date' ? 'date' : 'text';
+          if (!field) input.type = 'text';
           if (filterType === 'number') {
             input.inputMode = 'decimal';
             input.title = this.t('floatingNumberFilterHint');
           }
-          input.placeholder = this.t('floatingFilterPlaceholder', { column: col.headerName });
-          input.setAttribute(
-            'aria-label',
-            this.t('filterColumn', { column: columnAccessibleName(col) }),
-          );
+          // A date field in the grid's locale shows how to type a date
+          if (!input.placeholder) {
+            input.placeholder = this.t('floatingFilterPlaceholder', { column: col.headerName });
+          }
+          input.setAttribute('aria-label', label);
           input.addEventListener('input', () => {
             const existingTimer = this.debounceTimers.get(col.colId);
             if (existingTimer) clearTimeout(existingTimer);
@@ -206,7 +231,7 @@ export class FloatingFilterRow<TData> {
             this.debounceTimers.set(col.colId, timer);
           });
           this.controls.set(col.colId, input);
-          cell.appendChild(input);
+          cell.appendChild(field?.el ?? input);
         } else if (resolveColumnFilterType(col)) {
           // No floating control: show the active filter (set in the column menu) instead
           this.summaryCells.set(col.colId, cell);
@@ -230,7 +255,10 @@ export class FloatingFilterRow<TData> {
     filterType: Exclude<FilterType, 'set'>,
     input: HTMLInputElement,
   ): void {
-    const raw = input.value.trim();
+    const field = this.dateFields.get(col.colId);
+    // Half a date leaves the current filter alone
+    if (field?.incomplete) return;
+    const raw = (field ? field.value : input.value).trim();
     if (!raw) {
       this.deps.onColumnFilterChange(col.colId, null);
       return;
@@ -281,12 +309,19 @@ export class FloatingFilterRow<TData> {
         continue;
       }
       if (document.activeElement === control) continue;
-      // Two conditions don't fit one input: show them read-only (the column menu edits them)
-      const combined = current ? secondFilterCondition(current) !== null : false;
+      // Two conditions, or a date with a time, don't fit one input: show them read-only (the
+      // column menu edits them)
+      const field = this.dateFields.get(colId);
+      const combined = current
+        ? secondFilterCondition(current) !== null || hasFilterTime(current)
+        : false;
       if (control.readOnly !== combined) {
         control.readOnly = combined;
         control.classList.toggle('st-floating-input-combined', combined);
-        if (control.dataset.stFilterType === 'date') control.type = combined ? 'text' : 'date';
+        if (field) {
+          field.readOnly = combined;
+          if (!this.deps.getLocale()) control.type = combined ? 'text' : 'date';
+        }
         // Back to one condition: the input's own hint again
         if (!combined) {
           control.title =
@@ -305,6 +340,9 @@ export class FloatingFilterRow<TData> {
       }
       if (current?.filterType === 'number') {
         control.value = formatNumberFilterText(current, this.deps.getLocale());
+      } else if (field) {
+        const value = current?.filterType === 'date' ? dateInputValue(current.value) : '';
+        if (field.value !== value || field.incomplete) field.value = value;
       } else {
         control.value =
           current && 'value' in current && current.value != null ? String(current.value) : '';

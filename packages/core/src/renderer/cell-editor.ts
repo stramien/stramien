@@ -10,6 +10,7 @@ import type {
 import { normalizeEditorOptions } from '../editing/cell-editors.js';
 import { BLANK_SET_KEY, getRawCellValue, sameCellValue } from '../pipeline/filter-engine.js';
 import type { CheckboxCellPort } from './checkbox-cells.js';
+import { DateField } from './date-field.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { capEditorValues, toEditorInputValue } from './dom-utils.js';
 import type { CellEditorSlot, EditingCell, SuspendedEdit } from './render-types.js';
@@ -196,6 +197,7 @@ export class CellEditorController<TData> implements CellEditorSlot {
     let control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null = null;
     /** Text that the number editor cannot read as a number (its value is then ''). */
     let hasBadInput: () => boolean = () => false;
+    let badInputMessage = () => this.t('editorInvalidNumber');
     /** Set once the session can commit or cancel; until then a custom editor's stopEditing waits. */
     let ready = false;
 
@@ -506,26 +508,49 @@ export class CellEditorController<TData> implements CellEditorSlot {
         control = area;
         root = shown;
       } else {
-        const input = document.createElement('input');
-        input.type = editorType === 'number' ? 'number' : editorType === 'date' ? 'date' : 'text';
-        input.className = 'st-cell-editor-input';
-        input.value = toEditorInputValue(rawVal, editorType);
+        const locale = editorType === 'date' ? api.getLocale() : undefined;
+        const field = locale
+          ? new DateField({
+              locale,
+              inputClass: 'st-cell-editor-input',
+              ...(editorParams.min === undefined ? {} : { min: String(editorParams.min) }),
+              ...(editorParams.max === undefined ? {} : { max: String(editorParams.max) }),
+              t: this.t,
+              signal: listeners.signal,
+            })
+          : null;
+        const input = field?.input ?? document.createElement('input');
+        /** The editor's value: a date field's is `YYYY-MM-DD`, not the text it shows. */
+        const text: { value: string } = field ?? input;
+        if (!field) {
+          input.type = editorType === 'number' ? 'number' : editorType === 'date' ? 'date' : 'text';
+          input.className = 'st-cell-editor-input';
+        }
+        text.value = toEditorInputValue(rawVal, editorType);
         if (editorParams.min !== undefined) input.min = String(editorParams.min);
         if (editorParams.max !== undefined) input.max = String(editorParams.max);
         if (editorParams.step !== undefined) input.step = String(editorParams.step);
         if (editorParams.placeholder) input.placeholder = editorParams.placeholder;
         input.setAttribute('aria-label', ariaLabel);
-        const initialText = input.value;
-        if (resume?.changed && typeof resume.value === 'string') input.value = resume.value;
-        readValue = () => input.value;
+        const initialText = text.value;
+        if (resume?.changed && typeof resume.value === 'string') text.value = resume.value;
+        readValue = () => text.value;
         // Unchanged input: nothing to write (avoids e.g. '' replacing null)
-        isChanged = () => input.value !== initialText;
+        isChanged = () => text.value !== initialText;
         // A number input reports '' for text it cannot parse ('-', '1e', '12,5' in Firefox);
         // that is not the user emptying the field, so it must not commit null
         if (input.type === 'number') hasBadInput = () => input.validity.badInput;
+        if (field) {
+          hasBadInput = () => {
+            // Enter saves before the browser reports the change
+            field.settle();
+            return field.incomplete;
+          };
+          badInputMessage = () => field.hint;
+        }
         textEditorType = editorType;
         control = input;
-        root = input;
+        root = field?.el ?? input;
       }
       cellEl.appendChild(root);
       const builtIn = control;
@@ -612,7 +637,7 @@ export class CellEditorController<TData> implements CellEditorSlot {
     const commit = (moveNext?: 1 | -1, fromBlur = false): boolean => {
       if (finished) return true;
       if (hasBadInput()) {
-        showError(this.t('editorInvalidNumber'));
+        showError(badInputMessage());
         focusEditor(true);
         return false;
       }
@@ -669,7 +694,10 @@ export class CellEditorController<TData> implements CellEditorSlot {
     if (control) {
       control.addEventListener(
         'blur',
-        () => {
+        (e) => {
+          // Into the date field's own calendar: still editing
+          const next = (e as FocusEvent).relatedTarget;
+          if (next instanceof Node && root.contains(next)) return;
           if (!finished) commit(undefined, true);
         },
         { signal: listeners.signal },

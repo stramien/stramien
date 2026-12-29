@@ -1,0 +1,167 @@
+/*
+ * Date fields in the grid's locale, the time of a date filter and the calendar. Part of
+ * st-grid.css, which imports the parts in cascade order; it comes after the parts that style the
+ * inputs themselves.
+ */
+@layer stramien.base {
+  .st-date-field {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .st-date-field[hidden] {
+    display: none;
+  }
+
+  .st-date-field-date {
+    position: relative;
+    display: flex;
+    flex: 1 1 118px;
+    min-width: 0;
+  }
+
+  .st-date-field-btn {
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-end: 1px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--st-text-secondary);
+    cursor: pointer;
+  }
+
+  .st-date-field-btn[hidden] {
+    display: none;
+  }
+
+  .st-date-field-btn:hover {
+    color: var(--st-text-primary);
+  }
+
+  .st-date-field-date > input:not(:last-child) {
+    padding-inline-end: 27px;
+  }
+
+  .st-date-field > .st-date-field-time {
+    flex: 0 1 92px;
+    min-width: 0;
+  }
+
+  .st-date-field-time:disabled {
+    opacity: 0.55;
+  }
+
+  .st-date-field input[aria-invalid="true"] {
+    border-color: var(--st-danger);
+  }
+
+  .st-calendar {
+    position: fixed;
+    inset: auto;
+    z-index: 1001;
+    box-sizing: border-box;
+    width: max-content;
+    margin: 0;
+    padding: 8px;
+    border: 1px solid var(--st-border-strong);
+    border-radius: 9px;
+    background-color: var(--st-surface-elevated);
+    color: var(--st-text-primary);
+    box-shadow: 0 10px 28px var(--st-shadow-color);
+    font-family: var(--st-font-family, inherit);
+    font-size: var(--st-ui-font-size);
+    font-weight: 400;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .st-calendar-head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-block-end: 4px;
+  }
+
+  .st-calendar-title {
+    flex: 1 1 auto;
+    font-weight: 600;
+  }
+
+  .st-calendar-step,
+  .st-calendar-day {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .st-calendar-step[data-st-step="previous"] > svg,
+  .st-calendar:dir(rtl) .st-calendar-step[data-st-step="next"] > svg {
+    transform: scaleX(-1);
+  }
+
+  .st-calendar:dir(rtl) .st-calendar-step[data-st-step="previous"] > svg {
+    transform: none;
+  }
+
+  .st-calendar-days {
+    border-collapse: collapse;
+  }
+
+  .st-calendar-days th {
+    padding: 4px 0;
+    color: var(--st-text-secondary);
+    font-size: calc(var(--st-ui-font-size) - 1.5px);
+    font-weight: 500;
+  }
+
+  .st-calendar-days td {
+    padding: 0;
+  }
+
+  .st-calendar-step:hover,
+  .st-calendar-day:hover {
+    background-color: var(--st-row-hover);
+  }
+
+  .st-calendar-step:focus-visible,
+  .st-calendar-day:focus-visible {
+    outline: var(--st-focus-ring);
+    outline-offset: -1px;
+  }
+
+  .st-calendar-day.st-calendar-day-outside {
+    color: var(--st-text-secondary);
+  }
+
+  .st-calendar-day[aria-current="date"] {
+    border-color: var(--st-accent);
+  }
+
+  .st-calendar-day:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  td[aria-selected="true"] > .st-calendar-day {
+    background-color: var(--st-accent);
+    color: var(--st-on-accent);
+  }
+}

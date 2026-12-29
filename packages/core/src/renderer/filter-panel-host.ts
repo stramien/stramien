@@ -10,6 +10,8 @@ export type FilterPanelHostDeps<TData> = Pick<
 > & {
   /** Sets or clears a column's filter (`null`); its events have the `'ui'` source. */
   onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
+  /** The grid's `locale`, for the date fields. */
+  getLocale: () => string | undefined;
   /** `filterPanel`, resolved; null when off. */
   getFilterPanelConfig: () => { position: 'left' | 'right'; open: boolean } | null;
   /** Columns with a section in the filter panel, and how they filter. */
@@ -105,7 +107,9 @@ export class FilterPanelHost<TData> {
         getFacetValues: (colIds) => this.deps.getFacetValues(colIds),
         getRowCount: () => this.deps.getFilteredRowCount(),
         t: (key, params) => this.ctx.t(key, params),
-        onClose: () => this.closeFilterDrawer(true),
+        getLocale: () => this.deps.getLocale(),
+        signal: this.ctx.signal,
+        onClose: () => this.closeFromPanel(),
       });
       this.filterPanelOpen = cfg.open;
     }
@@ -224,12 +228,29 @@ export class FilterPanelHost<TData> {
       }
       return;
     }
-    this.filterPanelOpen = !this.filterPanelOpen;
+    this.setSidebarOpen(!this.filterPanelOpen);
+  }
+
+  private setSidebarOpen(open: boolean): void {
+    this.filterPanelOpen = open;
     this.syncFilterPanel();
     this.syncFilterPanelButton(true);
     // The body is narrower or wider now: cards per line, column fit
     this.deps.onViewportResize(this.deps.surfaceEl.clientWidth);
     this.deps.renderAll();
+  }
+
+  /**
+   * The panel's own button: collapses the sidebar or closes the drawer. Focus goes to the
+   * toolbar's Filters button, which brings it back.
+   */
+  private closeFromPanel(): void {
+    if (this.ctx.rootEl.classList.contains('st-filter-drawer-mode')) {
+      this.closeFilterDrawer(true);
+      return;
+    }
+    this.setSidebarOpen(false);
+    this.filterPanelBtn?.focus();
   }
 
   private closeFilterDrawer(restoreFocus: boolean): void {

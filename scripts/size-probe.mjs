@@ -50,7 +50,9 @@
 // with the typical modules (cell selection, context and column menus, the filter UI, cell
 // editing) 385,032 B min, 107,843 B gzip, 90,683 B brotli. size-limit on dist reported 107.88 kB
 // for createGrid, 71.1 kB with no modules and 87.28 kB with the typical modules;
-// .size-limit.json sets all three limits about 3% above (111, 73.5 and 90 kB).
+// .size-limit.json set all three limits about 3% above (111, 73.5 and 90 kB). Date fields in the
+// grid's locale, their calendar and the time of date filters took createGrid to 112.01 kB and the
+// typical modules to 91.53 kB; their limits went to 113 and 92.5 kB, agreed with the maintainer.
 // createGrid since tag pre-split: 415,987 B to 476,262 B min (+14.5%), 117,182 B to 135,821 B
 // gzip (+15.9%). Of that, pre-split to T01 is +43.6 kB min and +11.5 kB gzip, spread over the
 // renderer and st-grid split commits (each view, controller and port added 0.5 to 3 kB min:

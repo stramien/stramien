@@ -3,7 +3,7 @@
     "name": "@stramien/core: createGrid",
     "path": "packages/core/dist/index.js",
     "import": "{ createGrid }",
-    "limit": "111 kB"
+    "limit": "113 kB"
   },
   {
     "name": "@stramien/core/modular: createGridCore (no modules)",
@@ -15,7 +15,7 @@
     "name": "@stramien/core/modular: createGridCore + typical modules",
     "path": "packages/core/dist/modular.js",
     "import": "{ createGridCore, cellSelectionModule, contextMenuModule, columnMenuModule, filterPopoverModule, floatingFiltersModule, filterPanelModule, cellEditingModule }",
-    "limit": "90 kB"
+    "limit": "92.5 kB"
   },
   {
     "name": "@stramien/react: StramienGrid",
@@ -25,7 +25,7 @@
       "react",
       "react-dom"
     ],
-    "limit": "113 kB"
+    "limit": "114.5 kB"
   },
   {
     "name": "@stramien/react/modular: StramienGrid (no modules)",
@@ -44,7 +44,7 @@
     "ignore": [
       "vue"
     ],
-    "limit": "114.5 kB"
+    "limit": "116 kB"
   },
   {
     "name": "@stramien/vue/modular: StramienGrid (no modules)",

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A collapse button in the filter panel.** The sidebar's header has a button that hides the panel and gives the rows its width. Focus moves to the toolbar's Filters button, which brings the panel back. The drawer on narrow grids keeps its Close button.
+- **An optional time in date filters.** `filterTime: true` on a column adds a time field next to each date in the column's filter and the filter panel. Without a time the filter is about the whole day, as before. With one, its value in the filter model is `YYYY-MM-DDTHH:mm`, and server-side datasources get it like that.
+- New texts for the collapse button, the date fields and the calendar (`filterPanelCollapse`, `dateFieldOpen`, `calendarNextMonth` and others), translated into Dutch, German, French and Spanish.
+
+### Changed
+- **Date fields follow the grid's `locale`.** With `locale` set, the date filters and the date editor show and read dates in that locale and open the grid's own calendar. Before, they always followed the browser's language. Without a `locale` they are still the browser's date inputs. In a grid with a `locale` these inputs now have type `text`, so tests that fill them need the date as the locale writes it. Summaries of active date filters use the locale too.
+- A date filter value written as `YYYY-MM-DDTHH:mm` now filters on that minute. Before, its time was ignored. Other date-time text, such as `2026-03-04 00:00:00`, still means the whole day.
+- Half a date typed in the filter panel or a floating filter leaves the current filter in place.
+
 ## [0.23.2] - 2026-12-17
 
 ### Added

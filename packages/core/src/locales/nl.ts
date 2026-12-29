@@ -172,6 +172,17 @@ export const nl: CompleteLocaleText = {
   clearFilter: 'Wissen',
   applyFilter: 'Toepassen',
 
+  // Date fields in the grid's `locale`, and the time of a date filter
+  dateFieldDay: 'dd',
+  dateFieldMonth: 'mm',
+  dateFieldYear: 'jjjj',
+  dateFieldOpen: 'Datum kiezen',
+  dateFieldTime: 'Tijd',
+  dateFieldInvalid: 'Voer een datum in als {format}',
+  timeFieldInvalid: 'Voer een tijd in als {format}',
+  calendarPreviousMonth: 'Vorige maand',
+  calendarNextMonth: 'Volgende maand',
+
   // Active filter summaries
   summaryBefore: 'vóór {value}',
   summaryAfter: 'na {value}',
@@ -183,6 +194,7 @@ export const nl: CompleteLocaleText = {
   filterPanelClear: 'Alles wissen',
   filterPanelClearOne: 'Wissen',
   filterPanelClose: 'Filters sluiten',
+  filterPanelCollapse: 'Filters inklappen',
   filterPanelToggle: 'Filters',
   filterPanelToggleActive: 'Filters ({count})',
   filterPanelShowMore: plural('Nog {count} tonen', 'Nog {count} tonen'),

@@ -881,7 +881,7 @@ filterPanel: { columns: ['category', 'brand', 'price', 'rating'], position: 'lef
 - **Min – max** for number columns, **from – to** for date columns, and a **Contains…** field for text columns you list.
 - It uses the ordinary column filters: column menus, floating filters, Clear Filters, `setFilterModel` and `getState` stay in step with it. A filter the panel can't show (say "not equal" from a column menu) is named, with a Clear button.
 
-Without `columns`, every column with a set, number or date filter gets a section, hidden columns too. A **Filters** button in the toolbar (with the number of active filters) shows and hides the panel; on a grid narrower than 760px the panel opens as a drawer over the rows instead. The drawer is a modal dialog: a scrim (`.st-filter-scrim`) dims the rest of the grid, which is inert while it is open, and Tab stays inside it. Escape, ×, a tap on the scrim and the footer's **Show N rows** button close it and put focus back on the Filters button; a tap outside the grid closes it too. The footer (`.st-filter-panel-footer`) also has **Clear all**. With server-side rows the checkboxes list the known values without counts.
+Without `columns`, every column with a set, number or date filter gets a section, hidden columns too. The button in the panel's header collapses it, which gives the rows its width. A **Filters** button in the toolbar (with the number of active filters) shows and hides the panel too, and brings a collapsed one back; on a grid narrower than 760px the panel opens as a drawer over the rows instead. The drawer is a modal dialog: a scrim (`.st-filter-scrim`) dims the rest of the grid, which is inert while it is open, and Tab stays inside it. Escape, ×, a tap on the scrim and the footer's **Show N rows** button close it and put focus back on the Filters button; a tap outside the grid closes it too. The footer (`.st-filter-panel-footer`) also has **Clear all**. With server-side rows the checkboxes list the known values without counts.
 
 ## 33. Moving columns
 
@@ -1120,3 +1120,46 @@ const modules = [cellEditingModule, paginationModule];
 ```
 
 `modules` is read once, when the grid is created; to switch modules, create the component again (a new `key` in React and Vue, `@if` in Angular). An option or api method of a module the grid was created without does nothing and, in development, warns once with the module's name. The core README's [Smaller bundles](../README.md#smaller-bundles) section lists the 18 modules. Without modules, the modular entries are about a third smaller than the full ones.
+
+## 44. Date fields in your locale
+
+A browser shows its own date inputs in the browser's language, and a page can't change that. Set the grid's `locale` and its date fields follow that instead:
+
+```ts
+createGrid(el, { locale: 'nl-NL', localeText: nl });
+
+api.updateOptions({ locale: 'en-GB' }); // or later
+```
+
+This applies to the date filters (the column's filter, the floating filter and the filter panel) and to the date editor. In `'nl-NL'` you type and read `31-12-2026`. The button in the field, or Alt+↓, opens a calendar with the locale's month names and first day of the week. Arrow keys move by day and week, Page Up and Page Down by month (with Shift by year), Enter chooses and Escape closes.
+
+Typing is lenient about separators and leading zeros, takes `2026-12-31` in every locale, and completes a year of two digits when you leave the field. Text that isn't a date is marked, and the filter stays as it was.
+
+- Values don't change with the locale: filter models, `cellValueChanged` and your data keep `YYYY-MM-DD`.
+- `locale` also sets how numbers are shown and typed.
+- The words in the fields come from `localeText` (`dateFieldOpen`, `dateFieldDay` and others).
+- Cells show dates as their `valueFormatter` writes them.
+- Without `locale`, the fields are the browser's own.
+
+## 45. Date filters with a time
+
+Set `filterTime` on a column whose values have a time:
+
+```ts
+{ field: 'createdAt', dataType: 'date', filter: 'date', filterTime: true }
+```
+
+The column's filter and the filter panel then have a time field next to each date. It can stay empty: the filter is about the whole day, as without `filterTime`. With a time, the value in the filter model is `YYYY-MM-DDTHH:mm`, in local time:
+
+```ts
+api.setColumnFilter('createdAt', {
+  filterType: 'date',
+  operator: 'inRange',
+  value: '2026-03-04T09:00',
+  valueTo: '2026-03-04T17:30',
+});
+```
+
+A time stands for its whole minute. "Equals 09:00" matches 09:00:45, "after 09:00" starts at 09:01, and a range includes both of its ends. One end of a range can have a time while the other is a whole day.
+
+The model works without `filterTime` as well; the option only adds the fields. A floating filter takes a day, so it shows a filter with a time read-only. A server-side datasource gets these values in `filterModel`, so check that your server reads them before you turn on `filterTime`.

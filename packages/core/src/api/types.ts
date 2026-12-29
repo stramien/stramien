@@ -66,7 +66,12 @@ export interface NumberFilterCondition {
   valueTo?: number | null;
 }
 
-/** One condition of a date filter. */
+/**
+ * One condition of a date filter. A value is a day (`YYYY-MM-DD`), which stands for the whole
+ * day, or a day with a time (`YYYY-MM-DDTHH:mm`, local time), which stands for that minute:
+ * `equals` matches any moment in it, `before` and `after` the moments outside it, and
+ * `inRange` includes both ends. The two ends of a range may differ in this.
+ */
 export interface DateFilterCondition {
   operator: DateFilterOperator;
   value?: string | null;
@@ -1159,6 +1164,14 @@ export interface ColDef<TData = Record<string, unknown>, TValue = any> {
    */
   sortBlanksLast?: boolean | ((value: TValue) => boolean);
   filter?: boolean | FilterType | CustomFilterDef<TData>;
+  /**
+   * Date filters: adds a time field next to each date in the column's filter and the filter
+   * panel, for columns whose values have a time. The time is optional: without one the filter
+   * is about the whole day. With one, the filter model's value is `YYYY-MM-DDTHH:mm`. The
+   * floating filter takes a day only, and shows a filter with a time read-only.
+   * Default: `false`.
+   */
+  filterTime?: boolean;
   floatingFilter?: boolean;
   /**
    * Options of this column's set filter (the floating dropdown and the menu's checkbox
@@ -1729,8 +1742,8 @@ export interface GridOptions<TData = Record<string, unknown>> {
    */
   searchSyntax?: boolean;
   /**
-   * BCP 47 locale for numbers, shown and typed. Default: `undefined`, the runtime's default
-   * locale (the browser language).
+   * BCP 47 locale for numbers, shown and typed, and for the grid's date fields. Default:
+   * `undefined`, the runtime's default locale (the browser language).
    *
    * - **Shown:** a `dataType: 'number'` column without a `valueFormatter` shows numbers with
    *   at most two decimals and thousands separators from five digits on (`12,345` and `3.14`
@@ -1745,6 +1758,10 @@ export interface GridOptions<TData = Record<string, unknown>> {
    *   `1,5` is 1.5). After a longer or zero integer part it is decimal (`1234.567` and
    *   `0.001` in `'de-DE'`). The grid's own copies paste back exactly: `1.234` copied from a
    *   number column without a `valueFormatter` pastes back as 1.234, also in `'de-DE'`.
+   * - **Date fields:** the date filters and the date editor write dates in this locale
+   *   (`31-12-2026` in `'nl-NL'`) and open a calendar with its month names and first day of
+   *   the week. Without a `locale` they are the browser's own date fields, which always
+   *   follow the browser's language. How cells show dates is up to their `valueFormatter`.
    *
    * `currencyColumn` and `percentColumn` take their own `locale` for display.
    */

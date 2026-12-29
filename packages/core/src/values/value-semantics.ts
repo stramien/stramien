@@ -64,6 +64,15 @@ function dayOf(d: Date): number | null {
   return utcDayMs(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+/** Local day and time of a Date as its clock shows them, as UTC ms of that day and time. */
+function clockOf(d: Date): number | null {
+  const day = dayOf(d);
+  if (day === null) return null;
+  return (
+    day + ((d.getHours() * 60 + d.getMinutes()) * 60 + d.getSeconds()) * 1000 + d.getMilliseconds()
+  );
+}
+
 /** A date-time with a time zone: `Z` or an offset such as `+05:00` after the time. */
 const ZONED_DATE_TIME =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i;
@@ -82,9 +91,23 @@ const ZONED_DATE_TIME =
  * - Other text is read with `Date.parse` and uses its local day.
  */
 export function toLocalDayMs(value: unknown): number | null {
+  return readLocal(value, dayOf);
+}
+
+/**
+ * The day and time a cell value shows on the local clock, comparable with
+ * {@link toLocalDayMs} (which is its midnight). Reads values the same way; a `YYYY-MM-DD`
+ * string is midnight of its day.
+ */
+export function toLocalClockMs(value: unknown): number | null {
+  return readLocal(value, clockOf);
+}
+
+/** Reads a cell or filter value as toLocalDayMs describes; `of` turns a moment into a number. */
+function readLocal(value: unknown, of: (d: Date) => number | null): number | null {
   if (isBlankValue(value)) return null;
-  if (value instanceof Date) return dayOf(value);
-  if (typeof value === 'number') return dayOf(new Date(value));
+  if (value instanceof Date) return of(value);
+  if (typeof value === 'number') return of(new Date(value));
   const str = String(value).trim();
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
   if (dateOnly) {
@@ -93,10 +116,10 @@ export function toLocalDayMs(value: unknown): number | null {
     const d = Number(dateOnly[3]);
     return localDate(y, m, d) ? utcDayMs(y, m - 1, d) : null;
   }
-  if (ZONED_DATE_TIME.test(str)) return dayOf(new Date(Date.parse(str.replace(' ', 'T'))));
+  if (ZONED_DATE_TIME.test(str)) return of(new Date(Date.parse(str.replace(' ', 'T'))));
   const parsed = Date.parse(str);
   if (Number.isNaN(parsed)) return null;
-  return dayOf(new Date(parsed));
+  return of(new Date(parsed));
 }
 
 interface NumberSeparators {
