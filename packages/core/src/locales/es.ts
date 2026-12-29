@@ -168,6 +168,17 @@ export const es: CompleteLocaleText = {
   clearFilter: 'Borrar',
   applyFilter: 'Aplicar',
 
+  // Date fields in the grid's `locale`, and the time of a date filter
+  dateFieldDay: 'dd',
+  dateFieldMonth: 'mm',
+  dateFieldYear: 'aaaa',
+  dateFieldOpen: 'Elegir fecha',
+  dateFieldTime: 'Hora',
+  dateFieldInvalid: 'Introduce una fecha con el formato {format}',
+  timeFieldInvalid: 'Introduce una hora con el formato {format}',
+  calendarPreviousMonth: 'Mes anterior',
+  calendarNextMonth: 'Mes siguiente',
+
   // Active filter summaries
   summaryBefore: 'antes de {value}',
   summaryAfter: 'después de {value}',
@@ -179,6 +190,7 @@ export const es: CompleteLocaleText = {
   filterPanelClear: 'Borrar todo',
   filterPanelClearOne: 'Borrar',
   filterPanelClose: 'Cerrar filtros',
+  filterPanelCollapse: 'Contraer filtros',
   filterPanelToggle: 'Filtros',
   filterPanelToggleActive: 'Filtros ({count})',
   filterPanelShowMore: plural('Mostrar {count} más', 'Mostrar {count} más'),

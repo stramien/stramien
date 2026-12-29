@@ -256,6 +256,20 @@ export const DEFAULT_LOCALE_TEXT = {
   clearFilter: 'Clear',
   applyFilter: 'Apply',
 
+  // Date fields in the grid's `locale`, and the time of a date filter
+  /** The letters of the pattern a date is typed in (`dd-mm-yyyy`); the locale gives the order. */
+  dateFieldDay: 'dd',
+  dateFieldMonth: 'mm',
+  dateFieldYear: 'yyyy',
+  dateFieldOpen: 'Choose date',
+  dateFieldTime: 'Time',
+  /** Placeholders: `{format}` (e.g. dd-mm-yyyy). */
+  dateFieldInvalid: 'Enter a date as {format}',
+  /** Placeholders: `{format}` (e.g. 14:30). */
+  timeFieldInvalid: 'Enter a time as {format}',
+  calendarPreviousMonth: 'Previous month',
+  calendarNextMonth: 'Next month',
+
   // Active filter summaries (floating row)
   /** Placeholders: `{value}`. */
   summaryBefore: 'before {value}',
@@ -270,6 +284,8 @@ export const DEFAULT_LOCALE_TEXT = {
   filterPanelClear: 'Clear All',
   filterPanelClearOne: 'Clear',
   filterPanelClose: 'Close filters',
+  /** The sidebar's own button that hides it; the toolbar's Filters button shows it again. */
+  filterPanelCollapse: 'Collapse filters',
   filterPanelToggle: 'Filters',
   /** Placeholders: `{count}`. */
   filterPanelToggleActive: 'Filters ({count})',

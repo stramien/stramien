@@ -9,6 +9,7 @@ import type {
   TextFilterModel,
 } from '../api/types.js';
 import { resolveColumnFilterType } from '../pipeline/filter-engine.js';
+import { DateField } from './date-field.js';
 import type { RendererCallbacks } from './dom-renderer.js';
 import { SET_FILTER_LIST_CAP, SET_FILTER_SEARCH_DEBOUNCE_MS } from './dom-utils.js';
 import { conditionInputValues, readFilterCondition } from './filter-conditions.js';
@@ -20,6 +21,8 @@ import type { RendererContext } from './renderer-context.js';
 export interface FilterPopoverDeps<TData> extends Pick<RendererCallbacks<TData>, 'getFilterModel'> {
   /** The values a column's set filter offers (see columnFilterValues). */
   getDistinctValues: (colId: string) => readonly string[];
+  /** The grid's `locale`, for the date fields. */
+  getLocale(): string | undefined;
   /** Sets or clears a column's filter (`null`); its events have the `'ui'` source. */
   onColumnFilterChange: (colId: string, model: ColumnFilterModel | null) => void;
   /** The shared popover: the filter opens in it. */
@@ -43,7 +46,7 @@ export class FilterPopover<TData> {
   private readonly setValueLabel: RendererContext<TData>['setValueLabel'];
 
   constructor(
-    ctx: Pick<RendererContext<TData>, 't' | 'setValueLabel'>,
+    private readonly ctx: Pick<RendererContext<TData>, 't' | 'setValueLabel' | 'signal'>,
     private readonly deps: FilterPopoverDeps<TData>,
   ) {
     this.t = ctx.t;
@@ -56,7 +59,7 @@ export class FilterPopover<TData> {
    */
   private createFilterConditionRow(
     filterType: 'text' | 'number' | 'date',
-    columnName: string,
+    col: ResolvedColDef<TData, unknown>,
     initial: TextFilterCondition | NumberFilterCondition | DateFilterCondition | undefined,
     isSecond: boolean,
   ): {
@@ -68,7 +71,9 @@ export class FilterPopover<TData> {
     el.setAttribute('role', 'group');
     el.setAttribute(
       'aria-label',
-      isSecond ? this.t('filterSecondCondition') : this.t('filterTitle', { column: columnName }),
+      isSecond
+        ? this.t('filterSecondCondition')
+        : this.t('filterTitle', { column: col.headerName }),
     );
     const operators: Array<[string, string]> =
       filterType === 'text'
@@ -112,14 +117,39 @@ export class FilterPopover<TData> {
     }
     select.value = initial?.operator ?? operators[0]![0];
 
-    const makeInput = (placeholder: string, value: string) => {
+    /** An input of the condition: the date field, or the plain input as one. */
+    const makeInput = (
+      placeholder: string,
+      value: string,
+      end = false,
+    ): Pick<DateField, 'el' | 'value' | 'hidden'> => {
+      if (filterType === 'date') {
+        const field = new DateField({
+          locale: this.deps.getLocale(),
+          inputClass: 'st-popover-input',
+          label: end ? `${col.headerName}: ${this.t('filterPanelTo')}` : col.headerName,
+          time: Boolean(col.filterTime),
+          t: this.t,
+          signal: this.ctx.signal,
+        });
+        field.value = value;
+        return field;
+      }
       const input = document.createElement('input');
       input.className = 'st-popover-input';
-      input.type = filterType === 'text' ? 'text' : filterType;
+      input.type = filterType;
       if (filterType === 'number') input.step = 'any';
       if (placeholder) input.placeholder = placeholder;
       if (value) input.value = value;
-      return input;
+      return {
+        el: input,
+        get value() {
+          return input.value;
+        },
+        set hidden(hidden: boolean) {
+          input.hidden = hidden;
+        },
+      };
     };
     const [value1, value2] = conditionInputValues(filterType, initial);
     const input1 = makeInput(
@@ -133,7 +163,7 @@ export class FilterPopover<TData> {
     const input2 =
       filterType === 'text'
         ? null
-        : makeInput(filterType === 'number' ? this.t('filterToPlaceholder') : '', value2);
+        : makeInput(filterType === 'number' ? this.t('filterToPlaceholder') : '', value2, true);
 
     const sync = () => {
       const blank = select.value === 'blank' || select.value === 'notBlank';
@@ -142,7 +172,7 @@ export class FilterPopover<TData> {
     };
     select.addEventListener('change', sync);
     sync();
-    el.append(select, input1, ...(input2 ? [input2] : []));
+    el.append(select, input1.el, ...(input2 ? [input2.el] : []));
 
     const read = () =>
       readFilterCondition(filterType, select.value, input1.value, input2?.value ?? '');
@@ -179,13 +209,8 @@ export class FilterPopover<TData> {
         current && current.filterType === filterType
           ? (current as TextFilterModel | NumberFilterModel | DateFilterModel)
           : undefined;
-      const first = this.createFilterConditionRow(filterType, col.headerName, prior, false);
-      const second = this.createFilterConditionRow(
-        filterType,
-        col.headerName,
-        prior?.condition2,
-        true,
-      );
+      const first = this.createFilterConditionRow(filterType, col, prior, false);
+      const second = this.createFilterConditionRow(filterType, col, prior?.condition2, true);
 
       const joinGroup = document.createElement('div');
       joinGroup.className = 'st-filter-join';

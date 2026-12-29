@@ -50,11 +50,13 @@ function setup(filterModel: FilterModel = {}) {
       colId === 'country' ? floatingSelect : undefined,
     ),
     getFilterModel: () => filterModel,
+    getLocale: () => undefined,
     getDistinctValues: () => ['France', 'Norway', 'Spain'],
     onColumnFilterChange: vi.fn(),
   };
   const ctx = {
     t: (key: LocaleTextKey) => key,
+    signal: new AbortController().signal,
     setValueLabel: (_col: ResolvedColDef<Row, unknown> | undefined, key: string) => key,
   };
   const filterPopover = new FilterPopover<Row>(ctx, deps);

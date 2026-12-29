@@ -10,12 +10,14 @@ import type {
 import type { FacetKind } from '../core/column-facets.js';
 import type { LocaleTextKey, LocaleTextParams } from '../i18n/locale-text.js';
 import { BLANK_SET_KEY, setKeyLabel } from '../pipeline/filter-engine.js';
+import { DateField } from './date-field.js';
 import {
   dateInputValue,
   dateRangeCondition,
   numberRangeCondition,
   parseNumberInput,
 } from './filter-conditions.js';
+import { COLLAPSE_ICON, svgIcon } from './svg-icon.js';
 
 /** What the filter panel needs from the grid. */
 export interface FilterPanelDeps<TData> {
@@ -34,7 +36,14 @@ export interface FilterPanelDeps<TData> {
   /** The rows that pass the filters and the search, for the drawer's "Show N rows". */
   getRowCount: () => number;
   t: (key: LocaleTextKey, params?: LocaleTextParams) => string;
-  /** Drawer mode: the panel closed itself (Escape, Close, "Show N rows"). */
+  /** The grid's `locale`, for the date fields. */
+  getLocale: () => string | undefined;
+  /** The grid's lifetime. */
+  signal: AbortSignal;
+  /**
+   * The panel closed itself: the sidebar's collapse button, or in the drawer Escape, Close and
+   * "Show N rows".
+   */
   onClose: () => void;
 }
 
@@ -64,6 +73,8 @@ export class FilterPanel<TData> {
   private drawer = false;
   private sectionSig = '';
   private readonly sections = new Map<string, HTMLElement>();
+  /** The from and to fields of the date sections. */
+  private readonly dateFields = new Map<string, { min: DateField; max: DateField }>();
   private readonly expanded = new Set<string>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -83,7 +94,6 @@ export class FilterPanel<TData> {
     this.closeBtn = document.createElement('button');
     this.closeBtn.type = 'button';
     this.closeBtn.className = 'st-filter-panel-close';
-    this.closeBtn.textContent = '×';
     this.closeBtn.addEventListener('click', () => deps.onClose());
     head.append(this.titleEl, this.clearBtn, this.closeBtn);
     this.bodyEl = document.createElement('div');
@@ -105,6 +115,7 @@ export class FilterPanel<TData> {
     this.showRowsBtn.className = 'st-btn st-filter-panel-show';
     this.showRowsBtn.addEventListener('click', () => deps.onClose());
     this.footerEl.append(this.footerClearBtn, this.showRowsBtn);
+    this.setDrawer(false);
     this.relabel();
     this.el.append(head, this.bodyEl, this.footerEl);
     this.el.addEventListener('keydown', (e) => {
@@ -135,6 +146,15 @@ export class FilterPanel<TData> {
       this.el.removeAttribute('tabindex');
     }
     this.footerEl.hidden = !drawer;
+    // The sidebar folds away to its side, the drawer closes
+    this.closeBtn.replaceChildren(drawer ? '×' : svgIcon(COLLAPSE_ICON));
+    this.labelCloseButton();
+  }
+
+  private labelCloseButton(): void {
+    const label = this.deps.t(this.drawer ? 'filterPanelClose' : 'filterPanelCollapse');
+    this.closeBtn.setAttribute('aria-label', label);
+    this.closeBtn.title = label;
   }
 
   /** Focuses the first control that shows (the drawer opening). */
@@ -150,7 +170,7 @@ export class FilterPanel<TData> {
     this.el.setAttribute('aria-label', this.deps.t('filterPanelTitle'));
     this.titleEl.textContent = this.deps.t('filterPanelTitle');
     this.clearBtn.textContent = this.deps.t('filterPanelClear');
-    this.closeBtn.setAttribute('aria-label', this.deps.t('filterPanelClose'));
+    this.labelCloseButton();
     this.footerClearBtn.textContent = this.deps.t('filterPanelClear');
     this.sectionSig = '';
   }
@@ -159,10 +179,14 @@ export class FilterPanel<TData> {
   render(): void {
     const columns = this.deps.getColumns();
     // Everything a section shows from the column, so a renamed column gets a new legend
-    const sig = JSON.stringify(columns.map(({ col, kind }) => [col.colId, kind, col.headerName]));
+    const sig = JSON.stringify([
+      this.deps.getLocale() ?? null,
+      columns.map(({ col, kind }) => [col.colId, kind, col.headerName, Boolean(col.filterTime)]),
+    ]);
     if (sig !== this.sectionSig) {
       this.sectionSig = sig;
       this.sections.clear();
+      this.dateFields.clear();
       this.bodyEl.replaceChildren();
       for (const { col, kind } of columns) {
         const section = this.createSection(col, kind);
@@ -266,12 +290,30 @@ export class FilterPanel<TData> {
 
     const row = document.createElement('div');
     row.className = `st-filter-range st-filter-range-${kind}`;
+    const time = kind === 'date' && Boolean(col.filterTime);
+    if (time) row.classList.add('st-filter-range-time');
     const make = (part: 'min' | 'max') => {
-      const input = document.createElement('input');
-      input.type = kind === 'date' ? 'date' : 'number';
-      input.className = `st-popover-input st-filter-${part}`;
+      const inputClass = `st-popover-input st-filter-${part}`;
+      let field: DateField | null = null;
+      let input: HTMLInputElement;
+      if (kind === 'date') {
+        const partText = this.deps.t(part === 'min' ? 'filterPanelFrom' : 'filterPanelTo');
+        field = new DateField({
+          locale: this.deps.getLocale(),
+          inputClass,
+          label: `${col.headerName}: ${partText}`,
+          time,
+          t: this.deps.t,
+          signal: this.deps.signal,
+        });
+        input = field.input;
+      } else {
+        input = document.createElement('input');
+        input.type = 'number';
+        input.className = inputClass;
+        input.inputMode = 'decimal';
+      }
       input.id = id(part);
-      if (kind === 'number') input.inputMode = 'decimal';
       const label = document.createElement('label');
       label.htmlFor = input.id;
       label.className = 'st-sr-only';
@@ -284,18 +326,20 @@ export class FilterPanel<TData> {
             ? 'filterPanelMin'
             : 'filterPanelMax';
       label.textContent = `${col.headerName}: ${this.deps.t(labelKey)}`;
-      input.placeholder = this.deps.t(labelKey);
+      if (!input.placeholder) input.placeholder = this.deps.t(labelKey);
+      const control = field?.el ?? input;
       const commit = () => this.commitRange(col.colId, kind, row);
-      input.addEventListener('input', () => this.debounce(col.colId, commit));
-      input.addEventListener('change', commit);
-      return [label, input] as const;
+      control.addEventListener('input', () => this.debounce(col.colId, commit));
+      control.addEventListener('change', commit);
+      return [label, control, field] as const;
     };
-    const [minLabel, minInput] = make('min');
+    const [minLabel, minInput, minField] = make('min');
     const dash = document.createElement('span');
     dash.className = 'st-filter-range-dash';
     dash.setAttribute('aria-hidden', 'true');
     dash.textContent = '–';
-    const [maxLabel, maxInput] = make('max');
+    const [maxLabel, maxInput, maxField] = make('max');
+    if (minField && maxField) this.dateFields.set(col.colId, { min: minField, max: maxField });
     row.append(minLabel, minInput, dash, maxLabel, maxInput);
     section.appendChild(row);
     return section;
@@ -426,8 +470,13 @@ export class FilterPanel<TData> {
     const fits = !m || (m.filterType === 'date' && m.operator === 'inRange' && !m.condition2);
     this.toggleCustom(custom, controls, colId, fits);
     if (!fits) return;
-    setValue(min, dateInputValue(m?.value));
-    setValue(max, m?.valueTo ?? '');
+    const fields = this.dateFields.get(colId);
+    if (!fields) return;
+    const setDate = (field: DateField, value: string) => {
+      if (!field.focused && field.value !== value) field.value = value;
+    };
+    setDate(fields.min, dateInputValue(m?.value));
+    setDate(fields.max, m?.valueTo ?? '');
   }
 
   /** A filter the panel can't show (set in a column menu, say): say so, offer to clear. */
@@ -482,13 +531,16 @@ export class FilterPanel<TData> {
     const timer = this.timers.get(colId);
     if (timer) clearTimeout(timer);
     this.timers.delete(colId);
-    const minRaw = row.querySelector<HTMLInputElement>('.st-filter-min')!.value.trim();
-    const maxRaw = row.querySelector<HTMLInputElement>('.st-filter-max')!.value.trim();
     if (kind === 'date') {
-      const range = dateRangeCondition(minRaw, maxRaw);
+      const fields = this.dateFields.get(colId);
+      // Half a date or time leaves the filter as it is
+      if (!fields || fields.min.incomplete || fields.max.incomplete) return;
+      const range = dateRangeCondition(fields.min.value, fields.max.value);
       this.deps.setColumnFilter(colId, range && { ...range, filterType: 'date' });
       return;
     }
+    const minRaw = row.querySelector<HTMLInputElement>('.st-filter-min')!.value.trim();
+    const maxRaw = row.querySelector<HTMLInputElement>('.st-filter-max')!.value.trim();
     const min = parseNumberInput(minRaw);
     const max = parseNumberInput(maxRaw);
     if (min === undefined || max === undefined) return;

@@ -6,6 +6,7 @@ import type {
   SetFilterModel,
 } from '../api/types.js';
 import { createTranslator, type Translate } from '../i18n/locale-text.js';
+import { formatDateText, formatTimeText, splitDateTime } from '../values/date-text.js';
 import { formatLocaleNumber, parseLocaleNumber } from '../values/value-semantics.js';
 import { secondFilterCondition, setKeyLabel } from './filter-engine.js';
 
@@ -103,7 +104,7 @@ export function formatNumberFilterText(model: NumberFilterModel, locale?: string
 /**
  * A short, human-readable summary of an active column filter, e.g. `< 20` or `3 selected`.
  * Numbers use the decimal separator of `locale` (the grid's `locale`; `undefined` means the
- * runtime default). With the column, a set filter value shows as its label (a translated
+ * runtime default) and dates its format (`undefined`: `YYYY-MM-DD`). With the column, a set filter value shows as its label (a translated
  * `booleanColumn()` key).
  */
 export function describeFilterModel<TData = unknown>(
@@ -123,6 +124,14 @@ export function describeFilterModel<TData = unknown>(
     return `${describeCondition(first as ColumnFilterModel, t, locale)} ${join} ${describeCondition(second, t, locale)}`;
   }
   return describeCondition(model, t, locale, colDef);
+}
+
+/** A date filter value in a summary: as `locale` writes it, or as the model has it without one. */
+function dateText(value: string, locale: string | undefined): string {
+  const { date, time } = splitDateTime(value);
+  const day = locale ? formatDateText(date, locale) : date;
+  if (!time) return day;
+  return `${day} ${locale ? formatTimeText(time, locale) : time}`;
 }
 
 const SUMMARY_SYMBOL_BY_OPERATOR: Partial<Record<NumberFilterOperator, string>> = {
@@ -157,11 +166,11 @@ function describeCondition<TData>(
       return `${symbol} ${num(model.value)}`.trim();
     }
     case 'date': {
-      const v = model.value ?? '';
+      const v = dateText(model.value ?? '', locale);
       if (model.operator === 'inRange') {
         // An open start (the popover's EARLIEST_DAY) or end reads as one bound, not a range
-        const from = v === EARLIEST_DAY ? '' : v;
-        const to = model.valueTo ?? '';
+        const from = model.value === EARLIEST_DAY ? '' : v;
+        const to = dateText(model.valueTo ?? '', locale);
         if (!from && to) return `≤ ${to}`;
         if (from && !to) return `≥ ${from}`;
         return `${from}–${to}`;

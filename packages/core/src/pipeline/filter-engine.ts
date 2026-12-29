@@ -26,7 +26,13 @@ import {
   isPlainNumberText,
   setFieldValue,
 } from '../values/cell-value.js';
-import { isBlankValue, parseLocalDate, toLocalDayMs } from '../values/value-semantics.js';
+import { splitDateTime } from '../values/date-text.js';
+import {
+  isBlankValue,
+  parseLocalDate,
+  toLocalClockMs,
+  toLocalDayMs,
+} from '../values/value-semantics.js';
 import { matchesSearchTerms, normalizeForSearch, parseSearchQuery } from './search-query.js';
 
 // The cell getters and setter live in values/cell-value.ts; re-exported here so the renderer,
@@ -254,28 +260,47 @@ function matchesNumberFilter(value: unknown, model: NumberFilterModel): boolean 
   }
 }
 
-function matchesDateFilter(value: unknown, model: DateFilterModel): boolean {
-  const dayMs = toLocalDayMs(value);
-  if (model.operator === 'blank') return dayMs === null;
-  if (model.operator === 'notBlank') return dayMs !== null;
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
-  const targetMs = toLocalDayMs(model.value);
-  if (targetMs === null) return true;
-  if (dayMs === null) return false;
+/**
+ * The stretch of time a date filter value stands for, on the clock of toLocalClockMs: its
+ * minute for `YYYY-MM-DDTHH:mm`, else its whole day (`end` is the first moment after it).
+ * Null when it is not a date.
+ */
+function dateFilterSpan(value: unknown): { start: number; end: number } | null {
+  const day = toLocalDayMs(value);
+  if (day === null) return null;
+  const time = typeof value === 'string' ? splitDateTime(value).time : '';
+  if (!time) return { start: day, end: day + DAY_MS };
+  // From the text, not a Date: a time the clock skips (daylight saving) stays as written
+  const start = day + (Number(time.slice(0, 2)) * 60 + Number(time.slice(3))) * MINUTE_MS;
+  return { start, end: start + MINUTE_MS };
+}
+
+function matchesDateFilter(value: unknown, model: DateFilterModel): boolean {
+  const at = toLocalClockMs(value);
+  if (model.operator === 'blank') return at === null;
+  if (model.operator === 'notBlank') return at !== null;
+
+  const span = dateFilterSpan(model.value);
+  if (span === null) return true;
+  if (at === null) return false;
 
   switch (model.operator) {
     case 'equals':
-      return dayMs === targetMs;
+      return at >= span.start && at < span.end;
     case 'before':
-      return dayMs < targetMs;
+      return at < span.start;
     case 'after':
-      return dayMs > targetMs;
+      return at >= span.end;
     case 'inRange': {
-      const toMs = toLocalDayMs(model.valueTo);
-      if (toMs === null) return dayMs >= targetMs;
-      const lo = Math.min(targetMs, toMs);
-      const hi = Math.max(targetMs, toMs);
-      return dayMs >= lo && dayMs <= hi;
+      const to = dateFilterSpan(model.valueTo);
+      if (to === null) return at >= span.start;
+      // Ends given in reverse; a day and a time in it overlap, and are not
+      const reversed = to.end <= span.start;
+      const [lo, hi] = reversed ? [to, span] : [span, to];
+      return at >= lo.start && at < hi.end;
     }
     default:
       return true;

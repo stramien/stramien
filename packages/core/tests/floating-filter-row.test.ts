@@ -50,6 +50,7 @@ function setup(cols: ResolvedColDef<Row, unknown>[], filterModel: FilterModel = 
   };
   const ctx = {
     t: (key: LocaleTextKey) => key,
+    signal: new AbortController().signal,
     setValueLabel: (_col: ResolvedColDef<Row, unknown> | undefined, key: string) => key,
   };
   const row = new FloatingFilterRow<Row>(ctx, deps);

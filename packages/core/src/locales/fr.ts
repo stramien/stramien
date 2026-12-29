@@ -183,6 +183,17 @@ export const fr: CompleteLocaleText = {
   clearFilter: 'Effacer',
   applyFilter: 'Appliquer',
 
+  // Date fields in the grid's `locale`, and the time of a date filter
+  dateFieldDay: 'jj',
+  dateFieldMonth: 'mm',
+  dateFieldYear: 'aaaa',
+  dateFieldOpen: 'Choisir une date',
+  dateFieldTime: 'Heure',
+  dateFieldInvalid: 'Saisissez une date au format {format}',
+  timeFieldInvalid: 'Saisissez une heure au format {format}',
+  calendarPreviousMonth: 'Mois précédent',
+  calendarNextMonth: 'Mois suivant',
+
   // Active filter summaries
   summaryBefore: 'avant {value}',
   summaryAfter: 'après {value}',
@@ -194,6 +205,7 @@ export const fr: CompleteLocaleText = {
   filterPanelClear: 'Tout effacer',
   filterPanelClearOne: 'Effacer',
   filterPanelClose: 'Fermer les filtres',
+  filterPanelCollapse: 'Replier les filtres',
   filterPanelToggle: 'Filtres',
   filterPanelToggleActive: 'Filtres ({count})',
   filterPanelShowMore: plural('Afficher {count} de plus', 'Afficher {count} de plus'),
